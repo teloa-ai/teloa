@@ -2,6 +2,20 @@
 
 这是 R07 的运行组件验收。部署者通过 `pnpm community:check-tool-isolation` 检查当前 Docker 主机可实际提供的隔离。该命令使用一份随代码提供的程序和本次生成的样本。检查结束后按本次实例编号分别查询容器和卷，全部回收才能取得成功结果。[命令入口](../../../../deploy/community/check-tool-isolation.mjs) · [工具执行位置](../../../../docs/architecture/foundation/a5-execution-environments.md#工具在哪里运行)
 
+## 2026-11-29 · 团队应用和技能的联合复验
+
+在 macOS 的 Docker Linux arm64 环境，使用从 `ae5df10b` 社区版源码包构建的镜像。执行 `pnpm community:check-tool-isolation`，程序以 UID 1000 运行，可读固定输入、可写临时目录，网络关闭，退出后确认已回收容器和卷。
+
+发行 CI 从仓库执行以下受管工具测试。
+
+```sh
+node --test --test-concurrency=1 --test-reporter=tap packages/teloa/tool-executor/tests/*.test.mjs tests/community/executor/*.test.mjs
+```
+
+首轮 32 项通过 31 项。平台主动连接 Node 时，Firefox 在应用详情点击「测试连接」，等待 MCP 清单检查的 HTTP 响应超过 30 秒。同一用例单跑通过；保持测试、镜像和超时设置，整组重跑 32/32 通过，零跳过，用时 431.5 秒。首轮超时原因尚未确定。
+
+两种连接方向下，员工通过 DSH 调用已授权的 CLI 和本地 MCP，重复核对时取回原调用的回执。技能脚本在隔离容器中实际计算；应用调用进行中撤权，调用方收不到过期结果，执行器也没有再次发出调用。[CLI 两种连接方向](../../../../tests/community/executor/paired-employee-cli.test.mjs) · [MCP 清单与工作台](../../../../tests/community/executor/paired-local-mcp-catalog.test.mjs) · [技能调用与撤权](../../../../tests/community/executor/skill-program.test.mjs)
+
 ## 复用范围
 
 从同仓旧执行器审查并迁入 Docker API、普通文件归档、资源限制和断连回收。新包位于 `packages/teloa/tool-executor`。部署者所在的可信进程使用 Docker 套接字。受管程序的输入由可信进程准备，每次调用使用独立的只读输入卷和可写临时目录。结束或撤权时立即释放当次输入。代码相同的另一次调用仍有自己的文件。程序只通过标准输入输出交付内容。[容器及调用生命期](../../../../packages/teloa/tool-executor/src/containers.ts) · [容器中的启动器](../../../../packages/teloa/tool-executor/src/container/bootstrap.cjs)
