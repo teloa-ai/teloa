@@ -5,7 +5,7 @@ import { mkdir, realpath } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { until } from './compose-project.mjs'
@@ -16,19 +16,17 @@ test(
   'the original employee title bar follows the live DSH checklist and keeps a finished checklist on its original reply',
   { timeout: 180000 },
   async (t) => {
+    const finish = Promise.withResolvers()
+    // Release the model before the fixture waits for its DSH process at teardown.
+    t.after(() => finish.resolve())
     const f = await employeeDialogueFixture(t)
-    const checked = Promise.withResolvers(),
-      finish = Promise.withResolvers()
     let requests = 0
     const model = createServer(async (req, res) => {
       const body = []
       for await (const chunk of req) body.push(chunk)
       const input = JSON.parse(Buffer.concat(body))
       const ordinal = ++requests
-      if (ordinal === 3) {
-        checked.resolve()
-        await finish.promise
-      }
+      if (ordinal === 3) await finish.promise
       answer(
         res,
         input.model,
@@ -56,7 +54,6 @@ test(
     model.listen(0, '127.0.0.1')
     await once(model, 'listening')
     t.after(async () => {
-      finish.resolve()
       model.closeAllConnections()
       await new Promise((done) => model.close(done))
     })
@@ -74,7 +71,7 @@ test(
     const root = '/conversations/' + dialogue.id
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 900 } })
     page.setDefaultTimeout(17000)
@@ -115,7 +112,11 @@ test(
     assert.deepEqual(history.messages, [])
     await editor.fill('请核对两个公开的样本。')
     await page.getByRole('button', { name: '发送消息' }).click()
-    await checked.promise
+    await until(
+      () => requests,
+      (count) => count >= 3,
+      'DSH created the checklist and reached the held model response',
+    )
     const first = await until(
       () => f.json('GET', root + '/messages'),
       (v) => v.latestExecution?.id,
