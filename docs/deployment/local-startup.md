@@ -7,6 +7,8 @@
 
 两种入口分别创建自己的安装和数据。业务团队都在各自的工作容器里运行。[启动方式与环境归属](../architecture/foundation/a2-deployment-topology.md#两种平台启动方式a2-d08)
 
+两种方式都需要当前终端能连接 Docker 服务。[启动前检查](community-install.md)
+
 启动后可导出这套安装的[组件和数据库版本](release-versions.md)。
 
 ## 用 pnpm 启动

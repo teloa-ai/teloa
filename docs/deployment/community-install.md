@@ -2,6 +2,8 @@
 
 解压源码包，进入含有 `release-manifest.json` 的目录。清单列出这份包的 Git 提交、组件版本、依赖锁和随附团队目录的 SHA-256。首次构建需要能取得锁定的依赖和 Docker 镜像；已备好依赖缓存与镜像时可以离线使用。包内自带正式安全运营团队和虚构示例数据。
 
+在准备用来启动 Teloa 的终端运行 `docker info --format '{{.ServerVersion}}'`。看到服务端版本后再启动。若提示连接失败或权限不足，先核对当前终端使用的 Docker 上下文、服务状态和账号权限。
+
 在本机从源码构建镜像时使用 Docker BuildKit。先运行 `docker buildx version` 检查构建插件，再运行 `docker compose version` 检查 Compose。个人电脑用 pnpm 启动时，首次准备团队容器也会用到镜像构建。直接载入已构建的发行镜像可以跳过构建步骤。
 
 ## 在个人电脑上启动
