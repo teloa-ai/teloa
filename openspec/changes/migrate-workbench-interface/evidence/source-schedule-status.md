@@ -4,6 +4,8 @@
 
 ## 当前记录和最近接收时间
 
+2026-11-29，Ubuntu 的 `f463134d` 整轮回归在修正到达后断言“接收时间必须大于上次”失败。该次日志没有记录两个时间值。在独立测试库让首批和修正获得相同的接收时间，稳定复现了同一断言失败。现在用例另让撤回的接收时间比修正早一秒，检查来源列表显示最后收到的事实所带的时间，仍按明确撤回更新当前记录数。空读和重读各自留下新的成功回执，原事实的接收时间保持原值。macOS、Ubuntu 分别通过 1/1，用时 23 秒和 22 秒。另在临时构建把取数顺序改为取最大时间，修订后的用例在撤回时按预期失败。[来源列表取数](../../../../packages/teloa/platform/src/domains/sources/index.ts) · [浏览器与接收顺序验收](../../../../tests/community/source-overview.test.mjs)
+
 原版 `61192a3b` 的 `BusinessDataSourceSummary.tsx` 按已加载的对象显示来源名、数量、类型和接收时间。它有独立组件源码，原工作台的两个入口都未直接导入。本次用该组件和原样式生成对照图，在新版用 Firefox 从正式团队的来源页读取同一类数据。两组都使用简体中文、浅色主题并截取来源卡片。[基准清点](source-inventory.md) · 原组件 `61192a3b:packages/client/ui-workbench/src/client/BusinessDataSourceSummary.tsx`
 
 | 视口       | 原组件                                                                        | 新工作台                                                                 |

@@ -80,12 +80,16 @@ test(
         [0, null, null],
       ],
     )
+    // Two distinct receptions can share the same wall-clock time. Only the fact position orders them.
+    await ctx.database.pool.query(
+      "ALTER TABLE business_source_facts ALTER COLUMN observed_at SET DEFAULT TIMESTAMPTZ '2026-06-10T12:00:02Z'",
+    )
     const firstPage = await sync(team, active)
     assert.equal(firstPage.factIds.length, 2)
     const received = await row(active)
     assert.equal(received.currentRecordCount, 2)
     assert.equal(received.recordTypeTitle, '设备读数')
-    assert.ok(Date.parse(received.lastReceivedAt) > Date.parse(period.to))
+    assert.equal(received.lastReceivedAt, '2026-06-10T12:00:02.000Z')
     await sync(team, empty)
     assert.equal((await row(empty)).lastReceivedAt, null)
     await sync(other, independent)
@@ -95,21 +99,36 @@ test(
       [[independent.id, 2]],
     )
     for (const expectedIds of [[], [firstPage.factIds[0]]]) {
+      // Make a newly recorded successful check distinguishable even if the system clock repeats.
+      const previousSuccess = '2000-01-01T00:00:00.000Z'
+      await ctx.database.pool.query('UPDATE business_sync_rules SET last_success=$1 WHERE id=$2', [
+        previousSuccess,
+        active.ruleId,
+      ])
       const poll = await sync(team, active)
       assert.deepEqual(poll.factIds, expectedIds)
       const current = await row(active)
       assert.equal(current.currentRecordCount, 2)
       assert.equal(current.lastReceivedAt, received.lastReceivedAt)
-      assert.ok(Date.parse(current.lastSuccess) > Date.parse(received.lastSuccess))
+      assert.equal(current.cursor, poll.cursor)
+      assert.ok(Number.isFinite(Date.parse(current.lastSuccess)))
+      assert.notEqual(current.lastSuccess, previousSuccess)
     }
-    await sync(team, active)
+    const change = await sync(team, active)
+    assert.equal(change.factIds.length, 1)
+    assert.ok(!firstPage.factIds.includes(change.factIds[0]))
     const corrected = await row(active)
     assert.equal(corrected.currentRecordCount, 2)
-    assert.ok(Date.parse(corrected.lastReceivedAt) > Date.parse(received.lastReceivedAt))
-    await sync(team, active)
+    assert.equal(corrected.lastReceivedAt, received.lastReceivedAt)
+    await ctx.database.pool.query(
+      "ALTER TABLE business_source_facts ALTER COLUMN observed_at SET DEFAULT TIMESTAMPTZ '2026-06-10T12:00:01Z'",
+    )
+    const withdrawal = await sync(team, active)
+    assert.equal(withdrawal.factIds.length, 1)
+    assert.notEqual(withdrawal.factIds[0], change.factIds[0])
     const final = await row(active)
     assert.equal(final.currentRecordCount, 1)
-    assert.ok(Date.parse(final.lastReceivedAt) > Date.parse(corrected.lastReceivedAt))
+    assert.equal(final.lastReceivedAt, '2026-06-10T12:00:01.000Z')
     assert.deepEqual(await list(other), otherRows)
 
     const browser = await firefox.launch()
