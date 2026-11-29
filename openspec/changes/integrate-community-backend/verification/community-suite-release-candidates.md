@@ -126,3 +126,7 @@ macOS 候选 `52c4af64` 的外层测试只报告子进程退出。在同一冻�
 - Firefox 的本地录音和可选 MiniMax 录音都在等待“正在录音”时失败。Ubuntu 以 Docker 用户组启动浏览器时未继承桌面音频服务的运行目录。给同一冻结构建传入该用户的 `XDG_RUNTIME_DIR` 后，本地录音专项 1/1 通过（35.8 秒），MiniMax 的模拟服务与浏览器 2/2 通过（57.6 秒）。[浏览器录音](../../../../tests/community/web-voice-browser.test.mjs) · [可选识别](../../migrate-workbench-interface/evidence/minimax-recognition.md)
 - 告警来源用例要求每次写入得到更晚的墙钟时间。用相同时间及回拨时间复验后，macOS 和 Ubuntu 均核对到最后一条事实及其接收时间。[接收顺序与时钟](../../migrate-workbench-interface/evidence/source-schedule-status.md#当前记录和最近接收时间)
 - 这台服务器未配置 Android Chrome 和预置 SenseVoice 模型，原整轮分别跳过对应的两项。另一候选的设备与本地模型验收另有记录。[移动录音和本地转写](voice-and-terminal-return.md)
+
+## macOS 候选 7ed997d6 的项目检索复核
+
+整轮回归在刷新项目后撤回一份固定版的检索授权时，Firefox 等待写入响应超过 15 秒。用原冻结检出、原时限和原测试文件单独复跑，1/1 通过，用时 36.7 秒。撤回后按搜索命中的来源入口读回 404，从明确分享的同一固定版直接读取仍可取得正文。新增多个版本后，签名查询分别返回 32 项和 2 项。整轮当次超时的原因尚未确定。[项目检索验收](../../../../tests/community/project-material-search.test.mjs)
