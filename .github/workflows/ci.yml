@@ -221,6 +221,10 @@ jobs:
             docker compose -f deploy/community/compose.yaml build platform node-identity worker
             docker build -f deploy/community/Executor.Dockerfile -t "$TELOA_EXECUTOR_IMAGE" .
           )
+          docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/packages/teloa/worker/tests,dst=/opt/teloa/worker/tests,readonly" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/tests/community/background/fixtures,dst=/tests/community/background/fixtures,readonly" \
+            --entrypoint node "$TELOA_WORKER_IMAGE" --test /opt/teloa/worker/tests/history-replay.test.mjs
           node --test --test-concurrency=1 packages/teloa/tool-executor/tests/*.test.mjs tests/community/executor/*.test.mjs
           pnpm test:background
           pnpm test:team-environments
