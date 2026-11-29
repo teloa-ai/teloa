@@ -561,15 +561,22 @@ test(
     const { reply: source } = await f.send(id, '核对多项委托')
     const route = '/conversations/' + id,
       add = route + '/messages/' + source.id + '/tasks'
+    const titles = Array.from({ length: 65 }, (_, index) =>
+      index < 2 ? 'Shared synthetic title' : 'Synthetic task ' + index,
+    )
     const expected = new Set()
-    for (let i = 0; i < 65; i++) {
-      const receipt = await f.json('POST', add, {
-        requestId: randomUUID(),
-        title: i < 2 ? 'Shared synthetic title' : 'Synthetic task ' + i,
-        goal: 'Check the selected note',
-        criteria: 'Return a short note',
-      })
-      expected.add(receipt.taskId)
+    for (let start = 0; start < titles.length; start += 4) {
+      const receipts = await Promise.all(
+        titles.slice(start, start + 4).map((title) =>
+          f.json('POST', add, {
+            requestId: randomUUID(),
+            title,
+            goal: 'Check the selected note',
+            criteria: 'Return a short note',
+          }),
+        ),
+      )
+      for (const receipt of receipts) expected.add(receipt.taskId)
     }
     const path = route + '/task-cards?from=' + source.cursor + '&through=' + source.cursor
     const first = await f.json('GET', path),
