@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
@@ -12,7 +12,7 @@ import { until } from './compose-project.mjs'
 async function serveWorkbench(t, f) {
   f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
   await f.ctx.lifecycle.flush()
-  const browser = await firefox.launch()
+  const browser = await launchLoopbackFirefox()
   t.after(() => browser.close())
   return browser
 }
