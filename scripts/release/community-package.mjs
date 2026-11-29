@@ -88,7 +88,17 @@ export function packCommunity(repository, output) {
       if (!/^100(644|755) blob /.test(entry)) throw Error('Unsupported release entry: ' + entry)
     }
     const source = join(work, 'source.tar')
-    git(repository, 'archive', '--format=tar', '--output=' + source, commit, '--', ...paths)
+    git(
+      repository,
+      'archive',
+      '--format=tar',
+      '--output=' + source,
+      commit,
+      '--',
+      ...paths,
+      ':(exclude)deploy/community/prepare-extension-image.mjs',
+      ':(exclude)deploy/community/recovery/extension-state.mjs',
+    )
     execFileSync('tar', ['-xf', source, '-C', stage])
     renameSync(join(stage, 'docs/deployment/community-install.md'), join(stage, 'INSTALL.md'))
     const file = (name) => join(stage, name)

@@ -82,7 +82,7 @@
 
 ## 从解压的社区源码包运行扩展宿主
 
-2026-11-28，在 macOS 的 Docker 引擎上，从本批候选的源码包解压目录直接运行 `node deploy/community/prepare-extension-image.mjs`。该目录没有安装工作区依赖。命令构建并核对了 Linux 镜像、`node` 运行账号、独立宿主入口和协议标记 1。源码包内容与依赖锁检查 2/2 通过。[发行操作](../../../../docs/deployment/container-executor.md#准备独立的-dsh-扩展宿主镜像)
+2026-11-28，在 macOS 的 Docker 引擎上，从本批候选的源码包解压目录直接运行 `node deploy/community/prepare-extension-image.mjs`。该目录没有安装工作区依赖。命令构建并核对了 Linux 镜像、`node` 运行账号、独立宿主入口和协议标记 1。源码包内容与依赖锁检查 2/2 通过。当时的发行操作（`bb0cf4d1:docs/deployment/container-executor.md`）
 
 把 `TELOA_TEST_EXTENSION_RELEASE` 指向该解压目录，运行 `node --test tests/community/extensions/isolated-host.test.mjs`。两个实际宿主独立启停和冷恢复、可信执行器撤权和回收、两次 Firefox 登录与平台管理操作共 3/3 通过，耗时 163 秒，零跳过。停用后，原入口的 GET 和 POST 均被拒绝，管理页仍能看见等待重启的宿主。CI 的扩展专项也从发行包准备镜像。默认安装接入扩展控制器仍在 7.3 跟踪。真实宿主与管理页（`9fd83e0d:tests/community/extensions/platform-supervisor.mjs`）
 
@@ -94,7 +94,7 @@
 
 ## 在新卷上恢复团队扩展
 
-2026-11-28，在 macOS 的 Docker 引擎上为临时安装创建独立扩展状态卷，写入样本文件，运行发行入口的 `backup` 和 `verify`。删除该测试卷后，用 `restore` 恢复为同名新卷；返回 `restored-stopped`，文件内容与备份前一致。恢复范围为这一安装下的一个扩展版本，平台、执行器身份和运行许可按各自原有途径核对。[操作与维护窗口](../../../../docs/deployment/backup-and-recovery.md#单独恢复执行器上的团队扩展) · 含浏览器及真实宿主的恢复用例（`9fd83e0d:tests/community/extensions/state-recovery.mjs`）
+2026-11-28，在 macOS 的 Docker 引擎上为临时安装创建独立扩展状态卷，写入样本文件，运行发行入口的 `backup` 和 `verify`。删除该测试卷后，用 `restore` 恢复为同名新卷；返回 `restored-stopped`，文件内容与备份前一致。恢复范围为这一安装下的一个扩展版本，平台、执行器身份和运行许可按各自原有途径核对。当时的操作与维护窗口（`bb0cf4d1:docs/deployment/backup-and-recovery.md`） · 含浏览器及真实宿主的恢复用例（`9fd83e0d:tests/community/extensions/state-recovery.mjs`）
 
 同日，两台测试机分别运行 `node --test --test-name-pattern='a live isolated host' tests/community/extensions/isolated-host.test.mjs`。macOS 1/1 通过（567.6 秒），Ubuntu 1/1 通过（342.9 秒）。两个独立登录的 Firefox 页面均观察到停用，旧地址的 GET、POST 返回 409。关闭真实宿主后，分别尝试错误安装号、错误扩展卷、目标已存在、归档摘要有误。仅正确备份在空目标还原成功。恢复前后的扩展运行日志保留，停用期间没有多一次启动。原许可重新核对后，管理详情显示「未启用」「未运行」。重新选择启用并重启后，入口才恢复。平台及真实宿主断言（`9fd83e0d:tests/community/extensions/platform-supervisor.mjs`）
 

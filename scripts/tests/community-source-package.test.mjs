@@ -63,7 +63,13 @@ test('a package preserves the selected Git tree, operator entry points and exact
   assert.equal(root.version, manifest.version)
   assert.deepEqual(Object.keys(root.devDependencies), ['typescript'])
   assert.match(root.scripts['community:start'], /deploy\/community\/native\.mjs start/)
-  assert.ok(file('deploy/community/prepare-extension-image.mjs').byteLength > 0)
+  assert.ok(file('deploy/community/prepare-team-environment.mjs').byteLength > 0)
+  for (const path of [
+    'deploy/community/prepare-extension-image.mjs',
+    'deploy/community/recovery/extension-state.mjs',
+  ]) {
+    assert.equal(existsSync(join(extracted, path)), false, path)
+  }
   assert.equal(root.scripts['release:pack'], undefined)
   assert.deepEqual(readdirSync(join(extracted, 'packages')), ['teloa'])
   assert.deepEqual(readdirSync(join(extracted, 'packages/teloa')).sort(), [
