@@ -1,12 +1,43 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { componentDigest, inspectComponent } from '../../deploy/community/release/components.mjs'
 import {
   compareReleaseModes,
   workerFingerprint,
 } from '../../tests/community/compare-release-modes.mjs'
+
+test('the Worker receipt follows installed Teloa libraries through its platform package', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'teloa-worker-release-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  async function install(directory, name, dependencies = {}) {
+    await mkdir(join(directory, 'lib'), { recursive: true })
+    await writeFile(
+      join(directory, 'package.json'),
+      JSON.stringify({ name, version: '1.0.0', dependencies, files: ['lib'] }),
+    )
+    await writeFile(join(directory, 'lib', 'index.js'), 'export const revision = 1\n')
+  }
+  await install(dir, '@teloa/worker', { '@teloa/platform': '1.0.0' })
+  for (const name of ['client', 'worker', 'workflow'])
+    await install(join(dir, 'node_modules/@temporalio', name), '@temporalio/' + name)
+  const platform = join(dir, 'node_modules/@teloa/platform')
+  const protocol = join(platform, 'node_modules/@teloa/protocol')
+  await install(platform, '@teloa/platform', { '@teloa/protocol': '1.0.0' })
+  await install(protocol, '@teloa/protocol')
+  const receipt = () => inspectComponent('worker', dir)
+  const first = receipt()
+  // Identical package content may be hoisted into a different directory in the container.
+  const hoisted = join(dir, 'node_modules/@teloa/protocol')
+  await rename(protocol, hoisted)
+  assert.deepEqual(receipt(), first)
+  await writeFile(join(hoisted, 'lib/index.js'), 'export const revision = 2\n')
+  const changed = receipt()
+  assert.equal(changed.codeSha256, first.codeSha256)
+  assert.notEqual(componentDigest(changed), componentDigest(first))
+})
 
 test('release comparison preserves the raw reports and disregards only a final workflow debug map', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'teloa-release-comparison-'))

@@ -38,6 +38,10 @@ docker compose -f deploy/community/compose.yaml exec -T platform node lib/server
 
 首次使用本地语音前，本机 pnpm 安装执行 `pnpm community:prepare-voice`。Compose 安装执行 `docker compose -f deploy/community/compose.yaml exec -T assistant node /opt/teloa/node/lib/cli.js prepare-voice`。准备命令会校验下载的模型，后续转写可以在本地完成。
 
+## 核对正在运行的版本
+
+在维护前可以先从解压目录保存当前安装的版本清单。本机 pnpm 安装运行 `pnpm --silent community:versions --native "$HOME/.teloa/community" > release.json`，自定义安装换成启动时的状态目录。Compose 安装在装有 Node.js 24 的宿主机运行 `node deploy/community/release-versions.mjs --project teloa-community > release.json`，自定义项目换成实际项目名。清单列出运行组件、各自使用的 Teloa 代码及数据库结构版本。
+
 ## 备份和恢复 Compose 安装
 
 从解压目录打开 `docs/deployment/backup-and-recovery.md`。手册给出停写顺序、单独保存主密钥的方法，以及如何在空的 Compose 项目中还原，再按原任务号核对审批和外部回执。

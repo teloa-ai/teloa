@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -50,14 +50,35 @@ function files(dir, prefix = '') {
   })
 }
 
-function program(dir, role) {
-  const lib = join(dir, 'lib')
+function program(dir, role, parents = []) {
+  const manifest = join(dir, 'package.json')
+  const metadata = json(manifest)
+  // Compiled packages use lib-relative names in existing code digests. The SDK ships root files.
+  const libOnly = metadata.files.length === 1 && metadata.files[0] === 'lib'
+  const root = libOnly ? join(dir, 'lib') : dir
+  const shipped = libOnly
+    ? files(root)
+    : metadata.files.flatMap((entry) =>
+        statSync(join(dir, entry)).isDirectory() ? files(dir, entry) : [entry],
+      )
+  const chain = [...parents, realpathSync(dir)]
+  const libraries = []
+  for (const name of Object.keys(metadata.dependencies ?? {}).sort()) {
+    if (!name.startsWith('@teloa/')) continue
+    const installed = dependency(dir, name)
+    libraries.push(
+      chain.includes(installed.dir)
+        ? installed.identity
+        : program(installed.dir, name.slice('@teloa/'.length), chain),
+    )
+  }
   return {
-    ...identity(join(dir, 'package.json'), '@teloa/' + role),
+    ...identity(manifest, '@teloa/' + role),
     codeSha256: fingerprint(
-      lib,
-      files(lib).filter((path) => /\.(js|cjs|mjs|json|wasm)$/.test(path)),
+      root,
+      shipped.filter((path) => /\.(js|cjs|mjs|json|wasm)$/.test(path)),
     ),
+    libraries,
   }
 }
 

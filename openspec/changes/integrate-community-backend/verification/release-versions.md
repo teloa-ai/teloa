@@ -1,5 +1,13 @@
 # R09.1 本机两种安装的实际版本
 
+## 同一版本号的运行依赖
+
+从 `ec52e765` 的社区发行包解压、离线安装并构建。在该副本中移除协议包对 `executionTeam` 的识别，平台、Node 和 Worker 的原启动摘要均未改变。新探针从每个程序的安装位置解析其 Teloa 运行依赖并读取实际发行代码。分别改动并还原协议、HTTP 来源库、SDK 契约和 DSH 适配器后，前两项分别改变三个程序的回执，SDK 改变平台和 Worker 回执，适配器只改变 Node 回执。还原文件后各项摘要恢复原值。
+
+使用新版探针，以只读、断网方式分别检查已有 `f3f4b1ab` 平台、Node 和 Worker 镜像，三个容器均可读取本镜像中安装的依赖。另用 `node --test scripts/tests/community-release-parity.test.mjs` 验证相同库移到上级依赖目录时两份回执一致，以及同版本库代码变更能够被发现。运行中安装的报告仍须按实际候选版本另验。[版本比较用例](../../../../scripts/tests/community-release-parity.test.mjs) · [使用说明](../../../../docs/deployment/release-versions.md)
+
+## 首次安装的版本记录
+
 签署提交 `e378c843` 的两个本机安装和独立 Ubuntu 安装，使用同一份源码归档复验了运行版本、语音、对话、交办和报告验收。[三种安装的首次使用](release-first-use.md#同一发行提交的三种安装)
 
 `c6ac2a62` 的本机 pnpm、Compose 安装、断网开箱和备份还原均能追溯到同一源码包。[发行包摘要与验收结果](community-suite-workbench.md#冻结提交-c6ac2a62)
