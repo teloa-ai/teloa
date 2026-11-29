@@ -222,6 +222,15 @@ jobs:
             pnpm build
             docker compose -f deploy/community/compose.yaml build platform node-identity worker
             docker build -f deploy/community/Executor.Dockerfile -t "$TELOA_EXECUTOR_IMAGE" .
+            {
+              sha256sum LICENSE NOTICE THIRD_PARTY_NOTICES.md TRADEMARK.md
+              find third-party-licenses -type f -exec sha256sum {} +
+            } > "$RUNNER_TEMP/community-notices.sha256"
+            for image in "$TELOA_PLATFORM_IMAGE" "$TELOA_NODE_IMAGE" "$TELOA_WORKER_IMAGE" "$TELOA_EXECUTOR_IMAGE"; do
+              docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+                --workdir /usr/share/doc/teloa --entrypoint sha256sum "$image" --check --strict --quiet - \
+                < "$RUNNER_TEMP/community-notices.sha256"
+            done
           )
           docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
             --mount "type=bind,src=$GITHUB_WORKSPACE/packages/teloa/worker/tests,dst=/opt/teloa/worker/tests,readonly" \

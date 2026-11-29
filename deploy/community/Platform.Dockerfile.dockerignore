@@ -1,4 +1,10 @@
 **
+!LICENSE
+!NOTICE
+!THIRD_PARTY_NOTICES.md
+!TRADEMARK.md
+!third-party-licenses/
+!third-party-licenses/**
 !package.json
 !pnpm-workspace.yaml
 !pnpm-lock.yaml

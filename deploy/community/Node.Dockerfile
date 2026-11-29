@@ -30,5 +30,7 @@ COPY --from=build /opt/release ./
 
 RUN mkdir -p /var/lib/teloa/node /var/lib/teloa/enrollment /work && chown node:node /var/lib/teloa/node /var/lib/teloa/enrollment /work
 ENV TELOA_NODE_DATABASE=/var/lib/teloa/node/journal.sqlite TELOA_DSH_HOME=/var/lib/teloa/node/dsh TELOA_NODE_WORKSPACE=/work TELOA_NODE_KIND=container
+COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md TRADEMARK.md /usr/share/doc/teloa/
+COPY third-party-licenses/ /usr/share/doc/teloa/third-party-licenses/
 USER node
 ENTRYPOINT ["node", "/opt/teloa/node/lib/cli.js"]

@@ -26,6 +26,8 @@ RUN pnpm --filter @teloa/worker... build && pnpm --filter @teloa/worker deploy -
 FROM ${NODE_IMAGE}
 WORKDIR /opt/teloa/worker
 COPY --from=build /opt/release ./
+COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md TRADEMARK.md /usr/share/doc/teloa/
+COPY third-party-licenses/ /usr/share/doc/teloa/third-party-licenses/
 USER node
 RUN node --input-type=module -e "import '@teloa/platform/orchestration'; import {readFileSync} from 'node:fs'; JSON.parse(readFileSync('./package.json'))"
 ENTRYPOINT ["node","/opt/teloa/worker/lib/server.js"]

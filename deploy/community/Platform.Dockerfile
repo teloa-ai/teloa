@@ -38,6 +38,8 @@ RUN chmod -R a+rX,go-w /opt/teloa/team-packages \
  && mkdir -p /var/lib/teloa/platform /var/lib/teloa/pairings && chown node:node /var/lib/teloa/platform /var/lib/teloa/pairings
 ENV TELOA_HOST=0.0.0.0 TELOA_WORKBENCH_DIR=/opt/teloa/workbench TELOA_PLATFORM_IDENTITY_FILE=/var/lib/teloa/platform/node-signing.key
 ENV TELOA_TEAM_CATALOG_DIR=/opt/teloa/team-packages
+COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md TRADEMARK.md /usr/share/doc/teloa/
+COPY third-party-licenses/ /usr/share/doc/teloa/third-party-licenses/
 USER node
 RUN node --input-type=module -e "import '@teloa/platform'; import {readFileSync} from 'node:fs'; JSON.parse(readFileSync('/opt/teloa/team-packages/index.json')); readFileSync('/opt/teloa/workbench/index.html')"
 ENTRYPOINT ["node", "/opt/teloa/platform/lib/server.js"]

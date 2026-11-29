@@ -6,6 +6,8 @@
 
 在本机从源码构建镜像时使用 Docker BuildKit。先运行 `docker buildx version` 检查构建插件，再运行 `docker compose version` 检查 Compose。用 pnpm 启动并采用默认镜像名时，首次准备团队会检查本机镜像，缺少时用 BuildKit 构建。构建失败时，先看终端的 Docker 输出；修复后重新准备同一团队。直接载入已构建的发行镜像可以跳过构建步骤。
 
+平台、Node、Worker 和受管工具执行器镜像的 `/usr/share/doc/teloa/` 目录包含发行附带的许可、版权声明、商标说明及 `third-party-licenses/` 文件。声明中引用的源码路径可在同版源码包里查阅。
+
 ## 在个人电脑上启动
 
 准备 Node.js 24、pnpm 11.7.0 和本机 Docker。在解压目录执行以下命令，将最后一个路径换成希望助手使用的项目目录。
