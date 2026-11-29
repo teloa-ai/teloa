@@ -60,8 +60,8 @@ export function observeBrowserStreams() {
   }
 }
 
-export async function findSharedStream(tabs, active, previous) {
-  let browsers
+export async function findSharedStream(tabs, active, previous, stableMs = 0) {
+  let browsers, stableId, since
   try {
     return await until(
       async () => {
@@ -75,8 +75,15 @@ export async function findSharedStream(tabs, active, previous) {
           id === previous ||
           active.size !== 1 ||
           active.values().next().value !== id
-        )
+        ) {
+          stableId = undefined
           return null
+        }
+        if (stableId !== id) {
+          stableId = id
+          since = performance.now()
+        }
+        if (performance.now() - since < stableMs) return null
         return { id, tab: tabs[browsers.findIndex((open) => open.includes(id))] }
       },
       Boolean,

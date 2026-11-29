@@ -4,11 +4,10 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { setTimeout as delay } from 'node:timers/promises'
 import { startFixtureDatabase } from './database-fixture.mjs'
 import { until } from './compose-project.mjs'
 import { findSharedStream, observeBrowserStreams } from './workbench-stream-fixture.mjs'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { createPlatform } from '../../packages/teloa/platform/lib/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { NodeJournal, TeloaNode } from '../../packages/teloa/node/lib/index.js'
@@ -61,7 +60,7 @@ test(
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
     const base = 'http://127.0.0.1:' + server.address().port
-    browser = await firefox.launch()
+    browser = await launchLoopbackFirefox()
     const context = await browser.newContext({ locale: 'zh-CN' })
     await context.addInitScript(observeBrowserStreams)
     // The shared channel must also work on plain intranet HTTP, without secure-context Web Locks.
@@ -137,13 +136,8 @@ test(
         return tab
       }),
     )
-    // All peers are present before sampling the resulting single HTTP/1.1 event connection.
-    let stable = 0
-    for (let i = 0; i < 45 && stable < 6; i++) {
-      await delay(200)
-      stable = active.size === 1 ? stable + 1 : 0
-    }
-    assert.equal(stable, 6, 'expected a stable, shared event stream')
+    const tabs = [page, ...peers]
+    await findSharedStream(tabs, active, undefined, 1200)
     const prompt = '浏览器合成测试 ' + randomUUID().slice(0, 8)
     await input.fill(prompt)
     assert.equal(markdownScripts.size, 0, 'empty conversations must not load the reply renderer')
@@ -248,7 +242,6 @@ test(
         await tab.locator('#settings-content').waitFor()
       }),
     )
-    const tabs = [page, ...peers]
     const { tab: holder, id: departing } = await findSharedStream(tabs, active)
     // A browser process can disappear before delivering its last channel message.
     await holder.evaluate(() => {

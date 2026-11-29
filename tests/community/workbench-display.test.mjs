@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
@@ -78,7 +78,7 @@ test('a settings tab clears a confirmed logout even when its next identity read 
   const f = await protocolFixture(t, { pairAssistant: false })
   f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
   await f.ctx.lifecycle.flush()
-  const browser = await firefox.launch()
+  const browser = await launchLoopbackFirefox()
   f.closePeers(() => browser.close())
   const context = await browser.newContext({ locale: 'zh-CN' })
   assert.ok(
@@ -106,7 +106,7 @@ test('foreground checks let slow owner settings finish and still receive a later
   const f = await protocolFixture(t, { pairAssistant: false })
   f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
   await f.ctx.lifecycle.flush()
-  const browser = await firefox.launch()
+  const browser = await launchLoopbackFirefox()
   f.closePeers(() => browser.close())
   const page = await browser.newPage({ locale: 'zh-CN', colorScheme: 'light' })
   const login = await page.request.post(f.base + '/api/session/login', {
@@ -155,7 +155,7 @@ test(
     const { json, ctx, base } = await protocolFixture(t, { pairAssistant: false })
     ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     async function open(locale, width, scheme) {
       const context = await browser.newContext({
@@ -412,7 +412,7 @@ test(
     )
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const context = await browser.newContext({
       locale: 'zh-CN',
