@@ -192,10 +192,29 @@ test(
         title: '校对员 ' + number,
         description: '核对样本',
         dependencies: [],
-        definition: { duties: '核对样本', scope: '本团队', needsModel: true },
+        definition: {
+          duties: '核对样本',
+          scope: index === 40 ? '样票复核' : '本团队',
+          needsModel: true,
+        },
       }
     })
-    const team = await recordTeam(f.json, '分页名册组', source(employees))
+    const skill = {
+      source: 'program-fixtures',
+      key: 'compare-editions',
+      version: '1.0.0',
+      kind: 'skill',
+      title: '版本比对',
+      description: '比较两份稿件',
+      dependencies: [],
+      definition: { steps: ['找出修改的段落'] },
+    }
+    employees[39].dependencies.push({
+      name: 'comparison',
+      required: false,
+      resource: { source: skill.source, kind: skill.kind, key: skill.key, version: skill.version },
+    })
+    const team = await recordTeam(f.json, '分页名册组', source([...employees, skill]))
     const last = team.employees.find((employee) => employee.name === '校对员 41')
     assert.ok(last)
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
@@ -273,6 +292,38 @@ test(
         assert.equal(
           new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('team'),
           team.id,
+        )
+        const search = page.getByRole('searchbox', { name: '搜名字、岗位，或它擅长的事' })
+        await search.fill(skill.title)
+        await page.getByText('1 位', { exact: true }).waitFor()
+        await rows.getByText('校对员 40', { exact: true }).waitFor()
+        await search.fill('样票复核')
+        await page.getByText('1 位', { exact: true }).waitFor()
+        assert.equal(await rows.count(), 1)
+        await person.press('Enter')
+        await page.waitForURL((url) => url.hash.includes('employee=' + last.id))
+        assert.equal(
+          new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('q'),
+          '样票复核',
+        )
+        await page.goBack()
+        await person.waitFor()
+        assert.equal(await search.inputValue(), '样票复核')
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        await page.getByText('1 位', { exact: true }).waitFor()
+        await search.fill('不存在的姓名')
+        await page.getByRole('button', { name: '重置筛选', exact: true }).press('Enter')
+        await page.getByText('41 位', { exact: true }).waitFor()
+        assert.equal(await search.inputValue(), '')
+        await page.getByRole('button', { name: '暂停', exact: true }).click()
+        await search.fill('校对员 41')
+        await page.getByRole('button', { name: '清空搜索', exact: true }).press('Enter')
+        assert.equal(await search.inputValue(), '')
+        assert.equal(
+          await page
+            .getByRole('button', { name: '暂停', exact: true })
+            .getAttribute('aria-pressed'),
+          'true',
         )
       }
     }

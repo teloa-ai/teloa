@@ -1,10 +1,14 @@
-import { useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { Globe2, Plus, Store, Users } from 'lucide-react'
 import type { DirectoryTeamCard, DirectoryEmployeeCard } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { setWorkbenchHash, useRouteQuery } from '../route-query.ts'
-import { useDirectoryPages, useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
+import {
+  useDirectoryPages,
+  useDirectorySearch,
+  useWorkChanges,
+  type DirectoryOwner,
+} from '../work/directory-data.ts'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { EmployeeAvatar } from '../EmployeeAvatar.tsx'
 import { EmployeeCreateEntry } from '../employees/EmployeeCreateEntry.tsx'
@@ -124,11 +128,7 @@ export default function TeamHub({
     q = route.get('q') ?? '',
     team = route.get('team'),
     status = readRosterStatus(route)
-  const [applied, setApplied] = useState(q.trim())
-  useEffect(() => {
-    const timer = setTimeout(() => setApplied(q.trim()), 140)
-    return () => clearTimeout(timer)
-  }, [q])
+  const applied = useDirectorySearch(q)
   const { revision, refresh } = useWorkChanges(owner, null, onSessionRefresh)
   const path =
     '/api/work/team-directory?' +

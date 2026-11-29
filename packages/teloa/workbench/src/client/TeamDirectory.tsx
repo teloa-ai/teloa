@@ -8,7 +8,7 @@ import { ApplicationProgramPreparation } from './applications/ApplicationProgram
 import { projectLink } from './projects/route.ts'
 import { TeamPinButton } from './team-directory/PinnedTeamPages.tsx'
 import { BusinessTeamOrganization } from './team-directory/BusinessTeamOrganization.tsx'
-import { useRouteQuery } from './route-query.ts'
+import { setWorkbenchHash, useRouteQuery } from './route-query.ts'
 import { useEffect, useRef, useState } from 'react'
 import {
   versionKey,
@@ -81,6 +81,7 @@ export default function TeamDirectory({
   const route = useRouteQuery('employees'),
     selected = route.get('team') ?? teams[0]?.id ?? ''
   const status = readRosterStatus(route)
+  const rosterQuery = route.get('q') ?? ''
   const selectionError = teamReadError?.teamId === selected ? teamReadError.message : undefined
   const employeeTarget = route.get('employee'),
     applicationTarget = route.get('application'),
@@ -120,6 +121,7 @@ export default function TeamDirectory({
   function selectEntry(teamId: string, kind?: 'employee' | 'resource', id?: string) {
     const params = new URLSearchParams({ team: teamId })
     if (status !== 'all') params.set('status', status)
+    if (teamId === selected && rosterQuery) params.set('q', rosterQuery)
     if (kind && id) params.set(kind, id)
     location.hash = 'employees?' + params
   }
@@ -359,14 +361,16 @@ export default function TeamDirectory({
           team={currentTeam.id}
           archived={!!currentTeam.archivedAt}
           status={status}
+          query={rosterQuery}
           session={owner.sessionId}
           revision={revision}
           refresh={refresh}
           onEmployee={(id) => selectEntry(currentTeam.id, 'employee', id)}
-          onStatus={(value) => {
-            const query = new URLSearchParams({ team: currentTeam.id })
-            if (value !== 'all') query.set('status', value)
-            location.hash = 'employees?' + query
+          onFilter={(value, text, replace) => {
+            const next = new URLSearchParams({ team: currentTeam.id })
+            if (value !== 'all') next.set('status', value)
+            if (text) next.set('q', text)
+            setWorkbenchHash('#employees?' + next, replace ? 'replace' : 'push', history.state)
           }}
         />
       )}

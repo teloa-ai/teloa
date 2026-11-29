@@ -4,6 +4,16 @@ import { TeamRequestError, teamRequest } from '../teams-client.ts'
 import { observeWorkbench } from '../feeds/shared-events.ts'
 export type DirectoryOwner = Extract<DeploymentSession, { status: 'signed-in' }>
 
+export function useDirectorySearch(query: string) {
+  const value = query.trim()
+  const [applied, setApplied] = useState(value)
+  useEffect(() => {
+    const timer = setTimeout(() => setApplied(value), 140)
+    return () => clearTimeout(timer)
+  }, [value])
+  return applied
+}
+
 export function useWorkChanges(
   owner: DirectoryOwner,
   selectedConversation: string | null,

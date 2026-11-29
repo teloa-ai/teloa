@@ -38,7 +38,15 @@ const employeeRows = `SELECT e.id,e.name,CASE WHEN d.is_example THEN 2 ELSE 1 EN
    LEFT JOIN LATERAL (SELECT work.id,work.title FROM work
      WHERE work."teamId"=d.id AND work."employeeId"=e.id AND NOT work."ownerHandles"
      ORDER BY work."updatedAt" DESC,work.id LIMIT 1) current_task ON true
-   WHERE strpos(lower(concat_ws(' ',e.name,d.name,e.definition->>'duties')),lower($5))>0
+   WHERE (strpos(lower(concat_ws(' ',e.name,d.name,e.definition->>'duties',e.definition->>'scope')),lower($5))>0
+     OR EXISTS (
+       SELECT 1 FROM team_resources template JOIN team_versions tv ON tv.id=template.version_id
+       CROSS JOIN LATERAL jsonb_array_elements(tv.definition->'dependencies') dep
+       JOIN team_resources skill ON skill.team_id=e.team_id AND skill.kind='skill'
+         AND skill.source=dep->'resource'->>'source' AND skill.resource_key=dep->'resource'->>'key'
+       JOIN team_versions sv ON sv.id=skill.version_id AND sv.version=dep->'resource'->>'version'
+       WHERE template.id=e.resource_id AND dep->'resource'->>'kind'='skill'
+         AND strpos(lower(sv.definition->>'title'),lower($5))>0))
      AND ($11::uuid IS NULL OR e.id=$11)
      AND ($10::text='all' OR ($10='busy' AND current_task.id IS NOT NULL) OR ($10='paused' AND e.status='paused'))`
 

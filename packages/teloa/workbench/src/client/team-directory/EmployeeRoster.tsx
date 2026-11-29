@@ -1,6 +1,7 @@
-import { MessageCircle } from 'lucide-react'
+import { useRef } from 'react'
+import { MessageCircle, Search, X } from 'lucide-react'
 import { rosterStatus, type DirectoryEmployeeCard, type RosterStatus } from '@teloa/protocol'
-import { useDirectoryPages } from '../work/directory-data.ts'
+import { useDirectoryPages, useDirectorySearch } from '../work/directory-data.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { EmployeeAvatar } from '../EmployeeAvatar.tsx'
 import { useOpenEmployeeDialogue } from '../conversation/EmployeeChatButton.tsx'
@@ -164,22 +165,27 @@ export function TeamEmployeeRoster({
   team,
   archived,
   status,
+  query,
   revision,
   session,
   onEmployee,
-  onStatus,
+  onFilter,
   refresh,
 }: {
   team: string
   archived: boolean
   status: RosterStatus
+  query: string
   revision: number
   session: string
   onEmployee: (id: string) => void
-  onStatus: (status: RosterStatus) => void
+  onFilter: (status: RosterStatus, query: string, replace?: boolean) => void
   refresh: () => void
 }) {
   const { number, t } = useI18n()
+  const search = useRef<HTMLInputElement>(null)
+  const applied = useDirectorySearch(query)
+  const filtered = status !== 'all' || Boolean(query.trim())
   const path =
     '/api/work/team-directory?' +
     new URLSearchParams({
@@ -187,16 +193,48 @@ export function TeamEmployeeRoster({
       team,
       state: archived ? 'archived' : 'active',
       status,
+      ...(applied && { q: applied }),
     })
-  const { page, more, fresh, loadingMore, error } = useDirectoryPages<DirectoryEmployeeCard>(
-    path,
-    revision,
-    { preserveVisibleRange: true },
-  )
+  const {
+    page: result,
+    more,
+    fresh,
+    loadingMore,
+    error: failure,
+  } = useDirectoryPages<DirectoryEmployeeCard>(path, revision, { preserveVisibleRange: true })
+  const settled = query.trim() === applied
+  const page = settled ? result : undefined
+  const error = settled ? failure : undefined
   return (
-    <section aria-label={t('teamDirectory.byEmployee')}>
+    <section className={teamCss.teamPage} aria-label={t('teamDirectory.byEmployee')}>
       <div className={teamCss.rosterBar}>
-        <RosterFilter status={status} onChange={onStatus} />
+        <div data-teloa-field-shell className={teamCss.rosterSearch}>
+          <Search size={16} aria-hidden />
+          <input
+            ref={search}
+            type="search"
+            aria-label={t('team.search')}
+            placeholder={t('team.search')}
+            value={query}
+            maxLength={240}
+            onChange={(event) => onFilter(status, event.target.value, true)}
+          />
+          {query && (
+            <button
+              type="button"
+              className={teamCss.rosterSearchClear}
+              aria-label={t('team.page.searchClear')}
+              title={t('team.page.searchClear')}
+              onClick={() => {
+                onFilter(status, '', true)
+                search.current?.focus()
+              }}
+            >
+              <X size={14} aria-hidden />
+            </button>
+          )}
+        </div>
+        <RosterFilter status={status} onChange={(value) => onFilter(value, query)} />
         {page && (
           <div className={roster.rosterCount}>
             <span>{t('team.roster.count', { count: number(page.total) })}</span>
@@ -217,11 +255,9 @@ export function TeamEmployeeRoster({
           <EmployeeRows rows={page.items} session={session} onEmployee={onEmployee} />
         ) : (
           <>
-            <p role="status">
-              {t(status === 'all' ? 'team.empty.unconfigured' : 'team.empty.noMatch')}
-            </p>
-            {status !== 'all' && (
-              <button type="button" onClick={() => onStatus('all')}>
+            <p role="status">{t(filtered ? 'team.empty.noMatch' : 'team.empty.unconfigured')}</p>
+            {filtered && (
+              <button type="button" onClick={() => onFilter('all', '')}>
                 {t('team.empty.reset')}
               </button>
             )}
