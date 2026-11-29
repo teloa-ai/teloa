@@ -20,6 +20,19 @@ Firefox 在「市场 → 应用 → 已安装」打开技能安装清单。设�
 
 macOS 重建工作台，串行验收本地技能导入、市场目录导航及团队应用与技能目录，共 5/5 通过，用时 109.5 秒。独立 Ubuntu arm64 重建工作台，复验本地技能和团队目录，3/3 通过，用时 81.4 秒。[两队采用同一固定版](../../../../tests/community/team-application-skill-directory.test.mjs) · [本地技能的导入与目录返回](../../../../tests/community/local-skills.test.mjs)
 
+### 一版技能的使用位置
+
+基准 `61192a3b` 的 `RealSkillInstallations.tsx` 列出原生安装的行业引用计数和记录编号。新版沿用原组件的列表与样式，从固定版详情按团队显示已绑定文件的使用位置。点击团队名打开该团队的资源。平台的 `GET /api/skill-library/{id}/uses` 在一次数据库读取中取得总数和当前页。尚未绑定的声明与同名的另一版本单独核对。
+
+| 视口      | 原使用关系（合成引用）                                 | 新版使用关系（51 处中的尾页）                         |
+| --------- | ------------------------------------------------------ | ----------------------------------------------------- |
+| 390 像素  | [原版](skeleton-screens/original-skill-usage-390.png)  | [新版](skeleton-screens/current-skill-usage-390.png)  |
+| 1280 像素 | [原版](skeleton-screens/original-skill-usage-1280.png) | [新版](skeleton-screens/current-skill-usage-1280.png) |
+
+在 Firefox 中先交付同名旧版的答复，再在第二页交付第一页的答复，两次均显示读取错误，正确答复恢复后可翻页和打开原记录。匿名读取返回 401，员工视角返回 403；另一版的使用团队和仅声明目录的团队均未计入。[工作台与平台用例](../../../../tests/community/skill-edition-usage.test.mjs)
+
+一支团队先从团队包取得声明，再补上本地技能文件，修复前已打开的页面一直显示 51 处。修正后，从两笔并发准备请求绑定同一固定版，平台只追加一条变更，原浏览器看到 52 处。macOS 重建后串行复验技能导入、采用、任务工具和团队目录，6/6 通过（208 秒）；带截图的浏览器专项另通过 1/1。独立 Ubuntu 重建后也核对了 51 处分页、错误答复及并发绑定后的更新。拆出公共测试夹具后，独立 Ubuntu 复验 3/3 通过（150 秒）。macOS 同组三项中两项通过，跨部署采用用例超过 95 秒；沿用原时限单独复验，通过 1/1（46.7 秒）。超时原因尚未确定。
+
 ## 历史插件原型的界面与回执
 
 在基线 `61192a3b` 的工作台打开「市场 → 应用 → 已安装 → 应用安装记录」，在同一浏览器和视口通过独立工作台走同一条路径。源页面由 `MarketPage`、`MarketPluginInstallations` 和 `RealSkillInstallations` 构成。新页面从平台读取记录。[新工作台页面](../../../../packages/teloa/workbench/src/client/extensions/MaintenancePage.tsx)

@@ -1129,7 +1129,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
               back={marketLink(directoryQuery(route))}
               goBack={directory.back}
               teams={teams.filter((team) => !team.isExample)}
-              scope={owner.sessionId + ':' + owner.workspace.id}
+              owner={owner}
             />
           )}
           {mcpTeam && mcpApp && (

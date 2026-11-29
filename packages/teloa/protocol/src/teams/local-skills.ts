@@ -67,6 +67,14 @@ export const skillImportRequest = z.strictObject({
     ),
 })
 export type SkillImportRequest = z.infer<typeof skillImportRequest>
+export const skillEditionUsagePage = z.object({
+  edition: z.uuid(),
+  after: z.uuid().nullable(),
+  next: z.uuid().nullable(),
+  total: z.int().nonnegative(),
+  items: z.array(z.object({ id: z.uuid(), teamId: z.uuid(), teamName: z.string() })).max(50),
+})
+export type SkillEditionUsagePage = z.infer<typeof skillEditionUsagePage>
 export interface LocalSkillSummary {
   id: string
   metadata: LocalSkillMetadata

@@ -324,7 +324,7 @@
     "IndustryResourceBrowser.tsx",
     "market-categories/directory-navigation.ts"
   ],
-  "M03": ["IndustryResourceBrowser.tsx", "TeamDirectory.tsx"],
+  "M03": ["IndustryResourceBrowser.tsx", "TeamDirectory.tsx", "skills/SkillEditionUsage.tsx"],
   "M04": [
     "extensions/InstalledApplications.tsx",
     "extensions/RealSkillInstallations.tsx",
@@ -338,6 +338,7 @@
     "applications/ApplicationProgramPreparation.tsx",
     "skills/AtomicSkillImport.tsx",
     "skills/LocalSkillDetails.tsx",
+    "skills/SkillEditionUsage.tsx",
     "skills/LocalSkillAdoption.tsx"
   ],
   "M05": [

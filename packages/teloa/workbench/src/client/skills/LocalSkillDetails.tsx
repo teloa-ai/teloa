@@ -8,6 +8,8 @@ import { ToolbarIconButton } from './ToolbarIconButton.tsx'
 import { LocalSkillAdoption, type SkillAdoptionTarget } from './LocalSkillAdoption.tsx'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { followMarketLink } from '../market-categories/directory-navigation.ts'
+import type { DirectoryOwner } from '../work/directory-data.ts'
+import { SkillEditionUsage } from './SkillEditionUsage.tsx'
 import css from '../MarketPage.module.css'
 
 function SourceFile({ file, path }: { file: LocalSkillFile; path: string }) {
@@ -88,13 +90,13 @@ export function LocalSkillDetails({
   back,
   goBack,
   teams,
-  scope,
+  owner,
 }: {
   id: string
   back: string
   goBack: () => void
   teams: SkillAdoptionTarget[]
-  scope: string
+  owner: DirectoryOwner
 }) {
   const { t } = useI18n()
   const path = '/api/skill-library/' + encodeURIComponent(id)
@@ -136,7 +138,12 @@ export function LocalSkillDetails({
                 </ul>
               </details>
             </section>
-            <LocalSkillAdoption skill={data} teams={teams} scope={scope} />
+            <SkillEditionUsage key={data.id} edition={data.id} owner={owner} />
+            <LocalSkillAdoption
+              skill={data}
+              teams={teams}
+              scope={owner.sessionId + ':' + owner.workspace.id}
+            />
           </>
         ) : (
           <RequestStatus error={error} />

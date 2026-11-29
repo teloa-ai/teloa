@@ -15,7 +15,7 @@ import {
   employeeScriptGrants,
 } from './employee-programs.ts'
 import { detail, fileBytes, listEditions, prepareImport, uploadContent } from './store.ts'
-import { teamSkillInstallations } from './installations.ts'
+import { teamSkillInstallations, teamsUsingEdition } from './installations.ts'
 import { inspectProgram } from './program-applications.ts'
 import {
   decideProgramPermission,
@@ -125,6 +125,9 @@ export const skillLibraryPlugin = {
     }))
     ctx.http.route(ctx, 'GET', root + '/:id', async ({ request, url, params }) =>
       detail(ctx, await owner(request, url), params.id!),
+    )
+    ctx.http.route(ctx, 'GET', root + '/:id/uses', async ({ request, url, params }) =>
+      teamsUsingEdition(ctx, await owner(request, url), params.id!, url.searchParams.get('after')),
     )
     ctx.http.route(
       ctx,

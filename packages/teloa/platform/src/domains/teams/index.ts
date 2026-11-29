@@ -271,20 +271,21 @@ export class Teams {
       id,
       JSON.stringify(selections),
     ])
-    if (input.source.kind === 'local-skill')
-      await bindSkillDirectory(
+    const boundSkill =
+      input.source.kind === 'local-skill' &&
+      (await bindSkillDirectory(
         client,
         scope.workspace.id,
         teamId,
         input.source.id,
         input.source.digest,
         parsed.manifest,
-      )
+      ))
     if (resourcePlan.chosen.some((entry) => entry.resource.kind === 'material'))
       await this.onAdopt(client, teamId)
     if (input.target.mode === 'new-team')
       await this.handoffs.adopt(client, teamId, parsed.manifest.handoffs ?? [])
-    if (input.target.mode === 'new-team' || selections.some((item) => item.added))
+    if (input.target.mode === 'new-team' || boundSkill || selections.some((item) => item.added))
       await onDirectoryChange?.()
     return this.receipt(client, scope, id)
   }

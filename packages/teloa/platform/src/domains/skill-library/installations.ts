@@ -1,7 +1,40 @@
 import type { Context } from 'cordis'
 import { z } from 'zod'
-import type { TeamSkillInstallation } from '@teloa/protocol'
+import type { SkillEditionUsagePage, TeamSkillInstallation } from '@teloa/protocol'
 import { HttpError } from '../http/index.ts'
+
+export async function teamsUsingEdition(
+  ctx: Context,
+  workspace: string,
+  edition: string,
+  after: string | null,
+): Promise<SkillEditionUsagePage> {
+  if (!z.uuid().safeParse(edition).success) throw new HttpError(404, 'local_skill_missing')
+  if (after !== null && !z.uuid().safeParse(after).success)
+    throw new HttpError(400, 'invalid_skill_installation_filter')
+  const { rows } = await ctx.database.pool.query<Pick<SkillEditionUsagePage, 'items' | 'total'>>(
+    `WITH uses AS (
+       SELECT b.resource_id AS id,t.id AS "teamId",t.name AS "teamName"
+       FROM bound_team_skill_directories b JOIN visible_teams t ON t.id=b.team_id
+       WHERE b.workspace_id=$1 AND b.edition_id=$2 AND NOT t.is_example
+     ), page AS (
+       SELECT * FROM uses WHERE $3::uuid IS NULL OR id>$3 ORDER BY id LIMIT 51
+     )
+     SELECT (SELECT count(*)::int FROM uses) AS total,
+       (SELECT coalesce(jsonb_agg(page ORDER BY id),'[]'::jsonb) FROM page) AS items
+     FROM local_skill_editions WHERE workspace_id=$1 AND id=$2 AND saved_at IS NOT NULL`,
+    [workspace, edition, after],
+  )
+  const usage = rows[0]
+  if (!usage) throw new HttpError(404, 'local_skill_missing')
+  return {
+    edition,
+    after,
+    total: usage.total,
+    items: usage.items.slice(0, 50),
+    next: usage.items.length > 50 ? usage.items[49]!.id : null,
+  }
+}
 
 export async function teamSkillInstallations(
   ctx: Context,

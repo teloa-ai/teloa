@@ -105,7 +105,7 @@ export function MaintenancePage({
             back={link()}
             goBack={navigation.back}
             teams={teams.filter((team) => !team.isExample)}
-            scope={scope}
+            owner={owner}
           />
         )}
         {!edition && program && programTeam && (
