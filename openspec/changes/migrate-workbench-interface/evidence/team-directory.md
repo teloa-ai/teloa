@@ -31,6 +31,8 @@ Firefox 从待办链接打开指定任务，返回后保留所选团队和状态
 
 后续用真实鼠标按下「加载更多」，在松开前触发工作台刷新并扣住目录响应。原先临时禁用按钮会丢掉这次点击，释放响应后仍停在 40 人。现在保留这次点击，等当前筛选的目录读完，再用新游标加载。两个入口均在一次点击后显示第 41 人，刷新后键盘焦点仍在该员工。macOS Firefox 串行运行 `node --test --test-concurrency=1 tests/community/team-roster.test.mjs tests/community/dialogue-folders.test.mjs`，9 项通过，无跳过。工作台生产构建和类型检查通过。[名册用例](../../../../tests/community/team-roster.test.mjs)
 
+Ubuntu 上从签署提交 `08e5ceb4` 导出工作台与社区测试，沿用同锁文件构建的后端和依赖。工作台独立生产构建通过，用 Firefox 和真实 PostgreSQL 重跑上述两个文件，9 项通过，无跳过，耗时 59 秒。
+
 ### 在选定团队的名册搜索
 
 原版 `61192a3b` 的 `TeamPage.tsx` 在名册工具栏提供搜索框和清空按钮。独立工作台在该位置恢复了这两个控件，可查员工当前的姓名、职责和负责范围，也可按模板推荐且本团队已采用的技能名称查人。技能按来源、标识和版本匹配。发起查询时指定团队和状态，匹配所有页后再统计人数。搜索词保存在原名册地址中，输入文字时更新当前历史项。[桌面](skeleton-screens/team-roster-search-desktop.png) · [390 像素窄屏](skeleton-screens/team-roster-search-narrow.png)
