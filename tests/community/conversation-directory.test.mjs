@@ -377,3 +377,54 @@ test(
     assert.equal(new URL(page.url()).hash, '#conversation=' + item.id)
   },
 )
+
+test(
+  'switching conversations releases stalled history and work reads and shows the selected reply',
+  { timeout: 90000 },
+  async (t) => {
+    const f = await pairedEnvironments(t, () => 'Confirmed sample reply')
+    const other = await f.json('POST', '/conversations', {})
+    const firstReply = await send(f, f.conversation.id, 'Read the original conversation')
+    const reply = await send(f, other.id, 'Read the second conversation')
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await launchLoopbackFirefox()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN' })
+    assert.equal(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).status(),
+      200,
+    )
+    const history = f.holdSuccessfulResponses('GET', f.root + '/messages?after=0')
+    const work = f.holdSuccessfulResponses('GET', f.root + '/work')
+    try {
+      await openWorkbenchPage(page, f.base + '/#conversation=' + f.conversation.id, 'signed-in')
+      assert.deepEqual(await Promise.all([history.received, work.received]), [200, 200])
+      // Follow a bookmark within the same document, keeping both original responses stalled.
+      await page.evaluate((id) => {
+        globalThis.location.hash = 'conversation=' + id
+      }, other.id)
+      await until(
+        () => history.wasCancelled() && work.wasCancelled(),
+        Boolean,
+        'old conversation reads closed by the browser',
+        6000,
+      )
+      await page.locator('[data-message-id="' + reply.id + '"]').waitFor()
+      assert.equal(await page.locator('[data-message-id="' + firstReply.id + '"]').count(), 0)
+    } finally {
+      history.release()
+      work.release()
+    }
+    await page.evaluate((id) => {
+      globalThis.location.hash = 'conversation=' + id
+    }, f.conversation.id)
+    await page.locator('[data-message-id="' + firstReply.id + '"]').waitFor()
+    assert.equal(await page.locator('[data-message-id="' + reply.id + '"]').count(), 0)
+    assert.equal(f.turns.length, 2)
+  },
+)

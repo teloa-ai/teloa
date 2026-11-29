@@ -31,6 +31,7 @@ interface DraftRequest {
   expectedAssistantMode?: AssistantMode
 }
 interface Selection {
+  reads: AbortController
   id: string
   latestExecutionId?: string | undefined
   cursor: string
@@ -164,6 +165,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   } | null>(null)
   const key = (id: string) => 'teloa:pending:' + scope + ':' + id
   const clear = useCallback(() => {
+    row.current?.reads.abort()
     row.current = undefined
     primaryId.current = undefined
     pending.current = undefined
@@ -291,7 +293,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     try {
       do {
         current.again = false
-        const result = await api<{
+        const result = await teamRequest<{
           archived?: boolean
           messages: VisibleMessage[]
           cursor: string
@@ -300,7 +302,12 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
           suggestionAnchor?: string
           stopTarget?: ConversationStopTarget
           latestExecution: { id: string; state: string; reason: string | null } | null
-        }>('/conversations/' + current.id + '/messages?after=' + current.cursor)
+        }>(
+          '/conversations/' + current.id + '/messages?after=' + current.cursor,
+          'GET',
+          undefined,
+          current.reads.signal,
+        )
         if (row.current !== current) return
         setHistoryReady(true)
         current.latestExecutionId = result.latestExecution?.id
@@ -346,9 +353,17 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     const current = () => row.current === selection && latestWorkRead.current === read
     try {
       const [records, available] = await Promise.all([
-        api<{ work: BackgroundRecord[] }>('/conversations/' + selection.id + '/work'),
-        api<{ grants: (ToolIdentity & { id: string; environmentId: string })[] }>(
+        teamRequest<{ work: BackgroundRecord[] }>(
+          '/conversations/' + selection.id + '/work',
+          'GET',
+          undefined,
+          selection.reads.signal,
+        ),
+        teamRequest<{ grants: (ToolIdentity & { id: string; environmentId: string })[] }>(
           '/api/tool-grants',
+          'GET',
+          undefined,
+          selection.reads.signal,
         ),
       ])
       if (current()) {
@@ -424,7 +439,9 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     if (remember && conversationIdFromHash() !== next)
       history.replaceState(null, '', '#conversation=' + next)
     if (row.current?.id === next) return
+    row.current?.reads.abort()
     const current = {
+      reads: new AbortController(),
       id: next,
       cursor: '0',
       messages: new Map<string, VisibleMessage>(),
@@ -630,6 +647,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     window.addEventListener('hashchange', onHash)
     return () => {
       mounted = false
+      row.current?.reads.abort()
       row.current = undefined
       shared.close()
       feed.current = undefined
