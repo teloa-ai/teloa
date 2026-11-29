@@ -127,3 +127,9 @@
 2026-11-29，在原执行器向标准输入提供二进制内容并指定 `prepare-package --file -`，进程尝试打开名为 `-` 的文件并以状态码 1 退出。更新后，按路径与标准输入提供相同字节可得到同一 SHA-512 和同一个私有文件。32 MiB 的完整输入可保存，空输入、超限和读取中断均不留下临时文件。使用 Node 测试运行器串行运行原件准备、受管 CLI 和 MCP 会话三份用例，11/11 通过，零跳过、零取消。[原件准备测试](../../../../tests/community/executor/application-package-preparation.test.mjs)
 
 按发行版 Dockerfile 构建执行器镜像，将样品 CLI 和一个依赖各从标准输入传入两次。四份回执都匹配 npm 锁文件。另起只读容器挂载同一命名卷，从磁盘重新计算两个文件的 SHA-512，核对实际所有者为 UID 1000、权限均为 0600。准备和核验容器只挂载执行器私有卷，网络关闭。此项验证覆盖部署者传入固定版本原件，员工实际调用另见上面的运行验收。[部署命令](../../../../docs/deployment/container-executor.md#5-把固定版应用原件放入团队执行器)
+
+### 员工使用从标准输入准备的程序
+
+从登记执行器到正式团队 Node 的 Compose 安装用例 1/1 通过（217.9 秒）。平台、Worker 和 Node 取自此前核验的 `7ed997d6` 镜像，执行器取自本轮发行 Dockerfile 的构建。正常停止并更换回执模式与脚本模式后，两次都取得本团队的签名状态，执行器重启后公钥相同。[团队容器的实际安装](../../../../tests/community/executor/deployment.test.mjs)
+
+员工 CLI、MCP 对话及工具清单测试改从部署命令的标准输入准备样品及依赖。macOS 的四份测试共 7 项，6 项通过，平台主动连接时的员工 CLI 用例超过 120 秒并被取消。Node 主动连接时的清点、两个方向的员工 MCP 会话及两个方向的清单核对均通过。在独立 Ubuntu 和原 macOS 分别用原时限单跑被取消的用例，两次均为 1/1 通过（80.0 秒、86.1 秒）。用例核对用所选环境账号读取、回执丢失后按原调用取回、撤权后再次交办。整组超时当时未记录具体停在哪一步。[员工 CLI](../../../../tests/community/executor/paired-employee-cli.test.mjs) · [员工 MCP 会话](../../../../tests/community/executor/paired-employee-local-mcp.test.mjs)

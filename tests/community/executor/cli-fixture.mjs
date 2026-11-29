@@ -2,9 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { gzipSync } from 'node:zlib'
@@ -30,26 +28,20 @@ function tarball(name, version, manifest, files) {
 const sri = (bytes) => 'sha512-' + createHash('sha512').update(bytes).digest('base64')
 
 export async function stageApplicationPackages(state, archives) {
-  const temporary = await mkdtemp(join(tmpdir(), 'teloa-stage-packages-'))
-  const file = join(temporary, 'release.tgz')
   const cli = fileURLToPath(
     new URL('../../../packages/teloa/tool-executor/lib/server.js', import.meta.url),
   )
-  try {
-    for (const bytes of archives.values()) {
-      await writeFile(file, bytes)
-      const { stdout } = await promisify(execFile)(process.execPath, [
-        cli,
-        'prepare-package',
-        '--state',
-        state,
-        '--file',
-        file,
-      ])
-      assert.deepEqual(JSON.parse(stdout), { integrity: sri(bytes), bytes: bytes.length })
-    }
-  } finally {
-    await rm(temporary, { recursive: true, force: true })
+  for (const bytes of archives.values()) {
+    const receipt = promisify(execFile)(process.execPath, [
+      cli,
+      'prepare-package',
+      '--state',
+      state,
+      '--file',
+      '-',
+    ])
+    const [{ stdout }] = await Promise.all([receipt, pipeline([bytes], receipt.child.stdin)])
+    assert.deepEqual(JSON.parse(stdout), { integrity: sri(bytes), bytes: bytes.length })
   }
 }
 
