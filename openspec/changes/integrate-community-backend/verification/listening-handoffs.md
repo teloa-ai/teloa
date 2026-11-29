@@ -11,3 +11,5 @@
 前两种连接方向共用交接规则和接收人读权。用例从团队页面调用的 HTTP 接口发起交接，检查实际分块、任务状态和报告版本。[员工交接和两版验收](../../../../tests/community/employee-handoffs.test.mjs) · [补料和传输期间撤回](../../../../tests/community/handoff-material.test.mjs)
 
 协议、Node 和平台的 TypeScript 构建通过。员工交接、补料、规则、来源变更和协议兼容五份用例串行通过 14/14，耗时 189 秒。文件传输、反向传输和团队交接另外通过 4/4，耗时 45 秒。两组均无取消或跳过。改动文件质量检查、两项文档路径测试和七项 OpenSpec 严格校验均通过。[文件和配对撤销](../../../../tests/community/reverse-file-transfer.test.mjs)
+
+2026-11-28，重新检查本人从工作台打开接收任务的执行记录。浏览器使用本机回环连接，先核对任务历史接口返回了实际接收补料的那次执行，再从页面打开该执行，查阅交接时选定的文件。运行 `node --test tests/community/handoff-material.test.mjs`，macOS 通过 3/3（112 秒），Ubuntu 通过 3/3（96 秒），两次均无跳过或取消。覆盖 Node 主动连出、仅监听，以及传输途中撤回三个场景。

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { NodeJournal, TeloaNode } from '../../packages/teloa/node/lib/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { answerMatchesTurn } from '../../packages/teloa/protocol/lib/node/index.js'
@@ -152,7 +152,7 @@ function requestMaterial(direction) {
       ).status,
       422,
     )
-    browser = await firefox.launch()
+    browser = await launchLoopbackFirefox()
     const page = await browser.newPage({ locale: 'zh-CN' })
     page.setDefaultTimeout(12000)
     await page.goto(base)
@@ -231,7 +231,13 @@ function requestMaterial(direction) {
     assert.ok(archive.bytes > 96 * 1024)
     assert.equal((await json('GET', fileRoute(latest, archive))).report.body, reportBody)
     assert.equal((await api('GET', fileRoute(earlier, archive))).status, 404)
-    await page.goto(base + '/#tasks?item=' + handoff.childTask + '&section=executions')
+    const [history] = await Promise.all([
+      page.waitForResponse((response) => response.url() === base + runs && response.ok()),
+      page.goto(base + '/#tasks?item=' + handoff.childTask + '&section=executions', {
+        waitUntil: 'domcontentloaded',
+      }),
+    ])
+    assert.ok((await history.json()).items.some((run) => run.id === latest.id))
     await page.locator('[data-execution-id="' + latest.id + '"]').click()
     const input = page.locator('[data-run-input]')
     const attachment = input.getByRole('link', { name: shared.title, exact: true })
