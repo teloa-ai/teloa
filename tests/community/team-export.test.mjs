@@ -169,7 +169,7 @@ test(
 )
 
 test(
-  'Firefox exports twelve resource kinds with an explicitly selected edition and imports the downloaded file into an empty deployment',
+  'Firefox exports the supported team resources with a selected edition and imports them into an empty deployment',
   { timeout: 180000 },
   async (t) => {
     const sender = await protocolFixture(t, { pairAssistant: false }),
@@ -214,12 +214,52 @@ test(
       source: file,
       target,
     })
-    const { team } = await sender.json('POST', '/api/team-preparations', {
+    assert.deepEqual(preparation.unavailablePlugins, target.selected)
+    const blocked = await sender.api('POST', '/api/team-preparations', {
       source: file,
       target,
       requestId: randomUUID(),
       digest: preparation.digest,
     })
+    assert.equal(blocked.status, 422)
+    assert.equal((await blocked.json()).error, 'team_dsh_plugin_unavailable')
+    const dependent = {
+      ...addon,
+      kind: 'material',
+      key: 'manual',
+      title: '合成手册',
+      dependencies: [{ name: 'viewer', required: true, resource: target.selected[0] }],
+      definition: { format: 'markdown', body: '阅读步骤。' },
+    }
+    const dependentRef = {
+      source: dependent.source,
+      key: dependent.key,
+      version: dependent.version,
+      kind: dependent.kind,
+    }
+    const sourceWithoutPlugin = {
+      ...file,
+      document: JSON.stringify({ ...JSON.parse(file.document), resources: [dependent] }),
+    }
+    const single = { ...target, selected: [dependentRef] }
+    const missing = await sender.json('POST', '/api/team-preparations/preview', {
+      source: sourceWithoutPlugin,
+      target: single,
+    })
+    assert.deepEqual(missing.unavailablePlugins, target.selected)
+    assert.equal(
+      (
+        await sender.api('POST', '/api/team-preparations', {
+          source: sourceWithoutPlugin,
+          target: single,
+          requestId: randomUUID(),
+          digest: missing.digest,
+        })
+      ).status,
+      422,
+    )
+    const team = await sender.json('GET', '/api/teams/' + created.id)
+    assert.deepEqual(team.resources, created.resources)
     const source = await recordSource(sender.json, team, '仅属发送方的合成绑定')
     const [fact] = await publishRecords(sender.ctx, sender.json, team, source, [
       {
@@ -262,7 +302,7 @@ test(
     const previewed = page.waitForResponse((r) => r.url().endsWith('/exports/preview') && r.ok())
     await sheet.getByRole('button', { name: '预览导出清单' }).click()
     const preview = await (await previewed).json()
-    assert.equal(new Set(preview.resources.map((r) => r.kind)).size, 12)
+    assert.equal(new Set(preview.resources.map((r) => r.kind)).size, 11)
     await sheet.getByText('提交官方审核', { exact: true }).click()
     assert.equal(
       await sheet.getByRole('link', { name: '查看官方投稿指南' }).getAttribute('href'),
@@ -317,6 +357,20 @@ test(
       .getByRole('button', { name: '市场', exact: true })
       .click()
     await importTeamPackage(receivingPage, {
+      name: 'sample-extension.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(file.document),
+    })
+    await receivingPage.getByRole('tab', { name: '准备团队' }).click()
+    await receivingPage
+      .getByRole('alert')
+      .filter({ hasText: '当前版本无法采用以下团队 DSH 插件' })
+      .waitFor()
+    const createTeam = receivingPage.getByRole('button', { name: '确认创建团队' })
+    await receivingPage.getByLabel('团队名称').fill('合成预检')
+    assert.equal(await createTeam.isDisabled(), true)
+    await receivingPage.getByRole('button', { name: '返回市场', exact: true }).click()
+    await importTeamPackage(receivingPage, {
       name: downloaded.suggestedFilename(),
       mimeType: 'application/json',
       buffer: bytes,
@@ -336,7 +390,10 @@ test(
         .body,
       body,
     )
-    assert.equal(dest.resources.find((r) => r.resource.kind === 'extension').enabled, false)
+    assert.equal(
+      dest.resources.some((r) => r.resource.kind === 'extension'),
+      false,
+    )
     assert.ok(
       dest.resources
         .filter((r) => r.resource.kind === 'employee-template' || r.resource.kind === 'plan')

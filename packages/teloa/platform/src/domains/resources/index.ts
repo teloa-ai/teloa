@@ -36,6 +36,7 @@ export type DependencyGap = { required: boolean; resource: ResourceRef; neededBy
 export type ResourcePlan = {
   chosen: ResourceVersion[]
   missing: DependencyGap[]
+  unavailablePlugins: ResourceRef[]
   conflicts: ResourceRef[]
   reused: ResourceRef[]
 }
@@ -69,15 +70,24 @@ export class TeamResources {
     const existing = new Map(
       (teamId ? await adopted(client, teamId) : []).map((r) => [resourceKey(r.resource), r]),
     )
-    const plan: ResourcePlan = { chosen: [], missing: [], conflicts: [], reused: [] },
+    const plan: ResourcePlan = {
+        chosen: [],
+        missing: [],
+        conflicts: [],
+        reused: [],
+        unavailablePlugins: [],
+      },
       unseen = new Set<string>()
     const chosen = new Map<string, ResourceVersion>(),
-      conflicts = new Map<string, ResourceRef>()
+      conflicts = new Map<string, ResourceRef>(),
+      unavailablePlugins = new Map<string, ResourceRef>()
     const include = (ref: ResourceRef, neededBy: ResourceRef, required: boolean) => {
       const key = versionKey(ref),
         entry = bundle.resources.get(key),
         prior = existing.get(resourceKey(ref)),
         seen = chosen.get(resourceKey(ref))
+      if (ref.kind === 'extension' && (required || entry))
+        unavailablePlugins.set(key, reference(ref))
       if (
         (prior &&
           (prior.version !== ref.version ||
@@ -114,6 +124,7 @@ export class TeamResources {
       throw new HttpError(422, 'selected_resource_missing')
     for (const r of selected ?? bundle.manifest.resources) include(r, r, true)
     plan.chosen = [...chosen.values()]
+    plan.unavailablePlugins = [...unavailablePlugins.values()]
     const versions = await client.query<{
       source: string
       kind: ResourceRef['kind']

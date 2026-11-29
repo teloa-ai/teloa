@@ -25,6 +25,7 @@ export type TeamPreviewResource = ResourceRef & {
   tools?: Extract<TeamResource, { kind: 'application' }>['definition']['tools']
 }
 export interface TeamPreview {
+  unavailablePlugins?: ResourceRef[]
   presentations?: PortablePresentation[]
   handoffs?: TeamHandoffRule[]
   source: string

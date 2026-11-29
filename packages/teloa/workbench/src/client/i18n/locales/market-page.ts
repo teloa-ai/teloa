@@ -1,5 +1,18 @@
 export const MARKET_PAGE_MESSAGE_ROWS = [
   [
+    'market.preparation.unavailableTeamPlugins',
+    '当前版本无法采用以下团队 DSH 插件',
+    '目前版本無法採用以下團隊 DSH 外掛',
+    'This version cannot add the following team DSH plugins',
+    'このバージョンでは次のチーム用 DSH プラグインを追加できません',
+    '이 버전에서는 다음 팀 DSH 플러그인을 추가할 수 없습니다',
+    'Phiên bản này không thể thêm các plugin DSH sau cho nhóm',
+    'Esta versión no permite añadir los siguientes complementos DSH al equipo',
+    'Cette version ne permet pas d’ajouter les extensions DSH suivantes à l’équipe',
+    'Diese Version kann die folgenden DSH-Plugins nicht zum Team hinzufügen',
+    'Esta versão não permite adicionar os seguintes plugins DSH à equipe',
+  ],
+  [
     'market.modules.apps',
     '应用',
     '應用程式',

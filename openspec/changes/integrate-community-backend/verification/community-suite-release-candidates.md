@@ -2,6 +2,8 @@
 
 ## macOS 候选 ec52e765 的三处浏览器超时
 
+2026-11-29，`node tests/community/run-suite.mjs --serial` 在该候选上结束。496 项中 491 项通过，以下 3 项超时，2 项跳过。跳过项分别需要 Android Chrome 实测环境和预先准备的本地语音模型与合成录音。此结果对应 `ec52e765`。
+
 整轮串行回归期间，手机打开既有群、从员工回复定位资料、两个标签页核对跨团队群聊三项分别在等待群按钮、页面导航和目录入口时超时。在 macOS 单独运行对应浏览器用例，三项均通过。引用这次单项复验时仍应保留整轮的超时记录。
 
 独立 Ubuntu arm64 从签署提交 `5b529dbe` 的新包冻结安装并构建。串行运行 [对话目录](../../../../tests/community/dialogue-folders.test.mjs)、[员工回复的资料来源](../../../../tests/community/dialogue-material-sources.test.mjs)、[跨团队群聊](../../../../tests/community/discussion-groups-browser.test.mjs) 三个文件，共 6/6 通过，耗时 72 秒。两地复验尚未确定 macOS 整轮超时的原因。

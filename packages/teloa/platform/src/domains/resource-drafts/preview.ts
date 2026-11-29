@@ -51,7 +51,7 @@ async function evaluate(
     targetTeamId: row.targetTeamId,
     targetName,
     previewDigest,
-    canAdopt: !preview.conflicts.length,
+    canAdopt: !preview.conflicts.length && !preview.unavailablePlugins?.length,
   }
   return { view, bundle, target, source }
 }
@@ -80,7 +80,6 @@ export async function adoptDraft(
     const { view, bundle, target, source } = await evaluate(ctx, c, owner, row, input)
     if (view.previewDigest !== input.previewDigest)
       throw new HttpError(409, 'resource_draft_preview_changed')
-    if (!view.canAdopt) throw new HttpError(409, 'resource_version_conflict')
     const prepared = await ctx.teams.adoptIn(
       c,
       owner,

@@ -420,7 +420,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     return () => controller.abort()
   }, [teamId, selected, source, full])
   const submit = async () => {
-    if (!source || !preview || busy) return
+    if (!source || !preview || preview.unavailablePlugins?.length || busy) return
     setError('')
     setBusy(true)
     const number = sequence.current
@@ -667,7 +667,10 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                   <header className={css.solutionHero}>
                     <h1>{full.title}</h1>
                     <p>
-                      {full.source} · {full.version} · {t('market.compatibility.adapted')}
+                      {full.source} · {full.version}
+                      {!full.unavailablePlugins?.length && (
+                        <> · {t('market.compatibility.adapted')}</>
+                      )}
                     </p>
                     <p>
                       {full.origin === 'file'
@@ -778,6 +781,12 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                                     {preview.resources.length}{' '}
                                     {c('项资源（含依赖）', 'resources including dependencies')}
                                   </p>
+                                  {preview.unavailablePlugins?.length ? (
+                                    <p role="alert">
+                                      {t('market.preparation.unavailableTeamPlugins')} ·{' '}
+                                      {preview.unavailablePlugins.map(versionKey).join(', ')}
+                                    </p>
+                                  ) : null}
                                   {preview.conflicts.map((r) => (
                                     <p role="alert" key={versionKey(r)}>
                                       {c('版本冲突', 'Version conflict')} · {r.key} {r.version}
@@ -818,6 +827,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                                       type="button"
                                       disabled={
                                         busy ||
+                                        !!preview.unavailablePlugins?.length ||
                                         !!preview.conflicts.length ||
                                         (!teamId &&
                                           (!name.trim() ||

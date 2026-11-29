@@ -67,7 +67,7 @@ export function Preview({
     }
   }
   async function adopt() {
-    if (!preview) return
+    if (!preview?.canAdopt) return
     const result = await write.send<ResourceDraftReceipt>(path + '/adopt', {
       ...params,
       previewDigest: preview.previewDigest,
@@ -164,6 +164,12 @@ export function Preview({
               {preview.missing.map((m) => versionKey(m.resource)).join(', ')}
             </p>
           )}
+          {preview.unavailablePlugins?.length ? (
+            <p role="alert">
+              {t('market.preparation.unavailableTeamPlugins')} ·{' '}
+              {preview.unavailablePlugins.map(versionKey).join(', ')}
+            </p>
+          ) : null}
           {!!preview.conflicts.length && (
             <p role="alert">
               {t('business.builder.conflict')} · {preview.conflicts.map(versionKey).join(', ')}

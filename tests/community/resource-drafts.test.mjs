@@ -97,11 +97,29 @@ test(
     let p = await json('POST', root + '/preview', { expectedRevision: 1 })
     assert.deepEqual([...new Set(p.resources.map((r) => r.kind))].sort(), [...resourceKinds].sort())
     assert.equal((await json('GET', '/api/teams')).teams.length, before)
+    assert.equal(p.canAdopt, false)
+    assert.deepEqual(
+      p.unavailablePlugins.map((entry) => entry.key),
+      ['reading-menu'],
+    )
+    const blocked = await api('POST', root + '/adopt', {
+      requestId: randomUUID(),
+      expectedRevision: 1,
+      previewDigest: p.previewDigest,
+      createAnother: false,
+    })
+    assert.equal(blocked.status, 422)
+    assert.equal((await blocked.json()).error, 'team_dsh_plugin_unavailable')
+    assert.equal((await json('GET', '/api/teams')).teams.length, before)
+    const supported = {
+      ...bundle,
+      resources: bundle.resources.filter((r) => r.kind !== 'extension'),
+    }
     const revised = {
       requestId: randomUUID(),
       expectedRevision: 1,
       title: '核验后的设备团队',
-      source: { kind: 'manual', document },
+      source: { kind: 'manual', document: JSON.stringify(supported) },
     }
     const edit = await json('PUT', root, revised)
     const original = await json('GET', root + '/editions/1')
@@ -164,7 +182,10 @@ test(
     ])
       assert.ok(!exported.includes(forbidden))
     const adopted = await recordTeam(target.json, '接收方', { kind: 'file', document: exported })
-    assert.equal(new Set(adopted.resources.map((r) => r.resource.kind)).size, resourceKinds.length)
+    assert.deepEqual(
+      [...new Set(adopted.resources.map((r) => r.resource.kind))].sort(),
+      resourceKinds.filter((kind) => kind !== 'extension').sort(),
+    )
     assert.notEqual(adopted.environmentId, team.environmentId)
     assert.notEqual(adopted.employees[0].id, team.employees[0].id)
 

@@ -151,6 +151,9 @@ export class Teams {
         : {}),
       missing: resourcePlan.missing,
       conflicts: resourcePlan.conflicts,
+      ...(resourcePlan.unavailablePlugins.length
+        ? { unavailablePlugins: resourcePlan.unavailablePlugins }
+        : {}),
       reused: resourcePlan.reused,
     }
   }
@@ -227,6 +230,8 @@ export class Teams {
     const { parsed, origin, review } = verified
     const fingerprint = sha256(canonicalJson(input))
     const { resourcePlan, previous } = await this.plan(client, scope, input, parsed)
+    if (resourcePlan.unavailablePlugins.length)
+      throw new HttpError(422, 'team_dsh_plugin_unavailable')
     if (resourcePlan.conflicts.length) throw new HttpError(409, 'resource_version_conflict')
     if (input.target.mode === 'new-team' && previous.length && !input.createAnother)
       throw new HttpError(409, 'confirm_another_team')
