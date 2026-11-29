@@ -59,3 +59,7 @@
 另在 macOS 对目录往返记录浏览器的导航、资源与接口时间。一次窄屏首开从导航到发出目录请求用时 11.17 秒，目录在 45 毫秒后返回 200。此前用例从导航前就开始计入 8.5 秒的控件操作时限。现从登录态的新页面取得两份实际响应后再计入交互时限。刷新团队包深链时另等该次预览，核对返回的来源、包名和版本，再检查页签、返回位置与焦点。macOS 两份市场用例联验 2/2 通过，用时 111.7 秒。Ubuntu 将它们与扩展回执联验，5/5 通过，用时 116.6 秒。[目录操作和响应断言](../../../../tests/community/market-directory-navigation.test.mjs)
 
 2026-11-28，macOS 再次出现加载时超时，先后停在市场目录、首个包详情和私人对话输入框。诊断样本中，首页文档在导航后 2.2 秒返回，登录状态约 5.7 秒返回，市场目录约 16.4 秒返回。用例现在分别核对浏览器收到的登录状态、打开和刷新时的包预览、进入私人对话后的原消息，再检查对应控件、草稿与焦点。修订后 macOS 复验通过，用时 48.4 秒，独立 Ubuntu 同一用例通过，用时 32.8 秒。这些样本未确定三次超时是否同源。[两种视口的导航用例](../../../../tests/community/market-directory-navigation.test.mjs)
+
+## Ubuntu 上的市场回归
+
+在独立 Ubuntu arm64 的 `5b529dbe` 新包构建中运行 `node --test --test-concurrency=1 tests/community/market-*.test.mjs tests/community/team-market.test.mjs`，10/10 通过，耗时 98 秒。覆盖签名条目的兼容状态、分类保存冲突、目录与模板返回、十种语言的键盘入口、随包和本地文件预览，以及公开评价的关闭条件。[目录导航](../../../../tests/community/market-directory-navigation.test.mjs) · [本地与官方包](../../../../tests/community/team-market.test.mjs) · [公开评价](../../../../tests/community/market-reviews.test.mjs)
