@@ -189,9 +189,9 @@ export const workDirectoryPlugin = {
        LEFT JOIN work_delivery_requests q ON q.task_id=e.task_id AND q.request_id=u.id
        LEFT JOIN work_report_versions rv ON rv.task_id=e.task_id AND (rv.id=u.report_id OR (u.purpose='submit' AND rv.id::text=q.receipt->>'reportId'))
        LEFT JOIN work_operations o ON o.execution_id=e.id LEFT JOIN work_approvals p ON p.operation_id=o.id
-       WHERE e.task_id=$1 AND ($2::text IS NULL OR (m.created_at,e.id)<(SELECT cm.created_at,re.id FROM executions re JOIN conversation_messages cm ON cm.id=re.input_id WHERE re.task_id=$1 AND re.id::text=$2))
+       WHERE e.task_id=$1 AND ($2::text IS NULL OR (m.sequence,e.id)<(SELECT cm.sequence,re.id FROM executions re JOIN conversation_messages cm ON cm.id=re.input_id WHERE re.task_id=$1 AND re.id::text=$2))
        AND ($4::text IS NULL OR e.id::text=$4)
-       ORDER BY m.created_at DESC,e.id DESC LIMIT 51`,
+       ORDER BY m.sequence DESC,e.id DESC LIMIT 51`,
           [id, before, workFailureReasons, execution],
         )
         if (execution !== null && !result.rows.length)

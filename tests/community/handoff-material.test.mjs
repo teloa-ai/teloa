@@ -215,6 +215,21 @@ function requestMaterial(direction) {
       ['work-report'],
     )
     const runs = '/api/work/tasks/' + handoff.childTask + '/executions'
+    if (direction === 'listener') {
+      // Keep the actual three issued inputs and their files; simulate a clock step back on the last input.
+      const inputs = (
+        await ctx.database.pool.query(
+          'SELECT m.id FROM executions e JOIN conversation_messages m ON m.id=e.input_id WHERE e.task_id=$1 ORDER BY m.sequence',
+          [handoff.childTask],
+        )
+      ).rows
+      assert.equal(inputs.length, 3)
+      await ctx.database.pool.query(
+        `UPDATE conversation_messages SET created_at=CASE id WHEN $2 THEN '2026-01-01 00:02:00+00'::timestamptz
+          WHEN $3 THEN '2026-01-01 00:01:00+00'::timestamptz ELSE '2026-01-01 00:00:00+00'::timestamptz END WHERE id=ANY($1::uuid[])`,
+        [inputs.map((row) => row.id), inputs[1].id, inputs[2].id],
+      )
+    }
     const [latest, earlier, first] = (await json('GET', runs)).items
     const config = (r) => runs + '/' + r.id + '/configuration'
     const fileRoute = (r, file) =>
@@ -226,6 +241,15 @@ function requestMaterial(direction) {
     )
     const files = (await json('GET', config(latest))).files
     assert.equal(files.length, 3)
+    const directory = await json('GET', '/api/work/tasks?team=' + b.id)
+    assert.equal(
+      directory.items.find((row) => row.id === handoff.childTask)?.executionId,
+      latest.id,
+    )
+    assert.deepEqual(
+      (await json('GET', runs + '?before=' + latest.id)).items.map((row) => row.id),
+      [earlier.id, first.id],
+    )
     const shared = files.find((r) => r.id === main.id)
     const archive = files.find((r) => r.kind === 'material')
     assert.ok(archive.bytes > 96 * 1024)
