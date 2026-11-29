@@ -4,7 +4,8 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 
@@ -55,7 +56,7 @@ test(
       listing.version +
       '/contents?digest=' +
       listing.digest
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     async function market(draft) {
       const page = await browser.newPage({ locale: 'zh-CN' })
@@ -67,7 +68,7 @@ test(
           })
         ).ok(),
       )
-      await page.goto(f.base + '/#conversation=' + personal.id, { waitUntil: 'domcontentloaded' })
+      await openWorkbenchPage(page, f.base + '/#conversation=' + personal.id, 'signed-in')
       await page.locator('[data-composer-input]').fill(draft)
       await page.goto(f.base + '/#market', { waitUntil: 'domcontentloaded' })
       await page.locator('[data-catalog-row="teloa.grok-sales-team"]').click()
