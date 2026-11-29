@@ -140,3 +140,9 @@ A1 至 A5 的五份静态复核按各自原来登记的提交标注了 40 处源
 | S03 运行预设      | 原员工设置明确拒绝创造模式；产品 5.4 在高级设置中列举了创造模式。当前适配器启动固定版 DSH 的 `headless`，这条上游入口会拒绝接续带预设标记的会话。[产品范围](../../../../docs/product/feature-scope.md) · 原员工设置 `61192a3b:packages/client/ui-workbench/src/client/role-runtime-config.ts` · [Node 入口](../../../../packages/teloa/node-dsh-adapter/src/index.ts) | 对齐创造模式适用的身份。对支持的身份，实际运行所选设定，完成第二轮、断线恢复和越权拒绝，然后验收设置页。     |
 | R08 逐页交接      | 53 行已有来源索引，五项日常操作已有键盘和 TalkBack 记录。官方 MiniMax 实测返回 HTTP 401，本地 SenseVoice 实测通过。[页面证据](../../migrate-workbench-interface/evidence/source-inventory.md) · [无障碍实测](../../migrate-workbench-interface/evidence/daily-work-accessibility.md) · [语音实测](../../migrate-workbench-interface/evidence/minimax-recognition.md)  | 关闭仍待产品决定或正式入口联验的页面。真实第三方识别结果按已有证据记录，后续实测须有有效凭据及新的调用授权。 |
 | R09 最终交付      | 新包已有导入限制，发行源码包已有自己的安装回归。[A6 新旧包边界](../../../../docs/architecture/foundation/a6-rewrite-package-boundaries.md)                                                                                                                                                                                                                            | R08 交接后清除旧包、入口和 CI 接线，从同一干净版本复验部署、六份规范及正式用户流程，再同步规范并归档。       |
+
+## 从包目录运行 A6 导入检查
+
+2026-11-29，同一工作台源文件导入旧包 `@teloa/harness-dsh`，从仓库根目录运行 ESLint 报错，从工作台包目录运行却通过。规则现按自身所在仓库定位新旧包。两个目录运行真实 ESLint 均拒绝旧包导入，检查同一份合法的工作台文件均通过。临时仓库还验证了从平台包目录引用其他领域的私有文件会报错。`node --test scripts/tests/check-quality.test.mjs` 共 8 项通过。[导入规则](../../../../scripts/architecture/import-boundaries.mjs) · [回归用例](../../../../scripts/tests/check-quality.test.mjs)
+
+同轮对 `2a3a0aa1` 的现行文档做只读检查。范围为 AGENTS.md、docs 以及 OpenSpec 规范和活动变更，共 438 份 Markdown。7,353 处带本地路径的引用均能找到目标，1,699 处指向 Markdown 章节的引用均能定位标题或显式锚点。历史归档未计入。

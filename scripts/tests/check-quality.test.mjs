@@ -224,6 +224,19 @@ test('workspace boundaries check resolved aliases, public services, load forms a
     Object.keys(samples).length,
   )
 
+  const local = spawnSync(
+    process.execPath,
+    [
+      join(project, 'node_modules/eslint/bin/eslint.js'),
+      'src/domains/tasks/private.ts',
+      'src/index.ts',
+    ],
+    { cwd: join(repo.root, repos, 'platform'), encoding: 'utf8' },
+  )
+  assert.equal(local.status, 1, local.stderr)
+  assert.match(local.stdout, /使用领域公开入口/)
+  assert.equal((local.stdout.match(/teloa\/import-boundaries/g) ?? []).length, 1)
+
   // An npm alias inside a third-party dependency must not smuggle an engine into the server.
   repo.write(
     repos + 'platform/package.json',

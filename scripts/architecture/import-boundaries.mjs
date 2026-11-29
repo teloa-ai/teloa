@@ -1,5 +1,6 @@
 import { existsSync, realpathSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import {
   forbiddenLayer,
@@ -37,21 +38,22 @@ function compilerOptions(filename, root) {
   ).options
 }
 
-const projects = new Map()
-function project(root) {
-  if (!projects.has(root)) {
+const root = fileURLToPath(new URL('../../', import.meta.url))
+let cachedProject
+function project() {
+  if (!cachedProject) {
     const packages = workspacePackages(root)
-    projects.set(root, {
+    cachedProject = {
       packages,
       byName: new Map(packages.map((pkg) => [pkg.manifest.name, pkg])),
       configs: new Map(),
-    })
+    }
   }
-  return projects.get(root)
+  return cachedProject
 }
 
-function importProblem(filename, specifier, root) {
-  const { packages, byName, configs } = project(root)
+function importProblem(filename, specifier) {
+  const { packages, byName, configs } = project()
   const owner = packages.find((pkg) => within(filename, pkg.dir))
   if (!owner || owner.role === 'legacy') return
   const name = specifier
@@ -127,7 +129,7 @@ export const importBoundaries = {
         })
         return
       }
-      const reason = importProblem(context.physicalFilename, value, context.cwd)
+      const reason = importProblem(context.physicalFilename, value)
       if (reason) context.report({ node, messageId: 'denied', data: { source: value, reason } })
     }
     return {
