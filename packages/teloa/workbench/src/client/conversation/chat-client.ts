@@ -73,6 +73,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const [fileRevision, setFileRevision] = useState(0)
   const [turnOutcomeRevision, setTurnOutcomeRevision] = useState(0)
   const [teamRevision, setTeamRevision] = useState(0)
+  const [backgroundRevision, setBackgroundRevision] = useState(0)
   const [toolRevision, setToolRevision] = useState({ history: 0, latest: 0 })
   const [latestExecution, setLatestExecution] = useState<string>()
   const {
@@ -523,6 +524,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         setFileRevision((n) => n + 1)
       if (entry.kind === 'executionTeamChanged' && entry.conversationId === row.current?.id)
         setTeamRevision((n) => n + 1)
+      if (entry.kind === 'backgroundChanged') setBackgroundRevision((n) => n + 1)
       if (entry.kind === 'toolActivityChanged' && entry.conversationId === row.current?.id) {
         const range = entry.executionId === row.current.latestExecutionId ? 'latest' : 'history'
         setToolRevision((value) => ({ ...value, [range]: value[range] + 1 }))
@@ -781,6 +783,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     directoryRevision,
     archived,
     workRevision: placeRevision,
+    planRevision: placeRevision + backgroundRevision,
     suggestion,
     historyReady,
     hasPendingMessage: () => Boolean(pending.current),

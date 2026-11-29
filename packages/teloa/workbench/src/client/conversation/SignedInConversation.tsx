@@ -99,7 +99,7 @@ export default function SignedInConversation({
   const relatedPlans = useConversationPlans(
     home ? undefined : chat.id,
     owner.sessionId,
-    chat.workRevision,
+    chat.planRevision,
   )
   const actor = chat.place.data?.employee
   const employeeTab = actor && workPanel?.employee === actor.id ? actor : undefined

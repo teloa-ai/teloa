@@ -265,6 +265,29 @@ test(
     await page.goto(original)
     await originalCard.getByText('每天 09:30 · Asia/Tokyo', { exact: true }).waitFor()
     await originalCard.locator('time[datetime="' + schedule.nextAt + '"]').waitFor()
+    const background = '/api/background-control'
+    async function changeBackground(action) {
+      const { version } = await f.json('GET', background)
+      await f.json('POST', background, {
+        action,
+        expectedVersion: version,
+        requestId: randomUUID(),
+      })
+    }
+    await clock.click()
+    const scheduledPlan = chooser.getByRole('button', { name: /第一编辑组/ })
+    const pausedPlan = chooser.getByRole('button', { name: /第二编辑组/ })
+    await changeBackground('pause')
+    await originalCard.getByText(/后台工作已暂停/).waitFor()
+    assert.equal(await originalCard.locator('time').count(), 0)
+    await scheduledPlan.getByText(/后台工作已暂停/).waitFor()
+    assert.match(await clock.getAttribute('title'), /后台工作已暂停/)
+    assert.doesNotMatch(await pausedPlan.innerText(), /后台工作已暂停/)
+    await changeBackground('resume')
+    await originalCard.locator('time').waitFor()
+    assert.doesNotMatch(await scheduledPlan.innerText(), /后台工作已暂停/)
+    assert.doesNotMatch(await clock.getAttribute('title'), /后台工作已暂停/)
+    await page.keyboard.press('Escape')
     await f.json('POST', root + '/lifecycle', {
       requestId: randomUUID(),
       action: 'archive',

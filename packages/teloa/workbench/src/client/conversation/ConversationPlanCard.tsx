@@ -56,10 +56,12 @@ export function ConversationPlanClock({ plans }: { plans: DialoguePlanCard[] }) 
     return () => document.removeEventListener('pointerdown', dismiss)
   }, [open])
   if (!plans.length) return null
-  const describe = (p: DialoguePlanCard) =>
-    [planTriggerLabel(p, t), t(p.state === 'active' ? 'status.enabled' : 'status.paused')].join(
-      ' · ',
-    )
+  const describe = (plan: DialoguePlanCard) => {
+    const active = plan.state === 'active'
+    const details = [planTriggerLabel(plan, t), t(active ? 'status.enabled' : 'status.paused')]
+    if (active && plan.backgroundPaused) details.push(t('background.paused'))
+    return details.join(' · ')
+  }
   const label = t('conversation.plans.openList', { count: number(plans.length) })
   return (
     <div

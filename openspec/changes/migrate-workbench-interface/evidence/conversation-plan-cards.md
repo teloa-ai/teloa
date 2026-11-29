@@ -4,6 +4,12 @@
 
 对话标题上的时钟只列这段对话关联的持续计划。一项时直接打开详情，多项时用团队名称区分同名持续计划。团队归档后原消息保留卡片，停止展示下次运行时间。接收方仍在接活的持续计划可从标题时钟打开。定时执行的时间由平台向 Temporal 核对，卡片和详情使用同一读取方式。[平台查询](../../../../packages/teloa/platform/src/domains/work-directory/conversation-plans.ts) · [消息卡与时钟](../../../../packages/teloa/workbench/src/client/conversation/ConversationPlanCard.tsx)
 
+## 本人暂停后台工作后查看同名计划
+
+2026-11-28，用 Firefox 打开一段对话，标题的时钟菜单列出两个团队的同名计划。一个计划已启用且有排期，另一个已暂停。从另一登录请求暂停后台工作后，保持菜单打开。在 `ec52e765` 的工作台上，消息卡已收起下次运行时间，菜单里已启用的计划却始终没有显示后台暂停原因。
+
+修正后，原对话收到后台状态变更就重读相关计划。时钟提示和菜单同时显示计划本身已启用、后台工作已暂停，另一团队原本暂停的计划保留自己的状态。本人恢复后台工作后，菜单清除后台暂停提示，原消息卡重新显示平台核实的下次运行时间。运行 `node --test --test-concurrency=1 tests/community/conversation-plans.test.mjs tests/community/plan-schedule-summary.test.mjs`，3/3 通过，工作台构建和类型检查通过。[对话回归](../../../../tests/community/conversation-plans.test.mjs) · [排期与暂停回归](../../../../tests/community/plan-schedule-summary.test.mjs)
+
 ## 原对话的三种计划回执
 
 固定迁移基线 `61192a3b` 的 `conversationTurnPlanIds` 只认同一轮里调用编号匹配的成功结果。同轮多次操作同一计划只显示一张卡。以下区分已迁入的业务操作和仍缺的原消息回执。
