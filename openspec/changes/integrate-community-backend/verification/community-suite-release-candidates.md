@@ -99,3 +99,9 @@ macOS 和 Ubuntu 均在原有 90 秒时限内完成分页用例，分别用时 8
 - 两项取消分别发生在切换对话后恢复输入草稿、监听模式的 Node 回传 Office 预览。保留原时限，从独立构建的 `f463134d` 重跑完整 Office 文件，其中浏览器用例与监听模式用例均通过，合计 53.5 秒。[Office 预览与版本核对](../../../../tests/community/working-office-preview.test.mjs)
 
 macOS 的 `52c4af64` 在大段侧聊历史的文件通道用例超过 70 秒；在 `d8259baf` 的本机工作树单独运行原用例，通过 1/1，耗时 24.6 秒。[侧聊历史、重试与分页](../../../../tests/community/side-chats.test.mjs)
+
+### WSS 两种连接方向的专项复验
+
+macOS 候选 `52c4af64` 的外层测试只报告子进程退出。在同一冻结构建中以临时测试证书直接运行两个子用例，两者均超过原有的 30 秒时限，日志无法定位具体步骤。测试现会在失败时带出子进程 TAP，并标明执行到了配对、文件预览、多块正文交换还是终端。诊断只记录步骤名。
+
+2026-11-29，在当前工作树用 `node --test tests/community/working-file-tls.test.mjs` 复验，macOS 用时 48.3 秒，独立 Ubuntu 用时 40.1 秒。两端都完成了 Node 主动和平台主动连接、HTTPS 文件读取、多块收发及 WSS 终端回显。原超时原因未确定，原时限和数据核对均保留。[TLS 用例](../../../../tests/community/working-file-tls.test.mjs)

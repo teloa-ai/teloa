@@ -51,14 +51,21 @@ if (!certs) {
         process.execPath,
         ['--test', '--test-reporter=tap', fileURLToPath(import.meta.url)],
         { env, timeout: 80000 },
-      )
+      ).catch((error) => {
+        // node:test writes child assertion failures and timeouts to TAP on stdout.
+        if (error.stdout) t.diagnostic(error.stdout)
+        throw error
+      })
       assert.match(result.stdout, /pass 2/)
     },
   )
 } else {
   for (const direction of ['connect', 'listen'])
     test('verified HTTPS file read with Node ' + direction, { timeout: 30000 }, async (t) => {
+      let stage = 'starting the platform and database'
+      t.after(() => t.diagnostic('TLS check ended while ' + stage))
       const f = await protocolFixture(t)
+      stage = 'pairing the Node over WSS'
       const { dir, api, json, ctx, journal, pairing, closePeers } = f
       const path = join(await realpath(dir), 'tls-only.txt')
       await writeFile(path, 'verified TLS ' + direction)
@@ -117,6 +124,7 @@ if (!certs) {
         (r) => r.nodes.some((n) => n.online),
         'TLS authenticated pairing',
       )
+      stage = 'reading the selected file over HTTPS'
       const r = await api(
         'GET',
         '/api/environments/' +
@@ -126,6 +134,7 @@ if (!certs) {
       )
       assert.equal(r.status, 200)
       assert.equal(await r.text(), 'verified TLS ' + direction)
+      stage = 'exchanging the multipart prompt and reply'
       const chat = await json('POST', '/conversations/assistant'),
         parent = '/conversations/' + chat.id
       const run = await json('POST', parent + '/messages', { requestId: randomUUID(), text: input })
@@ -137,6 +146,7 @@ if (!certs) {
       const history = await json('GET', parent + '/messages')
       assert.equal(history.messages.find((m) => m.id === run.replyMessageId)?.body, reply)
       assert.equal(turns, 1)
+      stage = 'opening the terminal over WSS'
       const client = await terminalClient(f, parent),
         tab = await client.open(pairing.binding.environmentId)
       const liveTerminal = await client.attach(tab.id, {
@@ -144,6 +154,7 @@ if (!certs) {
       })
       try {
         await liveTerminal.message('ready')
+        stage = 'waiting for the terminal output'
         liveTerminal.credit(65536)
         liveTerminal.write("printf 'verified-%s\\n' terminal\r")
         await until(
@@ -155,5 +166,6 @@ if (!certs) {
         liveTerminal.close()
         await client.request('DELETE', '/' + tab.id)
       }
+      stage = 'closing the fixture after all checks passed'
     })
 }
