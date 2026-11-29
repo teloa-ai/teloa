@@ -4,7 +4,7 @@
 
 在准备用来启动 Teloa 的终端运行 `docker info --format '{{.ServerVersion}}'`。看到服务端版本后再启动。若提示连接失败或权限不足，先核对当前终端使用的 Docker 上下文、服务状态和账号权限。
 
-在本机从源码构建镜像时使用 Docker BuildKit。先运行 `docker buildx version` 检查构建插件，再运行 `docker compose version` 检查 Compose。个人电脑用 pnpm 启动时，首次准备团队容器也会用到镜像构建。直接载入已构建的发行镜像可以跳过构建步骤。
+在本机从源码构建镜像时使用 Docker BuildKit。先运行 `docker buildx version` 检查构建插件，再运行 `docker compose version` 检查 Compose。用 pnpm 启动并采用默认镜像名时，首次准备团队会检查本机镜像，缺少时用 BuildKit 构建。构建失败时，先看终端的 Docker 输出；修复后重新准备同一团队。直接载入已构建的发行镜像可以跳过构建步骤。
 
 ## 在个人电脑上启动
 

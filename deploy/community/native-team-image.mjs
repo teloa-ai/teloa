@@ -32,10 +32,16 @@ export function nativeTeamImage(state, project, tag, inspect) {
           tag,
           repository,
         ],
-        { stdio: ['ignore', 2, 2], timeout: 1200000 },
+        {
+          env: { ...process.env, DOCKER_BUILDKIT: '1' },
+          stdio: ['ignore', 2, 2],
+          timeout: 1200000,
+        },
       )
       if (build.error || build.status !== 0)
-        throw new Error('Could not build the pinned team Node image')
+        throw new Error(
+          'Could not build the pinned team Node image. Check the Docker build output above and verify the BuildKit plugin with docker buildx version.',
+        )
       image = inspect('image', tag)
     }
     if (!/^sha256:[0-9a-f]{64}$/.test(image?.Id ?? ''))
