@@ -15,9 +15,13 @@ test(
   'Firefox goes from the home assistant to a real resource draft, preserves conflicting edits, and reconciles a lost adoption response',
   { timeout: 150000 },
   async (t) => {
-    const f = await protocolFixture(t),
-      doc = inventoryPackage().document,
-      alternative = JSON.stringify({ ...JSON.parse(doc), title: '备选定义' }),
+    const f = await protocolFixture(t)
+    const template = JSON.parse(inventoryPackage().document)
+    // JSON permits an escaped solidus. The saved excerpt must retain the exact source bytes.
+    const definition = (title) =>
+      JSON.stringify({ ...template, title }).replace('"teloa.team/v1"', '"teloa.team\\/v1"')
+    const doc = definition(template.title),
+      alternative = definition('备选定义'),
       quote = [
         '私人附言',
         '```json',

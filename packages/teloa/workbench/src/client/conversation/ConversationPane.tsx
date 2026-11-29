@@ -34,6 +34,7 @@ import { ReplyWorkingFiles, type WorkingFileLocation } from '../artifacts/ReplyW
 import { ExecutionTeamEntry } from './agent-team/ExecutionTeamEntry.tsx'
 import { authoringLink } from '../resource-drafts/links.ts'
 import { ReplyDraft } from '../resource-drafts/ReplyDraft.tsx'
+import { mayContainDefinition } from '../resource-drafts/excerpt.ts'
 import { SavedReplyDraftCard, useReplyDraftCards } from '../resource-drafts/ReplyDraftCards.tsx'
 import {
   EmployeeMaterialEditCard,
@@ -555,7 +556,7 @@ export function ConversationPane({
                             {item.role === 'assistant' &&
                               chat.id &&
                               !chat.place.data?.fixed &&
-                              item.body.includes('teloa.team/v1') && (
+                              mayContainDefinition(item.body) && (
                                 <ReplyDraft
                                   conversation={chat.id}
                                   message={item.id}

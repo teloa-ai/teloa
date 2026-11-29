@@ -17,6 +17,7 @@ import {
 } from '../conversation/use-conversation-pages.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { authoringLink } from './links.ts'
+import { mayContainDefinition } from './excerpt.ts'
 import css from '../conversation/ConversationObjectCard.module.css'
 
 export function useReplyDraftCards(
@@ -28,9 +29,7 @@ export function useReplyDraftCards(
   const [attempt, retry] = useState(0)
   const from = messages[0]?.cursor,
     through = messages.at(-1)?.cursor
-  const hasDefinition = messages.some(
-    (m) => m.role === 'assistant' && m.body.includes('teloa.team/v1'),
-  )
+  const hasDefinition = messages.some((m) => m.role === 'assistant' && mayContainDefinition(m.body))
   const path =
     hasDefinition && from && through
       ? 'draft-cards?' + new URLSearchParams({ from, through })

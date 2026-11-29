@@ -1,8 +1,14 @@
 import { hash } from 'fast-sha256'
+
+// JSON escapes can hide the format marker. Let the parser decide for those objects.
+export function mayContainDefinition(text: string) {
+  return text.includes('{') && (text.includes('teloa.team/v1') || text.includes('\\'))
+}
+
 /** The offsets refer to the original confirmed message, before Markdown rendering. */
 export function definitionExcerpts(text: string) {
   const found: { title: string; start: number; end: number; digest: string }[] = []
-  if (!text.includes('teloa.team/v1')) return found
+  if (!mayContainDefinition(text)) return found
   const candidates = [
     { text: text.trim(), start: text.indexOf(text.trim()) },
     ...Array.from(
