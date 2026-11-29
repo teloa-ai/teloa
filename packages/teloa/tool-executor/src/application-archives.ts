@@ -36,25 +36,37 @@ async function readPackageFile(path: string, limit: number, signal?: AbortSignal
 }
 
 /** Stage opaque bytes. The approved lock determines which of the staged packages a call can use. */
-export async function stageApplicationPackage(directory: string, source: string) {
+export async function stageApplicationPackage(
+  directory: string,
+  source: string | AsyncIterable<Uint8Array>,
+) {
   privateStateDirectory(directory, true)
   const archives = join(directory, 'application-packages')
   privateStateDirectory(archives, true)
-  const content = await readPackageFile(source, maxTarballBytes)
-  const digest = createHash('sha512').update(content).digest()
+  const chunks =
+    typeof source === 'string' ? [await readPackageFile(source, maxTarballBytes)] : source
+  const hash = createHash('sha512')
+  let bytes = 0
   const temporary = join(archives, randomUUID() + '.tmp')
   const file = await open(temporary, 'wx', 0o600)
   try {
     try {
-      await file.writeFile(content)
+      for await (const chunk of chunks) {
+        bytes += chunk.byteLength
+        if (bytes > maxTarballBytes) throw unavailable()
+        hash.update(chunk)
+        await file.writeFile(chunk)
+      }
+      if (!bytes) throw unavailable()
     } finally {
       await file.close()
     }
+    const digest = hash.digest()
     await rename(temporary, join(archives, digest.toString('hex') + '.tgz'))
+    return { integrity: 'sha512-' + digest.toString('base64'), bytes }
   } finally {
     await rm(temporary, { force: true })
   }
-  return { integrity: 'sha512-' + digest.toString('base64'), bytes: content.length }
 }
 
 export function preparedApplicationArchives(directory: string): ApplicationArchiveReader {

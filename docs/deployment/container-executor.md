@@ -100,3 +100,17 @@ docker run --rm -i --name "teloa-executor-$TEAM_ID" \
 ```
 
 执行器启动时用固定镜像运行隔离检查。工作台再次核对后会显示脚本能力及检查时间。需要运行的程序原件、团队运行许可和员工工具授权仍分别配置。
+
+## 5. 把固定版应用原件放入团队执行器
+
+在团队应用详情核验该版本的 npm 锁文件。从部署者终端，将应用及锁文件列出的每个依赖的 `.tgz` 分别传入同一个执行器私有状态卷。例如，下面的命令读取当前终端所在电脑上的 `application.tgz`，也适用于当前 Docker 上下文连接远端引擎的情况。
+
+```sh
+docker run --rm -i --network none --read-only --cap-drop ALL \
+  --security-opt no-new-privileges:true \
+  --mount "type=volume,source=$STATE_VOLUME,target=/var/lib/teloa/executor" \
+  teloa-executor:community prepare-package --state /var/lib/teloa/executor --file - \
+  < ./application.tgz
+```
+
+每次输出的 `integrity` 应与锁文件对应条目的 SHA-512 值完全相同。重复传入相同原件会得到相同的摘要。每份原件须非空且最多 32 MiB。部署者只需挂载状态卷；执行器在实际调用时按获准的锁文件再次核验原件。

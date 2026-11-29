@@ -29,9 +29,10 @@ if (!runs && values['docker-socket']) throw Error('Only serve-scripts uses Docke
 if (positionals[0] !== 'prepare-package' && values.file)
   throw Error('Only prepare-package accepts a file')
 if (positionals[0] === 'prepare-package' && !values['socket-dir']) {
-  if (!values.file)
-    throw Error('Use prepare-package --state <private executor directory> --file <archive.tgz>')
-  console.log(JSON.stringify(await stageApplicationPackage(values.state, values.file)))
+  if (!values.file || (values.file === '-' && process.stdin.isTTY))
+    throw Error('Provide a package with --file <archive.tgz> or pipe its bytes using --file -')
+  const source = values.file === '-' ? process.stdin : values.file
+  console.log(JSON.stringify(await stageApplicationPackage(values.state, source)))
 } else if (positionals[0] === 'identity' && !values['socket-dir']) {
   const receipts = new SkillReceiptStore(values.state)
   try {

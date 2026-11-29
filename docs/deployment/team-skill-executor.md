@@ -73,6 +73,8 @@ pnpm community:skill-executor serve-scripts \
 pnpm community:skill-executor prepare-package --state /srv/teloa/skill-state --file ./application.tgz
 ```
 
+执行器使用 Docker 私有状态卷时，可[从部署者终端传入原件](container-executor.md#5-把固定版应用原件放入团队执行器)。
+
 命令输出 SHA-512 完整性值和字节数，可与锁文件逐项比对。保存原件时只复制文件。员工实际调用后，执行器按获准版本的锁读取原件并再次核对，在隔离容器中离线安装。缺文件或摘要不符时，补齐同一版原件后再办理。程序准备、团队运行许可与员工的操作授权分别生效。[应用准备与员工授权](../teams/extension-preparation.md)
 
 ### 核对本地 MCP 的工具
