@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { pressMouseOn } from './pointer-fixture.mjs'
 import { until } from './compose-project.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
@@ -25,7 +25,7 @@ test(
       other = (await f.json('POST', '/conversations')).id
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN' })
     assert.ok(
@@ -92,7 +92,12 @@ test(
     await open(other)
     assert.equal(await stored.count(), 0)
     const png = Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRZkAAAAASUVORK5CYII=',
+      await page.evaluate(() => {
+        const canvas = globalThis.document.createElement('canvas')
+        canvas.width = 960
+        canvas.height = 120
+        return canvas.toDataURL('image/png').split(',')[1]
+      }),
       'base64',
     )
     const image = { name: '样图.png', mimeType: 'image/png', buffer: png }
@@ -112,7 +117,25 @@ test(
     await page.setViewportSize({ width: 390, height: 844 })
     await page.getByRole('button', { name: '发送消息', exact: true }).click()
     const delivered = page.locator('[data-message-attachments]')
-    await delivered.getByRole('img', { name: '样图.png', exact: true }).waitFor()
+    const sentImage = delivered.getByRole('img', { name: '样图.png', exact: true })
+    await sentImage.waitFor()
+    const geometry = () =>
+      sentImage.evaluate(async (img) => {
+        await img.decode()
+        const rect = img.closest('button').getBoundingClientRect()
+        return [
+          img.naturalWidth,
+          img.naturalHeight,
+          rect.width,
+          rect.height,
+          globalThis.getComputedStyle(img).objectPosition,
+        ]
+      })
+    const expectedGeometry = [960, 120, 240, 60, '0% 50%']
+    assert.deepEqual(await geometry(), expectedGeometry)
+    await page.reload()
+    await sentImage.waitFor()
+    assert.deepEqual(await geometry(), expectedGeometry)
     assert.equal(
       (await f.json('GET', '/conversations/' + other + '/messages')).messages[0].body,
       '',

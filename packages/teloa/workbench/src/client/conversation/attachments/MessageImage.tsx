@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { ImageAttachmentRef } from './types.ts'
 import { IconLoadingOutlineRegular, IconRefreshOutlineRegular } from '../primitives/icons/index.tsx'
 import { ImageLightbox } from '../primitives/ImageLightbox.tsx'
@@ -52,16 +52,6 @@ function singleFit(dimensions: { readonly width: number; readonly height: number
   }
 }
 
-/** Intrinsic dimensions of one gallery entry; a preview's stay unknown until its intake probe resolved. */
-function dimensionsOf(
-  image: MessageImageSpec,
-): { readonly width: number; readonly height: number } | undefined {
-  if ('attachment' in image) return undefined
-  return image.preview.width !== undefined && image.preview.height !== undefined
-    ? { width: image.preview.width, height: image.preview.height }
-    : undefined
-}
-
 /**
  * Compact history renderer with retryable loading and click-to-open original
  * preview. A lone image renders at its `singleFit` size; an image among
@@ -91,6 +81,9 @@ export function MessageImage({
   const [loaded, setLoaded] = useState<string | null>(() =>
     attachment === undefined ? null : (load.peek?.(attachment) ?? null),
   )
+  const [decoded, setDecoded] = useState<{ src: string; width: number; height: number } | null>(
+    null,
+  )
   const [error, setError] = useState(false)
   const [open, setOpen] = useState(false)
   // Retry re-arms the one load effect below, so every attempt — first load or
@@ -102,16 +95,6 @@ export function MessageImage({
   const close = useCallback(() => {
     setOpen(false)
   }, [])
-  const dimensions = useMemo(() => dimensionsOf(image), [image])
-  const fit = useMemo(() => {
-    if (variant !== 'single') return undefined
-    // A preview whose intake probe has not resolved sizes as a square crop;
-    // the durable replacement restores the exact fit.
-    return dimensions === undefined
-      ? { width: 240, height: 240, objectPosition: 'center' }
-      : singleFit(dimensions)
-  }, [dimensions, variant])
-
   useEffect(() => {
     if (attachment === undefined) return
     const controller = new AbortController()
@@ -137,6 +120,13 @@ export function MessageImage({
   }, [attachment, load, attempt])
 
   const src = preview?.url ?? loaded
+  // A platform file reference carries its digest and byte count. Read the dimensions
+  // from the verified image that is already on screen when the preview supplies none.
+  const measured = decoded?.src === src ? decoded : null
+  const dimensions =
+    preview?.width && preview.height ? { width: preview.width, height: preview.height } : measured
+  const fit =
+    variant === 'single' ? singleFit(dimensions ?? { width: 240, height: 240 }) : undefined
   const label =
     ('attachment' in image ? image.label : undefined) ??
     preview?.name ??
@@ -188,6 +178,10 @@ export function MessageImage({
           <img
             src={src}
             alt={label}
+            onLoad={(event) => {
+              const { naturalWidth: width, naturalHeight: height } = event.currentTarget
+              if (width && height) setDecoded({ src, width, height })
+            }}
             style={fit === undefined ? undefined : { objectPosition: fit.objectPosition }}
           />
         )}

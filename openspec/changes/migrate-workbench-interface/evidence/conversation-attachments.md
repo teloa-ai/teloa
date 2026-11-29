@@ -24,3 +24,9 @@ Firefox 在 390 像素宽的正式工作台给员工对话选入文本文件，�
 2026-11-25 在 Firefox 的 390 像素宽工作台按住草稿缩略图，再将窗口调宽。按钮左边从 26 像素移至 456 像素，原先松手后没有打开原图。更新后按下时记住所选图片，松开时用当前草稿中的附件编号打开它。按 Esc 关闭后仍可从原对话发送，平台取回同一份图片。[附件的浏览器用例](../../../../tests/community/conversation-attachments-browser.test.mjs)
 
 与快捷键联跑，两个文件共 6/6 通过，耗时 1 分 58 秒。覆盖丢失文字消息回执后的附件恢复，以及工作台切换执行环境时的键盘输入。[环境切换](workbench-shortcuts.md#切换环境时按终端快捷键)
+
+## 已发图片按原比例预览
+
+2026-11-29，Firefox 在 390 像素宽的工作台发送一张 960 × 120 的合成 PNG。原先从历史消息重读时，图片显示成 240 × 240 的居中方块。固定版 DSH 会将同一张图显示为 240 × 60，并保留左侧。新版从浏览器已解码的图片读取实际宽高，沿用原预览尺寸和裁切位置。平台交付的文件仍按字节数和摘要校验。
+
+macOS 与独立 Ubuntu 的 Firefox 均核对了发送后及刷新后的原图尺寸、按钮实际尺寸和裁切位置。点击可查看原图，Escape 返回原消息。macOS 的附件浏览器与上传用例合计 4/4 通过，Ubuntu 浏览器用例 1/1 通过。工作台类型检查、生产构建及 C02 源码核对通过。[浏览器用例](../../../../tests/community/conversation-attachments-browser.test.mjs) · [固定版预览组件](https://github.com/deepseek-ai/deepseek-harness/blob/687f282e8625c6b8d11ff58211a90524be2e4317/packages/client/ui-attachment/src/MessageImage.tsx)
