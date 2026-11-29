@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { access, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 import { until } from './compose-project.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
@@ -45,6 +45,10 @@ test(
   'six Firefox tabs keep one chat stream and approve work during a stalled manual terminal',
   { timeout: 125000 },
   async (t) => {
+    let phase = 'preparing paired environments'
+    t.after(() => {
+      if (phase) t.diagnostic('Last terminal check: ' + phase)
+    })
     const questions = []
     const f = await pairedEnvironments(t, undefined, async (turn) => {
       questions.push(JSON.parse(turn.text))
@@ -52,7 +56,7 @@ test(
     })
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     try {
       const context = await browser.newContext({
         locale: 'zh-CN',
@@ -146,6 +150,7 @@ test(
         data: { password: 'synthetic owner' },
       })
       assert.ok(login.ok())
+      phase = 'opening six conversations'
       const tabs = await Promise.all(
         Array.from({ length: 6 }, async () => {
           const p = await context.newPage()
@@ -167,6 +172,7 @@ test(
             await Promise.all(tabs.map((p) => p.evaluate(() => globalThis.openWorkbenchStreams())))
           ).reduce((a, b) => a + b, 0)
       await until(streams, (n) => n === 1, 'one shared SSE')
+      phase = 'opening the terminal and its side chat'
       await page.getByRole('button', { name: '文件浏览器', exact: true }).click()
       const files = page.locator('[data-environment-files]'),
         button = (loc, name) => loc.getByRole('button', { name, exact: true })
@@ -224,8 +230,10 @@ test(
         'ordinary typing must survive delayed acknowledgements on the same terminal',
       )
       await page.evaluate(() => globalThis.terminalMeter.releaseInputAcks())
+      phase = 'waiting for the terminal output window to fill'
       await page.waitForFunction(() => globalThis.terminalMeter.debt >= 60000)
       const bytes = await page.evaluate(() => globalThis.terminalMeter.bytes)
+      phase = 'sending a chat and approving work while terminal output is stalled'
       await chat.locator('[data-composer-input]').fill('保持连接的合成对话')
       await button(chat, '发送消息').click()
       await chat
@@ -290,6 +298,7 @@ test(
       await page.waitForFunction(() => globalThis.terminalMeter.lostAcks > 0)
       await command('touch discarded-input')
       assert.equal(await page.evaluate(() => globalThis.terminalMeter.writesAfterEnter), 0)
+      phase = 'reconnecting after losing an input acknowledgement'
       await page.evaluate(() => globalThis.terminalMeter.socket.close())
       await page.evaluate(() => {
         globalThis.terminalMeter.loseEnterAck = false
@@ -347,6 +356,7 @@ test(
           rssGrowth +
           ' bytes while terminal credits were held.',
       )
+      phase = ''
     } finally {
       await browser.close()
     }
