@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowUpRight, Copy } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { writeClipboard } from '../conversation/primitives/clipboard.ts'
 import { businessRecordHistory, businessVersionRead, presentedResource } from '@teloa/protocol'
 import type { BusinessFact, BusinessViewPage, TeamDetail, WorkFollowUp } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
@@ -113,9 +114,8 @@ export function BusinessLedger({
 }) {
   const navigate = useBusinessNavigate()
   const format = useI18n(),
-    { t, locale, number } = format
-  const zh = locale.startsWith('zh'),
-    types = team.resources.filter((r) => r.resource.kind === 'record-type')
+    { t, number } = format
+  const types = team.resources.filter((r) => r.resource.kind === 'record-type')
   const view = route.get('view'),
     type = route.get('type'),
     employee = route.get('employee')
@@ -234,7 +234,7 @@ export function BusinessLedger({
             {' · '}
           </span>
         )}
-        {zh ? '可见记录' : 'Visible records'} ·{' '}
+        {t('business.records.visibleCount')} ·{' '}
         <strong data-view-count>{page.count === null ? '—' : number(page.count)}</strong>
       </p>
       <Coverage view={page} />
@@ -248,7 +248,7 @@ export function BusinessLedger({
         <table className={base.table}>
           <thead>
             <tr>
-              <th scope="col">{zh ? '来源编号' : 'Source identifier'}</th>
+              <th scope="col">{t('business.records.sourceIdentifier')}</th>
               {page.columns.map((k) => (
                 <th scope="col" key={k}>
                   {page.columnTitles[k] ?? k}
@@ -345,7 +345,7 @@ export function BusinessLedger({
       {!page.rows.length && page.count === 0 && <p>{t('business.records.empty')}</p>}
       {route.get('before') && (
         <button type="button" onClick={() => navigate(route, { before: null })}>
-          {zh ? '回到第一页' : 'First page'}
+          {t('business.records.firstPage')}
         </button>
       )}
       {page.nextBefore && (
@@ -372,8 +372,7 @@ export function RecordDetail({
   const navigate = useBusinessNavigate()
   const [attempt, retry] = useState(0)
   const revision = localRevision + attempt + useWorkChanges(owner, null, onSessionRefresh).revision
-  const { t, locale, dateTime } = useI18n(),
-    zh = locale.startsWith('zh')
+  const { t, dateTime } = useI18n()
   const employee = route.get('employee'),
     record = route.get('record'),
     version = route.get('version')
@@ -422,7 +421,8 @@ export function RecordDetail({
     revision + evidenceRevision,
     true,
   )
-  const [showReference, setShowReference] = useState(false)
+  const [manualReference, setManualReference] = useState<string>()
+  const copyAttempt = useRef(0)
   const [publishFact, setPublishFact] = useState('')
   const back = () =>
     navigate(route, { record: null, version: null, fact: null, task: null, historyBefore: null })
@@ -512,7 +512,7 @@ export function RecordDetail({
                 </a>
               </>
             )}
-            {selected.withdrawn && <> · {zh ? '来源已撤回' : 'Withdrawn at source'}</>}
+            {selected.withdrawn && <> · {t('business.records.withdrawnAtSource')}</>}
           </p>
         </div>
         <div className={css.actions}>
@@ -543,14 +543,14 @@ export function RecordDetail({
           </button>
           <button
             type="button"
-            onClick={() => {
-              if (navigator.clipboard)
-                void navigator.clipboard.writeText(link).catch(() => setShowReference(true))
-              else setShowReference(true)
+            onClick={async () => {
+              const attempt = ++copyAttempt.current
+              const copied = await writeClipboard(link)
+              if (attempt === copyAttempt.current) setManualReference(copied ? undefined : link)
             }}
           >
             <Copy size={14} />
-            {zh ? '复制记录引用' : 'Copy reference'}
+            {t('business.records.copyReference')}
           </button>
         </div>
       </header>
@@ -603,10 +603,10 @@ export function RecordDetail({
           />
         </ContextDrawer>
       )}
-      {showReference && (
+      {manualReference === link && (
         <input
           readOnly
-          aria-label={zh ? '记录引用' : 'Record reference'}
+          aria-label={t('business.records.reference')}
           onFocus={(e) => e.target.select()}
           value={link}
         />
@@ -640,9 +640,7 @@ export function RecordDetail({
           <dd>
             {selected.occurredAt
               ? dateTime(new Date(selected.occurredAt))
-              : zh
-                ? '未知'
-                : 'Unknown'}
+              : t('business.records.unknownTime')}
           </dd>
         </div>
         <div>
@@ -663,7 +661,7 @@ export function RecordDetail({
         employee={employee}
         revision={revision}
       />
-      <h3>{zh ? '本版证据' : 'Evidence for this version'}</h3>
+      <h3>{t('business.records.versionEvidence')}</h3>
       {!employee && (
         <RecordEvidenceForm
           key={selected.recordVersionId}
@@ -700,7 +698,7 @@ export function RecordDetail({
           }}
         />
       ) : evidence.error === 'record_not_visible' ? (
-        <p>{zh ? '没有证据读取权限' : 'Evidence access is restricted'}</p>
+        <p>{t('business.records.evidenceRestricted')}</p>
       ) : (
         <RequestStatus error={evidence.error} />
       )}
