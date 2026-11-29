@@ -30,3 +30,7 @@ Firefox 延迟返回助手主对话，先在目录展开「添加对话」，再
 另一次对丢回执用例的诊断中，浏览器两次保存使用同一请求编号，平台只创建了一份分组。旧用例同时扣住了目录读取。现分别核对两种操作：服务器截断已提交的响应后，由本人点保存取回原结果；另一台设备在原目录菜单打开时创建首个分组，核对同一菜单仍在原位置且可操作。
 
 构建工作台后执行 `node --test tests/community/dialogue-folders.test.mjs`，3/3 通过，耗时 80 秒。验证包括新订阅补读、失败回执重试、双设备操作和既有的权限、版本及并发断言。[工作台](../../../../packages/teloa/workbench/src/client/conversation/chat-client.ts) · [验收用例](../../../../tests/community/dialogue-folders.test.mjs)
+
+## 已展开的第二页随目录更新
+
+2026-11-29，未分组和「交班讨论」各创建 51 段对话，从工作台分别点「加载更多」。另一登录会话改了第一页一段对话的标题。修复前，新标题可见时，未分组列表已退回前 50 条。修复后，两处都先用新游标读完已展开的范围，再更新列表。逐项核对两处收到新标题后的对话编号和顺序，均与更新前一致。目录刷新或下一页尚在读取时，按钮暂时禁用，读完后按实际剩余页数恢复。macOS 定向用例通过，独立 Ubuntu 上分组文件 4/4 通过。[工作台目录](../../../../packages/teloa/workbench/src/client/conversation/directory/ConversationDirectory.tsx) · [浏览器验收](../../../../tests/community/dialogue-folders.test.mjs)

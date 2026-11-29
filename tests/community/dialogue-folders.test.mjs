@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
 import { until } from './compose-project.mjs'
@@ -381,3 +383,73 @@ test(
     )
   },
 )
+
+test('a folder refresh keeps the loaded conversation pages in both directory sections', async (t) => {
+  const f = await employeeDialogueFixture(t)
+  const folder = await f.json('POST', change, {
+    requestId: randomUUID(),
+    expectedRevision: 0,
+    change: { kind: 'create', name: '交班讨论' },
+  })
+  let revision = folder.revision
+  for (let i = 0; i < 51; i++) {
+    await f.json('POST', '/conversations', { requestId: randomUUID() })
+    const filed = await f.json('POST', '/conversations', { requestId: randomUUID() })
+    const result = await f.json('POST', change, {
+      requestId: randomUUID(),
+      expectedRevision: revision,
+      change: {
+        kind: 'move',
+        fromFolderId: null,
+        folderId: folder.folderId,
+        entry: { kind: 'conversation', id: filed.id },
+      },
+    })
+    revision = result.revision
+  }
+
+  f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+  await f.ctx.lifecycle.flush()
+  const browser = await launchLoopbackFirefox()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 900 } })
+  const login = await page.request.post(f.base + '/api/session/login', {
+    data: { password: 'synthetic owner' },
+  })
+  assert.equal(login.status(), 200)
+  await openWorkbenchPage(page, f.base + '/#conversations', 'signed-in')
+  const panel = page.locator('[data-teloa-pane="directory"]')
+  const unfiled = panel.getByRole('region', { name: '未分组', exact: true })
+  const filed = panel.getByRole('region', { name: '交班讨论', exact: true })
+  await panel.getByRole('button', { name: '找回侧聊', exact: true }).waitFor()
+  const more = { name: '加载更多', exact: true }
+  await filed.getByRole('button', more).click()
+  await filed.getByRole('button', more).waitFor({ state: 'hidden' })
+  await panel.getByRole('button', more).click()
+  await panel.getByRole('button', more).waitFor({ state: 'hidden' })
+
+  const sections = [unfiled, filed]
+  const original = []
+  for (const section of sections) {
+    const ids = await section
+      .locator('[data-session-id]')
+      .evaluateAll((rows) => rows.map((row) => row.dataset.sessionId))
+    assert.ok(ids.length > 50)
+    original.push(ids)
+  }
+  // Another signed-in client changes a first-page row in each section. Its new title proves
+  // the browser has replaced that section's old response before the remaining rows are checked.
+  for (const [i, ids] of original.entries()) {
+    const title = '另一台设备更新的标题 ' + i
+    await f.json('POST', directory + '/' + ids[1] + '/presentation', {
+      requestId: randomUUID(),
+      expectedRevision: 0,
+      change: { kind: 'rename', title },
+    })
+    await sections[i].getByText(title, { exact: true }).waitFor()
+    const after = await sections[i]
+      .locator('[data-session-id]')
+      .evaluateAll((rows) => rows.map((row) => row.dataset.sessionId))
+    assert.deepEqual(after, ids, 'the refreshed directory keeps the full range and its order')
+  }
+})

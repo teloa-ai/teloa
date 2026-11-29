@@ -155,9 +155,10 @@ export function ConversationDirectory({
   const hasFolders = !!org.state?.folders.length
   const groupResults = !!applied || archived
   const unfiledPath = groupResults ? path : path + '&folder=unfiled'
-  const { page, fresh, error, more } = useDirectoryPages<ConversationDirectoryItem>(
+  const { page, fresh, error, more, loadingMore } = useDirectoryPages<ConversationDirectoryItem>(
     unfiledPath,
     revision + retry + (org.state?.revision ?? 0),
+    { preserveVisibleRange: true },
   )
   const ready = query.trim() === applied
   function renderRow(row: ConversationDirectoryItem) {
@@ -434,7 +435,7 @@ export function ConversationDirectory({
                 </FolderSection>
               </div>
               {page.next && (
-                <button type="button" onClick={() => void more()}>
+                <button type="button" disabled={!fresh || loadingMore} onClick={() => void more()}>
                   {t('plan.directory.more')}
                 </button>
               )}
@@ -460,7 +461,13 @@ function FiledConversations({
 }) {
   const { t } = useI18n(),
     [retry, setRetry] = useState(0)
-  const { page, error, more } = useDirectoryPages<ConversationDirectoryItem>(path, revision + retry)
+  const { page, fresh, error, more, loadingMore } = useDirectoryPages<ConversationDirectoryItem>(
+    path,
+    revision + retry,
+    {
+      preserveVisibleRange: true,
+    },
+  )
   if (error)
     return (
       <>
@@ -475,7 +482,7 @@ function FiledConversations({
     <>
       {page.items.map(renderRow)}
       {page.next && (
-        <button type="button" onClick={() => void more()}>
+        <button type="button" disabled={!fresh || loadingMore} onClick={() => void more()}>
           {t('plan.directory.more')}
         </button>
       )}
