@@ -679,8 +679,7 @@ test(
     page.on('request', (request) => {
       if (new URL(request.url()).pathname === copyFile) fileReads.push(request.method())
     })
-    await preview.hover()
-    await page.mouse.down()
+    await pressMouseOn(page, preview)
     const held = holdSuccessfulResponses('GET', receiptPath)
     try {
       await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
