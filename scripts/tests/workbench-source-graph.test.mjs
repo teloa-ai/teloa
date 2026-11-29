@@ -83,3 +83,43 @@ test('the UI inventory distinguishes executable sources, types, conditional slot
   assert.equal(notice.name, 'conversation.chat.flow')
   assert.equal(notice.component, '(inline)')
 })
+
+test('a slot follows the local renderer in its own scope and UI supplied by its options', () => {
+  const files = new Map(
+    Object.entries({
+      'ui/index.tsx': `
+      import { Card as Document } from './Card.js'
+      import { Context } from './Context.js'
+      import { Footer } from './Footer.js'
+      import { Notice } from './Notice.js'
+      import type { Labels } from './Labels.js'
+      function documents() {
+        const View = (props: Labels) => <Document {...props} />
+        ctx.slots.register({ name: 'documents', inject: () => ({ header: <Context />, Footer }) }, View)
+      }
+      function alerts() {
+        const View = () => <Notice />
+        ctx.slots.register({ name: 'alerts' }, View)
+      }`,
+      'ui/Card.tsx': "import './Card.css'",
+      'ui/Card.css': '',
+      'ui/Context.tsx': '',
+      'ui/Footer.tsx': '',
+      'ui/Notice.tsx': '',
+    }),
+  )
+  const graph = sourceGraph({ files, text: (path) => files.get(path) })
+  const [documents, alerts] = graph.follow(['ui/index.tsx']).slots
+  assert.deepEqual(documents.registrationSources, [
+    'ui/Card.tsx',
+    'ui/Context.tsx',
+    'ui/Footer.tsx',
+  ])
+  assert.deepEqual(alerts.registrationSources, ['ui/Notice.tsx'])
+  assert.deepEqual(graph.follow(documents.registrationSources).files, [
+    'ui/Card.css',
+    'ui/Card.tsx',
+    'ui/Context.tsx',
+    'ui/Footer.tsx',
+  ])
+})

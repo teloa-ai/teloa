@@ -1,5 +1,7 @@
 # 原工作台的宿主注册
 
+用 `pnpm check:workbench-sources --row C03` 可从对话页查回原文件卡。`registeredSources` 列出插槽引入的本地源码入口，`files` 还包括这些入口引用的样式、组件和资源。完整清单的 `outsidePageSources` 单列只在宿主入口可达、尚未归到页面的文件。[源码核对记录](../../../../../openspec/changes/migrate-workbench-interface/evidence/source-inventory.md#插槽装配的逐页源码)
+
 原工作台通过 DSH 插槽把组件装进页面。独立工作台可在 React 中直接装配同一控件。下列清单用原入口文件和行号，把基准中的每处注册对应到新版页面、生产构建使用的文件或待迁的操作。[前端迁移基准](../../d1-workbench-architecture.md#前端迁移基准)
 
 - [外壳、设置与预设](settings-and-shell.md)

@@ -66,6 +66,14 @@ pnpm check:workbench-sources --dsh .runtime/upstream/dsh --package @deepseek-ai/
 
 固定版 DSH 的清册包括按条件提供的面板。第三方 `dsh-context` 单列为组合依赖。新旧路径进入同一行，只表明能定位需要对照的代码。页面是否可用，仍以对应的浏览器操作、前后截图、回执和启用条件为准。当前各行是否有新入口由检查命令实时列出。[DSH 取材范围](../../../../docs/architecture/entrypoints/workbench-migration/dsh-sources.md) · [逐页验收进度](../tasks.md)
 
+## 插槽装配的逐页源码
+
+在基准 `61192a3b` 的 66 处宿主注册中，原工作台有些控件通过局部函数或插槽选项传入。清单现能从 C02 找到任务创建提示 `TaskCreationNotice.tsx`，从 C03 和 L04 找到文件卡 `ProducedFileCards.tsx` 及其原样式。在 53 行页面清单中可定位的宿主文件从 1,068 个增至 1,121 个，涵盖宿主入口可达的全部 383 个 TSX 文件。
+
+用固定 DSH 源码运行 `pnpm check:workbench-sources --dsh .runtime/upstream/dsh --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens --json`，核对了 74 个上游包和 53 行页面的新旧截图索引。完整输出保留了宿主的 1,254 个源文件。尚未归到具体页面的 133 个文件包括 132 个 TypeScript 文件和由宿主入口加载的品牌图标 `teloa-mark.svg`。检查会报告失去页面归属的原 TSX 视图。逐页操作结果继续按验收清单单独记录。
+
+源码图与宿主注册的四项测试通过，覆盖两个同名局部渲染函数、通过选项传入的组件、对象属性简写和原样式追踪。
+
 ## 工作台构建随附的第三方声明
 
 2026-11-27，以 `--dsh .runtime/upstream/dsh --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens` 运行 `pnpm check:workbench-sources`，核对了 74 个固定版上游包。随工作台分发的 DeepSeek MIT 许可逐行等于固定提交的 `LICENSE`。构建目录中实际存在 DeepSeek、DOMPurify、PDF、表格四份许可文件。发行声明中的六个本地链接均能打开。原有 641 行依赖表和收录的许可原文与改动前逐一相同，表中 `0.2.1-alpha.1` 的记录来自 10 月 8 日的扫描。[社区版工作台与 Node 的第三方声明](../../../../THIRD_PARTY_NOTICES.md#community-workbench-and-teloa-node)

@@ -210,7 +210,17 @@ for (const chapter of chapters) {
       m[1].startsWith('packages/') ? m[1] + '/index.ts' : oldClient + m[1],
     )
     assert.ok(primaries.length)
-    const sources = graph.follow(primaries)
+    const registeredSources = [
+      ...new Set(
+        registrations
+          .filter((slot) => slot.migration.pages.includes(id))
+          .flatMap((slot) => [
+            ...slot.registrationSources,
+            ...(slot.path === oldClient + 'index.ts' ? [] : [slot.path]),
+          ]),
+      ),
+    ].sort()
+    const sources = graph.follow([...primaries, ...registeredSources])
     assert.deepEqual(sources.unresolved, [], 'Inspect unresolved row imports for ' + id)
     const sourceSet = new Set(sources.files)
     const entries = targetRows[id]
@@ -236,6 +246,7 @@ for (const chapter of chapters) {
       id,
       chapter,
       primaries,
+      registeredSources,
       targets,
       retainedSources,
       ...samples?.get(id),
@@ -250,6 +261,13 @@ for (const chapter of chapters) {
 }
 assert.deepEqual(rows.map((r) => r.id).sort(), Object.keys(targetRows).sort())
 assert.equal(rows.length, 53)
+const pageSourcesSeen = new Set(rows.flatMap((row) => row.files))
+const outsidePageSources = host.files.filter((path) => !pageSourcesSeen.has(path)).sort()
+assert.deepEqual(
+  outsidePageSources.filter((path) => path.endsWith('.tsx')),
+  [],
+  'Assign original host views to the pages that display them',
+)
 const selected = values.row && rows.find((r) => r.id === values.row.toUpperCase())
 if (values.row && !selected) throw Error('Unknown migration row ' + values.row)
 const selectedPackage =
@@ -267,6 +285,8 @@ const overview = {
   ],
   hostServices: injected.map((name) => ({ name, version: lock.versions[name] })),
   hostFiles: host.files.length,
+  hostFilesInPages: host.files.length - outsidePageSources.length,
+  hostFilesOutsidePages: outsidePageSources.length,
   registrations: registrations.length,
   registrationStates: Object.fromEntries(
     hostRegistrationStates.map((state) => [
@@ -303,7 +323,11 @@ if (selectedPackage) {
   )
 } else if (values.json) {
   console.log(
-    JSON.stringify({ ...overview, rows, host, upstream: [...components.values()] }, null, 2),
+    JSON.stringify(
+      { ...overview, rows, host, outsidePageSources, upstream: [...components.values()] },
+      null,
+      2,
+    ),
   )
 } else {
   console.log(JSON.stringify(overview, null, 2))

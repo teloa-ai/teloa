@@ -86,6 +86,46 @@ function slotConditions(node) {
   return conditions.reverse()
 }
 
+// Registrations in the original host often wrap a component in a local function, or inject
+// another view through the options. Bind names in this file without loading the old workspace.
+function registrationImports(file, calls) {
+  if (!calls.length) return
+  const options = {
+    noResolve: true,
+    noLib: true,
+    types: [],
+    allowJs: true,
+    jsx: ts.JsxEmit.Preserve,
+  }
+  const host = ts.createCompilerHost(options)
+  host.getSourceFile = (name) => (name === file.fileName ? file : undefined)
+  const checker = ts.createProgram([file.fileName], options, host).getTypeChecker()
+  for (const { node, slot } of calls) {
+    const modules = new Set()
+    function collect(value) {
+      if (!value || ts.isTypeNode(value)) return
+      if (ts.isIdentifier(value)) {
+        const symbol = ts.isShorthandPropertyAssignment(value.parent)
+          ? checker.getShorthandAssignmentValueSymbol(value.parent)
+          : checker.getSymbolAtLocation(value)
+        const declaration = symbol?.declarations?.[0]
+        const imported = declaration && ts.findAncestor(declaration, ts.isImportDeclaration)
+        if (imported) modules.add(imported.moduleSpecifier.text)
+      }
+      ts.forEachChild(value, collect)
+    }
+    const renderer = node.arguments[1]
+    collect(node.arguments[0])
+    collect(renderer)
+    if (renderer && ts.isIdentifier(renderer)) {
+      const binding = checker.getSymbolAtLocation(renderer)?.valueDeclaration
+      if (binding && ts.isVariableDeclaration(binding)) collect(binding.initializer)
+      else if (binding && ts.isFunctionDeclaration(binding)) collect(binding.body)
+    }
+    slot.registrationImports = [...modules].sort()
+  }
+}
+
 function sourceEdges(path, body) {
   const edges = [],
     slots = []
@@ -104,6 +144,7 @@ function sourceEdges(path, body) {
   if (!/\.[cm]?[jt]sx?$/.test(path)) return { edges, slots }
   const file = ts.createSourceFile(path, body, ts.ScriptTarget.Latest, true)
   const imports = new Map()
+  const registrations = []
   function visit(node) {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
       edges.push({ kind: isTypesOnly(node) ? 'type' : 'import', name: node.moduleSpecifier.text })
@@ -138,7 +179,7 @@ function sourceEdges(path, body) {
             ? renderer.getText()
             : '(inline)')
         const line = file.getLineAndCharacterOfPosition(node.getStart()).line + 1
-        slots.push({
+        const slot = {
           path,
           line,
           name,
@@ -146,12 +187,15 @@ function sourceEdges(path, body) {
           component,
           componentImport: imports.get(component),
           conditions: slotConditions(node),
-        })
+        }
+        slots.push(slot)
+        registrations.push({ node, slot })
       }
     }
     ts.forEachChild(node, visit)
   }
   visit(file)
+  registrationImports(file, registrations)
   return { edges, slots }
 }
 
@@ -196,6 +240,13 @@ export function sourceGraph(snapshot) {
           componentSource: slot.componentImport
             ? resolveSource(snapshot.files, path, slot.componentImport)
             : undefined,
+          registrationSources: [
+            ...new Set(
+              slot.registrationImports
+                .map((name) => resolveSource(snapshot.files, path, name))
+                .filter(Boolean),
+            ),
+          ].sort(),
         })
       for (const { kind, name } of scanned.edges) {
         if (kind === 'type') {
