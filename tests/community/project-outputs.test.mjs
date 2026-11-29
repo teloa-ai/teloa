@@ -205,7 +205,34 @@ test(
     assert.equal(await metric('工作成果').innerText(), '51')
     assert.equal(await count.innerText(), '52')
     assert.equal(await outputs.getByText(/已撤回/).count(), 0)
-    await moreCopies.click()
+    const copiesPath =
+      '/api/publications?' +
+      new URLSearchParams({
+        kind: 'project',
+        target: recipient.id,
+        source: 'artifact',
+      })
+    const firstCopies = await json('GET', copiesPath)
+    assert.ok(firstCopies.next)
+    const heldCopies = holdSuccessfulResponses(
+      'GET',
+      copiesPath + '&before=' + encodeURIComponent(firstCopies.next),
+    )
+    try {
+      await moreCopies.click()
+      await until(heldCopies.count, (n) => n === 1, 'the owner requested older copies')
+      await Promise.all([
+        page.waitForResponse((r) => r.url() === base + copiesPath && r.ok()),
+        page.evaluate(() => globalThis.dispatchEvent(new Event('focus'))),
+      ])
+      await until(
+        heldCopies.count,
+        (n) => n > 1,
+        'the refreshed list follows through on the requested page',
+      )
+    } finally {
+      heldCopies.release()
+    }
     await outputs.getByText(/已撤回/).waitFor()
     assert.equal(await count.innerText(), '52')
 

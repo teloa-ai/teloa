@@ -71,11 +71,11 @@ export function useDirectoryPages<T extends { id: string }>(
   const [failure, setFailure] = useState<{ selection: typeof selection; reason: string }>()
   const [loadingMore, setLoadingMore] = useState(false)
   const controller = useRef<AbortController>()
-  const visibleRows = useRef(0)
+  const requestedRows = useRef(0)
   const live = data?.selection === selection ? data.page : undefined
   const fresh = !!live && data?.revision === revision
   useLayoutEffect(() => {
-    visibleRows.current = live?.items.length ?? 0
+    requestedRows.current = live?.items.length ?? 0
   }, [live])
   const fail = useCallback(
     (error: Error) => {
@@ -89,7 +89,7 @@ export function useDirectoryPages<T extends { id: string }>(
     const current = new AbortController()
     controller.current = current
     setLoadingMore(false)
-    const count = preserveVisibleRange ? visibleRows.current : 0
+    const count = preserveVisibleRange ? requestedRows.current : 0
     async function reload() {
       let page = await teamRequest<WorkDirectoryPage<T>>(
         selection.path,
@@ -113,6 +113,8 @@ export function useDirectoryPages<T extends { id: string }>(
   async function more() {
     const current = controller.current
     if (!live?.next || !fresh || loadingMore || !current || current.signal.aborted) return
+    // A refresh can replace this read before the next page reaches the screen.
+    if (preserveVisibleRange) requestedRows.current = live.items.length + 1
     setLoadingMore(true)
     try {
       const page = await appendPage(
@@ -127,7 +129,10 @@ export function useDirectoryPages<T extends { id: string }>(
         setFailure(undefined)
       }
     } catch (e) {
-      if (!current.signal.aborted) fail(e as Error)
+      if (!current.signal.aborted) {
+        requestedRows.current = live.items.length
+        fail(e as Error)
+      }
     } finally {
       if (!current.signal.aborted) setLoadingMore(false)
     }
