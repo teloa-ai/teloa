@@ -10,6 +10,7 @@ import {
 } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError, jsonBody } from '../http/index.ts'
+import { appendWorkbenchChange } from '../events/index.ts'
 import { listAdoptedApplications } from './applications.ts'
 import type { TeamCatalog, ParsedPackage } from '../catalog/index.ts'
 import { bindSkillDirectory, reference, type TeamResources } from '../resources/index.ts'
@@ -210,7 +211,9 @@ export class Teams {
       if (saved) return saved
       if (input.source.kind === 'market')
         await this.catalog.confirmMarketVersion(client, input.source, input.digest)
-      return this.adoptIn(client, scope, input, { parsed, origin, review }, false)
+      return this.adoptIn(client, scope, input, { parsed, origin, review }, false, () =>
+        appendWorkbenchChange(client, scope.workspace.id, { kind: 'workChanged' }),
+      )
     })
   }
   async adoptIn(
@@ -219,6 +222,7 @@ export class Teams {
     input: PreparationConfirm,
     verified: Awaited<ReturnType<TeamCatalog['resolve']>>,
     example: boolean,
+    onDirectoryChange?: () => Promise<void>,
   ) {
     const { parsed, origin, review } = verified
     const fingerprint = sha256(canonicalJson(input))
@@ -275,6 +279,8 @@ export class Teams {
       await this.onAdopt(client, teamId)
     if (input.target.mode === 'new-team')
       await this.handoffs.adopt(client, teamId, parsed.manifest.handoffs ?? [])
+    if (input.target.mode === 'new-team' || selections.some((item) => item.added))
+      await onDirectoryChange?.()
     return this.receipt(client, scope, id)
   }
   private async detailIn(client: PoolClient, scope: TeamScope, id: string) {

@@ -1,10 +1,12 @@
 import { importTeamPackage, openTeamPage } from './team-directory-actions.mjs'
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { inventoryPackage, recordTeam } from './business-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
 test(
@@ -124,3 +126,30 @@ test(
     assert.equal((await json('GET', granted)).grants.filter((row) => !row.revokedAt).length, 0)
   },
 )
+
+test('committed team and application adoptions notify the workbench once for each directory change', async (t) => {
+  const f = await protocolFixture(t, { pairAssistant: false })
+  const changes = async () =>
+    (
+      await f.ctx.database.pool.query(
+        "SELECT count(*)::int AS n FROM workbench_changes WHERE change->>'kind'='workChanged'",
+      )
+    ).rows[0].n
+  const before = await changes()
+  const source = inventoryPackage()
+  await recordTeam(f.json, '已添加的团队', source)
+  assert.equal(await changes(), before + 1)
+  const general = (await f.json('GET', '/api/teams')).teams.find((team) => team.isGeneral)
+  const app = JSON.parse(source.document).resources.find((r) => r.kind === 'application')
+  const selected = [{ kind: app.kind, key: app.key, version: app.version, source: app.source }]
+  const target = { mode: 'add-resources', teamId: general.id, selected }
+  const { digest } = await f.json('POST', '/api/team-preparations/preview', { source, target })
+  assert.equal(await changes(), before + 1)
+  const command = { source, target, digest, requestId: randomUUID() }
+  const path = '/api/team-preparations'
+  const receipt = await f.json('POST', path, command)
+  assert.equal(await changes(), before + 2)
+  assert.deepEqual(await f.json('POST', path, command), receipt)
+  await f.json('POST', path, { ...command, requestId: randomUUID() })
+  assert.equal(await changes(), before + 2)
+})

@@ -849,6 +849,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
             <>
               {navigation}
               <InstalledApplications
+                owner={owner}
                 filters={directoryQuery(route)}
                 change={updateDirectory}
                 maintenance={openMaintenance}

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
+import { inventoryPackage, recordTeam } from './business-fixture.mjs'
 import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
@@ -257,3 +259,51 @@ test(
     assert.equal((await f.json('GET', '/api/teams')).teams.length, before)
   },
 )
+
+test('a filtered application directory follows team renames and opens the remaining adoption', async (t) => {
+  const f = await protocolFixture(t, { pairAssistant: false })
+  f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+  await f.ctx.lifecycle.flush()
+  const source = inventoryPackage()
+  const first = await recordTeam(f.json, '本期盘点甲', source)
+  const browser = await firefox.launch({ firefoxUserPrefs: { 'network.proxy.type': 0 } })
+  t.after(() => browser.close())
+  const context = await browser.newContext({ locale: 'zh-CN' })
+  assert.ok(
+    (
+      await context.request.post(f.base + '/api/session/login', {
+        data: { password: 'synthetic owner' },
+      })
+    ).ok(),
+  )
+  const page = await context.newPage()
+  const filter = new URLSearchParams({ type: 'apps', applicationView: 'installed', q: '本期盘点' })
+  const directory = f.base + '/#market?' + filter
+  await openWorkbenchPage(page, directory, 'signed-in')
+  const panel = page.getByRole('region', { name: '应用模块' })
+  const old = panel.getByRole('link', { name: /设备读取器.*本期盘点甲/ })
+  const remaining = panel.getByRole('link', { name: /设备读取器.*本期盘点乙/ })
+  await old.waitFor()
+  assert.equal(await remaining.count(), 0)
+  const second = await recordTeam(f.json, '本期盘点乙', source)
+  const expected = second.resources.find((r) => r.resource.kind === 'application').id
+  await remaining.waitFor({ timeout: 15000 })
+  const change = '/api/teams/' + first.id + '/name'
+  await f.json('PUT', change, { name: '上期盘点甲', expectedRevision: 0, requestId: randomUUID() })
+  await old.waitFor({ state: 'detached', timeout: 15000 })
+  assert.equal(await panel.getByRole('textbox').inputValue(), '本期盘点')
+  await remaining.press('Enter')
+  await page.waitForURL((url) => {
+    const [route, search] = url.hash.split('?')
+    const selected = new URLSearchParams(search)
+    return (
+      route === '#employees' &&
+      selected.get('team') === second.id &&
+      selected.get('resource') === expected
+    )
+  })
+  await page.goBack()
+  await remaining.waitFor()
+  assert.equal(page.url(), directory)
+  assert.equal(await old.count(), 0)
+})
