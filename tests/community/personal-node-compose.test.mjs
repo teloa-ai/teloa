@@ -17,6 +17,7 @@ test(
     const project = join(await realpath(stage), "Owner's project")
     const name = "Operator's $work computer"
     const stack = isolatedCompose({
+      baseFile: null,
       platform: process.env.TELOA_PLATFORM_IMAGE ?? 'teloa-pair-platform:acceptance',
       node: process.env.TELOA_NODE_IMAGE ?? 'teloa-pair-node:acceptance',
       worker: process.env.TELOA_WORKER_IMAGE ?? 'teloa-pair-worker:acceptance',
@@ -45,6 +46,14 @@ test(
       }
     })
     await mkdir(project)
+    const config = ['config', '--format', 'json']
+    const defaults = JSON.parse(await stack.docker(['compose', ...config]))
+    const explicit = JSON.parse(
+      await stack.docker(['compose', '-f', 'deploy/community/compose.yaml', ...config]),
+    )
+    for (const key of ['name', 'services', 'networks', 'volumes', 'configs', 'secrets']) {
+      assert.deepEqual(defaults[key], explicit[key], key)
+    }
     // The downloaded pairing file and the documented relative Node CLI path share this test directory.
     await symlink(resolve('packages'), join(stage, 'packages'), 'dir')
     await writeFile(join(project, 'host-marker.txt'), 'paired host project\n')

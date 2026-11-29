@@ -1,9 +1,9 @@
 # 在本机启动社区版
 
-| 希望助手在哪里工作                 | 从仓库根目录启动                                                |
-| ---------------------------------- | --------------------------------------------------------------- |
-| 当前电脑，可选择本机项目目录       | `pnpm community:start --workspace /path/to/project`             |
-| 助手自己的容器，默认目录为 `/work` | `docker compose -f deploy/community/compose.yaml up -d --build` |
+| 希望助手在哪里工作                 | 从仓库根目录启动                                    |
+| ---------------------------------- | --------------------------------------------------- |
+| 当前电脑，可选择本机项目目录       | `pnpm community:start --workspace /path/to/project` |
+| 助手自己的容器，默认目录为 `/work` | `docker compose up -d --build`                      |
 
 两种入口分别创建自己的安装和数据。业务团队都在各自的工作容器里运行。[启动方式与环境归属](../architecture/foundation/a2-deployment-topology.md#两种平台启动方式a2-d08)
 
@@ -33,7 +33,7 @@ pnpm community:team-environment --native ~/.teloa/community --team <team-id>
 
 迁移已在使用的社区版 Compose 安装时，可在维护窗口备份并恢复到独立安装。[备份与恢复](backup-and-recovery.md)
 
-首次获取初始化码用 `docker compose -f deploy/community/compose.yaml exec -T platform node lib/server.js setup-code`。准备团队时执行 `pnpm community:team-environment --team <team-id>`；如果使用了自定义 Compose 项目名，追加 `--project <name>`。助手默认在独立容器里工作。要在助手对话使用宿主电脑，需要[另行配对那台电脑](pair-a-computer.md)。[为对话选择环境](../teams/conversation-environments.md)
+首次获取初始化码用 `docker compose exec -T platform node lib/server.js setup-code`。准备团队时执行 `pnpm community:team-environment --team <team-id>`；如果使用了自定义 Compose 项目名，追加 `--project <name>`。助手默认在独立容器里工作。要在助手对话使用宿主电脑，需要[另行配对那台电脑](pair-a-computer.md)。[为对话选择环境](../teams/conversation-environments.md)
 
 配对后，[对话的环境与目录](../teams/conversation-environments.md)和[终端账号](../teams/environment-terminals.md)按所选目标生效。同机访问范围见[宿主权限](../architecture/foundation/a2-teloa-node/host-trust.md)，连接方向和组件报告见[Node 协议](../architecture/foundation/a2-teloa-node/node-protocol.md)与[运行诊断](../architecture/core/b7-observability-and-audit.md)。
 
@@ -43,10 +43,10 @@ pnpm community:team-environment --native ~/.teloa/community --team <team-id>
 
 首次使用本地语音识别时，在该安装的助手 Node 上准备固定版 SenseVoice 模型。准备命令会下载并核验模型文件。已有文件通过校验后可离线转写。模型存放在助手 Node 的持久数据目录。
 
-| 启动方式  | 从仓库根目录执行                                                                                                  |
-| --------- | ----------------------------------------------------------------------------------------------------------------- |
-| 本机 pnpm | `pnpm community:prepare-voice`，自定义安装加 `--state /path/to/installation`                                      |
-| Compose   | `docker compose -f deploy/community/compose.yaml exec -T assistant node /opt/teloa/node/lib/cli.js prepare-voice` |
+| 启动方式  | 从仓库根目录执行                                                                 |
+| --------- | -------------------------------------------------------------------------------- |
+| 本机 pnpm | `pnpm community:prepare-voice`，自定义安装加 `--state /path/to/installation`     |
+| Compose   | `docker compose exec -T assistant node /opt/teloa/node/lib/cli.js prepare-voice` |
 
 在对话输入框点「语音输入」，或在悬浮助手点「语音留言」，完成录音后可在原对话输入框修改文字。浏览器通过 HTTPS 或本机 localhost、回环地址访问时可以请求麦克风权限。跨设备使用普通 HTTP 的用户可继续打字。[网页语音规则](../architecture/entrypoints/d3-voice-and-devices.md)
 

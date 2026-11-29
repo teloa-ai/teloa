@@ -30,6 +30,7 @@ const roles = [
 const packages = roles.map((role) => 'packages/teloa/' + role)
 const paths = [
   ...packages,
+  'compose.yaml',
   'deploy/community',
   'team-packages',
   'LICENSE',

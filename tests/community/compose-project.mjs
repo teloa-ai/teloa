@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 
 export function isolatedCompose({
+  baseFile = 'deploy/community/compose.yaml',
   files = [],
   platform = process.env.TELOA_PLATFORM_IMAGE || 'teloa-platform:verification',
   node = process.env.TELOA_NODE_IMAGE || 'teloa-node:verification',
@@ -49,9 +50,7 @@ export function isolatedCompose({
     docker(
       [
         'compose',
-        '-f',
-        'deploy/community/compose.yaml',
-        ...files.flatMap((path) => ['-f', path]),
+        ...[baseFile, ...files].filter(Boolean).flatMap((path) => ['-f', path]),
         '-p',
         project,
         ...args,

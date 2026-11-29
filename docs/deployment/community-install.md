@@ -23,11 +23,11 @@ pnpm community:start --workspace /path/to/project
 
 ## 用 Compose 启动
 
-准备 Docker 和 Compose，在解压目录启动服务，再读取初始化码。
+在解压目录启动服务，再读取初始化码。根目录的 Compose 入口引用 `deploy/community/compose.yaml`，两者使用同一个项目名和数据卷。也可以用 `docker compose -f deploy/community/compose.yaml` 显式选择这套安装。
 
 ```sh
-docker compose -f deploy/community/compose.yaml up -d --build
-docker compose -f deploy/community/compose.yaml exec -T platform node lib/server.js setup-code
+docker compose up -d --build
+docker compose exec -T platform node lib/server.js setup-code
 ```
 
 默认在本机打开 `http://127.0.0.1:3000`。助手使用自己的工作容器。通过工作台选择随附示例，或从同一份包添加正式团队。正式团队初始没有业务记录和账号绑定。
@@ -44,7 +44,7 @@ docker compose -f deploy/community/compose.yaml exec -T platform node lib/server
 
 要给团队容器接入独立执行器，在首次准备时追加 `--executor-ipc`。发行包内的 `docs/deployment/container-executor.md` 包含登记、启动和恢复步骤。
 
-首次使用本地语音前，本机 pnpm 安装执行 `pnpm community:prepare-voice`。Compose 安装执行 `docker compose -f deploy/community/compose.yaml exec -T assistant node /opt/teloa/node/lib/cli.js prepare-voice`。准备命令会校验下载的模型，后续转写可以在本地完成。
+首次使用本地语音前，本机 pnpm 安装执行 `pnpm community:prepare-voice`。Compose 安装执行 `docker compose exec -T assistant node /opt/teloa/node/lib/cli.js prepare-voice`。准备命令会校验下载的模型，后续转写可以在本地完成。
 
 ## 核对正在运行的版本
 

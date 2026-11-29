@@ -70,6 +70,10 @@ test('a package preserves the selected Git tree, operator entry points and exact
   assert.equal(root.scripts['build:community-native'], sourceRoot.scripts['build:community-native'])
   assert.deepEqual(Object.keys(root.devDependencies), ['typescript'])
   assert.match(root.scripts['community:start'], /deploy\/community\/native\.mjs start/)
+  assert.deepEqual(parse(file('compose.yaml').toString()), {
+    name: parse(file('deploy/community/compose.yaml').toString()).name,
+    include: ['deploy/community/compose.yaml'],
+  })
   assert.ok(file('deploy/community/prepare-team-environment.mjs').byteLength > 0)
   for (const path of [
     'deploy/community/prepare-extension-image.mjs',
