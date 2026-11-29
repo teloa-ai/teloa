@@ -1,5 +1,11 @@
 # 社区版发行候选的整轮回归
 
+## macOS 候选 ec52e765 的三处浏览器超时
+
+整轮串行回归期间，手机打开既有群、从员工回复定位资料、两个标签页核对跨团队群聊三项分别在等待群按钮、页面导航和目录入口时超时。在 macOS 单独运行对应浏览器用例，三项均通过。引用这次单项复验时仍应保留整轮的超时记录。
+
+独立 Ubuntu arm64 从签署提交 `5b529dbe` 的新包冻结安装并构建。串行运行 [对话目录](../../../../tests/community/dialogue-folders.test.mjs)、[员工回复的资料来源](../../../../tests/community/dialogue-material-sources.test.mjs)、[跨团队群聊](../../../../tests/community/discussion-groups-browser.test.mjs) 三个文件，共 6/6 通过，耗时 72 秒。两地复验尚未确定 macOS 整轮超时的原因。
+
 ## Ubuntu 候选 fd0c3ba3 的最终结果
 
 独立 Ubuntu arm64 检出完成社区版构建，串行运行 `node tests/community/run-suite.mjs --serial`，退出码为 0。495 项中通过 493 项，零失败、零取消，耗时 1 小时 33 分 37 秒。2 项条件跳过为 Android Chrome 实际录音和使用准备好的 SenseVoice 模型识别合成 WAV。同一提交在具备模拟器和模型的 macOS 安装上已单独运行语音用例 5/5 通过。本记录覆盖该签署提交的常规套件；后续协议、文件预览和发行探针的修改按各自提交验收。

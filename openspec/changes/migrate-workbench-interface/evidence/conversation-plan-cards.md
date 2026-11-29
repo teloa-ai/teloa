@@ -10,6 +10,8 @@
 
 修正后，原对话收到后台状态变更就重读相关计划。时钟提示和菜单同时显示计划本身已启用、后台工作已暂停，另一团队原本暂停的计划保留自己的状态。本人恢复后台工作后，菜单清除后台暂停提示，原消息卡重新显示平台核实的下次运行时间。运行 `node --test --test-concurrency=1 tests/community/conversation-plans.test.mjs tests/community/plan-schedule-summary.test.mjs`，3/3 通过，工作台构建和类型检查通过。[对话回归](../../../../tests/community/conversation-plans.test.mjs) · [排期与暂停回归](../../../../tests/community/plan-schedule-summary.test.mjs)
 
+在独立 Ubuntu arm64 环境，从签署提交 `5b529dbe` 取出新包，执行 `pnpm install --offline --frozen-lockfile` 和 `pnpm build:community-native`。同一组三项回归全部通过，耗时 63 秒。本机另用固定 DSH 源码和正式工作台构建运行来源清点，53 行均找到迁入目标及原、新两套桌面和窄屏截图。[逐页来源检查](../../../../scripts/architecture/workbench-source-inventory.mjs)
+
 ## 原对话的三种计划回执
 
 固定迁移基线 `61192a3b` 的 `conversationTurnPlanIds` 只认同一轮里调用编号匹配的成功结果。同轮多次操作同一计划只显示一张卡。以下区分已迁入的业务操作和仍缺的原消息回执。
