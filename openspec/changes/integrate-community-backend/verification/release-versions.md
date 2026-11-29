@@ -12,7 +12,9 @@
 
 从签署提交 `dc78a73c` 生成发行包，SHA-256 为 `61a67676faf5c4e3478f5d5cf861c03964f51afa7d5111e29e04fcfb2de90107`。从解压目录执行 `pnpm install --offline --frozen-lockfile`、`pnpm build:community-native` 并构建平台、Node 和 Worker 三个镜像。包内 `INSTALL.md` 给出了两种安装各自的版本核对命令。发行包及版本比较测试 4/4 通过。独立 Ubuntu 上另跑版本比较测试 2/2 通过。
 
-在 macOS 上从该包执行 `run-suite.mjs --installers --release-dir <解压目录>`，本机 pnpm 和本机 Compose 的安装用例 2/2 通过（181 秒）。在内部网络从空目录缓存、零正式团队启动实际 Compose 工作台，`example/release.mjs` 完成随包示例与正式团队验收，写出运行清单。用 `compare-release-modes.mjs` 对照两份实测报告和两处 Worker 程序，组件及其内部库、业务库迁移 135、Node 日志库结构 5、Temporal 服务 1.32.2 均一致。两套默认安装中的 Worker 所用平台库也与平台服务逐项相符。此提交的服务器 Compose 仍待独立复验。[安装回归入口](../../../../tests/community/run-suite.mjs) · [断网开箱](../../../../tests/community/example/release.mjs) · [运行版本校验](../../../../tests/community/release-versions.mjs)
+在 macOS 上从该包执行 `run-suite.mjs --installers --release-dir <解压目录>`，本机 pnpm 和本机 Compose 的安装用例 2/2 通过（181 秒）。在内部网络从空目录缓存、零正式团队启动实际 Compose 工作台，`example/release.mjs` 完成随包示例与正式团队验收，写出运行清单。用 `compare-release-modes.mjs` 对照两份实测报告和两处 Worker 程序，组件及其内部库、业务库迁移 135、Node 日志库结构 5、Temporal 服务 1.32.2 均一致。两套默认安装中的 Worker 所用平台库也与平台服务逐项相符。[安装回归入口](../../../../tests/community/run-suite.mjs) · [断网开箱](../../../../tests/community/example/release.mjs) · [运行版本校验](../../../../tests/community/release-versions.mjs)
+
+独立 Ubuntu arm64 测试机从同一源码包解压部署文件，载入上述三个发行镜像，使用 Docker 29.1.3、Compose 2.40.3 从空卷启动。Firefox 在首次设密后完成桌面和手机登录，示例看板三个读数为 1、1、0，另建正式团队的业务记录、数据源和账号均为 0。由服务器安装生成版本报告，逐项比较两套 Compose 的平台、Node、Worker、内部依赖、数据库结构和 Temporal 服务版本，结果一致。服务器上的语音、真实模型和报告交付未在这轮首次使用测试中复验。[服务器首次使用用例](../../../../tests/community/server/first-use.mjs)
 
 ### 早期发行组合
 
