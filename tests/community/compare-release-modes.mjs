@@ -76,9 +76,24 @@ export function compareReleaseModes(native, compose, nativeFiles, composeFiles) 
   }
 }
 
+// A server running the same Compose images must report the same installed programs, including
+// the Worker bundle. Docker Engine and Compose themselves belong to the host.
+export function compareComposeInstallations(local, server) {
+  assert.equal(local.mode, 'compose')
+  assert.equal(server.mode, 'compose')
+  for (const key of ['format', 'edition', 'version', 'components', 'databases', 'temporalServer']) {
+    assert.ok(local[key] != null, 'Local Compose receipt lacks ' + key)
+    assert.deepEqual(server[key], local[key], 'Server Compose differs from local Compose: ' + key)
+  }
+}
+
 if (import.meta.main) {
   const { values } = parseArgs({
-    options: { evidence: { type: 'string' }, 'release-dir': { type: 'string' } },
+    options: {
+      evidence: { type: 'string' },
+      'release-dir': { type: 'string' },
+      'server-compose': { type: 'string' },
+    },
   })
   if (!values.evidence || !values['release-dir'])
     throw Error('Expected --evidence and --release-dir')
@@ -108,6 +123,11 @@ if (import.meta.main) {
     console.log(
       'Native and Compose release components, database versions and Worker programs match.',
     )
+    if (values['server-compose']) {
+      const server = JSON.parse(await readFile(values['server-compose'], 'utf8'))
+      compareComposeInstallations(compose, server)
+      console.log('The server Compose installation matches the local Compose release.')
+    }
   } finally {
     try {
       if (container) await run('docker', ['rm', '-v', container])

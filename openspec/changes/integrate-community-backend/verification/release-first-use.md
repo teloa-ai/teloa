@@ -1,5 +1,17 @@
 # 三种安装的首次使用验收
 
+## `7ed997d6` 的发行包与运行版本
+
+2026-11-29，从签署提交 `7ed997d6` 构建社区版 0.1.0 源码包，SHA-256 为 `6db47b0df85c3844a1add0f86942a376837a34ff3a3576f249db8d25cac17603`。macOS 与独立 Ubuntu arm64 验收机从相同字节离线安装冻结依赖并构建。从包中生成的平台、Node、Worker、执行器四份镜像传到服务器后，镜像标识逐一相同。
+
+从运行中的本机 pnpm、本机 Compose 和服务器 Compose 分别导出清单。两台 Compose 宿主的 Docker Engine 分别为 29.9.2 和 29.1.3。三套安装的工作台、平台、Node 及 Worker 程序核对一致，控制协议为 13，PostgreSQL 为 16.15，业务库修订为 135，Node 日志库修订为 5，Temporal Server 为 1.32.2。两台 Compose 的运行镜像标识也逐项一致。三方比对命令见[查看安装版本](../../../../docs/deployment/release-versions.md)；验收工具在 macOS 和 Ubuntu 各通过 3 项测试，能检出服务器上不同的 Worker 代码和 Node 日志库修订。[比对回归](../../../../scripts/tests/community-release-parity.test.mjs)
+
+三套空安装都从正式网页设密并在窄屏另行登录。随包示例看板为 1、1、0，另建正式团队后的记录、来源和账号均为零。本人在网页编辑 SenseVoice 的本地转写后发送。pnpm 的助手使用本机账号，两个 Compose 助手各用私人容器，三套安装的员工均在本团队容器回复。每套安装的私人对话与员工对话各留下两条消息，从原员工消息产生一项关联任务，用户在任务页验收第 1 版报告。DSH 使用本次测试的合成模型服务。三个项目的清理检查均通过。[首次登录与建队](../../../../tests/community/server/first-use.mjs) · [语音、对话与任务](../../../../tests/community/server/operations.mjs)
+
+另用相同镜像在仅连接内部网络的空安装复验。初始目录缓存和团队数均为零，随发行附带的安全运营包可展示 3 条虚构记录并创建零记录、零绑定的正式团队。浏览器对外请求为零。[断网开箱验收](../../../../tests/community/example/release.mjs)
+
+以解压后的源码包为工作目录另跑安装套件，2/2 通过，历时 351 秒。本机 pnpm 重启后保留原数据库、私人 Node 身份与已配对团队。Compose 的本人账号在工作台核对宿主机，完成配对、选用和解除。服务器的恢复点另经独立还原。[两种安装的入口](../../../../tests/community/run-suite.mjs) · [服务器还原](cold-recovery.md#从-7ed997d6-发行包在-ubuntu-恢复)
+
 ## `358d235b` 的三套空安装
 
 2026-11-28，在同一发行包中完成离线冻结安装和构建，用 macOS 27.2.1 arm64 的 pnpm、Compose 和独立 Ubuntu 26.04.1 LTS arm64 的 Compose 分别从零办理。三次均通过首次设密和另行登录，从随附示例进入看板，再用同一包添加正式团队。示例为 3 条，正式数据、来源和账号均为零。

@@ -5,9 +5,31 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { componentDigest, inspectComponent } from '../../deploy/community/release/components.mjs'
 import {
+  compareComposeInstallations,
   compareReleaseModes,
   workerFingerprint,
 } from '../../tests/community/compare-release-modes.mjs'
+
+test('a second Compose host may change Docker versions but must run the same programs and schemas', () => {
+  const local = {
+    mode: 'compose',
+    format: 1,
+    edition: 'community',
+    version: '1.0.0',
+    components: { worker: { codeSha256: 'release-worker' } },
+    databases: { business: 10, nodeJournal: 5 },
+    temporalServer: '1.32.2',
+    dockerEngine: '28',
+  }
+  const server = { ...structuredClone(local), dockerEngine: '29' }
+  compareComposeInstallations(local, server)
+  server.components.worker.codeSha256 = 'previous-worker'
+  assert.throws(() => compareComposeInstallations(local, server), /differs.*components/)
+  server.components = structuredClone(local.components)
+  server.databases.nodeJournal -= 1
+  assert.throws(() => compareComposeInstallations(local, server), /differs.*databases/)
+  assert.throws(() => compareComposeInstallations({}, {}))
+})
 
 test('the Worker receipt follows installed Teloa libraries through its platform package', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'teloa-worker-release-'))

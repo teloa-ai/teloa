@@ -28,3 +28,9 @@ pnpm --silent community:versions --project teloa-community
 清单逐一读取本次安装中的服务。找不到指定安装、业务迁移中间缺号，或本机程序与启动时的摘要不同，命令会退出并说明原因。可在维护窗口用期望的构建重新启动，再生成清单。在网页中，登录后打开「设置 → 组件状态」可查看平台模块和已配对 Node 的报告。[核对组件状态](pair-a-computer.md#核对组件状态)
 
 社区版已从同一提交在 macOS 的本机 pnpm、本机 Compose 和 Ubuntu arm64 的服务器 Compose 核对版本并办理首次工作。各组合的引擎、数据库结构、代码摘要和浏览器操作见[三种安装的验收清单](../../openspec/changes/integrate-community-backend/verification/release-first-use.md#同一发行提交的三种安装)。
+
+三种安装联验时，将本机的两份清单存为 `reports/release-native.json` 和 `reports/release-compose.json`，再从运行同一组镜像的服务器导出 `reports/server.json`。在能读取本机 Worker 镜像的验收机上运行下面的命令，`--release-dir` 指向本机 pnpm 安装实际使用的构建目录。服务器的组件、工作台、Worker 程序、数据库结构和 Temporal 服务版本须与本机 Compose 相同。宿主机可以使用各自的 Docker 和 Compose 版本。
+
+```sh
+node tests/community/compare-release-modes.mjs --evidence reports --release-dir /path/to/release --server-compose reports/server.json
+```

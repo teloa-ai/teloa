@@ -6,6 +6,8 @@
 
 ## 按页查实际验收
 
+2026-11-29，核对 `7ed997d6` 解压构建的工作台。整个 `dist` 目录与执行来源检查的构建逐文件相同。使用固定 DSH 源码及 `--require-current-screens` 复查，74 个上游包、53 行原图和迁后图均可定位，每行都有已迁目标。66 处原宿主注册中 42 处已接入，14 处部分接入，8 处仅迁入源码，宿主内部和其他版本各 1 处。各项操作的回执与条件见下列逐页记录。[三种安装的同版工作台](../../integrate-community-backend/verification/release-first-use.md#7ed997d6-的发行包与运行版本)
+
 在 `1a9ccd77` 的发行构建上使用 `--slots` 核对了全部 66 处原宿主注册。39 处已接入、13 处部分接入、12 处仅迁入源码，另有 1 处属于宿主内部，1 处属于其他版本。最新逐项状态见[原注册清单](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/index.md)。以下 53 行按用户实际操作登记，包含原版与新版截图、启用条件和回执。
 
 - [工作与对话](page-acceptance/work-and-conversations.md)
