@@ -72,8 +72,8 @@ const noTeams: TeamOption[] = []
 const copyRef = ({ kind, source, key, version }: ResourceRef) => ({ kind, source, key, version })
 const initialCategories = defaultMarketCategoryConfiguration()
 export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
-  const { t, locale } = useI18n(),
-    c = (zh: string, en: string) => (locale.startsWith('zh') ? zh : en)
+  const { t, locale, number: formatNumber } = useI18n()
+  const missingVersionMessage = t('market.preparation.versionGone')
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]),
     [catalogReady, setCatalogReady] = useState(false),
     [catalogError, setCatalogError] = useState(''),
@@ -371,9 +371,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     }
     if (receipt) return
     clearPreview()
-    setError(
-      locale.startsWith('zh') ? '该版本已不在当前目录中' : 'This version is no longer listed',
-    )
+    setError(missingVersionMessage)
   }, [
     catalogReady,
     requestedTeam,
@@ -391,7 +389,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     teams,
     browse,
     clearPreview,
-    locale,
+    missingVersionMessage,
   ])
   const reset = () => {
     directory.back()
@@ -571,7 +569,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
           </button>
           {!installed && (
             <button type="button" onClick={() => fileInput.current?.click()}>
-              {c('从本地文件导入', 'Import local file')}
+              {t('market.preparation.importFile')}
             </button>
           )}
           {!installed && createMenu}
@@ -657,11 +655,9 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
           {source ? (
             <>
               <button type="button" data-market-detail-back onClick={reset}>
-                {c('返回市场', 'Back to market')}
+                {t('market.back')}
               </button>
-              {busy && !full && (
-                <p role="status">{c('正在核对包内容', 'Checking package contents')}</p>
-              )}
+              {busy && !full && <p role="status">{t('market.preparation.checkingContents')}</p>}
               {full && (
                 <>
                   <header className={css.solutionHero}>
@@ -674,14 +670,14 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                     </p>
                     <p>
                       {full.origin === 'file'
-                        ? c('本地文件', 'Local file')
-                        : c('官方目录', 'Official catalog')}{' '}
+                        ? t('market.preparation.localFile')
+                        : t('market.preparation.officialCatalog')}{' '}
                       ·{' '}
                       {full.review === 'bundled'
-                        ? c('与发行包一致', 'Matches the bundled release')
+                        ? t('market.preparation.matchesBundled')
                         : full.review === 'reviewed'
-                          ? c('与官方已审核版本一致', 'Matches a reviewed version')
-                          : c('未审核', 'Unreviewed')}
+                          ? t('market.preparation.matchesReviewed')
+                          : t('market.preparation.unreviewed')}
                     </p>
                     <small>SHA-256 {full.digest}</small>
                   </header>
@@ -689,10 +685,11 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                     <section className={form.panel} role="status">
                       <h2>{receipt.team.name}</h2>
                       <p>
-                        {c('团队已准备', 'Team prepared')} · {receipt.team.resources.length}{' '}
-                        {c('项资源', 'resources')}
+                        {t('market.preparation.readyCount', {
+                          count: formatNumber(receipt.team.resources.length),
+                        })}
                       </p>
-                      <p>{c('新员工和计划已暂停', 'New employees and plans are paused')}</p>
+                      <p>{t('market.preparation.newWorkPaused')}</p>
                       {requestedTeam && receipt.teamId === teamId && (
                         <EmployeeAdoptionLinks team={receipt.team} selected={selected} />
                       )}
@@ -703,7 +700,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                       sections={[
                         {
                           id: 'resources',
-                          title: c('包含资源', 'Resources'),
+                          title: t('market.preparation.contents'),
                           content: (
                             <IndustryResourceBrowser
                               resources={visible}
@@ -719,8 +716,10 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                                   </p>
                                   {r.dependencies.map((d) => (
                                     <p key={d.name}>
-                                      {d.required ? c('必需', 'Required') : c('可选', 'Optional')} ·{' '}
-                                      {d.resource.key} {d.resource.version}
+                                      {d.required
+                                        ? t('market.template.dependencyRequired')
+                                        : t('market.template.dependencyOptional')}{' '}
+                                      · {d.resource.key} {d.resource.version}
                                     </p>
                                   ))}
                                 </>
@@ -730,11 +729,11 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                         },
                         {
                           id: 'prepare',
-                          title: c('准备团队', 'Prepare team'),
+                          title: t('market.preparation.prepareTeam'),
                           content: (
                             <section className={form.panel}>
                               <label>
-                                {c('添加到', 'Add to')}{' '}
+                                {t('market.preparation.target')}{' '}
                                 <select
                                   value={teamId}
                                   onChange={(e) => {
@@ -743,7 +742,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                                     setAnother(false)
                                   }}
                                 >
-                                  <option value="">{c('新建团队', 'New team')}</option>
+                                  <option value="">{t('teamDirectory.create')}</option>
                                   {teams.map((team) => (
                                     <option key={team.id} value={team.id}>
                                       {team.name}
@@ -753,7 +752,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                               </label>
                               {teamId ? (
                                 <fieldset>
-                                  <legend>{c('选择要采用的资源', 'Select resources')}</legend>
+                                  <legend>{t('market.preparation.selectResources')}</legend>
                                   {visible.map((r) => (
                                     <label key={r.id}>
                                       <input
@@ -767,7 +766,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                                 </fieldset>
                               ) : (
                                 <label>
-                                  {c('团队名称', 'Team name')}{' '}
+                                  {t('market.preparation.teamName')}{' '}
                                   <input
                                     value={name}
                                     onChange={(e) => setName(e.target.value)}
@@ -778,8 +777,9 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                               {preview && (
                                 <>
                                   <p>
-                                    {preview.resources.length}{' '}
-                                    {c('项资源（含依赖）', 'resources including dependencies')}
+                                    {t('market.preparation.dependencyCount', {
+                                      count: formatNumber(preview.resources.length),
+                                    })}
                                   </p>
                                   {preview.unavailablePlugins?.length ? (
                                     <p role="alert">
@@ -789,7 +789,8 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                                   ) : null}
                                   {preview.conflicts.map((r) => (
                                     <p role="alert" key={versionKey(r)}>
-                                      {c('版本冲突', 'Version conflict')} · {r.key} {r.version}
+                                      {t('market.preparation.versionConflict')} · {r.key}{' '}
+                                      {r.version}
                                     </p>
                                   ))}
                                   <PackageRulePreview rules={preview.handoffs} />
@@ -799,7 +800,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                                   />
                                   {preview.missing.map((m, i) => (
                                     <p key={i}>
-                                      {c('待绑定', 'Binding required')} · {m.resource.key}{' '}
+                                      {t('market.preparation.bindingRequired')} · {m.resource.key}{' '}
                                       {m.resource.version}
                                     </p>
                                   ))}
@@ -815,10 +816,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                                           checked={another}
                                           onChange={(e) => setAnother(e.target.checked)}
                                         />
-                                        {c(
-                                          '保留已有团队，另建团队',
-                                          'Keep existing teams and create another',
-                                        )}
+                                        {t('market.preparation.keepExisting')}
                                       </label>
                                     </>
                                   )}
@@ -840,8 +838,8 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                                       {pendingSelection
                                         ? t('market.preparation.retry')
                                         : teamId
-                                          ? c('确认添加资源', 'Add selected resources')
-                                          : c('确认创建团队', 'Create team')}
+                                          ? t('market.preparation.addSelected')
+                                          : t('market.preparation.createTeam')}
                                     </button>
                                   </div>
                                 </>
@@ -961,7 +959,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                   e.target.value = ''
                   if (file) {
                     if (file.size > 900000) {
-                      setError(c('文件过大', 'File too large'))
+                      setError(t('market.preparation.fileTooLarge'))
                       return
                     }
                     void file
@@ -975,7 +973,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                 <p role="alert">
                   {categories.error}{' '}
                   <button type="button" onClick={categories.refresh}>
-                    {c('重试读取分类', 'Retry categories')}
+                    {t('market.preparation.retryCategories')}
                   </button>
                 </p>
               )}

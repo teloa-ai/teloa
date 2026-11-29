@@ -9,10 +9,10 @@ export async function openTeamPage(page, id, view) {
   else await card.getByRole('button').first().click()
 }
 
-export async function importTeamPackage(page, file) {
+export async function importTeamPackage(page, file, label = '从本地文件导入') {
   const [picker] = await Promise.all([
     page.waitForEvent('filechooser'),
-    page.getByRole('button', { name: '从本地文件导入', exact: true }).click(),
+    page.getByRole('button', { name: label, exact: true }).click(),
   ])
   await picker.setFiles(file)
 }

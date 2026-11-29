@@ -8,6 +8,71 @@ import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { inventoryPackage, recordTeam } from './business-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
+
+test(
+  'local team package import uses the workbench language through confirmation',
+  { timeout: 150000 },
+  async (t) => {
+    const f = await protocolFixture(t, { pairAssistant: false })
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await launchLoopbackFirefox()
+    f.closePeers(() => browser.close())
+    const owner = await browser.newContext()
+    assert.ok(
+      (
+        await owner.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    const storageState = await owner.storageState()
+    await owner.close()
+    const file = resolve('team-packages/teams/teloa/security-operations/1.1.0/team.json')
+    for (const [locale, load, prepare, create] of [
+      ['zh-TW', '從本機檔案匯入', '準備團隊', '確認建立團隊'],
+      ['zh-CN', '从本地文件导入', '准备团队', '确认创建团队'],
+      ['en', 'Import local file', 'Prepare team', 'Create team'],
+      ['ja', 'ローカルファイルから読み込む', 'チームの準備', 'チームを作成'],
+      ['ko', '로컬 파일에서 가져오기', '팀 준비', '팀 만들기'],
+      ['vi', 'Nhập từ tệp cục bộ', 'Chuẩn bị nhóm', 'Tạo nhóm'],
+      ['es', 'Importar archivo local', 'Preparar equipo', 'Crear equipo'],
+      ['fr', 'Importer un fichier local', 'Préparer l’équipe', 'Créer l’équipe'],
+      ['de', 'Lokale Datei importieren', 'Team vorbereiten', 'Team erstellen'],
+      ['pt', 'Importar arquivo local', 'Preparar equipe', 'Criar equipe'],
+    ]) {
+      const context = await browser.newContext({
+        storageState,
+        locale,
+        viewport: { width: 390, height: 844 },
+      })
+      try {
+        const page = await context.newPage()
+        await page.goto(f.base + '/#market', { waitUntil: 'domcontentloaded' })
+        await page.getByRole('button', { name: load, exact: true }).waitFor({ timeout: 10000 })
+        await importTeamPackage(page, file, load)
+        await page.getByRole('tab', { name: prepare, exact: true }).click()
+        const confirm = page.getByRole('button', { name: create, exact: true })
+        await confirm.waitFor()
+        assert.ok(await confirm.isEnabled(), locale)
+        if (locale === 'pt') {
+          const name = 'Equipe de teste de importação'
+          await page.getByRole('textbox', { name: 'Nome da equipe', exact: true }).fill(name)
+          await confirm.click()
+          const receipt = page
+            .getByRole('status')
+            .filter({ has: page.getByRole('heading', { name }) })
+          await receipt.getByText(/^Equipe preparada · Recursos: [1-9]/).waitFor()
+          const { teams } = await f.json('GET', '/api/teams')
+          assert.equal(teams.filter((team) => team.name === name).length, 1)
+        }
+      } finally {
+        await context.close()
+      }
+    }
+  },
+)
 
 test(
   'the original market cards and directory preview local and official team packages in Firefox',

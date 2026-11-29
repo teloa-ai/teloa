@@ -20,6 +20,12 @@
 
 2026-11-25，在 1366 × 900 和 390 × 844 的 Firefox 中用基准 `61192a3b` 的 `IndustryLoadForm` 打开「调研助理」合成包。原界面列出加载位置、一个员工和一个技能。点「加载」后，原宿主夹具只收到一次请求，内容号、摘要和选定位置均与预览一致。固定内容、提交与请求参数由原浏览器用例核对。新版的重试、另建和原团队回读见上节。原用例 `61192a3b:packages/client/ui-workbench/tests/market-share-import.browser.test.ts` · [原桌面](skeleton-screens/original-market-load-desktop.png) · [原窄屏](skeleton-screens/original-market-load-narrow.png)
 
+## 十种语言下导入同一份本地包
+
+2026-11-29，修复前，Firefox 在繁体中文市场中找不到「從本機檔案匯入」。原入口只按中文或英文取词。修复后，十种工作台语言均能从窄屏市场打开系统文件选择器，选择同一份安全运营团队包，进入准备页并找到各自语言的确认按钮。葡萄牙语用户在最后一步另填团队名称，确认后页面显示已准备的资源数，平台仅创建一个同名团队。资源标题继续使用包中作者填写的名称。[市场导入用例](../../../../tests/community/team-market.test.mjs)
+
+macOS 联跑市场目录往返、已安装应用、本地导入与团队导出，8/8 通过，用时 263 秒。独立 Ubuntu arm64 重新构建工作台，复验市场导入及已安装应用，4/4 通过，用时 105 秒。目录撤下、冲突和暂缓采用团队 DSH 插件的已有行为也有对应回归。[目录深链](../../../../tests/community/market-directory-navigation.test.mjs) · [团队包导出和准备](../../../../tests/community/team-export.test.mjs)
+
 ## 员工模板比较界面
 
 从基线 `61192a3b` 迁入员工模板比较及字段差异组件，给原、新组件送入同一份本地员工改动和候选模板。可分别选择保留本地值、采用模板值或取消。更换预览后需重新选择。测试记录组件回调并拦截所有网络请求，操作期间发出的服务请求为零。员工原地更新按 [C2](../../../../docs/architecture/modules/c2-employees-and-templates.md#模板更新) 暂缓，正式工作台只开放上表的另建入口。[迁入组件](../../../../packages/teloa/workbench/src/client/market-preparation/IndustryEmployeeUpgradeReview.tsx)

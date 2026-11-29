@@ -28,6 +28,7 @@ import { KNOWLEDGE_DOCUMENT_MESSAGE_ROWS } from './knowledge-document.js'
 import { EMPLOYEE_KNOWLEDGE_MESSAGE_ROWS } from './employee-knowledge.js'
 import { ADOPT_DIALOG_MESSAGE_ROWS } from './adopt-dialog.js'
 import { MARKET_PAGE_MESSAGE_ROWS } from './market-page.js'
+import { MARKET_PACKAGE_PREPARATION_ROWS } from './market-package-preparation.js'
 import { MARKET_INDUSTRY_MESSAGE_ROWS } from './market-industry.js'
 import { MARKET_SOLUTION_MESSAGE_ROWS } from './market-solution.js'
 import { INDUSTRY_COMPOSITION_MESSAGE_ROWS } from './industry-composition.js'
@@ -2525,6 +2526,7 @@ export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
   ...EMPLOYEE_KNOWLEDGE_MESSAGE_ROWS,
   ...ADOPT_DIALOG_MESSAGE_ROWS,
   ...MARKET_PAGE_MESSAGE_ROWS,
+  ...MARKET_PACKAGE_PREPARATION_ROWS,
   ...MARKET_INDUSTRY_MESSAGE_ROWS,
   ...MARKET_SOLUTION_MESSAGE_ROWS,
   ...INDUSTRY_COMPOSITION_MESSAGE_ROWS,
