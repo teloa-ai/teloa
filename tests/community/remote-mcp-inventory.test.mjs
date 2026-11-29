@@ -523,9 +523,27 @@ test(
         (r) => r.url().endsWith(employeeRoot + '/grants') && r.request().method() === 'POST',
       )
       await approve.click()
-      assert.equal((await acknowledged).status(), 200)
+      const response = await acknowledged
+      assert.equal(response.status(), 200)
+      return response.request().postDataJSON()
     }
-    await confirmSelected()
+    const rechecking = f.holdSuccessfulResponses('GET', view)
+    try {
+      await Promise.all([
+        page.waitForRequest((request) => request.url() === f.base + view),
+        page.evaluate(() => globalThis.dispatchEvent(new Event('focus'))),
+      ])
+      await until(
+        rechecking.count,
+        (count) => count > 0,
+        'the selected MCP inventory is being checked',
+      )
+      assert.equal(await uiTool.inputValue(), 'meter.read')
+      assert.equal(await approve.isEnabled(), true)
+      assert.deepEqual(await confirmSelected(), selected(first, 'meter.read'))
+    } finally {
+      rechecking.release()
+    }
     for (const name of ['Notes_Read', 'reading.retired'])
       assert.equal((await grant(selected(first, name))).status, 200)
     for (const name of first.tools.map((t) => t.name))

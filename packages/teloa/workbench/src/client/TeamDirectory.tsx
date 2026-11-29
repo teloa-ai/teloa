@@ -206,6 +206,7 @@ export default function TeamDirectory({
   const discovered = useBusinessRead<McpInventoryView>(
     employee && usesMcpCatalog ? mcpToolsPath(selected, app) : null,
     revision,
+    true,
   )
   const observed = discovered.data?.tools.find((item) => item.name === tool)
   const currentChoice =
