@@ -256,7 +256,14 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
         }
       } catch (e) {
         if (sequence.current !== number) return
-        setError((e as Error).message)
+        const message = (e as Error).message
+        if (s.kind === 'file' && message === 'invalid_package_json') {
+          setError(t('market.preparation.invalidJson'))
+        } else if (s.kind === 'file' && message === 'invalid_team_package') {
+          setError(t('market.preparation.invalidPackage'))
+        } else {
+          setError(message)
+        }
         if (!(e instanceof TeamRequestError) || e.status >= 500 || [408, 429].includes(e.status)) {
           setRetryPreview({ source: s, label: initial, resource: picked, team: destination })
         }
@@ -264,8 +271,28 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
         if (sequence.current === number) setBusy(false)
       }
     },
-    [],
+    [t],
   )
+  const importLocalFile = async (input: HTMLInputElement) => {
+    const file = input.files?.[0]
+    input.value = ''
+    if (!file) return
+    const selection = ++sequence.current
+    if (file.size > 900000) {
+      setError(t('market.preparation.fileTooLarge'))
+      return
+    }
+    setError('')
+    const current = () => sequence.current === selection && input.isConnected
+    let document: string
+    try {
+      document = await file.text()
+    } catch {
+      if (current()) setError(t('market.preparation.readFailed'))
+      return
+    }
+    if (current()) await browse({ kind: 'file', document }, file.name)
+  }
   const example = route.get('example'),
     publicationId = route.get('publication'),
     packageKey = route.get('package'),
@@ -954,20 +981,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                 type="file"
                 accept="application/json,.json"
                 hidden
-                onChange={(e) => {
-                  const file = e.target.files?.[0]
-                  e.target.value = ''
-                  if (file) {
-                    if (file.size > 900000) {
-                      setError(t('market.preparation.fileTooLarge'))
-                      return
-                    }
-                    void file
-                      .text()
-                      .then((document) => browse({ kind: 'file', document }, file.name))
-                      .catch((e) => setError(e.message))
-                  }
-                }}
+                onChange={(e) => void importLocalFile(e.currentTarget)}
               />
               {categories.error && (
                 <p role="alert">

@@ -26,6 +26,10 @@
 
 macOS 联跑市场目录往返、已安装应用、本地导入与团队导出，8/8 通过，用时 263 秒。独立 Ubuntu arm64 重新构建工作台，复验市场导入及已安装应用，4/4 通过，用时 105 秒。目录撤下、冲突和暂缓采用团队 DSH 插件的已有行为也有对应回归。[目录深链](../../../../tests/community/market-directory-navigation.test.mjs) · [团队包导出和准备](../../../../tests/community/team-export.test.mjs)
 
+## 连续选择本地文件
+
+2026-11-29，在 Firefox 中暂停第一份文件的读取，随即选择第二份，等第二份预览已显示再放行第一份。修复前平台先收到第二份、再收到第一份预览请求。现在只有最后选择的文件可发起预览，页面保留它的标题，两份包都没有被自动采用。文件无法读取、JSON 语法损坏、JSON 不符合团队包格式各有说明。法语工作台实测了三类失败，随后从同一入口导入有效文件。macOS 的本地包与市场目录测试 6/6 通过，Ubuntu 独立构建的本地包测试 4/4 通过。[工作台与真实文件选择器](../../../../tests/community/team-market.test.mjs)
+
 ## 员工模板比较界面
 
 从基线 `61192a3b` 迁入员工模板比较及字段差异组件，给原、新组件送入同一份本地员工改动和候选模板。可分别选择保留本地值、采用模板值或取消。更换预览后需重新选择。测试记录组件回调并拦截所有网络请求，操作期间发出的服务请求为零。员工原地更新按 [C2](../../../../docs/architecture/modules/c2-employees-and-templates.md#模板更新) 暂缓，正式工作台只开放上表的另建入口。[迁入组件](../../../../packages/teloa/workbench/src/client/market-preparation/IndustryEmployeeUpgradeReview.tsx)

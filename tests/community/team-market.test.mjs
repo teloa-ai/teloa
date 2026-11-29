@@ -10,6 +10,65 @@ import { inventoryPackage, recordTeam } from './business-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { launchLoopbackFirefox } from './loopback-browser.mjs'
 
+test('only the last local file selected in the market can open a package preview', async (t) => {
+  const f = await protocolFixture(t, { pairAssistant: false })
+  f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+  await f.ctx.lifecycle.flush()
+  const browser = await launchLoopbackFirefox()
+  f.closePeers(() => browser.close())
+  const page = await browser.newPage({ locale: 'zh-CN' })
+  assert.ok(
+    (
+      await page.request.post(f.base + '/api/session/login', {
+        data: { password: 'synthetic owner' },
+      })
+    ).ok(),
+  )
+  await page.goto(f.base + '/#market', { waitUntil: 'domcontentloaded' })
+  await page.evaluate(() => {
+    const read = File.prototype.text
+    File.prototype.text = async function () {
+      const contents = await read.call(this)
+      if (this.name === 'earlier.json') {
+        await new Promise((resolve) => {
+          globalThis.releaseEarlierRead = resolve
+        })
+      }
+      return contents
+    }
+    const send = globalThis.fetch
+    globalThis.previewedPackageTitles = []
+    globalThis.fetch = (input, init) => {
+      if (input === '/api/team-preparations/preview') {
+        const { source } = JSON.parse(init.body)
+        globalThis.previewedPackageTitles.push(JSON.parse(source.document).title)
+      }
+      return send(input, init)
+    }
+  })
+  const manifest = JSON.parse(inventoryPackage().document)
+  const file = (name, title) => ({
+    name,
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ ...manifest, title })),
+  })
+  await importTeamPackage(page, file('earlier.json', '先选的团队包'))
+  await page.waitForFunction(() => typeof globalThis.releaseEarlierRead === 'function')
+  await importTeamPackage(page, file('latest.json', '最后选择的团队包'))
+  const selected = page.getByRole('heading', { name: '最后选择的团队包', exact: true })
+  await selected.waitFor()
+  await page.evaluate(async () => {
+    globalThis.releaseEarlierRead()
+    await new Promise((done) => globalThis.requestAnimationFrame(done))
+  })
+  assert.deepEqual(await page.evaluate(() => globalThis.previewedPackageTitles), [
+    '最后选择的团队包',
+  ])
+  assert.ok(await selected.isVisible())
+  const { teams } = await f.json('GET', '/api/teams')
+  assert.ok(teams.every((team) => !['先选的团队包', '最后选择的团队包'].includes(team.name)))
+})
+
 test(
   'local team package import uses the workbench language through confirmation',
   { timeout: 150000 },
@@ -51,6 +110,38 @@ test(
         const page = await context.newPage()
         await page.goto(f.base + '/#market', { waitUntil: 'domcontentloaded' })
         await page.getByRole('button', { name: load, exact: true }).waitFor({ timeout: 10000 })
+        if (locale === 'fr') {
+          await page.evaluate(() => {
+            const read = File.prototype.text
+            File.prototype.text = function () {
+              if (this.name === 'unreadable.json')
+                return Promise.reject(new Error('file unavailable'))
+              return read.call(this)
+            }
+          })
+          await importTeamPackage(
+            page,
+            { name: 'unreadable.json', mimeType: 'application/json', buffer: Buffer.from('{}') },
+            load,
+          )
+          await page
+            .getByRole('alert')
+            .filter({ hasText: 'Impossible de lire le fichier.' })
+            .waitFor()
+          for (const [contents, message] of [
+            ['{', 'Le fichier contient du JSON non valide.'],
+            ['{}', 'Sélectionnez un fichier au format de paquet d’équipe Teloa.'],
+          ]) {
+            await importTeamPackage(
+              page,
+              { name: 'team.json', mimeType: 'application/json', buffer: Buffer.from(contents) },
+              load,
+            )
+            await page.getByRole('alert').filter({ hasText: message }).waitFor()
+            assert.equal(await page.getByRole('button', { name: create, exact: true }).count(), 0)
+            await page.locator('[data-market-detail-back]').click()
+          }
+        }
         await importTeamPackage(page, file, load)
         await page.getByRole('tab', { name: prepare, exact: true }).click()
         const confirm = page.getByRole('button', { name: create, exact: true })
