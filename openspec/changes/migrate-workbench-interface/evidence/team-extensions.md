@@ -19,7 +19,7 @@
 - 应用视图能找到团队名下的 HTTP、远程 MCP 和本地 MCP 定义。远程 MCP 打开所属团队的连接设置，本地程序打开对应团队资源。打开安装记录再返回，仍停在应用的「已安装」视图。
 - 对 51 个团队扩展连续取两页，合计 51 个不同的实例。未登录、伪装员工和无效游标分别得到 401、403、400。
 
-Firefox 和真实平台接口验收（`9fd83e0d:tests/community/team-extensions.test.mjs`）覆盖上述操作。Node 在此用例中只报告自己的连接状态。目标扩展的实际安装、加载、启停和菜单随运行状态变化仍由 [R07.3](../../integrate-community-backend/tasks.md) 跟踪。
+Firefox 和真实平台接口验收（`9fd83e0d:tests/community/team-extensions.test.mjs`）覆盖上述操作。Node 在此用例中只报告自己的连接状态。当时目标扩展的安装、加载、启停和菜单列入 R07.3，后续范围以[A5 的决定](../../../../docs/architecture/foundation/a5-extension-isolation.md#本轮交付范围)为准。
 
 ## 验证命令
 

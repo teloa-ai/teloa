@@ -12,6 +12,8 @@ macOS 上串行运行 `dsh-continuation`、`dsh-working-directory`、`market-ins
 
 同日核对采用入口。市场预览和资源草稿列出本次选择涉及的 DSH 插件及版本。平台在写入团队和资源前检查同一份准备结果。直接选插件、草稿整包带插件、资源声明必需插件但文件里缺少插件本体，这三种请求均返回 422。Firefox 核对提示和不可用的确认按钮，再返回目录导入支持的正式包。包含插件声明的草稿能预览十二类资源，移除声明后的修订可采用并导出十一类。串行运行 `node --test --test-concurrency=1` 加四份测试，7/7 通过。[草稿版本与采用](../../../tests/community/resource-drafts.test.mjs) · [跨部署导入导出](../../../tests/community/team-export.test.mjs) · [市场页](../../../tests/community/team-market.test.mjs) · [草稿工作台](../../../tests/community/resource-drafts-browser.test.mjs)
 
+仓库根命令已撤下仅用于该原型的 `test:community-extension-host`。团队应用、MCP、技能的验收与同一平台上的 DSH 版本对照各自保留入口。[团队工具复验](verification/managed-tool-isolation.md) · [引擎版本对照](verification/dsh-engine-upgrade.md)
+
 ## 本轮范围
 
 2026-11-22，以当前工作区 `47f474d2` 为起点，核对已有工程骨架、前端逐页清单与新编制的[后端总计划](../../../docs/architecture/foundation/a7-refactor-plan/index.md)。验证对象是规划文档、依赖关系、来源引用和 OpenSpec 结构。产品运行证据由对应实施批次补入。
