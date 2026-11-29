@@ -131,8 +131,11 @@ jobs:
         if: matrix.suite == 'checks'
       - run: pnpm check:dsh
         if: matrix.suite == 'checks'
-      - run: pnpm typecheck
+      - name: Type-check the current packages and original comparison sources
         if: matrix.suite == 'checks'
+        run: |
+          pnpm typecheck
+          pnpm typecheck:legacy
         env:
           NODE_OPTIONS: --max-old-space-size=4096
       - run: pnpm test:contract

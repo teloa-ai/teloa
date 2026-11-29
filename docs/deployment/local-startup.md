@@ -11,7 +11,7 @@
 
 ## 用 pnpm 启动
 
-从仓库源码预先构建社区版时，运行 `pnpm build`。该命令只构建 `packages/teloa/` 下的组件。
+从仓库源码预先构建社区版时，运行 `pnpm build`。该命令只构建 `packages/teloa/` 下的组件。检查这些包的 TypeScript 源码和 SDK 声明可运行 `pnpm typecheck`。
 
 准备项目所需的 Node.js、pnpm 和本机 Docker，从仓库根目录执行 `pnpm install --frozen-lockfile`。启动命令会构建平台、工作台、Worker 和固定版 DSH 的 Node 适配器。若已构建这一版本，可以加 `--no-build`。Docker 提供 PostgreSQL、Temporal 和团队容器。
 

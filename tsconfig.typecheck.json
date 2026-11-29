@@ -6,16 +6,12 @@
     "noEmit": true,
     "resolveJsonModule": true
   },
-  "include": [
-    "packages/**/*.ts",
-    "packages/**/*.tsx"
-  ],
-  "files": [
-    "packages/client/ui-workbench/src/assets.d.ts"
-  ],
+  "include": ["packages/**/*.ts", "packages/**/*.tsx"],
+  "files": ["packages/client/ui-workbench/src/assets.d.ts"],
   "exclude": [
     "node_modules",
     "packages/client/**",
+    "packages/teloa/**",
     "**/lib/**",
     "**/tsdown.config.ts",
     "packages/client/tsdown.preset.ts"

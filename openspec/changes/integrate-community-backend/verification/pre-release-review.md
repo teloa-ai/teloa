@@ -32,6 +32,12 @@
 
 恢复独立检出中的原包后，执行 CI 与原版开发启动器共用的 `pnpm build:legacy`，其实际命令为 `pnpm --filter './packages/**' --filter '!./packages/teloa/**' run build`。选择 18 个原包，14 个声明了构建命令，均执行成功。随后运行 `tests/repository-test-entrypoints.test.js` 和 `scripts/tests/community-build-output.test.mjs`，6/6 通过。原包仍在工作树，最终移除继续由 R09.3 跟踪。[CI 构建分工](../../../../.github/workflows/ci.yml)
 
+### 仓库默认类型检查
+
+在只检出九个新包的工作树里，原类型检查报告 TS6053，缺少旧工作台的 `packages/client/ui-workbench/src/assets.d.ts`。现在 `pnpm typecheck` 先执行社区版构建，再使用各新包自己的 TypeScript 配置。删除该临时检出中的编译输出后从头运行，通过。完整工作区的同一命令也通过。
+
+SDK 单独检查公开声明。在临时副本中将导出类型指向一个不存在的名字，检查报告 TS2304，恢复原声明后通过。保留原包的独立检出另跑 `pnpm typecheck:legacy`，原服务端、客户端检查都通过。CI 分别执行这两个入口。[根脚本](../../../../package.json) · [SDK 声明范围](../../../../packages/teloa/sdk/tsconfig.json)
+
 ### CI 如何在没有旧包时验收
 
 社区版作业各自检出源码，将 `packages/` 限定为 `teloa/` 后安装依赖。四个常规分片、发行验收和扩展宿主的分工见[社区回归与正式安装](community-suite.md)。原工作台保留四个单独的测试分片。[CI 工作流](../../../../.github/workflows/ci.yml)
