@@ -49,6 +49,10 @@ macOS 在解压目录运行 `pnpm community:start`，指定本次构建的 Node 
 
 本次同时尝试按正式 Dockerfile 全量重建。在宿主剩余空间降至约 0.8 GiB 时停止此次构建，保留正在独立进行的应用回归。上述结果覆盖新增镜像层，完整镜像重建仍待复验。
 
+2026-11-29，从冻结提交 `62f73dc1` 的正式源码包（SHA-256 `621e3f56c1ce3b2dd7d4339519b5f6fc8f1ad1466d350d73bb3f8731160b70cc`）在 Ubuntu arm64 上分别运行受管工具执行器和 Worker 的完整 Dockerfile。两个构建均成功，各自以默认用户在断网、只读的容器内用 `sha256sum --check --strict` 核对了全部 28 份声明。执行器镜像 ID 为 `ea9b2fef4d03ebd8a08daa2af84ba8a059402326dc0cc8e50f160b012615d106`，Worker 镜像 ID 为 `827003b6e865ec530a5589dda7d48684d7cffc8e714d6c575d35164db1949475`。
+
+在这个 Worker 镜像内运行发行工作流使用的 [Temporal 历史重放用例](../../../../packages/teloa/worker/tests/history-replay.test.mjs)，5/5 通过。从镜像中提取程序，按[发行比对规则](../../../../tests/community/compare-release-modes.mjs)与同一提交从空目录构建的 9 个 Worker 程序逐项相符。宿主可用空间随后降到约 2 GiB，本轮仍缺平台与 Node 两个角色的完整重建。
+
 ## 两种启动方式的实际组件
 
 `8b0a9d26` 的社区源码包 SHA-256 为 `7cc1bbd32ad62175d0d091c82b5360fa7d46bd4551facb398be03aa09e8388e2`。解包后逐文件对照 `d411796a` 的发行内容，差异为工作台的三份源码和发行清单。用新源码包重新构建平台镜像，沿用构建输入相同的 Node、Worker 和工具执行器镜像。
