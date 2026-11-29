@@ -248,25 +248,32 @@ test(
     )
     const session = await initial.storageState()
     await initial.close()
-    for (const [locale, usage, scope] of [
-      ['zh-CN', '使用位置', '所属范围'],
-      ['zh-TW', '使用位置', '所屬範圍'],
-      ['en', 'Where used', 'Scope'],
-      ['ja', '使用先', '適用範囲'],
-      ['ko', '사용 위치', '적용 범위'],
-      ['vi', 'Nơi sử dụng', 'Phạm vi'],
-      ['es', 'Dónde se usa', 'Ámbito'],
-      ['fr', 'Utilisations', 'Portée'],
-      ['de', 'Verwendungen', 'Geltungsbereich'],
-      ['pt', 'Onde é usada', 'Escopo'],
+    for (const [locale, usage, scope, reading] of [
+      ['zh-CN', '使用位置', '所属范围', '正在读取…'],
+      ['zh-TW', '使用位置', '所屬範圍', '正在讀取…'],
+      ['en', 'Where used', 'Scope', 'Loading…'],
+      ['ja', '使用先', '適用範囲', '読み込み中…'],
+      ['ko', '사용 위치', '적용 범위', '불러오는 중…'],
+      ['vi', 'Nơi sử dụng', 'Phạm vi', 'Đang tải…'],
+      ['es', 'Dónde se usa', 'Ámbito', 'Cargando…'],
+      ['fr', 'Utilisations', 'Portée', 'Chargement…'],
+      ['de', 'Verwendungen', 'Geltungsbereich', 'Wird geladen…'],
+      ['pt', 'Onde é usada', 'Escopo', 'A carregar…'],
     ]) {
       const context = await browser.newContext({ locale, storageState: session })
       try {
         const page = await context.newPage()
         await openWorkbenchPage(page, f.base + '/#settings?section=credentials', 'signed-in')
         await page.getByLabel(scope, { exact: true }).waitFor()
-        await page.getByRole('button', { name: usage, exact: true }).click()
         const pane = page.getByRole('dialog', { name: usage, exact: true })
+        const held = f.holdSuccessfulResponses('GET', '/api/credentials/' + key.id + '/connections')
+        try {
+          await page.getByRole('button', { name: usage, exact: true }).click()
+          assert.equal(await held.received, 200)
+          assert.equal(await pane.getByRole('status').innerText(), reading, locale)
+        } finally {
+          held.release()
+        }
         await pane
           .getByText(/^Reader \d+$/)
           .first()

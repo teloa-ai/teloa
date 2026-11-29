@@ -82,7 +82,7 @@ export function RequestStatus({
   error?: string | undefined
   retry?: () => void
 }) {
-  const { t, locale } = useI18n()
+  const { t } = useI18n()
   if (error)
     return (
       <>
@@ -96,7 +96,7 @@ export function RequestStatus({
         )}
       </>
     )
-  return <p role="status">{locale.startsWith('zh') ? '正在读取…' : 'Loading…'}</p>
+  return <p role="status">{t('navigation.reading')}</p>
 }
 export function scopePath(
   path: string,
