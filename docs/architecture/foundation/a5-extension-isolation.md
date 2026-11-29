@@ -89,7 +89,7 @@ DSH 扩展在 Node 侧的对应环境内复用 DSH HMR。一次热更新只重�
 
 独立环境增加了运行管理和跨端适配的成本。依赖宿主私有接口的 DSH 扩展需要适配到受支持的 Node 接口。确需在平台进程提供的能力，要面向 Teloa 公开服务编写原生扩展，并通过平台级信任审核与兼容验证。
 
-[重构前的装配](a1-dsh-integration-baseline.md)关闭了宿主与前端 HMR。新版在团队各自的 Docker 扩展宿主中验证了固定版扩展的启停与重启恢复。默认部署的控制器接线及第三方页面另按对应实施条件推进。[隔离宿主实测](../../../openspec/changes/integrate-community-backend/verification/isolated-dsh-extensions.md)
+[重构前的装配](a1-dsh-integration-baseline.md)关闭了宿主与前端 HMR。团队 Docker 扩展宿主曾验证固定版扩展的启停与重启恢复。这份记录保留当时的结果，当前范围以[本轮交付范围](#本轮交付范围)为准。[隔离宿主实测](../../../openspec/changes/integrate-community-backend/verification/isolated-dsh-extensions.md)
 
 后续功能变更按交付范围至少验证：不同安装的配置与数据不串用；安装/构建和运行阶段均受约束；前端不能越权访问主工作台；员工未授权不能调用工具；停用和更新资源清理；加载失败与重启提示；一份安装更新不影响其他安装。多用户运行场景在对应版本实现时验收，不作为本次社区版已具备的能力。
 
