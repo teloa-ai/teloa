@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import { NodeJournal, TeloaNode } from '../../packages/teloa/node/lib/index.js'
 import { listenForPlatform } from '../../packages/teloa/node/lib/listener.js'
 import { publicIdentity } from '../../packages/teloa/protocol/lib/node/index.js'
+import { validVoiceRecording } from '../../packages/teloa/protocol/lib/index.js'
 import { localSpeech } from '../../packages/teloa/node-dsh-adapter/lib/speech.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { until } from './compose-project.mjs'
@@ -185,14 +186,16 @@ test(
     skip: !process.env.TELOA_TEST_SPEECH_DIR || !process.env.TELOA_TEST_SPEECH_WAV,
   },
   async () => {
+    const recording = await readFile(process.env.TELOA_TEST_SPEECH_WAV)
+    assert.ok(
+      validVoiceRecording(recording),
+      'TELOA_TEST_SPEECH_WAV must match the browser recording: 16 kHz mono 16-bit PCM, at most 15 seconds, with only fmt and data WAV chunks.',
+    )
     const service = localSpeech(resolve(process.env.TELOA_TEST_SPEECH_DIR))
     try {
       const signal = AbortSignal.timeout(60000)
       assert.equal(await service.ready(signal), true)
-      const text = await service.transcribe(
-        await readFile(process.env.TELOA_TEST_SPEECH_WAV),
-        signal,
-      )
+      const text = await service.transcribe(recording, signal)
       assert.match(text, /report/i)
       assert.match(text, /friday/i)
     } finally {

@@ -1,5 +1,7 @@
 # R07 · 在同一平台上更换 DSH
 
+2026-11-29，从签署提交 `296074cf` 在独立 Ubuntu arm64 仅检出新包，离线安装冻结依赖并构建。单独准备使用 `0.2.1-rc.3` 的 Node 适配器，让它接替 `0.2.1-rc.2`，沿用运行中的同一平台、工作台、配对和原生会话。候选引擎接续了发行引擎留下的失败输入。私人助手文件操作和无工具侧聊也通过核对。两个测试文件共 3/3 通过，零跳过，用时 127 秒。该核对使用合成模型服务。[跨版本契约](../../../../tests/community/engine-upgrade/compare.mjs) · [助手与侧聊](../../../../tests/community/personal-environment-tools.test.mjs)
+
 检验 [A1 的升级约定](../../../../docs/architecture/foundation/a1-platform-host.md#如何验收一次-dsh-升级)。这次只更换 Node 使用的 DSH 依赖。两个版本连接同一个已登录的平台进程，共用原配对、Node 日志和原生会话目录。工作台 HTML 与实际返回的 JavaScript 入口按顺序计算 SHA-256。
 
 | Node 适配器                     | 实际报告的 DSH | 同一工作台的摘要                                                   |

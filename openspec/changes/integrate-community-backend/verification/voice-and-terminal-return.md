@@ -37,4 +37,22 @@
 
 ## 补验发布构建的 Android 录音与本地识别
 
+2026-11-29，`7ed997d6` 的发行构建在 Firefox 和 Android Chrome 模拟器上用真实 SenseVoice 识别了同一段合成录音。首轮 4/5 通过，直接调用 Node 的一项拒绝了 macOS 音频工具额外写入的 `FLLR` 块。保留全部采样并按网页录音格式重新封装后，两个文件联跑 5/5 通过，零跳过，耗时 116 秒。直接调用的用例现在先核对输入文件，格式不符时提示所需参数。[浏览器回归](../../../../tests/community/web-voice-browser.test.mjs) · [直接识别回归](../../../../tests/community/web-voice.test.mjs)
+
+对已是 16 kHz、单声道、16 位 PCM 且不超过 15 秒的合成 WAV，可使用下列命令生成直接识别用的测试文件。将 `TELOA_TEST_SPEECH_WAV` 指向新文件。
+
+```sh
+python3 - input.wav browser-pcm.wav <<'PY'
+import sys, wave
+with wave.open(sys.argv[1], 'rb') as source:
+    assert (source.getframerate(), source.getnchannels(), source.getsampwidth()) == (16000, 1, 2)
+    assert source.getcomptype() == 'NONE' and 0 < source.getnframes() <= 15 * 16000
+    params = source.getparams()
+    samples = source.readframes(source.getnframes())
+with open(sys.argv[2], 'xb') as output, wave.open(output, 'wb') as target:
+    target.setparams(params)
+    target.writeframes(samples)
+PY
+```
+
 2026-11-28，用 `ebe37b17` 的构建、专用 Android 模拟器和已准备的本地 SenseVoice，联跑 `web-voice-browser.test.mjs` 与 `web-voice.test.mjs`。两端浏览器都能把合成录音的转写送回原草稿，保留正在键入的文字，并在取消时清理录音。首轮 4/5 通过。直接交付给 Node 的测试 WAV 在音频数据前含额外的 RIFF 填充块，未满足内部录音格式。将同一段 16 kHz 单声道 PCM 按该格式重新封装后，5/5 通过，零跳过，耗时 71 秒。测试结束后模拟器没有遗留反向端口映射。这次单独补验保留了先前 Ubuntu 全套运行中两项条件跳过的原始记录。
