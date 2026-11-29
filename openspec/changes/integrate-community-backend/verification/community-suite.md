@@ -16,7 +16,7 @@ pnpm test:community --serial
 
 `--shard=1/4` 是 Node 测试运行器的第一个分片。CI 的四个工作台作业分别取 1 至 4，同一版代码分摊同一份文件清单。新增在该目录下的普通测试随下一次运行加入。分片中的用例失败，所在 CI 作业也会失败。[运行入口](../../../../tests/community/run-suite.mjs) · [CI 配置](../../../../.github/workflows/ci.yml)
 
-发行作业和四个工作台分片并行。发行作业先编译测试检出的社区包，再通过仓库的默认打包命令制作源码包，从归档构建镜像。它串行验证受管 CLI、本地 MCP 和技能的执行器，随后验证安装与恢复。2026-11-28 核对过的独立插件宿主作业随[团队插件暂缓](../../../../docs/architecture/foundation/a5-extension-isolation.md#本轮交付范围)退出本轮 CI。托管 CI 的结果以候选提交的实际运行为准。
+四个工作台分片、发行作业和[两版 DSH 的升级验收](dsh-engine-upgrade.md#2026-11-29--发行-ci-对照)分别运行。发行作业先编译测试检出的社区包，再通过仓库的默认打包命令制作源码包，从归档构建镜像。它串行验证受管 CLI、本地 MCP 和技能的执行器，随后验证安装与恢复。2026-11-28 核对过的独立插件宿主作业随[团队插件暂缓](../../../../docs/architecture/foundation/a5-extension-isolation.md#本轮交付范围)退出本轮 CI。托管 CI 的结果以候选提交的实际运行为准。
 
 正式安装使用本次要验证的三个镜像。与 Compose 构建使用同一组 `TELOA_PLATFORM_IMAGE`、`TELOA_NODE_IMAGE` 和 `TELOA_WORKER_IMAGE` 时，以下命令会依次运行本机 pnpm 首启，以及 Compose 安装后配对宿主电脑的流程。
 

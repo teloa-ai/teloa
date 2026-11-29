@@ -43,6 +43,9 @@ jobs:
           - name: community 4/4
             suite: community
             shard: 4
+          - name: community DSH upgrade
+            suite: community
+            acceptance: dsh-upgrade
           - name: packaged community release
             suite: community
             acceptance: release
@@ -183,6 +186,15 @@ jobs:
           fi
           pactl get-default-sink
           pnpm test:community --shard=${{ matrix.shard }}/4
+      - name: Check the same platform and workbench with two installed DSH versions
+        if: matrix.acceptance == 'dsh-upgrade'
+        shell: bash
+        run: |
+          pnpm build
+          candidate_dir=$(mktemp -d "$RUNNER_TEMP/teloa-dsh-upgrade.XXXXXXXX")
+          trap 'rm -rf -- "$candidate_dir"' EXIT
+          candidate_adapter=$(TMPDIR="$candidate_dir" node tests/community/engine-upgrade/prepare.mjs 0.2.1-rc.3)
+          TELOA_DSH_CANDIDATE_ADAPTER="$candidate_adapter" node --test --test-concurrency=1 --test-reporter=tap tests/community/engine-upgrade/compare.mjs tests/community/personal-environment-tools.test.mjs
       - name: Exercise real Temporal, human approval and a disconnected Node without a model credential
         if: matrix.acceptance == 'release'
         env:
