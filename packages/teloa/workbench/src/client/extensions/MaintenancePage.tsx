@@ -1,5 +1,5 @@
 import { ArrowLeft } from 'lucide-react'
-import { useState } from 'react'
+import { useInstallationChanges } from './use-installation-changes.ts'
 import type { TeamDetail } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { useRouteQuery } from '../route-query.ts'
@@ -24,7 +24,7 @@ export function MaintenancePage({
     edition = route.get('skillEdition'),
     program = route.get('skillProgram'),
     programTeam = route.get('skillTeam')
-  const [revision, refresh] = useState(0)
+  const { revision, refresh } = useInstallationChanges(owner)
   function link(id?: string) {
     const next = new URLSearchParams(route)
     next.set('extensionDirectory', 'skills')
@@ -75,6 +75,7 @@ export function MaintenancePage({
         <div className={css.maintenanceBody}>
           <RealSkillInstallations
             revision={revision}
+            refresh={refresh}
             browse={back}
             open={(row) => {
               if (row.editionId) location.hash = link(row.editionId)
@@ -105,7 +106,7 @@ export function MaintenancePage({
             team={programTeam}
             resource={program}
             back={link()}
-            changed={() => refresh((r) => r + 1)}
+            changed={refresh}
           />
         )}
       </div>

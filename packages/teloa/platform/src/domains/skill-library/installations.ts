@@ -27,7 +27,7 @@ export async function teamSkillInstallations(
      WHERE t.workspace_id=$1 AND NOT t.is_example AND r.kind='skill'
        AND v.definition->'definition' ?| ARRAY['directory','program'] AND ($2::uuid IS NULL OR r.id>$2)
        AND ($3='all' OR (b.edition_id IS NOT NULL)=($3='installed'))
-       AND position(lower($4) in lower(concat_ws(' ',v.resource_key,v.definition->>'title',t.name,v.version)))>0
+       AND position(lower($4) in lower(concat_ws(' ',r.id,v.resource_key,v.definition->>'title',t.name,v.version)))>0
      ORDER BY r.id LIMIT 51`,
       [workspace, after, status, query],
     )

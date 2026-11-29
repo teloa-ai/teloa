@@ -120,6 +120,15 @@ test(
       target: { mode: 'add-resources', teamId: a.id, selected: [edition.resource] },
     }
     const preview = await f.json('POST', '/api/team-preparations/preview', input)
+    await page.goto(
+      f.base + '/#market?type=apps&applicationView=installed&extensionDirectory=skills',
+    )
+    const dialog = page.getByRole('region', { name: '已安装', exact: true })
+    const status = dialog.getByLabel('真实技能安装状态'),
+      search = dialog.getByLabel('搜索真实技能安装')
+    await status.selectOption('installed')
+    const empty = dialog.getByRole('heading', { name: '没有匹配记录', exact: true })
+    await empty.waitFor()
     await f.json('POST', '/api/team-preparations', {
       ...input,
       requestId: randomUUID(),
@@ -139,12 +148,9 @@ test(
     const apps = (await f.json('GET', appPath + '?q=' + encodeURIComponent('设备组乙'))).items
     assert.equal(apps.length, 3)
     assert.ok(apps.every((app) => app.teamId === b.id))
-    await page.goto(
-      f.base + '/#market?type=apps&applicationView=installed&extensionDirectory=skills',
-    )
-    const dialog = page.getByRole('region', { name: '已安装', exact: true })
-    const status = dialog.getByLabel('真实技能安装状态'),
-      search = dialog.getByLabel('搜索真实技能安装')
+    await dialog.getByRole('button', { name: /设备盘点步骤.*设备组甲/ }).waitFor({ timeout: 8000 })
+    assert.equal(await status.inputValue(), 'installed')
+    await status.selectOption('all')
     for (const [size, width, height] of [
       ['narrow', 390, 844],
       ['desktop', 1280, 880],
@@ -177,6 +183,30 @@ test(
     assert.equal(await status.inputValue(), 'installed')
     assert.equal(await search.inputValue(), 'Reading-Desk')
     await status.selectOption('preparing')
+    const remoteInstall = skills.items.find((row) => row.teamId === b.id)
+    await search.fill(remoteInstall.id)
+    const filtered = dialog.getByRole('button', { name: /盘点核对.*设备组乙/ })
+    await filtered.getByText('待准备程序', { exact: true }).waitFor()
+    assert.equal(await dialog.getByRole('button', { name: /盘点核对.*设备组甲/ }).count(), 0)
+    const path = '/api/teams/' + b.id + '/skills/' + remoteInstall.id + '/program'
+    const declaration = await f.json('GET', path)
+    const upload = await page.request.put(
+      f.base +
+        path +
+        '/versions/' +
+        declaration.versionId +
+        '/artifacts/' +
+        sha256('synthetic reader'),
+      {
+        headers: { 'content-type': 'application/octet-stream' },
+        data: Buffer.from('synthetic reader'),
+      },
+    )
+    assert.equal(upload.status(), 200)
+    await filtered
+      .getByText('程序已登记，待核对运行条件', { exact: true })
+      .waitFor({ timeout: 8000 })
+    assert.equal(await search.inputValue(), remoteInstall.id)
     await search.fill('设备组乙')
     const method = dialog.getByRole('button', { name: /盘点核对.*设备组乙/ })
     await method.waitFor()

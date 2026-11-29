@@ -51,6 +51,7 @@ export async function publishResourceArtifact(
   bytes: Buffer,
   digestError: string,
   lockEdition: (client: PoolClient) => Promise<void>,
+  firstVerified?: (client: PoolClient) => Promise<void>,
 ) {
   if (!bytes.length || sha256(bytes) !== edition.digest) throw new HttpError(422, digestError)
   const file = await ctx.database.transaction(async (client) => {
@@ -70,9 +71,10 @@ export async function publishResourceArtifact(
   await ctx.files.content.verify(file)
   await ctx.database.transaction(async (client) => {
     await lockEdition(client)
-    await client.query(
-      'UPDATE team_resource_artifacts SET verified_at=COALESCE(verified_at,clock_timestamp()) WHERE id=$1',
+    const result = await client.query(
+      'UPDATE team_resource_artifacts SET verified_at=clock_timestamp() WHERE id=$1 AND verified_at IS NULL',
       [file.id],
     )
+    if (result.rowCount) await firstVerified?.(client)
   })
 }

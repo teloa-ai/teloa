@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useLayoutEffect } from 'react'
 import type { TeamApplicationEntry } from '@teloa/protocol'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { applicationInstallationLink } from '../applications/installation-link.ts'
 import { useI18n } from '../i18n/provider.tsx'
-import { observeWorkbench } from '../feeds/shared-events.ts'
+import { useInstallationChanges } from './use-installation-changes.ts'
 import type { DirectoryOwner } from '../work/directory-data.ts'
 import { followMarketLink } from '../market-categories/directory-navigation.ts'
 import directory from '../MarketModuleDirectory.module.css'
@@ -25,24 +25,7 @@ export function InstalledApplications({
   const { t } = useI18n()
   const query = filters.get('q') ?? '',
     after = filters.get('applicationAfter')
-  const [revision, refresh] = useState(0)
-  useEffect(() => {
-    const reload = () => refresh((n) => n + 1)
-    const feed = observeWorkbench(owner, {
-      snapshot: reload,
-      refresh: reload,
-      clear: reload,
-      notice: (event) => {
-        if (
-          event.type === 'reset' ||
-          (event.type === 'change' && event.change.kind === 'workChanged')
-        )
-          reload()
-      },
-    })
-    feed.watch([])
-    return () => feed.close()
-  }, [owner])
+  const { revision, refresh } = useInstallationChanges(owner)
   const params = new URLSearchParams({ q: query })
   if (after) params.set('after', after)
   const read = useBusinessRead<{ items: TeamApplicationEntry[]; next: string | null }>(
@@ -65,7 +48,7 @@ export function InstalledApplications({
             onChange={(e) => change({ q: e.target.value, applicationAfter: null })}
           />
         </label>
-        <button type="button" onClick={() => refresh((n) => n + 1)}>
+        <button type="button" onClick={refresh}>
           {t('market.apps.installed.refresh')}
         </button>
       </div>

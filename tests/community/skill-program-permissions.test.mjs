@@ -86,11 +86,19 @@ test('fixed program files and owner decisions are scoped to one adoption and rep
   assert.equal((await put(a.artifact, bytes, { 'content-type': 'text/plain' })).status, 415)
   assert.equal((await f.api('POST', a.path + '/permissions', command)).status, 409)
   assert.equal((await f.api('GET', a.artifact)).status, 409)
+  const directoryChanges = async () =>
+    (
+      await f.ctx.database.pool.query(
+        "SELECT count(*)::int AS n FROM workbench_changes WHERE change->>'kind'='workChanged'",
+      )
+    ).rows[0].n
+  const before = await directoryChanges()
   const writes = await Promise.all([put(a.artifact, bytes), put(a.artifact, bytes)])
   for (const response of writes) {
     assert.equal(response.status, 200)
     assert.deepEqual((await response.json()).file, { state: 'verified', bytes: bytes.length })
   }
+  assert.equal(await directoryChanges(), before + 1)
   const original = await f.api('GET', a.artifact)
   assert.equal(original.headers.get('x-content-type-options'), 'nosniff')
   assert.equal(original.headers.get('content-type'), 'application/octet-stream')

@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { PackageOpen, RefreshCw, Search } from 'lucide-react'
 import type { TeamSkillInstallation } from '@teloa/protocol'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
@@ -10,23 +9,24 @@ import css from './RealSkillInstallations.module.css'
 export function RealSkillInstallations({
   open,
   browse,
-  revision: externalRevision,
+  revision,
+  refresh,
 }: {
   open: (row: TeamSkillInstallation) => void
   browse: string
   revision: number
+  refresh: () => void
 }) {
   const { t } = useI18n(),
     route = useRouteQuery('market')
   const query = route.get('skillSearch') ?? '',
     status = route.get('skillStatus') ?? 'all',
     after = route.get('skillAfter')
-  const [revision, refresh] = useState(0)
   const filters = new URLSearchParams({ q: query, status })
   if (after) filters.set('after', after)
   const read = useBusinessRead<{ items: TeamSkillInstallation[]; next: string | null }>(
     '/api/skill-installations?' + filters,
-    revision + externalRevision,
+    revision,
     true,
   )
   function change(name: string, value: string | null, replace = false) {
@@ -47,7 +47,7 @@ export function RealSkillInstallations({
           <ToolbarIconButton
             label={t('market.skill.list.refresh')}
             icon={RefreshCw}
-            onClick={() => refresh((n) => n + 1)}
+            onClick={refresh}
           />
         </div>
       </header>

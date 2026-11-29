@@ -9,6 +9,7 @@ import type {
 } from '@teloa/protocol'
 import { readSkillArchive, type FileRef } from '@teloa/protocol/node'
 import { publishResourceArtifact, resourceFileState } from '../files/index.ts'
+import { appendWorkbenchChange } from '../events/index.ts'
 import { HttpError } from '../http/index.ts'
 import { programExecutionHost } from '../resources/index.ts'
 
@@ -104,6 +105,9 @@ export async function storeProgram(
     'skill_program_digest_mismatch',
     async (client) =>
       requireFixedProgram(await programDeclaration(client, scope, true), version, digest),
+    async (client) => {
+      await appendWorkbenchChange(client, scope.workspace, { kind: 'workChanged' })
+    },
   )
   return programDetail(ctx, scope)
 }
