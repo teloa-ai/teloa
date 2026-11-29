@@ -7,3 +7,9 @@
 - 撤销整版程序许可后，仍能在原员工页单独撤销 `total`。第一次决定保留为修订 1，当前决定是撤销后的修订 2。再次查询或提交第一次请求，所得修订没有增加。
 
 执行 `node --test --test-concurrency=1 tests/community/employee-script-grants.test.mjs tests/community/skill-program-permissions.test.mjs`，5/5 通过。程序在 Docker 中的执行有[单独的验证](managed-tool-isolation.md#用团队固定版程序实际计算)，本页的勾选不会启动程序。[操作说明](../../../../docs/teams/extension-preparation.md#为团队准备技能程序)
+
+## 2026-11-29 · 从员工深链核对授权
+
+macOS 冻结候选 `ae5df10b` 的全量回归在员工页等待「选择技能程序」时超过 12 秒。保留原构建与原浏览器设置单独重跑该文件，两项均通过，用时 48 秒。首次超时的原因尚未确定。
+
+当前员工授权用例从回环地址打开工作台，先核对登录响应和首次员工深链收到的会话状态。原有操作时限、丢回执后的读取、跨员工和跨团队断言均保留。与固定版程序许可联跑，macOS 6/6 通过（97 秒），Ubuntu arm64 6/6 通过（53 秒）。[员工授权](../../../../tests/community/employee-script-grants.test.mjs) · [固定版程序许可](../../../../tests/community/skill-program-permissions.test.mjs)

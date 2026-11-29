@@ -3,9 +3,10 @@ import { randomUUID } from 'node:crypto'
 import { rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
-import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { pressMouseOn } from './pointer-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { sampleProgramArchive, sampleProgramManifest } from './skill-program-sample.mjs'
@@ -65,12 +66,13 @@ test(
       tool: 'read',
       accountId: account.id,
     })
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     f.closePeers(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } })
-    await page.request.post(f.base + '/api/session/login', {
+    const login = await page.request.post(f.base + '/api/session/login', {
       data: { password: 'synthetic owner' },
     })
+    assert.equal(login.status(), 200)
     assert.equal(
       (
         await page.request.put(f.base + installation.artifact, {
@@ -159,13 +161,14 @@ test(
     await f.ctx.lifecycle.flush()
     const a = await adoptSkillProgram(f, '盘点甲组', digest),
       b = await adoptSkillProgram(f, '盘点乙组', digest)
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     f.closePeers(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1280, height: 900 } })
     page.setDefaultTimeout(12000)
-    await page.request.post(f.base + '/api/session/login', {
+    const login = await page.request.post(f.base + '/api/session/login', {
       data: { password: 'synthetic owner' },
     })
+    assert.equal(login.status(), 200)
     const upload = await page.request.put(f.base + a.artifact, {
       headers: { 'content-type': 'application/octet-stream' },
       data: archive,
@@ -186,8 +189,10 @@ test(
       409,
     )
     assert.equal((await f.api('POST', path, grant)).status, 409)
-    await page.goto(
+    await openWorkbenchPage(
+      page,
       f.base + '/#employees?' + new URLSearchParams({ team: a.team, employee: person }),
+      'signed-in',
     )
     const area = page.getByRole('region', { name: '员工可运行的脚本' })
     await area.getByLabel('选择技能程序').selectOption(a.resource)
