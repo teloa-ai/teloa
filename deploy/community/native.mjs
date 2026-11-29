@@ -100,6 +100,7 @@ async function start() {
   let project,
     infraStarted = false,
     restored = false,
+    assistantStartup,
     failure
   function launch(name, entry, args, env) {
     const child = fork(wrapper, [entry, ...args], {
@@ -252,6 +253,30 @@ async function start() {
         local +
         '。首次登录可在另一个终端执行 pnpm community:setup-code，并使用相同的 --state 目录。',
     )
+    async function connectAssistantWhenPaired() {
+      for (;;) {
+        signal.throwIfAborted()
+        try {
+          await access(pairingFile)
+          break
+        } catch (e) {
+          if (e.code !== 'ENOENT') throw e
+        }
+        await delay(200, undefined, { signal })
+      }
+      signal.throwIfAborted()
+      launch('assistant', nodeEntry, ['connect'], {
+        ...node,
+        TELOA_NODE_PAIRING: pairingFile,
+        TELOA_NODE_ENDPOINT: local.replace(/^http:/, 'ws:') + '/node/control',
+      })
+    }
+    assistantStartup = connectAssistantWhenPaired().catch((error) => {
+      if (!signal.aborted) {
+        failure = error
+        onStop()
+      }
+    })
     let previous
     try {
       previous = JSON.parse(await readFile(join(state, 'running-teams.json'), 'utf8'))
@@ -277,26 +302,12 @@ async function start() {
       }
     }
     restored = true
-    for (;;) {
-      signal.throwIfAborted()
-      try {
-        await access(pairingFile)
-        break
-      } catch (e) {
-        if (e.code !== 'ENOENT') throw e
-      }
-      await delay(200, undefined, { signal })
-    }
-    launch('assistant', nodeEntry, ['connect'], {
-      ...node,
-      TELOA_NODE_PAIRING: pairingFile,
-      TELOA_NODE_ENDPOINT: local.replace(/^http:/, 'ws:') + '/node/control',
-    })
     if (!signal.aborted) await once(signal, 'abort')
   } catch (e) {
     if (!signal.aborted) failure = e
   } finally {
     onStop()
+    await assistantStartup
     try {
       if (project) allowTeamPreparation(state, false)
     } catch (e) {

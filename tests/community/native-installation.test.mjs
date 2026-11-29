@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs
 import { createServer } from 'node:http'
 import { hostname, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
 import { firefox } from 'playwright'
@@ -21,10 +22,11 @@ const run = promisify(execFile)
 const docker = async (args) => (await run('docker', args)).stdout.trim()
 // A fresh installation builds its first team image under the launcher's 20-minute build timeout.
 const firstImageBuild = process.env.TELOA_NODE_IMAGE ? 0 : 20 * 60_000
+const firstSourceBuild = 5 * 60_000
 
 test(
   'native pnpm starts the host assistant, restores paired teams and retains its original database and Node identity',
-  { timeout: 5 * 60_000 + firstImageBuild },
+  { timeout: 5 * 60_000 + firstImageBuild + firstSourceBuild },
   async (t) => {
     const root = await realpath(await mkdtemp(join(tmpdir(), 'teloa-native-test-')))
     const state = join(root, "owner's state"),
@@ -69,16 +71,27 @@ test(
       })
       const exited = once(child, 'close')
       active = { child, exited }
-      await until(
-        async () => {
-          if (child.exitCode !== null || child.signalCode)
-            throw new Error('Native startup failed: ' + logs)
-          return logs.includes('工作台 ' + base)
-        },
-        Boolean,
-        'native workbench from pnpm',
-        125000,
-      )
+      const waitForOutput = (marker, label, timeout) =>
+        until(
+          () => {
+            if (child.exitCode !== null || child.signalCode)
+              throw new Error('Native startup failed: ' + logs)
+            return logs.includes(marker)
+          },
+          Boolean,
+          label,
+          timeout,
+        )
+      if (build) {
+        const started = Date.now()
+        await waitForOutput(
+          '本机助手将在 ' + hostname(),
+          'native source build from pnpm',
+          firstSourceBuild,
+        )
+        t.diagnostic('Native source build completed after ' + (Date.now() - started) + ' ms')
+      }
+      await waitForOutput('工作台 ' + base, 'native workbench from pnpm', 125000)
       const runtime = JSON.parse(await readFile(join(state, 'runtime.json'), 'utf8'))
       active.pid = runtime.pid
       project = runtime.project
@@ -423,10 +436,25 @@ test(
     )
     await assert.rejects(teamEnv(teams[0]), /Start this native installation/)
     assert.equal(await docker(['ps', '-q', '--filter', 'label=ai.teloa.project=' + project]), '')
-    const resumed = await launch()
-    assert.equal(resumed.endpoint, runtime.endpoint)
-    cookie = ''
-    await json('POST', '/api/session/login', { password })
+    const imageLock = new DatabaseSync(join(state, 'team-image.sqlite'))
+    try {
+      imageLock.exec('BEGIN IMMEDIATE')
+      const resumed = await launch()
+      assert.equal(resumed.endpoint, runtime.endpoint)
+      cookie = ''
+      await json('POST', '/api/session/login', { password })
+      const ready = await until(
+        allNodes,
+        (nodes) => nodes.some((n) => n.nodeId === initial.nodeId),
+        'private assistant while team image preparation is waiting',
+      )
+      assert.deepEqual(
+        ready.map((n) => n.nodeId),
+        [initial.nodeId],
+      )
+    } finally {
+      imageLock.close()
+    }
     const peers = await until(
       allNodes,
       (nodes) => nodes.length === 3,

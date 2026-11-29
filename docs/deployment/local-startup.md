@@ -27,7 +27,7 @@
 pnpm community:team-environment --native ~/.teloa/community --team <team-id>
 ```
 
-首次准备团队时会选择该安装的 Node 镜像，此后各团队使用同一镜像版本、各自的工作卷。按 Ctrl+C 停止本次本机运行。再次使用同一状态目录启动，可继续原对话，之前运行的团队恢复原配对与工作卷。[打开个人与团队终端](../teams/environment-terminals.md)
+首次准备团队时会选择该安装的 Node 镜像，此后各团队使用同一镜像版本、各自的工作卷。按 Ctrl+C 停止本次本机运行。使用同一状态目录重新启动后，私人助手在原配对就绪时即可连接并继续原对话。之前运行的团队容器独立于私人助手逐个恢复，沿用各自的配对和工作卷。[打开个人与团队终端](../teams/environment-terminals.md)
 
 ## 用 Compose 启动
 
