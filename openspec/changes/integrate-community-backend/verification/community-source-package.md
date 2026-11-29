@@ -205,3 +205,9 @@ Ubuntu 重启平台、Worker 和私人助手后，本人重新登录，原来的
 2026-11-29，从签署提交 `ef4b58ea` 打出的源码包 SHA-256 为 `181df7c55553ca192d416e1af82173e794ab4cd0b785dd568a6820dc3da84b1d`。打包内容和依赖边界两项检查通过。独立 Ubuntu arm64 验收机校验了源码包与同提交的用例归档，在空目录解压源码，按锁文件离线安装并完成九个职责包的构建。验收目录使用发行包中的工作台和平台。
 
 首次启动测试时，验收账号的进程没有 Docker socket 所属组权限，七项都停在创建测试数据库。将同一账号的测试进程置于 Docker 组后，按原时限重跑，团队目录和名册 7/7 通过，耗时 219.4 秒。真实浏览器从两个入口展开第二页，后台刷新后都能找回原员工；还核对了团队归档、同名员工与两标签页的固定项。[两种名册入口](../../migrate-workbench-interface/evidence/team-directory.md#展开第二页后返回工作台)
+
+## 从发行包核对名册搜索与审批顺序
+
+2026-11-29，Ubuntu arm64 核验签署提交 `6b4abdce` 的源码包，SHA-256 为 `8789f0cbe4c9d5714656ab81c1014c7d97d55730e7a6b6a74177d3f9fad14283`。在空目录解压后执行 `pnpm install --offline --frozen-lockfile` 和 `pnpm build`，九个职责包构建成功。从同一提交独立提取用例，用发行包的实际产物串行执行 `delegated-approvals.test.mjs`、`scripted-background.test.mjs`、`team-roster.test.mjs`。5/5 通过，无跳过或取消，耗时 98.0 秒。
+
+Firefox 按模板推荐的技能找到一名员工，按负责范围找到第二页的另一名员工，刷新后搜索词仍在。真实平台和测试业务服务还核对了三种操作：助手代批后撤回委托、本人亲批未发送的操作、本人批准后撤回。将后一次决定的数据库时间设为较早时刻，详情仍展示实际决定的先后关系，并保留原有时间值。[名册搜索](../../migrate-workbench-interface/evidence/team-directory.md#在选定团队的名册搜索) · [审批记录](delegated-tool-approvals.md#代批亲批和撤回的显示顺序)
