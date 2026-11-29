@@ -9,6 +9,7 @@ import { firefox } from 'playwright'
 import { inspectApplicationLock } from '../../packages/teloa/protocol/lib/node/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { application, lockDocument, preparations, source } from './application-program-fixture.mjs'
+import { pressMouseOn } from './pointer-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
 function pin(program, document) {
@@ -167,7 +168,16 @@ test(
     const file = { name: 'lock.json', mimeType: 'application/json', buffer: bytes }
     async function save() {
       await panel.locator('input[type=file]').setInputFiles(file)
-      await panel.getByRole('button', { name: '核验并保存文件' }).click()
+      const saveFile = panel.getByRole('button', { name: '核验并保存文件' })
+      await pressMouseOn(page, saveFile)
+      const held = f.holdSuccessfulResponses('GET', one.path)
+      try {
+        await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+        await t.waitFor(() => assert.ok(held.count()), { timeout: 10000 })
+        await page.mouse.up()
+      } finally {
+        held.release()
+      }
       await panel.getByText('已核验依赖锁，含 2 个固定版本的程序包。').waitFor()
     }
     await save()

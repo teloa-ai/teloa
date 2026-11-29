@@ -42,7 +42,7 @@ export function ApplicationProgramPreparation({
     version +
     '/locks/' +
     program.dependencyLock.sha256
-  const { data, error } = useBusinessRead<ApplicationLockReview>(path, revision)
+  const { data, error } = useBusinessRead<ApplicationLockReview>(path, revision, true)
   const permission = useBusinessRead<ApplicationProgramPermissionDetail>(
     '/api/teams/' + team + '/applications/' + resource + '/permissions',
     revision,
@@ -67,7 +67,7 @@ export function ApplicationProgramPreparation({
             </a>
           </>
         )}
-        {!error && (
+        {data && (
           <ResourceFileUpload
             key={path}
             path={path}

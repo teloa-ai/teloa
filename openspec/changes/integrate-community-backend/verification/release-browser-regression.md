@@ -121,3 +121,11 @@ macOS 从同一源码包离线安装和构建本机程序。将 Ubuntu 构建的
 macOS 的失败涉及员工资料读权、员工脚本授权、固定版本选择、团队归档、工作额度、六标签共享连接和显示设置。Ubuntu 的三项分别是协作群任务翻页、项目资料检索、归档期间的日历交付。Ubuntu 缺少 Android Chrome 录音和已准备的 SenseVoice 用例条件，两项在该轮跳过。后续单项复验保留独立计数。
 
 六标签用例现在同时核对六个浏览器页面和服务端的订阅编号，要求同一条连接持续至少 1.2 秒，之后才发送消息。后续仍验证两页收到同一段流式回复、持有连接的页关闭后其他页接手，以及 Node 离线后原对话可读。macOS 系统默认 Firefox 在一次复验中六页仍能互报在线，取样结束时浏览器和平台均没有打开的 SSE。这次记录未确定原因。改用回环验收专用的直接连接配置后，六标签与显示设置两份用例在 macOS 6/6 通过（90 秒），Ubuntu 6/6 通过（102 秒）。Ubuntu 另用系统默认 Firefox 原样复验，六标签用例通过（31 秒）。[事件流与浏览器订阅](../../../../tests/community/workbench-chat.test.mjs) · [原显示设置](../../../../tests/community/workbench-display.test.mjs)
+
+## 应用依赖锁的保存按钮与后台刷新
+
+Ubuntu 冻结检出 `62f73dc1` 整轮执行 503 项，499 项通过、2 项失败、2 项跳过。失败的对话分组分页和员工详情访问检查已在两个系统专项复验。下一次冻结检出 `6f008a52` 在首次保存应用依赖锁时等不到已核验提示，原样单跑该文件 2/2 通过。[对话分页](../../migrate-workbench-interface/evidence/dialogue-folders.md) · [员工详情](../../../../tests/community/employee-activity.test.mjs)
+
+另用 macOS Firefox 在鼠标按下到松开之间扣住同一应用版本的状态响应。文件仍选中，但读取提示使按钮下移约 29 像素，超过按钮的 26 像素高度，松开后页面一直等不到核验结果。现在首次读到文件状态才显示上传控件，同一目标复查时保留上次读到的状态，读取失败时收起上传控件。平台继续逐次核对所属团队、版本、文件内容和摘要。
+
+`node --test tests/community/application-dependency-lock.test.mjs` 在 macOS 上 2/2 通过。首次保存和原件损坏后的修复都在点击期间刷新，下载内容与合成原件字节相同，第二支团队仍缺原件。工作台生产构建与类型检查通过。[端到端用例](../../../../tests/community/application-dependency-lock.test.mjs)
