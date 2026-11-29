@@ -1,4 +1,5 @@
 import { PackageOpen, RefreshCw, Search } from 'lucide-react'
+import { useLayoutEffect } from 'react'
 import type { TeamSkillInstallation } from '@teloa/protocol'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
@@ -11,11 +12,13 @@ export function RealSkillInstallations({
   browse,
   revision,
   refresh,
+  restoreListFocus,
 }: {
   open: (row: TeamSkillInstallation) => void
   browse: string
   revision: number
   refresh: () => void
+  restoreListFocus: () => void
 }) {
   const { t } = useI18n(),
     route = useRouteQuery('market')
@@ -29,6 +32,9 @@ export function RealSkillInstallations({
     revision,
     true,
   )
+  useLayoutEffect(() => {
+    if (read.data) restoreListFocus()
+  }, [read.data, restoreListFocus])
   function change(name: string, value: string | null, replace = false) {
     const next = new URLSearchParams(route)
     if (name !== 'skillAfter') next.delete('skillAfter')
@@ -78,7 +84,12 @@ export function RealSkillInstallations({
         ) : read.data.items.length ? (
           <div className={css.list}>
             {read.data.items.map((row) => (
-              <button type="button" key={row.id} onClick={() => open(row)}>
+              <button
+                type="button"
+                key={row.id}
+                data-market-target={row.id}
+                onClick={() => open(row)}
+              >
                 <span>
                   <strong>{row.title}</strong>
                   <small>

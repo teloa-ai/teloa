@@ -175,11 +175,21 @@ test(
     }
     await status.selectOption('installed')
     await search.fill('Reading-Desk')
-    await dialog.getByRole('button', { name: /设备盘点步骤.*设备组甲/ }).click()
+    const other = { ...input, target: { ...input.target, teamId: b.id } }
+    const otherPreview = await f.json('POST', '/api/team-preparations/preview', other)
+    await f.json('POST', '/api/team-preparations', {
+      ...other,
+      digest: otherPreview.digest,
+      requestId: randomUUID(),
+    })
+    const chosenSkill = dialog.getByRole('button', { name: /设备盘点步骤.*设备组乙/ })
+    await chosenSkill.press('Enter')
     const drawer = page.getByRole('dialog')
     await drawer.locator('pre').filter({ hasText: '核对设备序列号。' }).waitFor()
-    await drawer.getByRole('link').first().click()
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await drawer.getByRole('link').first().press('Enter')
     await drawer.waitFor({ state: 'hidden' })
+    await expectRowFocus(chosenSkill)
     assert.equal(await status.inputValue(), 'installed')
     assert.equal(await search.inputValue(), 'Reading-Desk')
     await status.selectOption('preparing')
@@ -220,6 +230,7 @@ test(
     await page.goBack()
     await program.getByRole('button', { name: '关闭', exact: true }).click()
     await method.waitFor()
+    await expectRowFocus(method)
     await dialog.getByRole('button', { name: '返回市场', exact: true }).click()
     await page.getByRole('region', { name: '应用模块' }).waitFor()
     assert.equal(

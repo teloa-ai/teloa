@@ -38,7 +38,7 @@ import {
 } from './market-categories/catalog-view.ts'
 import { MarketFilterBar } from './market-categories/MarketFilterBar.tsx'
 import { useMarketCategories } from './market-categories/settings-api.ts'
-import { useMarketNavigation } from './market-categories/directory-navigation.ts'
+import { followMarketLink, useMarketNavigation } from './market-categories/directory-navigation.ts'
 import type { DirectoryOwner } from './work/directory-data.ts'
 import { IndustryExport } from './IndustryExport.tsx'
 import { MarketTeamCard, MarketTemplateDetails } from './MarketDirectoryLayout.tsx'
@@ -302,7 +302,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
   const directory = useMarketNavigation(
     owner.sessionId,
     marketLink(directoryQuery(route)),
-    !source && !publication && !(mcpTeam && mcpApp),
+    !source && !publication && !localSkill && !(mcpTeam && mcpApp),
   )
   const openedCatalogTarget = useRef('')
   const clearPreview = useCallback(() => {
@@ -1049,7 +1049,14 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                   ))}
                   {listing?.localSkills.map((item) => (
                     <li key={item.id} className={rows.row}>
-                      <a className={rows.rowButton} href={skillLink(item.id)}>
+                      <a
+                        className={rows.rowButton}
+                        href={skillLink(item.id)}
+                        data-market-target={skillLink(item.id)}
+                        onClick={(event) =>
+                          followMarketLink(event, () => directory.open(skillLink(item.id)))
+                        }
+                      >
                         <span className={rows.rowMain}>
                           <strong className={rows.rowTitle}>{item.metadata.title}</strong>
                           <span className={rows.rowFacts}>
@@ -1120,6 +1127,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
               key={localSkill}
               id={localSkill}
               back={marketLink(directoryQuery(route))}
+              goBack={directory.back}
               teams={teams.filter((team) => !team.isExample)}
               scope={owner.sessionId + ':' + owner.workspace.id}
             />

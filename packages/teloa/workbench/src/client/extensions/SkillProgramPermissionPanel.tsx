@@ -28,13 +28,13 @@ export function SkillProgramPermissionPanel({
   session,
   team,
   resource,
-  back,
+  goBack,
   changed,
 }: {
   session: string
   team: string
   resource: string
-  back: string
+  goBack: () => void
   changed: () => void
 }) {
   const { t } = useI18n(),
@@ -169,13 +169,7 @@ export function SkillProgramPermissionPanel({
   }
   const applications = new Map(declaration.data?.applications?.map((app) => [app.reference, app]))
   return (
-    <ContextDrawer
-      title={data?.title ?? t('program.permission')}
-      close={() => {
-        location.hash = back
-      }}
-      padded
-    >
+    <ContextDrawer title={data?.title ?? t('program.permission')} close={goBack} padded>
       <section className={css.sheet} aria-label={t('program.permission')}>
         <h3>{t('program.permission')}</h3>
         {!data ? (

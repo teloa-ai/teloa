@@ -7,6 +7,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import { ToolbarIconButton } from './ToolbarIconButton.tsx'
 import { LocalSkillAdoption, type SkillAdoptionTarget } from './LocalSkillAdoption.tsx'
 import { ContextDrawer } from '../ContextDrawer.tsx'
+import { followMarketLink } from '../market-categories/directory-navigation.ts'
 import css from '../MarketPage.module.css'
 
 function SourceFile({ file, path }: { file: LocalSkillFile; path: string }) {
@@ -85,11 +86,13 @@ function SourceFile({ file, path }: { file: LocalSkillFile; path: string }) {
 export function LocalSkillDetails({
   id,
   back,
+  goBack,
   teams,
   scope,
 }: {
   id: string
   back: string
+  goBack: () => void
   teams: SkillAdoptionTarget[]
   scope: string
 }) {
@@ -99,13 +102,13 @@ export function LocalSkillDetails({
   return (
     <ContextDrawer
       title={data?.metadata.title ?? t('market.skill.import.title')}
-      close={() => {
-        location.hash = back
-      }}
+      close={goBack}
       className={css.detailDrawer ?? ''}
     >
       <article className={css.detail}>
-        <a href={back}>{t('market.skill.libraryBack')}</a>
+        <a href={back} onClick={(event) => followMarketLink(event, goBack)}>
+          {t('market.skill.libraryBack')}
+        </a>
         {data ? (
           <>
             <header className={css.solutionHero}>

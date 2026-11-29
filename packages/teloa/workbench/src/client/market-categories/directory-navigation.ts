@@ -6,6 +6,7 @@ interface MarketReturn {
   list: string
   origin?: string
   detail: string
+  rowKey?: string
   top: number
 }
 
@@ -52,16 +53,17 @@ export function useMarketNavigation(
       return mark
     return undefined
   }
-  function open(detail: string) {
+  function open(detail: string, rowKey = detail) {
     if (!page.current) return
     const row = page.current.querySelector<HTMLElement>(
-      '[data-market-target="' + CSS.escape(detail) + '"]',
+      '[data-market-target="' + CSS.escape(rowKey) + '"]',
     )
     const mark = {
       session,
       list,
       origin: location.hash,
       detail,
+      rowKey,
       top: scrollContainer(row ?? page.current)?.scrollTop ?? 0,
     }
     history.replaceState({ ...history.state, [historyKey]: mark }, '', location.href)
@@ -77,7 +79,7 @@ export function useMarketNavigation(
     if (!root || !mark || !showingRows || location.hash !== (mark.origin ?? mark.list)) return
     focusedDetail.current = ''
     const row = root.querySelector<HTMLElement>(
-      '[data-market-target="' + CSS.escape(mark.detail) + '"]',
+      '[data-market-target="' + CSS.escape(mark.rowKey ?? mark.detail) + '"]',
     )
     if (!row) return
     if (!root.contains(document.activeElement) || document.activeElement === row) {

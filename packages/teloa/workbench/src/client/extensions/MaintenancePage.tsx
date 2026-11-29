@@ -4,6 +4,7 @@ import type { TeamDetail } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { useRouteQuery } from '../route-query.ts'
 import { ToolbarIconButton } from '../skills/ToolbarIconButton.tsx'
+import { useMarketNavigation } from '../market-categories/directory-navigation.ts'
 import { LocalSkillDetails } from '../skills/LocalSkillDetails.tsx'
 import type { DirectoryOwner } from '../work/directory-data.ts'
 import { RealSkillInstallations } from './RealSkillInstallations.tsx'
@@ -34,6 +35,8 @@ export function MaintenancePage({
     else next.delete('skillEdition')
     return '#market?' + next
   }
+  const scope = owner.sessionId + ':' + owner.workspace.id
+  const navigation = useMarketNavigation(scope, link(), !edition && !program, 'extensionReturn')
   return (
     <section
       className={css.page + ' ' + css.maintenance}
@@ -72,21 +75,26 @@ export function MaintenancePage({
             {t('market.apps.title')}
           </button>
         </nav>
-        <div className={css.maintenanceBody}>
+        <div className={css.maintenanceBody} ref={navigation.page}>
           <RealSkillInstallations
             revision={revision}
             refresh={refresh}
             browse={back}
+            restoreListFocus={navigation.restoreListFocus}
             open={(row) => {
-              if (row.editionId) location.hash = link(row.editionId)
+              if (row.editionId) navigation.open(link(row.editionId), row.id)
               else if (row.state === 'program-required' || row.state === 'program-staged') {
-                location.hash =
+                navigation.open(
                   link() +
-                  '&' +
-                  new URLSearchParams({ skillProgram: row.id, skillTeam: row.teamId })
+                    '&' +
+                    new URLSearchParams({ skillProgram: row.id, skillTeam: row.teamId }),
+                  row.id,
+                )
               } else
-                location.hash =
-                  '#employees?' + new URLSearchParams({ team: row.teamId, resource: row.id })
+                navigation.open(
+                  '#employees?' + new URLSearchParams({ team: row.teamId, resource: row.id }),
+                  row.id,
+                )
             }}
           />
         </div>
@@ -95,8 +103,9 @@ export function MaintenancePage({
             key={edition}
             id={edition}
             back={link()}
+            goBack={navigation.back}
             teams={teams.filter((team) => !team.isExample)}
-            scope={owner.sessionId + ':' + owner.workspace.id}
+            scope={scope}
           />
         )}
         {!edition && program && programTeam && (
@@ -105,7 +114,7 @@ export function MaintenancePage({
             session={owner.sessionId}
             team={programTeam}
             resource={program}
-            back={link()}
+            goBack={navigation.back}
             changed={refresh}
           />
         )}

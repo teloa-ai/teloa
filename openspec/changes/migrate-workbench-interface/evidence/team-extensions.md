@@ -14,6 +14,12 @@ Firefox 在「市场 → 应用 → 已安装」打开技能安装清单。设�
 
 同一固定程序被两个请求同时提交时，两次均取得核验回执，安装清单只收到一次变更。macOS 联跑技能与应用目录、固定程序许可和团队市场，共 9/9 通过（365 秒）；独立 Ubuntu 从重建的平台和工作台复验前两个文件，5/5 通过（231 秒）。[目录的跨会话用例](../../../../tests/community/team-application-skill-directory.test.mjs) · [并发提交和许可回执](../../../../tests/community/skill-program-permissions.test.mjs)
 
+### 同一版技能从哪个团队打开
+
+在 Firefox 中让甲、乙两队采用同一份本地技能，用键盘从乙的安装记录打开固定版。刷新详情后选择「返回市场」，修复前键盘焦点丢失。现在从同一记录返回时，浏览器仍保留「已安装」筛选和搜索词，焦点回到乙的条目。另从乙的配套程序进入团队资源页，后退并关闭程序详情后也回到乙的安装记录。直接从市场搜索本地技能，刷新并关闭详情后，焦点回到原搜索结果。
+
+macOS 重建工作台，串行验收本地技能导入、市场目录导航及团队应用与技能目录，共 5/5 通过，用时 109.5 秒。独立 Ubuntu arm64 重建工作台，复验本地技能和团队目录，3/3 通过，用时 81.4 秒。[两队采用同一固定版](../../../../tests/community/team-application-skill-directory.test.mjs) · [本地技能的导入与目录返回](../../../../tests/community/local-skills.test.mjs)
+
 ## 历史插件原型的界面与回执
 
 在基线 `61192a3b` 的工作台打开「市场 → 应用 → 已安装 → 应用安装记录」，在同一浏览器和视口通过独立工作台走同一条路径。源页面由 `MarketPage`、`MarketPluginInstallations` 和 `RealSkillInstallations` 构成。新页面从平台读取记录。[新工作台页面](../../../../packages/teloa/workbench/src/client/extensions/MaintenancePage.tsx)

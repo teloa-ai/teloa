@@ -205,8 +205,12 @@ test(
       assert.equal(sample.suggestedFilename(), 'count.bin')
       assert.deepEqual(await readFile(await sample.path()), fileRows[1][1])
       await page.getByRole('link', { name: '返回市场' }).click()
+      const entry = page.getByRole('link', { name: /Reading-Desk/u })
+      if (width === 1280) {
+        await entry.and(page.locator(':focus')).waitFor({ timeout: 5000 })
+      }
       await page.getByRole('searchbox').fill('reading-desk')
-      await page.getByRole('link', { name: /Reading-Desk/u }).click()
+      await entry.press('Enter')
       await title.waitFor()
     }
   },
