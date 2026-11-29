@@ -1,12 +1,20 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { chromium, firefox } from 'playwright'
+import { launchLoopbackFirefox } from '../loopback-browser.mjs'
 import { dailyWorkFixture } from './fixture.mjs'
+
+const browsers = {
+  firefox: () => firefox.launch(),
+  'firefox-direct': launchLoopbackFirefox,
+  chromium: () => chromium.launch(),
+  chrome: () => chromium.launch({ channel: 'chrome' }),
+}
 
 // Measure the production home page through the same authenticated platform as the daily workflows.
 test('measure the first accepted keystroke on the signed-in home page', async (t) => {
   const name = process.env.TELOA_MEASURE_BROWSER ?? 'firefox'
-  assert.ok(['firefox', 'chromium', 'chrome'].includes(name), 'Choose firefox, chromium or chrome')
+  assert.ok(Object.hasOwn(browsers, name), 'Choose ' + Object.keys(browsers).join(', '))
   const f = await dailyWorkFixture(t)
   await f.json('POST', '/conversations/assistant', {})
   const teams = await f.json('GET', '/api/work/team-directory')
@@ -17,10 +25,7 @@ test('measure the first accepted keystroke on the signed-in home page', async (t
     tasks: (await f.json('GET', '/api/work/tasks')).items.length,
     attention: (await f.json('GET', '/workbench/attention')).items.length,
   }
-  const browser =
-    name === 'firefox'
-      ? await firefox.launch()
-      : await chromium.launch(name === 'chrome' ? { channel: 'chrome' } : {})
+  const browser = await browsers[name]()
   t.after(() => browser.close())
   const samples = []
   for (let pair = 1; pair <= 3; pair++) {
