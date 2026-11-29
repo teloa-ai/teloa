@@ -1,6 +1,8 @@
 # M04、M06 各团队的安装记录
 
-在基线 `61192a3b` 的工作台打开「市场 → 应用 → 已安装 → 应用安装记录」，在同一浏览器和视口通过独立工作台走同一条路径。源页面由 `MarketPage`、`MarketPluginInstallations` 和 `RealSkillInstallations` 构成。新页面从平台读取记录。[新工作台页面](../../../../packages/teloa/workbench/src/client/extensions/MaintenancePage.tsx) · [操作说明](../../../../docs/teams/extension-preparation.md)
+应用与技能的现行入口见[团队操作指南](../../../../docs/teams/extension-preparation.md)。下文保留前期插件原型的截图和回执。默认安装撤下插件入口后的复验见[平台和工作台验证记录](../../integrate-community-backend/verification.md#2026-11-29--默认安装的团队插件入口)。
+
+在基线 `61192a3b` 的工作台打开「市场 → 应用 → 已安装 → 应用安装记录」，在同一浏览器和视口通过独立工作台走同一条路径。源页面由 `MarketPage`、`MarketPluginInstallations` 和 `RealSkillInstallations` 构成。新页面从平台读取记录。[新工作台页面](../../../../packages/teloa/workbench/src/client/extensions/MaintenancePage.tsx)
 
 | Firefox 视口 | 原版空列表                                                            | 新版空列表                                                           | 新版有记录                                                                  |
 | ------------ | --------------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------- |
@@ -30,13 +32,13 @@ Firefox 和真实平台接口验收（`9fd83e0d:tests/community/team-extensions.
 
 Firefox 从「设置 → 平台扩展」在甲团队上传一份真实的合成 npm 格式 `.tgz`，再下载并按字节比对。乙采用同一版本仍显示待提供文件。读写错误的资源版本、内容摘要、未登录或员工预览都被拒绝。更改已存原件的字节后，设置页显示损坏并收起下载；并发提供两次正确原件，仍使用原文件号。所有这些状态均可在 Node 离线时核对。DSH 的加载状态须由执行环境另行报告。
 
-2026-11-25，扩展原件、技能程序文件、员工脚本许可及技能采用联跑 9/9 通过，用时 2 分钟。共享协议与平台构建、工作台构建、平台及工作台类型检查通过。两个团队与实际文件（`9fd83e0d:tests/community/team-extensions.test.mjs`） · [设置页操作](../../../../docs/teams/extension-preparation.md#准备固定版本的扩展包)
+2026-11-25，扩展原件、技能程序文件、员工脚本许可及技能采用联跑 9/9 通过，用时 2 分钟。共享协议与平台构建、工作台构建、平台及工作台类型检查通过。两个团队与实际文件（`9fd83e0d:tests/community/team-extensions.test.mjs`） · 当时的操作见 `f7098ce3:docs/teams/extension-preparation.md`「准备固定版本的扩展包」。
 
 ## 扩展许可及跨设备回执
 
 2026-11-25，桌面 Firefox 给甲组的固定版扩展授予运行许可，平台保存后截断 HTTP 回应。另一台 390 像素宽的 Firefox 通过工作台事件看到这份授权并撤销。桌面刷新后按原请求找回第 1 次决定，当前许可仍为撤销。另一次请求在到达平台前中断，查询原请求得到空回执，用户点击重试后按原编号生成一条决定。乙组采用同一制品时，仍须在自己的 Node 单独获准。两端及权限接口（`9fd83e0d:tests/community/extension-permissions.test.mjs`） · [宿主撤销](../../integrate-community-backend/verification/isolated-dsh-extensions.md#平台许可与宿主撤销)
 
-扩展许可、团队扩展准备及技能程序许可三份测试共 8 项通过，耗时 1 分 45 秒。增加投递前中断、按原编号重试以及匿名和员工身份读取检查后，许可专项 2/2 通过，用时 25 秒。[设置页操作](../../../../docs/teams/extension-preparation.md#在配对环境中确认扩展许可)
+扩展许可、团队扩展准备及技能程序许可三份测试共 8 项通过，耗时 1 分 45 秒。增加投递前中断、按原编号重试以及匿名和员工身份读取检查后，许可专项 2/2 通过，用时 25 秒。当时的操作见 `f7098ce3:docs/teams/extension-preparation.md`「在配对环境中确认扩展许可」。
 
 市场和设置的「实际运行」均从团队固定版安装读取。配对状态、许可决定和实际加载状态分别显示。读到宿主的结果或失去可信读口时，两处使用同一份状态映射。[受监督宿主的验收](../../integrate-community-backend/verification/isolated-dsh-extensions.md#工作台读取受监督宿主)
 

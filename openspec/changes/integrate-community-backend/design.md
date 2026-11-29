@@ -117,9 +117,9 @@ R02 将包定义和 SHA-256 随发行交付。平台的 Cordis 模块分别负�
 
 ### 团队扩展的许可回执
 
-2026-11-25，沿用 [A5-D10](../../../docs/architecture/foundation/a5-extension-isolation.md#5-安装启用和使用授权分开a5-d10) 的安装、启用和员工授权边界。平台按已配对的团队环境保存固定版扩展的准备与运行许可。每次决定带上用户核对过的版本、Node 与上一修订号。可信控制器复核同一份许可，用户可以在原设置页查询当时的回执与现在的决定。[设置页操作](../../../docs/teams/extension-preparation.md#在配对环境中确认扩展许可)
+2026-11-25，沿用 [A5-D10](../../../docs/architecture/foundation/a5-extension-isolation.md#5-安装启用和使用授权分开a5-d10) 的安装、启用和员工授权边界。平台按已配对的团队环境保存固定版扩展的准备与运行许可。每次决定带上用户核对过的版本、Node 与上一修订号。可信控制器复核同一份许可，用户可以在原设置页查询当时的回执与现在的决定。[当时的设置页与回执](../migrate-workbench-interface/evidence/team-extensions.md#扩展许可及跨设备回执)
 
-2026-11-28，按 [A5-D11](../../../docs/architecture/foundation/a5-extension-isolation.md#6-热更新只影响对应环境a5-d11) 接入原详情的「启用选择」。平台在同一次读取中核验原宿主的启用选择与运行条目；必须得到该宿主本次变更需要重启的回执，才向用户提示重启。读取状态不触发启停。[操作说明](../../../docs/teams/extension-preparation.md#在配对环境中确认扩展许可)
+2026-11-28，按 [A5-D11](../../../docs/architecture/foundation/a5-extension-isolation.md#6-热更新只影响对应环境a5-d11) 接入原详情的「启用选择」。平台在同一次读取中核验原宿主的启用选择与运行条目；必须得到该宿主本次变更需要重启的回执，才向用户提示重启。读取状态不触发启停。[当时的启停验收](verification/isolated-dsh-extensions.md#停用后等待重启)
 
 ### 网页录音可选 MiniMax
 
