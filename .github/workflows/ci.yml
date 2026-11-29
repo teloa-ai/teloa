@@ -143,7 +143,7 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=4096
       - run: pnpm test:contract
         if: matrix.suite == 'checks'
-      - run: pnpm test:sdk
+      - run: pnpm test:contract:legacy
         if: matrix.suite == 'checks'
       - name: Install locked Playwright WebKit and Firefox
         if: matrix.suite == 'bindings' || matrix.suite == 'community'

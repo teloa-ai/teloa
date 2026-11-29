@@ -44,6 +44,12 @@ SDK 单独检查公开声明。在临时副本中将导出类型指向一个不�
 
 2026-11-29，分别从仓库根目录运行 `pnpm release:pack --output` 和 `pnpm community:pack --output`，指定两个新文件。两份归档逐字节相同，清单均指向签署提交 `f99f6f4f`。向新入口传旧版的位置参数会在创建输出前报错。原 CLI 的版本及输出目录仍由 `release:pack:legacy` 接收。源码包与旧打包器回归 19/19 通过。[维护者打包命令](../../../../docs/deployment/release-versions.md)
 
+### 默认契约测试使用新包
+
+2026-11-29，`pnpm test:contract` 在完整检出与只含九个新包的检出分别通过 11/11。后者从冻结锁文件离线安装。测试使用本机 HTTP 和 WebSocket，覆盖真实 Node 降级期间保留未确认回执、重新协商后送达原事件，以及员工 SDK 的请求、版本和回调签名。两种测试都无需模型账号。[Node 协议版本](../../../../tests/community/node-protocol-versions.test.mjs) · [员工 SDK](../../../../packages/teloa/sdk/tests/employee-api.test.mjs)
+
+原契约与原 SDK 另经 `pnpm test:contract:legacy` 在完整检出通过 875/875。最初尝试用 `NODE_OPTIONS` 限制旧用例并发时，Node 在启动测试前拒绝了该选项，随后按 CI 使用的原命令复验。根入口和分片检查共 6/6 通过。
+
 ### CI 如何在没有旧包时验收
 
 社区版作业各自检出源码，将 `packages/` 限定为 `teloa/` 后安装依赖。四个常规分片与独立发行作业的分工见[社区回归与正式安装](community-suite.md)。原工作台保留四个单独的测试分片。[CI 工作流](../../../../.github/workflows/ci.yml)

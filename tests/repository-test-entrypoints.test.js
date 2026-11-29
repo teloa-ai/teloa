@@ -51,8 +51,19 @@ test('公开 CI 执行正式工程测试', async () => {
 
 test('正式契约与业务测试入口包含现有的模块测试', async () => {
   const backend = JSON.parse(await readFile(new URL('packages/backend/package.json', root), 'utf8'))
+  assert.ok(
+    manifest.scripts['test:contract']
+      .split(/\s+/u)
+      .includes('tests/community/node-protocol-versions.test.mjs'),
+    '默认契约测试须验证真实 Node 的协议协商和回执接续',
+  )
   for (const [directory, command, prefix] of [
-    ['packages/contract/tests/', manifest.scripts['test:contract'], 'packages/contract/tests/'],
+    ['packages/teloa/sdk/tests/', manifest.scripts['test:contract'], 'packages/teloa/sdk/tests/'],
+    [
+      'packages/contract/tests/',
+      manifest.scripts['test:contract:legacy'],
+      'packages/contract/tests/',
+    ],
     ['packages/backend/tests/', backend.scripts.test, 'tests/'],
     [
       'packages/client/ui-workbench/tests/',
