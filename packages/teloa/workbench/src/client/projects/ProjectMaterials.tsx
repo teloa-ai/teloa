@@ -4,7 +4,7 @@ import type { ProjectDetail, ProjectMaterialItem, MaterialVersion } from '@teloa
 import { useI18n } from '../i18n/provider.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useDirectoryPages } from '../work/directory-data.ts'
-import { useWorkbenchWrite } from '../use-workbench-write.ts'
+import { useProjectMaterialChange } from './use-project-material-change.tsx'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
 import { openDialog } from '../dialog-focus.ts'
@@ -12,13 +12,17 @@ import { useDialogDismiss } from '../use-dialog-dismiss.ts'
 import { projectLink, useProjectRoute } from './route.ts'
 import css from './ProjectWorkspace.module.css'
 
+function editionLabel(item: ProjectMaterialItem) {
+  return item.title + ' · v' + item.version + ' · ' + item.digest.slice(0, 8)
+}
+
 function ProjectMaterialPicker({
   project,
-  scope,
+  write,
   revision,
   refresh,
   close,
-}: Props & { close: () => void }) {
+}: Props & { close: () => void; write: ReturnType<typeof useProjectMaterialChange> }) {
   const { t } = useI18n(),
     dialog = useRef<HTMLDialogElement>(null),
     input = useRef<HTMLInputElement>(null)
@@ -30,35 +34,21 @@ function ProjectMaterialPicker({
     path + '/candidates?' + new URLSearchParams({ q }),
     revision,
   )
-  const write = useWorkbenchWrite(scope, 'project'),
-    dismiss = useDialogDismiss(close, !write.busy)
+  const dismiss = useDialogDismiss(close, !write.busy)
   useEffect(() => openDialog(dialog.current, input.current), [])
-  function retry() {
-    refresh()
-    if (write.status === 409) {
-      setBase(project.revision)
-      choose([])
-      write.clearError()
-    }
-  }
   return (
     <dialog ref={dialog} className={css.dialog} aria-label={t('project.add')} {...dismiss}>
       <form
         className={css.form}
-        onSubmit={async (e) => {
+        onSubmit={(e) => {
           e.preventDefault()
-          if (!chosen.length || write.busy) return
+          if (!chosen.length || write.blocked || project.revision !== base) return
           const editions = chosen.map(({ documentId, version, digest }) => ({
             documentId,
             version,
             digest,
           }))
-          if (
-            await write.send(path, { expectedRevision: base, change: { kind: 'add', editions } })
-          ) {
-            close()
-            refresh()
-          }
+          write.start(base, { kind: 'add', editions }, chosen.map(editionLabel))
         }}
       >
         <header>
@@ -84,18 +74,27 @@ function ProjectMaterialPicker({
           <input
             ref={input}
             value={q}
-            disabled={write.busy}
+            disabled={write.blocked}
             maxLength={240}
             onChange={(e) => setQ(e.target.value)}
           />
         </label>
-        {(write.error || candidates.error) && (
-          <div role="alert">
-            {write.error || candidates.error}{' '}
-            <button type="button" disabled={write.busy} onClick={retry}>
+        {write.feedback}
+        {candidates.error && <RequestStatus error={candidates.error} retry={refresh} />}
+        {base !== project.revision && !write.blocked && (
+          <p role="alert">
+            {t('project.context.stale')}{' '}
+            <button
+              type="button"
+              onClick={() => {
+                setBase(project.revision)
+                choose([])
+                refresh()
+              }}
+            >
               {t('project.refresh')}
             </button>
-          </div>
+          </p>
         )}
         <div className={css.candidates} aria-busy={!candidates.page && !candidates.error}>
           {!candidates.page && !candidates.error ? (
@@ -107,7 +106,10 @@ function ProjectMaterialPicker({
               <label className={css.check} key={row.id}>
                 <input
                   type="checkbox"
-                  disabled={write.busy}
+                  disabled={
+                    write.blocked ||
+                    (!chosen.some((item) => item.id === row.id) && chosen.length >= 100)
+                  }
                   checked={chosen.some((i) => i.id === row.id)}
                   onChange={(e) =>
                     choose((items) =>
@@ -115,9 +117,7 @@ function ProjectMaterialPicker({
                     )
                   }
                 />
-                <span>
-                  {row.title} · v{row.version} · {row.digest.slice(0, 8)}
-                </span>
+                <span>{editionLabel(row)}</span>
               </label>
             ))
           )}
@@ -125,7 +125,7 @@ function ProjectMaterialPicker({
         {candidates.page?.next && (
           <button
             type="button"
-            disabled={write.busy || candidates.loadingMore}
+            disabled={write.blocked || candidates.loadingMore}
             onClick={() => void candidates.more()}
           >
             {t('project.overview.loadMore')}
@@ -133,12 +133,12 @@ function ProjectMaterialPicker({
         )}
         <footer>
           <button type="button" disabled={write.busy} onClick={close}>
-            {t('task.form.cancel')}
+            {t(write.blocked ? 'project.dialog.close' : 'task.form.cancel')}
           </button>
           <button
             type="submit"
             className={css.primary}
-            disabled={write.busy || !chosen.length || write.status === 409}
+            disabled={write.blocked || !chosen.length || base !== project.revision}
           >
             {t('project.addSelected', { count: chosen.length })}
           </button>
@@ -162,7 +162,10 @@ export function ProjectMaterials(props: Props) {
     route.material ? path + '/' + encodeURIComponent(route.material) : null,
     revision,
   )
-  const write = useWorkbenchWrite(scope, 'project')
+  const write = useProjectMaterialChange(project, scope, () => {
+    pick(false)
+    refresh()
+  })
   const archived = project.state === 'archived'
   return (
     <section className={css.relationSection} aria-label={t('project.resources')}>
@@ -170,13 +173,13 @@ export function ProjectMaterials(props: Props) {
         <h3>{t('project.resources')}</h3>
         <span>{list.fresh && list.page?.total}</span>
         {!archived && (
-          <button type="button" onClick={() => pick(true)}>
+          <button type="button" disabled={write.blocked} onClick={() => pick(true)}>
             <Plus size={16} />
             {t('project.add')}
           </button>
         )}
       </header>
-      {write.error && <p role="alert">{write.error}</p>}
+      {(!picking || archived) && write.feedback}
       {list.error || !list.fresh || !list.page ? (
         <RequestStatus error={list.error} />
       ) : list.page.items.length ? (
@@ -202,14 +205,18 @@ export function ProjectMaterials(props: Props) {
                   <input
                     type="checkbox"
                     checked={item.searchable}
-                    disabled={write.busy}
-                    onChange={async (e) => {
-                      await write.send(path, {
-                        expectedRevision: project.revision,
-                        change: { kind: 'search', shareId: item.id, enabled: e.target.checked },
-                      })
-                      refresh()
-                    }}
+                    disabled={write.blocked}
+                    onChange={(e) =>
+                      write.start(
+                        project.revision,
+                        {
+                          kind: 'search',
+                          shareId: item.id,
+                          enabled: e.target.checked,
+                        },
+                        [editionLabel(item)],
+                      )
+                    }
                   />
                   {t('project.searchEdition')}
                 </label>
@@ -217,17 +224,15 @@ export function ProjectMaterials(props: Props) {
               {!archived && (
                 <button
                   type="button"
-                  disabled={write.busy}
+                  disabled={write.blocked}
                   aria-label={t('project.removeNamed', {
                     name: item.title + ' · v' + item.version,
                   })}
-                  onClick={async () => {
-                    await write.send(path, {
-                      expectedRevision: project.revision,
-                      change: { kind: 'remove', shareId: item.id },
-                    })
-                    refresh()
-                  }}
+                  onClick={() =>
+                    write.start(project.revision, { kind: 'remove', shareId: item.id }, [
+                      editionLabel(item),
+                    ])
+                  }
                 >
                   {t('project.remove')}
                 </button>
@@ -243,7 +248,9 @@ export function ProjectMaterials(props: Props) {
           {t('project.overview.loadMore')}
         </button>
       )}
-      {picking && !archived && <ProjectMaterialPicker {...props} close={() => pick(false)} />}
+      {picking && !archived && (
+        <ProjectMaterialPicker {...props} write={write} close={() => pick(false)} />
+      )}
       {route.material && (
         <ContextDrawer
           compact={false}

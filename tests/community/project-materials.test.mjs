@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
 
@@ -127,7 +127,7 @@ test(
 
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const context = await browser.newContext({
       locale: 'zh-CN',
@@ -162,22 +162,52 @@ test(
     assert.equal((await f.json('GET', shares)).total, 1)
     await panel.getByRole('button', { name: '关联工作' }).click()
     await check.check()
-    const identities = []
+    const commands = []
     await page.route('**' + shares, async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
-      identities.push(route.request().postDataJSON().requestId)
-      if (identities.length === 1) {
-        const response = await route.fetch()
-        assert.equal(response.status(), 200)
-        await route.abort('failed')
-      } else await route.continue()
+      commands.push(route.request().postDataJSON())
+      if (commands.length === 2) assert.equal((await route.fetch()).status(), 200)
+      await route.abort('failed')
     })
     await picker.getByRole('button', { name: /关联所选/ }).click()
     await picker.getByRole('alert').waitFor()
-    await picker.getByRole('button', { name: /关联所选/ }).click()
-    await picker.waitFor({ state: 'hidden' })
-    assert.equal(identities.length, 2)
-    assert.equal(identities[0], identities[1])
+    const reload = () => page.reload({ waitUntil: 'domcontentloaded' })
+    await reload()
+    const recovery = panel.locator('[data-project-material-recovery]')
+    const recover = recovery.getByRole('button', { name: '核对原请求', exact: true })
+    await recovery
+      .getByText('交接说明 · v2 · ' + update.digest.slice(0, 8), { exact: true })
+      .waitFor()
+    const resubmit = panel.getByRole('button', { name: '重新提交原请求', exact: true })
+    const proofPath = '/api/projects/requests/' + commands[0].requestId
+    assert.equal(await resubmit.count(), 0)
+    const missing = page.waitForResponse(f.base + proofPath)
+    await recover.click()
+    assert.equal((await missing).status(), 404)
+    assert.equal(commands.length, 1)
+    await resubmit.click()
+    await panel.getByRole('alert').waitFor()
+    assert.deepEqual(commands, [commands[0], commands[0]])
+    assert.deepEqual(commands[0].change.editions, [fixed(update)])
+    await reload()
+    await page.goto(f.base + '/#projects?project=' + other.id, { waitUntil: 'domcontentloaded' })
+    await panel.getByRole('button', { name: '关联工作' }).waitFor()
+    assert.equal(await recovery.count(), 0)
+    assert.equal(await panel.getByRole('button', { name: '关联工作' }).isEnabled(), true)
+    await page.goBack({ waitUntil: 'domcontentloaded' })
+    await recovery.waitFor()
+    const proof = await f.json('GET', proofPath)
+    await page.route('**' + proofPath, (route) =>
+      route.fulfill({ json: { ...proof, digest: '0'.repeat(64) } }),
+    )
+    await recover.click()
+    await panel.getByRole('alert').waitFor()
+    assert.equal(await resubmit.count(), 0)
+    await page.unroute('**' + proofPath)
+    await recover.click()
+    await recover.waitFor({ state: 'hidden' })
+    assert.equal(commands.length, 2)
+    assert.equal((await f.json('GET', shares)).total, 2)
     const old = panel.getByRole('link', { name: '交接说明 · v1' })
     await old.focus()
     await page.keyboard.press('Enter')
@@ -238,6 +268,48 @@ test(
     })
     assert.equal((await f.api('GET', shares + '/' + renewed.id + forMember)).status, 404)
     assert.equal((await f.json('GET', shares + '/' + renewed.id)).version, 1)
+    // A missing search change must not be reapplied against a project edited since that request.
+    await f.json('POST', otherRoot, {
+      expectedRevision: 0,
+      requestId: randomUUID(),
+      change: { kind: 'add', editions: [fixed(twin)] },
+    })
+    await page.goto(f.base + '/#projects?project=' + other.id, { waitUntil: 'domcontentloaded' })
+    const toggle = panel.getByRole('checkbox', { name: '加入项目检索' })
+    const target = (await f.json('GET', otherRoot)).items[0]
+    const searchRequests = []
+    await page.route('**' + otherRoot, (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      searchRequests.push(route.request().postDataJSON())
+      return route.abort('failed')
+    })
+    await toggle.click()
+    await panel.getByRole('alert').waitFor()
+    assert.deepEqual(searchRequests[0].change, {
+      kind: 'search',
+      shareId: target.id,
+      enabled: !target.searchable,
+    })
+    await f.json('POST', otherRoot, {
+      expectedRevision: 1,
+      requestId: randomUUID(),
+      change: { kind: 'add', editions: [fixed(doc)] },
+    })
+    await reload()
+    const absent = page.waitForResponse(
+      f.base + '/api/projects/requests/' + searchRequests[0].requestId,
+    )
+    await recover.click()
+    assert.equal((await absent).status(), 404)
+    const discard = recovery.getByRole('button', { name: '已核对，清除恢复记录', exact: true })
+    await discard.waitFor()
+    assert.equal(await resubmit.count(), 0)
+    await discard.click()
+    assert.equal(searchRequests.length, 1)
+    assert.equal(
+      (await f.json('GET', otherRoot)).items.find((item) => item.id === target.id).searchable,
+      target.searchable,
+    )
     assert.deepEqual(errors, [])
   },
 )
