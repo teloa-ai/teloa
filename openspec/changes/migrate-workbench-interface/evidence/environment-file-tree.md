@@ -38,3 +38,9 @@ macOS 和 Ubuntu 均完成平台构建。运行 `conversation-environments`、`n
 ## 首次打开文件浏览器
 
 2026-11-26，Firefox 从登录页进入助手，第一次点开文件浏览器。短暂扣住已选 Node 的根目录查询响应后，面板保持展开，显示「正在读取…」，环境编号与根目录都指向用户选中的电脑。释放真实的响应后，可展开 `project`，查看 Markdown、下载原件、切换环境并核对撤权。与十种语言的快捷键测试串行联跑 7/7 通过，耗时 82.9 秒。[文件树用例](../../../../tests/community/working-files-browser.test.mjs) · [快捷键用例](workbench-shortcuts.md#设置页仍在加载其他资源时)
+
+## 在发行包中从文件选段侧聊
+
+2026-11-29，Ubuntu 候选 `3fed6f15` 的整轮回归中，Firefox 从消息侧聊返回后打开文件浏览器，10 秒内没有找到合成文件。原运行没有记录当时的根目录响应。保持同一检出、构建和时限，单跑原用例通过，用时 66.1 秒。
+
+随后用[候选 `19bd9a3a` 的正式源码包](../../integrate-community-backend/verification/community-source-package.md#从发行包核对项目资料与安全运营闭环)及从同一提交提取的测试串行复验，3/3 通过，用时 151 秒。Firefox 从消息和文件选段发起侧聊，回执丢失后仅带回一次指定文字。另在两台已配对的 Node 上展开目录、预览同名文件、下载原版本，核对暂停刷新、移除配对后的可见内容。最初未看到文件的原因尚未确定。[侧聊与原文件](../../../../tests/community/side-chats-browser.test.mjs) · [目录和预览](../../../../tests/community/working-files-browser.test.mjs)
