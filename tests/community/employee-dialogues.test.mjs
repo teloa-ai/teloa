@@ -537,6 +537,21 @@ test(
         const page = await context.newPage()
         page.setDefaultTimeout(12000)
         page.setDefaultNavigationTimeout(30000)
+        const editsPage = (url) => url.pathname === originalTurn + '/material-edits'
+        const cursor = card.documentId + '.' + card.messageId
+        let repeated = 0
+        await page.route(editsPage, async (route) => {
+          const response = await route.fetch()
+          const data = await response.json()
+          if (new URL(route.request().url()).searchParams.get('after') === cursor) {
+            assert.deepEqual(data.items, [])
+            data.items = [card]
+            repeated++
+          } else if (data.items.some((item) => item.documentId === card.documentId)) {
+            data.next = cursor
+          }
+          await route.fulfill({ response, json: data })
+        })
         const groupReceipt = page.waitForResponse(
           (response) =>
             response.ok() && new URL(response.url()).pathname === originalTurn + '/tool-activity',
@@ -561,6 +576,9 @@ test(
         await page.keyboard.press('Escape')
         await toggle.click()
         const savedCard = page.locator('[data-object-id="' + doc.documentId + '"]')
+        assert.ok(repeated > 0, 'the next page repeated the saved edition')
+        assert.equal(await savedCard.count(), 1, 'one document has one card under the reply')
+        await page.unroute(editsPage)
         await page.route('**' + detail, async (route) => {
           const original = await route.fetch()
           const data = await original.json()

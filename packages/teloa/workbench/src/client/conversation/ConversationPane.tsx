@@ -470,7 +470,9 @@ export function ConversationPane({
                                     message={item.id}
                                     execution={item.executionId!}
                                     privateAssistant={assistantConversation}
-                                    materialEdits={materialEdits.byExecution.get(item.executionId!)}
+                                    materialEdits={materialEdits.byExecution?.get(
+                                      item.executionId!,
+                                    )}
                                     materialEditsCurrent={materialEdits.current}
                                     revision={chat.workRevision}
                                     current={toolRange.current}

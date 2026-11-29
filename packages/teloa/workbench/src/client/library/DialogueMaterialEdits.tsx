@@ -41,11 +41,12 @@ export function useDialogueMaterialEdits(
     revision + attempt,
     dialogueCardCursorAdvances,
   )
-  const byMessage = useMemo(() => {
+  const cards = useMemo(() => {
     const replies = new Map(
       messages.filter((m) => m.role === 'assistant').map((m) => [m.id, m.executionId]),
     )
-    const grouped = new Map<string, DialogueMaterialEditCard[]>()
+    const documents = new Map<string, Map<string, DialogueMaterialEditCard>>()
+    const byExecution = new Map<string, Map<number, DialogueMaterialEditCard>>()
     for (const page of read.pages ?? []) {
       for (const item of page.items) {
         const card = dialogueMaterialEditCard.safeParse(item)
@@ -59,30 +60,26 @@ export function useDialogueMaterialEdits(
           return null
         if (!replies.has(row.messageId)) continue
         if (row.executionId !== replies.get(row.messageId)) return null
-        const items = grouped.get(row.messageId) ?? []
-        items.push(row)
-        grouped.set(row.messageId, items)
+        const summary = documents.get(row.messageId) ?? new Map<string, DialogueMaterialEditCard>()
+        summary.set(row.documentId, row)
+        documents.set(row.messageId, summary)
+        if (row.toolPosition) {
+          const calls =
+            byExecution.get(row.executionId) ?? new Map<number, DialogueMaterialEditCard>()
+          calls.set(row.toolPosition, row)
+          byExecution.set(row.executionId, calls)
+        }
       }
     }
-    return grouped
+    const byMessage = new Map<string, DialogueMaterialEditCard[]>()
+    for (const [message, summary] of documents) byMessage.set(message, [...summary.values()])
+    return { byMessage, byExecution }
   }, [conversation, employee, messages, read.pages])
-  const byExecution = useMemo(() => {
-    const indexed = new Map<string, Map<number, DialogueMaterialEditCard>>()
-    for (const cards of byMessage?.values() ?? []) {
-      for (const card of cards) {
-        if (!card.toolPosition) continue
-        const calls = indexed.get(card.executionId) ?? new Map<number, DialogueMaterialEditCard>()
-        calls.set(card.toolPosition, card)
-        indexed.set(card.executionId, calls)
-      }
-    }
-    return indexed
-  }, [byMessage])
   return {
-    byExecution,
-    byMessage,
+    byExecution: cards?.byExecution,
+    byMessage: cards?.byMessage,
     current: read.current,
-    failed: read.failed || !byMessage,
+    failed: read.failed || !cards,
     retry: () => retry((n) => n + 1),
   }
 }
