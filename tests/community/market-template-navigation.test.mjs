@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import test from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 
@@ -47,7 +47,7 @@ test(
       })
     const list = '/api/resource-drafts?resource=remote-mcp'
     assert.equal((await f.json('GET', list)).total, 4)
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1280, height: 880 } })
     page.setDefaultTimeout(6500)
