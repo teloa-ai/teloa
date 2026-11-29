@@ -123,12 +123,18 @@ test(
           15000,
         )
       ).inputs.find((i) => i.factId === fact.id)
-    const old = new Date(Date.now() - 86400000).toISOString()
+    // The synthetic source must date its events on the same timeline as plan and source activation.
+    async function sourceTime() {
+      const { rows } = await ctx.database.pool.query('SELECT clock_timestamp() AS instant')
+      return rows[0].instant.toISOString()
+    }
+    const old = new Date(Date.parse(a.effectiveAt) - 86400000).toISOString()
     const [early] = await publish(a, [sample('historical', 1, old)])
     await enable(true)
     assert.equal((await outcome(early)).outcome, 'optional')
     assert.equal((await json('GET', tasks)).tasks.length, 0)
-    const [autoFirst] = await publish(a, [sample('auto first', 1, new Date().toISOString())])
+    const [autoFirst] = await publish(a, [sample('auto first', 1, await sourceTime())])
+    assert.ok(autoFirst.occurredAt >= a.effectiveAt, 'the new event follows source activation')
     const automatic = await outcome(autoFirst)
     assert.equal(automatic.outcome, 'assigned', automatic.reason)
     assert.deepEqual((await json('GET', tasks + '/' + automatic.taskId)).reviewer, {
@@ -144,18 +150,20 @@ test(
     const manualFirst = await ctx.database.transaction(async (client) => {
       // Hold off the background consumer while the independent web transaction takes the first turn.
       await client.query('SELECT id FROM team_resources WHERE id=$1 FOR KEY SHARE', [plan.id])
-      const [fact] = await publish(a, [sample('manual first', 1, new Date().toISOString())])
+      const [fact] = await publish(a, [sample('manual first', 1, await sourceTime())])
       return { fact, task: await json('POST', tasks, send(fact)) }
     })
     assert.equal((await outcome(manualFirst.fact)).taskId, manualFirst.task.taskId)
     assert.equal((await json('GET', tasks)).tasks.length, 2)
-    const [note] = await publish(a, [sample('manual first', 2, new Date().toISOString())])
+    const [note] = await publish(a, [sample('manual first', 2, await sourceTime())])
     assert.equal((await outcome(note)).reason, 'condition_unchanged')
+    const beforeB = await sourceTime()
     const b = await recordSource(json, team, 'B')
-    await delay(12)
-    const when = new Date().toISOString()
+    const when = await sourceTime()
+    assert.ok(beforeB >= autoFirst.occurredAt && beforeB < b.effectiveAt)
+    assert.ok(when >= b.effectiveAt)
     const [oldB, unknown, newB, anotherOld] = await publish(b, [
-      sample('B older', 1, old),
+      sample('B older', 1, beforeB),
       sample('undated', 1, null),
       sample('new B', 1, when),
       sample('another historical record', 1, old),
@@ -209,8 +217,7 @@ test(
     assert.equal((await json('GET', '/api/work-capacity')).version, capacity.version)
     await planBudget(restricted, original.assignment)
     await enable(false)
-    await delay(12)
-    const [paused] = await publish(b, [sample('during pause', 1, new Date().toISOString())])
+    const [paused] = await publish(b, [sample('during pause', 1, await sourceTime())])
     await delay(30)
     assert.ok(!(await inputs()).inputs.some((i) => i.factId === paused.id))
     const pausedTask = await json('POST', tasks, send(paused))
@@ -219,9 +226,7 @@ test(
     const newer = await json('POST', tasks, send(autoFirst, 'recheck'))
     assert.equal(newer.previousTaskId, explicit.taskId)
     assert.equal(newer.round, 2)
-    const [closed] = await publish(b, [
-      sample('during pause', 2, new Date().toISOString(), 'closed'),
-    ])
+    const [closed] = await publish(b, [sample('during pause', 2, await sourceTime(), 'closed')])
     assert.equal((await outcome(closed)).reason, 'current_condition_false')
     assert.equal((await json('GET', tasks + '/' + pausedTask.taskId)).state, 'pending')
 
@@ -229,17 +234,15 @@ test(
     await ctx.database.pool.query("UPDATE work_tasks SET state='completed' WHERE id=$1", [
       manualFirst.task.taskId,
     ])
-    const [low] = await publish(a, [
-      sample('manual first', 3, new Date().toISOString(), 'open', 'low'),
-    ])
+    const [low] = await publish(a, [sample('manual first', 3, await sourceTime(), 'open', 'low')])
     assert.equal((await outcome(low)).outcome, 'skipped')
-    const [high] = await publish(a, [sample('manual first', 4, new Date().toISOString())])
+    const [high] = await publish(a, [sample('manual first', 4, await sourceTime())])
     assert.equal((await outcome(high)).taskId, manualFirst.task.taskId)
-    const [done] = await publish(a, [sample('manual first', 5, new Date().toISOString(), 'closed')])
+    const [done] = await publish(a, [sample('manual first', 5, await sourceTime(), 'closed')])
     assert.equal((await outcome(done)).outcome, 'skipped')
     const reopened = await ctx.database.transaction(async (client) => {
       await client.query('SELECT id FROM team_resources WHERE id=$1 FOR KEY SHARE', [plan.id])
-      const [fact] = await publish(a, [sample('manual first', 6, new Date().toISOString())])
+      const [fact] = await publish(a, [sample('manual first', 6, await sourceTime())])
       return { fact, task: await json('POST', tasks, send(fact)) }
     })
     assert.equal(reopened.task.previousTaskId, manualFirst.task.taskId)
@@ -318,7 +321,7 @@ test(
     assert.equal(accepted.recordVersionId, early.recordVersionId)
     await json('DELETE', grantPath + '/' + permit.id)
     assert.equal((await json('GET', url)).actions[0].assignees[0].available, false)
-    const [denied] = await publish(a, [sample('revoked', 1, new Date().toISOString())])
+    const [denied] = await publish(a, [sample('revoked', 1, await sourceTime())])
     assert.equal((await outcome(denied)).reason, 'record_not_visible')
     assert.equal((await api('POST', tasks, send(denied))).status, 404)
     assert.equal((await api('GET', tasks, undefined, '')).status, 401)

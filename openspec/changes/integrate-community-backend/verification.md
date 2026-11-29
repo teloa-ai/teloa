@@ -231,6 +231,8 @@ Firefox 从发送端团队页预览、下载 JSON，再从空部署的市场导�
 
 干净检出的命令为 `node --test --test-concurrency=2 tests/community/team-example.test.mjs tests/community/team-export.test.mjs tests/community/record-assignments.test.mjs tests/community/work-actions.test.mjs tests/community/report-follow-up.test.mjs tests/community/business-data.test.mjs tests/community/record-delivery.test.mjs`。前端第 2 组另外核对了[骨架的七个入口](../migrate-workbench-interface/evidence/skeleton-pages.md)、[首包的逐页回执](../migrate-workbench-interface/evidence/first-delivery-pages.md)和[团队包跨部署导出、导入](#r05r06-团队包导出与独立接收--2026-11-22)。R06–R09 继续实施，正式社区版发行须另行全量验收。
 
+2026-11-29 从发行包复核项目资料、第二来源的接入时间和上述七个 R05 文件，详见[发行包复验](verification/community-source-package.md#从发行包核对项目资料与安全运营闭环)。
+
 ## R06 协作群历史与任务引用 · 2026-11-22
 
 2026-11-25 补验上传到群的本地文件，覆盖固定字节、成员授权、退群和撤回。[群附件接口](verification/group-files.md)
