@@ -147,6 +147,11 @@ test(
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 900 } })
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
+    const directoryModule = /\/assets\/ConversationDirectory-[^/]+\.js$/
+    const directoryRequests = []
+    page.on('request', (request) => {
+      if (directoryModule.test(request.url())) directoryRequests.push(request.url())
+    })
     await page.goto(base)
     await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
     await page.getByLabel('密码', { exact: true }).fill('synthetic owner')
@@ -154,9 +159,24 @@ test(
     const briefing = page.locator('[data-teloa-home-briefing]')
     await briefing.getByRole('heading', { name: '继续工作' }).waitFor()
     await briefing.getByRole('button', { name: '任务 0 项' }).waitFor()
+    assert.deepEqual(directoryRequests, [])
     await briefing.getByText('交办第一件事', { exact: true }).click()
-    await briefing.getByRole('link', { name: 'Teloa 助手', exact: true }).click()
-    await page.locator('[data-conversation-session="' + primary.id + '"]').waitFor()
+    const releaseDirectory = Promise.withResolvers()
+    await page.route(directoryModule, async (route) => {
+      await releaseDirectory.promise
+      await route.continue()
+    })
+    try {
+      await briefing.getByRole('link', { name: 'Teloa 助手', exact: true }).click()
+      await page.locator('[data-conversation-directory]').getByRole('status').waitFor()
+      await page.locator('[data-conversation-session="' + primary.id + '"]').waitFor()
+      assert.equal(directoryRequests.length, 1)
+    } finally {
+      releaseDirectory.resolve()
+    }
+    await page
+      .locator('[data-conversation-directory] [data-session-id="' + primary.id + '"]')
+      .waitFor()
     assert.deepEqual(calls, [])
     await page.locator('aside nav').getByRole('button', { name: '工作台', exact: true }).click()
     await briefing.getByRole('button', { name: '一起处理' }).click()

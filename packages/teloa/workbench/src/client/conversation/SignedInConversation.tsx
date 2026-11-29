@@ -13,7 +13,7 @@ import { useConversationPanels } from './inspection/use-conversation-panels.ts'
 import { BusinessNavigationContext, businessLink } from '../business/route.ts'
 import { ChevronRight } from 'lucide-react'
 import { directoryVisit } from './directory/type-navigation.ts'
-import { ConversationDirectory } from './directory/ConversationDirectory.tsx'
+import { loadWorkbenchPage } from '../load-workbench-page.tsx'
 import { OverviewEntry, useOverviewRoom } from './overview/OverviewEntry.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { ConversationPane } from './ConversationPane.tsx'
@@ -32,6 +32,9 @@ function messageSearchTerm() {
     ? new URLSearchParams(location.hash.split('?')[1]).get('query')
     : null
 }
+const ConversationDirectory = loadWorkbenchPage(async () => ({
+  default: (await import('./directory/ConversationDirectory.tsx')).ConversationDirectory,
+}))
 const FilePanels = lazy(() => import('../files/FilePanels.tsx'))
 export default function SignedInConversation({
   headerActions,
@@ -309,32 +312,34 @@ export default function SignedInConversation({
             data-conversation-directory
             aria-label={t('frame.directoryAria')}
           >
-            <ConversationDirectory
-              close={closeDirectory}
-              kind={kind}
-              setKind={setKind}
-              actor={actor}
-              topicChanged={topicChanged}
-              session={owner.sessionId}
-              query={query}
-              search={setQuery}
-              selected={chat.id}
-              open={openConversation}
-              create={newConversation}
-              revision={chat.directoryRevision}
-              focus={focusDirectory}
-              onFocus={directoryFocused}
-            >
-              {chat.id && (
-                <ConversationUsage
-                  key={chat.id}
-                  id={chat.id}
-                  owner={owner}
-                  onSessionRefresh={onSessionLost}
-                />
-              )}
-              <SideLauncher />
-            </ConversationDirectory>
+            <Suspense fallback={<span role="status">{t('navigation.reading')}</span>}>
+              <ConversationDirectory
+                close={closeDirectory}
+                kind={kind}
+                setKind={setKind}
+                actor={actor}
+                topicChanged={topicChanged}
+                session={owner.sessionId}
+                query={query}
+                search={setQuery}
+                selected={chat.id}
+                open={openConversation}
+                create={newConversation}
+                revision={chat.directoryRevision}
+                focus={focusDirectory}
+                onFocus={directoryFocused}
+              >
+                {chat.id && (
+                  <ConversationUsage
+                    key={chat.id}
+                    id={chat.id}
+                    owner={owner}
+                    onSessionRefresh={onSessionLost}
+                  />
+                )}
+                <SideLauncher />
+              </ConversationDirectory>
+            </Suspense>
           </aside>
         )}
         <div className={css.main} data-conversation-main>
