@@ -223,3 +223,5 @@ Firefox 按模板推荐的技能找到一名员工，按负责范围找到第二
 2026-11-29，在 macOS 对提交 `39073eca` 分别用 Git 默认配置和 `tar.umask=0077` 打包。修复前两份归档的 SHA-256 不同，后者把 Compose 挂载的 PostgreSQL 初始化脚本从 `0775` 改成了 `0700`。现在从源码提交取文件和生成最终归档时都显式使用 Git 默认的归档权限掩码 `0002`。
 
 在系统 `umask 077` 下运行 `node --test scripts/tests/community-source-package.test.mjs`，2/2 通过。测试用默认设置与单独进程中的私有 Git 设置打包，逐项核对来源提交、整包 SHA-256 和归档中初始化脚本的权限。此次验证覆盖源码包，镜像构建和安装使用各自的验收记录。
+
+在 Ubuntu 的独立浅克隆上复验提交 `62f73dc1`。`git fsck --no-progress --no-dangling` 通过，同一发行包测试在系统 `umask 077` 下 2/2 通过。
