@@ -25,3 +25,18 @@ export const assistantMessageInput = z
     expectedAssistantMode: assistantMode.optional(),
   })
   .refine((input) => input.text.length > 0 || Boolean(input.attachments?.length))
+
+const messageReceipt = z.object({
+  conversationId: z.uuid(),
+  requestId: z.uuid(),
+  executionId: z.uuid(),
+})
+export const submittedMessageReceipt = messageReceipt.extend({
+  inputMessageId: z.uuid(),
+  replyMessageId: z.uuid(),
+})
+export const storedMessageReceipt = messageReceipt.extend({
+  messageId: z.uuid(),
+  text: z.string(),
+  fileRequestIds: z.array(z.uuid()),
+})

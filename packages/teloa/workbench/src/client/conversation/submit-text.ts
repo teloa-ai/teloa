@@ -1,5 +1,5 @@
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
-import type { AssistantMode } from '@teloa/protocol'
+import { storedMessageReceipt, submittedMessageReceipt, type AssistantMode } from '@teloa/protocol'
 
 export interface AssistantText {
   requestId: string
@@ -40,9 +40,9 @@ export async function checkSubmittedMessage(
   conversation: string,
   original: { requestId: string; text: string; fileRequestIds?: string[] },
 ): Promise<'accepted' | 'missing'> {
-  let receipt: { text: string; fileRequestIds: string[] }
+  let body: unknown
   try {
-    receipt = await teamRequest(
+    body = await teamRequest(
       '/conversations/' + conversation + '/message-requests/' + original.requestId,
     )
   } catch (error) {
@@ -54,9 +54,13 @@ export async function checkSubmittedMessage(
       return 'missing'
     throw error
   }
+  const receipt = storedMessageReceipt.safeParse(body)
   if (
-    receipt.text !== original.text ||
-    JSON.stringify(receipt.fileRequestIds) !== JSON.stringify(original.fileRequestIds ?? [])
+    !receipt.success ||
+    receipt.data.conversationId !== conversation ||
+    receipt.data.requestId !== original.requestId ||
+    receipt.data.text !== original.text ||
+    JSON.stringify(receipt.data.fileRequestIds) !== JSON.stringify(original.fileRequestIds ?? [])
   )
     throw new Error('message_receipt_unconfirmed')
   return 'accepted'
@@ -64,11 +68,15 @@ export async function checkSubmittedMessage(
 
 export async function submitAssistantText(conversationId: string, input: AssistantText) {
   try {
-    return await teamRequest(
+    const body = await teamRequest(
       '/conversations/' + encodeURIComponent(conversationId) + '/messages',
       'POST',
       input,
     )
+    const receipt = submittedMessageReceipt.parse(body)
+    if (receipt.conversationId !== conversationId || receipt.requestId !== input.requestId)
+      throw new Error('message_receipt_unconfirmed')
+    return receipt
   } catch (error) {
     if (
       error instanceof TeamRequestError &&

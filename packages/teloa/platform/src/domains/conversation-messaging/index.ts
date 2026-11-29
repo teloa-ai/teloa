@@ -47,7 +47,8 @@ export const conversationMessagingPlugin = {
         if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
         await requireConversation(ctx.database.pool, owner, params.id!)
         const { rows } = await ctx.database.pool.query(
-          `SELECT m.id AS "messageId", e.id AS "executionId",m.body AS text,
+          `SELECT m.id AS "messageId", e.id AS "executionId", e.conversation_id AS "conversationId",
+           e.request_id AS "requestId", m.body AS text,
            ARRAY(SELECT u.request_id FROM conversation_attachment_uploads u WHERE u.message_id=m.id ORDER BY u.position) AS "fileRequestIds"
          FROM executions e JOIN conversation_messages m ON m.id=e.input_id
          WHERE e.conversation_id=$1 AND e.request_id::text=$2 AND e.task_id IS NULL`,
@@ -73,7 +74,8 @@ export const conversationMessagingPlugin = {
       if (employee.rowCount) {
         if (parsed.data.expectedAssistantMode) throw new HttpError(422, 'employee_mode_fixed')
         if (references.length) throw new HttpError(409, 'record_conversation_team_changed')
-        return startEmployeeDialogue(ctx, scope, params.id!, parsed.data)
+        const run = await startEmployeeDialogue(ctx, scope, params.id!, parsed.data)
+        return { ...run, requestId: parsed.data.requestId }
       }
       const nodes = ctx.nodes
       const { requestId, text, environmentId, contextRevision, attachments } = parsed.data
@@ -122,7 +124,7 @@ export const conversationMessagingPlugin = {
         parsed.data.expectedAssistantMode,
       )
       await nodes.dispatch(run.nodeId, run.executionId)
-      return run
+      return { ...run, requestId }
     })
   },
 }

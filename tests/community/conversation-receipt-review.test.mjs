@@ -31,6 +31,8 @@ test(
     await page.goto(f.base + '/#conversation=' + f.conversation.id, {
       waitUntil: 'domcontentloaded',
     })
+    // A fresh browser shows the local account notice above the composer until the owner closes it.
+    await page.locator('[data-conversation-place] details[open] > summary').click()
     const editor = page.locator('[data-composer-input][contenteditable=true]')
     const send = page.getByRole('button', { name: '发送消息', exact: true })
     const review = page.locator('[data-submission-review]')
@@ -147,5 +149,77 @@ test(
       await context.setOffline(false)
     }
     await review.waitFor({ state: 'hidden' })
+  },
+)
+
+test(
+  'another request with the same text cannot acknowledge a draft',
+  { timeout: 100000 },
+  async (t) => {
+    const f = await pairedEnvironments(t)
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const text = '同一份问题'
+    const earlier = { requestId: crypto.randomUUID(), text }
+    const endpoint = f.base + f.root + '/messages'
+    const previousRun = await f.json('POST', f.root + '/messages', earlier)
+    const previousReceipt = await f.json('GET', f.root + '/message-requests/' + earlier.requestId)
+    const retry = await f.json('POST', f.root + '/messages', earlier)
+    for (const receipt of [previousRun, previousReceipt, retry]) {
+      assert.equal(receipt.conversationId, f.conversation.id)
+      assert.equal(receipt.requestId, earlier.requestId)
+      assert.equal(receipt.executionId, previousRun.executionId)
+    }
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN' })
+    page.setDefaultTimeout(12000)
+    assert.ok(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    await page.goto(f.base + '/#conversation=' + f.conversation.id)
+    // A fresh browser shows the local account notice above the composer until the owner closes it.
+    await page.locator('[data-conversation-place] details[open] > summary').click()
+    const editor = page.locator('[data-composer-input][contenteditable=true]')
+    const review = page.locator('[data-submission-review]')
+    const check = review.getByRole('button', { name: '核对发送回执', exact: true })
+    const submissions = []
+    await page.route(endpoint, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      submissions.push(route.request().postDataJSON())
+      return route.fulfill({ json: previousRun })
+    })
+    await editor.fill(text)
+    await page.getByRole('button', { name: '发送消息', exact: true }).click()
+    await check.waitFor()
+    assert.equal(await editor.innerText(), text)
+    assert.equal(submissions.length, 1)
+    const current = submissions[0]
+    assert.notEqual(current.requestId, earlier.requestId)
+    const url = f.base + f.root + '/message-requests/' + current.requestId
+    await editor.fill('后来写的文字')
+    for (const receipt of [
+      previousReceipt,
+      { ...previousReceipt, requestId: current.requestId, conversationId: crypto.randomUUID() },
+    ]) {
+      await page.route(url, (route) => route.fulfill({ json: receipt }), { times: 1 })
+      await Promise.all([page.waitForResponse(url), check.click()])
+      await check.waitFor()
+      assert.equal(await editor.innerText(), '后来写的文字')
+    }
+    await Promise.all([page.waitForResponse(url), check.click()])
+    await review.getByRole('button', { name: '保留当前草稿', exact: true }).click()
+    await review.waitFor({ state: 'hidden' })
+    assert.equal(await editor.innerText(), '后来写的文字')
+    assert.equal(submissions.length, 1)
+    const history = await f.json('GET', f.root + '/messages')
+    assert.deepEqual(
+      history.messages.filter((message) => message.role === 'user').map((message) => message.id),
+      [previousRun.inputMessageId],
+    )
   },
 )
