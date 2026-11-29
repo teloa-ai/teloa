@@ -1,5 +1,11 @@
 # 社区版发行候选的整轮回归
 
+## Ubuntu 候选 bb0cf4d1 的整轮结果
+
+2026-11-29，在独立 Ubuntu 26.04.1 LTS arm64 上，从仅含新版工作区包的检出串行运行 `node tests/community/run-suite.mjs --serial`。492 项中通过 490 项，零失败、零取消，退出码 0，用时 76 分钟。两个条件跳过分别需要 Android Chrome 和预置 SenseVoice 语音模型，它们另在[发行包复验](community-source-package.md#2026-11-29--随包提供的运维入口)中实测。
+
+此前 macOS 候选超时的三个场景在此次整轮中均通过，覆盖两个 Firefox 会话整理对话文件夹、员工原回复的资料依据、跨团队群组的目录和附件权限。默认平台也通过了团队 DSH 插件入口关闭及已安装应用的键盘访问检查。macOS 的历史结果保留如下。
+
 ## macOS 候选 ec52e765 的三处浏览器超时
 
 2026-11-29，`node tests/community/run-suite.mjs --serial` 在该候选上结束。496 项中 491 项通过，以下 3 项超时，2 项跳过。跳过项分别需要 Android Chrome 实测环境和预先准备的本地语音模型与合成录音。此结果对应 `ec52e765`。
