@@ -50,6 +50,10 @@ SDK 单独检查公开声明。在临时副本中将导出类型指向一个不�
 
 原契约与原 SDK 另经 `pnpm test:contract:legacy` 在完整检出通过 875/875。最初尝试用 `NODE_OPTIONS` 限制旧用例并发时，Node 在启动测试前拒绝了该选项，随后按 CI 使用的原命令复验。根入口和分片检查共 6/6 通过。
 
+### 独立运行 OpenSpec 严格校验
+
+2026-11-29，CI 的 checks 分组加入项目固定版 `@fission-ai/openspec@2.0.0`。在只含新包的签署提交 `78be6c97` 检出运行同一命令，4 份正式规范和 3 份活动变更全部通过。在独立 Ubuntu arm64 验收机从该提交解出 OpenSpec 的 Markdown 和 YAML 输入，复验同样通过 7 项。在另一个临时目录提供一份缺少场景的规范，CLI 明确报告缺少场景并返回退出码 1。上述结果来自两台验收机，GitHub 托管任务尚无回执。[开发流程](../../../../docs/development-workflow.md#5-验证归档和提交)
+
 ### CI 如何在没有旧包时验收
 
 社区版作业各自检出源码，将 `packages/` 限定为 `teloa/` 后安装依赖。四个常规分片与独立发行作业的分工见[社区回归与正式安装](community-suite.md)。原工作台保留四个单独的测试分片。[CI 工作流](../../../../.github/workflows/ci.yml)

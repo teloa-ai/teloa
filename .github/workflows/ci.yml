@@ -94,6 +94,11 @@ jobs:
         with:
           node-version: '24.22.1'
           cache: pnpm
+      - name: Validate project specifications and active changes
+        if: matrix.suite == 'checks'
+        env:
+          OPENSPEC_TELEMETRY: '0'
+        run: npm exec --yes --package=@fission-ai/openspec@2.0.0 -- openspec validate --all --strict
       - run: pnpm install --frozen-lockfile
       - name: Check changed file quality
         if: matrix.suite == 'checks'

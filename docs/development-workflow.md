@@ -119,7 +119,7 @@ Codex 与 Claude 共用 `.agents/skills/openspec-*`；`.claude/skills` 内对应
 
 按变更范围运行检查，命令以当前 `package.json`、README 和受影响包为准。接口修改同步契约、客户端和后端测试；纯文档与工具配置修改检查结构、规则注入、链接和差异即可，不用运行无关的产品完整测试。
 
-在仓库根目录可用以下命令检查 OpenSpec；`<change-name>` 是实际变更名：
+CI 的 checks 分组用项目固定版 CLI 对全部正式规范和活动变更执行严格校验。在仓库根目录可用以下命令复验，`<change-name>` 是实际变更名：
 
 ```sh
 openspec context --json
