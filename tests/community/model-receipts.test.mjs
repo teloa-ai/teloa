@@ -240,6 +240,40 @@ test(
     await toggle.press('Space')
     await nativeSession.waitFor()
     assert.equal((await json('GET', displayPath)).revision, 2)
+    await page.keyboard.press('Escape')
+    const usageUrl = base + path + '/model-usage'
+    const olderUrl = usageUrl + '?before=' + attempts[0].id
+    // Two real attempts suffice to test both sides of the platform cursor.
+    await page.route(usageUrl, (route) =>
+      route.fulfill({ json: { attempts: [attempts[0]], next: attempts[0].id } }),
+    )
+    let failOlderPage = true
+    await page.route(olderUrl, (route) =>
+      failOlderPage
+        ? route.fulfill({ status: 503, json: { error: 'temporarily_unavailable' } })
+        : route.continue(),
+    )
+    await page.getByRole('button', { name: '模型调用记录' }).click()
+    const more = drawer.getByRole('button', { name: '加载更多' })
+    await more.press('Enter')
+    await drawer.getByRole('alert').waitFor()
+    const back = drawer.getByRole('button', { name: '返回列表', exact: true })
+    assert.equal(await back.count(), 1, 'a failed later page still offers the previous page')
+    await back.press('Enter')
+    await more.press('Enter')
+    await drawer.getByRole('alert').waitFor()
+    failOlderPage = false
+    const [restored] = await Promise.all([
+      page.waitForResponse((r) => r.url() === olderUrl && r.ok()),
+      drawer.getByRole('button', { name: '重试', exact: true }).press('Enter'),
+    ])
+    assert.deepEqual(
+      (await restored.json()).attempts.map((entry) => entry.id),
+      [attempts[1].id],
+    )
+    await drawer.getByText(/等待重试.*150 ms/).waitFor()
+    await back.press('Enter')
+    await drawer.getByText(/服务回报的模型.*served-model/).waitFor()
     assert.equal((await json('GET', path + '/model-usage')).attempts.length, attempts.length)
     assert.deepEqual(errors, [])
   },

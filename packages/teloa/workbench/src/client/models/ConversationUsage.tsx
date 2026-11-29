@@ -31,11 +31,12 @@ export function ConversationUsage({
 export function ModelUsage({ path, revision }: { path: string; revision: number }) {
   const { t, locale, number } = useI18n(),
     [open, setOpen] = useState(false),
+    [attempt, retry] = useState(0),
     [diagnosticId, setDiagnosticId] = useState<string | null>(null),
     [pages, setPages] = useState<(string | null)[]>([null])
   const result = useBusinessRead<{ attempts: ModelAttemptView[]; next: string | null }>(
     open ? path + (pages.at(-1) ? '?before=' + pages.at(-1) : '') : null,
-    revision,
+    revision + attempt,
     true,
   )
   const money = (amount: MoneyAmount | null) =>
@@ -123,17 +124,19 @@ export function ModelUsage({ path, revision }: { path: string; revision: number 
                   </article>
                 )
               })}
-              {pages.length > 1 && (
-                <button onClick={() => setPages((p) => p.slice(0, -1))}>{t('library.back')}</button>
-              )}
-              {result.data.next && (
-                <button onClick={() => setPages((p) => [...p, result.data!.next])}>
-                  {t('plan.directory.more')}
-                </button>
-              )}
             </>
           ) : (
-            <RequestStatus error={result.error} />
+            <RequestStatus error={result.error} retry={() => retry((n) => n + 1)} />
+          )}
+          {pages.length > 1 && (
+            <button type="button" onClick={() => setPages((p) => p.slice(0, -1))}>
+              {t('library.back')}
+            </button>
+          )}
+          {result.data?.next && (
+            <button type="button" onClick={() => setPages((p) => [...p, result.data!.next])}>
+              {t('plan.directory.more')}
+            </button>
           )}
         </ContextDrawer>
       )}
