@@ -8,6 +8,8 @@
 
 签署提交 `ae5df10b` 的源码包 SHA-256 为 `cf4dc5751573208f1640a524939da3ec8500cdd3ecc9f318fb5f2cee0d0ede8d`。macOS 从解压目录按锁文件离线安装并构建，使用该包构建四个镜像。运行正式安装用例（`run-suite.mjs --installers --release-dir`），本机 pnpm、Compose 两项均通过。断网开箱以空目录缓存和空团队列表开始，示例有三条记录，从同一包另建的正式团队有零条业务记录和零个绑定，浏览器对外请求为零。`compare-release-modes.mjs` 核对了两种安装的组件、数据库版本和 Worker 程序。另用验收模拟器和合成录音复跑 Android Chrome、固定版 SenseVoice 两项，2/2 通过。仓库中此范围的三份签署提交通过 `pnpm check:quality --base 9fd83e0d`，53 行页面清单和 变更文档中的 416 个本地链接已核对。以上分别记录发行、语音与来源检查，整轮社区回归另见[候选验收](community-suite-release-candidates.md)。
 
+同一归档另从解压目录执行 `tests/community/recovery/acceptance.mjs`。macOS Docker 的独立目标从冷备恢复 11 个卷及业务、Temporal 持久化、Temporal 可见性三个库，读回 70,016 字节已确认正文和第 1 版验收报告。原生会话、失败输入检查点和团队环境均已取回。结果曾不确定的外部操作共写入一次、查询一次。待批操作恢复后由本人拒绝，写入次数为零。部分还原失败时已回滚。[冷恢复用例](../../../../tests/community/recovery/acceptance.mjs)
+
 ## 从解压目录查阅恢复步骤
 
 2026-11-28，解压应用提交 `9936b342` 的发行包后，发现恢复命令已包含在内，但备份与恢复手册缺失，根目录安装说明的反馈链接也指向归档之外。修正后，安装说明给出反馈入口及 Compose 恢复手册在包内的位置。归档用例从隔离检出两次打包，核对恢复手册与所选提交逐字节一致，并检查安装、恢复及执行器三份说明的本地链接均指向包内文件。两项打包测试通过。[恢复手册](../../../../docs/deployment/backup-and-recovery.md) · [归档测试](../../../../scripts/tests/community-source-package.test.mjs)
