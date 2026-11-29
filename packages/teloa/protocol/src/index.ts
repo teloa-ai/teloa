@@ -488,6 +488,7 @@ export {
   type ExtensionHostStatus,
   type ExtensionHostSelection,
   teamExtensionPage,
+  teamExtensionDetail,
   type TeamExtensionPage,
   type TeamExtension,
   type TeamExtensionDetail,

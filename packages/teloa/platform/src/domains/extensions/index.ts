@@ -113,7 +113,11 @@ export const extensionsPlugin = {
       const { row, ...fields } = await ctx.database.transaction((c) =>
         detail(c, ctx, owner, team, id),
       )
-      const { status, entry, control } = await observations.detail(owner, row)
+      const { status, entry, control } = await observations.detail(
+        owner,
+        row,
+        fields.permission?.requestId,
+      )
       return {
         ...view(row, ctx, status?.runtime ?? 'unverified'),
         ...fields,

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ChevronRight, PackageOpen, Puzzle, RefreshCw } from 'lucide-react'
-import { teamExtensionPage, type TeamExtensionDetail, type TeamDetail } from '@teloa/protocol'
+import { teamExtensionDetail, teamExtensionPage, type TeamDetail } from '@teloa/protocol'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useMarketNavigation } from '../market-categories/directory-navigation.ts'
@@ -82,12 +82,13 @@ export function MarketPluginInstallations({
     revision,
     true,
   )
-  const detail = useBusinessRead<TeamExtensionDetail>(
+  const detail = useBusinessRead(
     selected && team
       ? '/api/teams/' + encodeURIComponent(team) + '/extensions/' + encodeURIComponent(selected)
       : null,
     revision,
     true,
+    teamExtensionDetail,
   )
   const reads = selected ? [detail] : [directory, teams]
   const settled = reads.every((read) => 'revision' in read && read.revision === revision)

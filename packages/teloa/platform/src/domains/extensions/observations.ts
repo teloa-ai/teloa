@@ -51,6 +51,7 @@ export function extensionObservations(
   const readers = new Map<
     string,
     {
+      permissionId: string
       read: (owner: TeamScope, row: ExtensionRow) => Promise<Observation>
       entry: { permissionId: string; versionId: string } | null
       dispatch: (owner: TeamScope, row: ExtensionRow, request: RequestContext) => Promise<unknown>
@@ -142,6 +143,7 @@ export function extensionObservations(
       )
     }
     const reader = {
+      permissionId: permit.requestId,
       dispose,
       entry: actions.entry ? { permissionId: permit.requestId, versionId: permit.versionId } : null,
       control: () =>
@@ -210,20 +212,14 @@ export function extensionObservations(
   }
   return {
     register,
-    async detail(owner: TeamScope, row: ExtensionRow) {
+    async detail(owner: TeamScope, row: ExtensionRow, permissionId: string | undefined) {
       const reader = readers.get(row.id)
-      const status = (await reader?.read(owner, row)) ?? null
-      const entry =
-        reader && readers.get(row.id) === reader && status?.selected && status.runtime === 'running'
-          ? reader.entry
-          : null
-      const control =
-        reader &&
-        readers.get(row.id) === reader &&
-        status?.installed &&
-        status.runtime !== 'unverified'
-          ? reader.control()
-          : null
+      if (!reader || reader.permissionId !== permissionId)
+        return { status: null, entry: null, control: null }
+      const status = await reader.read(owner, row)
+      if (readers.get(row.id) !== reader) return { status: null, entry: null, control: null }
+      const entry = status?.selected && status.runtime === 'running' ? reader.entry : null
+      const control = status?.installed && status.runtime !== 'unverified' ? reader.control() : null
       return { status, entry, control }
     },
     async select(owner: TeamScope, row: ExtensionRow, request: RequestContext, choice: Selection) {

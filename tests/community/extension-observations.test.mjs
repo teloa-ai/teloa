@@ -204,3 +204,43 @@ test('disabling blocks new uses and stale requests before a still-running host r
     source.close()
   }
 })
+
+test('an installation detail cannot combine a previous grant with a newly attached host', async (t) => {
+  const f = await protocolFixture(t, { pairAssistant: false })
+  const owner = await f.json('GET', '/api/session')
+  const team = await adoptTestExtension(f, '轮换运行许可', Buffer.from('synthetic extension'))
+  await team.upload()
+  const original = await f.json('POST', team.path, team.command('prepare', 0))
+  const entered = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  const files = f.ctx.files.content
+  const verify = files.verify.bind(files)
+  // The detail has read its permission row but has not yet joined it to a live observation.
+  files.verify = async (file) => {
+    files.verify = verify
+    entered.resolve()
+    await release.promise
+    return verify(file)
+  }
+  const pending = f.json('GET', team.base)
+  try {
+    await entered.promise
+    const current = await f.json('POST', team.path, team.command('run', 1))
+    const source = reader(team, () => running)
+    t.after(() => source.close())
+    await f.ctx.get('observeExtensionHost')(owner, current.receipt, source.port, {
+      entry: { open: () => ({ opened: true }) },
+    })
+    release.resolve()
+    const mixed = await pending
+    assert.equal(mixed.permission.requestId, original.receipt.requestId)
+    assert.equal(mixed.runtime, 'unverified')
+    assert.equal(mixed.entry, null)
+    assert.equal(mixed.control, null)
+    const refreshed = await f.json('GET', team.base)
+    assert.equal(refreshed.runtime, 'running')
+    assert.equal(refreshed.entry.permissionId, current.receipt.requestId)
+  } finally {
+    release.resolve()
+  }
+})

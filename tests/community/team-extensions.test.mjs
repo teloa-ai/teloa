@@ -163,6 +163,23 @@ test(
     await page.getByRole('alert').filter({ hasText: 'invalid_business_response' }).waitFor()
     assert.equal(await panel.count(), 0)
     await page.unroute(f.base + detail(a))
+    const use = page.getByRole('link', { name: '打开扩展', exact: true })
+    // A delayed installation response may pair this version with an entry from a superseded grant.
+    await page.route(f.base + detail(a), (route) =>
+      route.fulfill({
+        json: {
+          ...row,
+          runtime: 'running',
+          enablement: { selected: true, restartRequired: false },
+          entry: { versionId: row.versionId, permissionId: randomUUID() },
+        },
+      }),
+    )
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.getByRole('alert').filter({ hasText: 'invalid_business_response' }).waitFor()
+    assert.equal(await use.count(), 0)
+    assert.equal(await panel.count(), 0)
+    await page.unroute(f.base + detail(a))
     await page.getByRole('button', { name: '重试', exact: true }).press('Enter')
     await panel.getByLabel('选择程序文件').setInputFiles(archive)
     await panel.getByRole('button', { name: '核验并保存文件' }).click()

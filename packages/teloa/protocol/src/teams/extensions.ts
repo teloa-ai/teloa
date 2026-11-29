@@ -1,7 +1,7 @@
 import { z } from 'zod'
-import { resourceRef, type ResourceRef } from './definitions.ts'
+import { resourceRef } from './definitions.ts'
 import { packageName } from './package-identity.ts'
-import type { EnvironmentProgramPermission } from './environment-program-permission.ts'
+import { programPermissionReply } from './environment-program-permission.ts'
 export {
   environmentProgramPermissionRequest as extensionPermissionRequest,
   type EnvironmentProgramPermission as ExtensionPermission,
@@ -114,14 +114,53 @@ export const teamExtensionPage = z
   )
 export type TeamExtensionPage = z.infer<typeof teamExtensionPage>
 
-export interface TeamExtensionDetail extends TeamExtension {
-  versionId: string
-  entry: { permissionId: string; versionId: string } | null
-  control: { permissionId: string; revision: string } | null
-  enablement: { selected: boolean; restartRequired: boolean } | null
-  permission: EnvironmentProgramPermission | null
-  file: { state: 'required' | 'verified' | 'damaged'; bytes: number | null }
-  description: string
-  preparedFrom: { origin: 'file' | 'official'; source: string; key: string; version: string }
-  usedBy: { id: string; title: string; required: boolean; resource: ResourceRef }[]
-}
+export const teamExtensionDetail = teamExtension
+  .extend({
+    versionId: z.uuid(),
+    entry: z.object({ permissionId: z.uuid(), versionId: z.uuid() }).nullable(),
+    control: z.object({ permissionId: z.uuid(), revision: z.uuid() }).nullable(),
+    enablement: z.object({ selected: z.boolean(), restartRequired: z.boolean() }).nullable(),
+    permission: programPermissionReply.shape.current,
+    file: z.object({
+      state: z.enum(['required', 'verified', 'damaged']),
+      bytes: z.int().nonnegative().nullable(),
+    }),
+    description: z.string(),
+    preparedFrom: z.object({
+      origin: z.enum(['file', 'official']),
+      source: z.string(),
+      key: z.string(),
+      version: z.string(),
+    }),
+    usedBy: z.array(
+      z.object({ id: z.uuid(), title: z.string(), required: z.boolean(), resource: resourceRef }),
+    ),
+  })
+  .refine(
+    ({ versionId, environment, artifact, permission, control, entry, enablement, runtime }) => {
+      if (
+        permission &&
+        (permission.versionId !== versionId ||
+          permission.digest !== artifact.digest ||
+          permission.environmentId !== environment.id ||
+          permission.nodeId !== environment.nodeId)
+      )
+        return false
+      if (
+        control &&
+        (!enablement ||
+          permission?.level !== 'run' ||
+          control.permissionId !== permission.requestId)
+      )
+        return false
+      return (
+        !entry ||
+        (permission?.level === 'run' &&
+          entry.permissionId === permission.requestId &&
+          entry.versionId === versionId &&
+          enablement?.selected === true &&
+          runtime === 'running')
+      )
+    },
+  )
+export type TeamExtensionDetail = z.infer<typeof teamExtensionDetail>

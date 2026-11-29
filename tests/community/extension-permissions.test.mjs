@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { generateKeyPairSync, randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { teamExtensionDetail } from '../../packages/teloa/protocol/lib/index.js'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { publicIdentity } from '../../packages/teloa/protocol/lib/node/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
@@ -109,7 +110,8 @@ test(
     await f.ctx.lifecycle.flush()
     const a = await adoptTestExtension(f, '设备组', Buffer.from('reviewed synthetic archive'))
     await a.upload()
-    const browser = await firefox.launch()
+    teamExtensionDetail.parse(await f.json('GET', a.base))
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const contexts = await Promise.all([
       browser.newContext({ locale: 'zh-CN', viewport: { width: 1280, height: 880 } }),
