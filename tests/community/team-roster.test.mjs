@@ -7,6 +7,7 @@ import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { source } from './application-program-fixture.mjs'
+import { pressMouseOn } from './pointer-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
 async function createRoster(t) {
@@ -249,18 +250,16 @@ test(
       if (teamRoster) await page.getByText('41 位', { exact: true }).waitFor()
       const more = page.getByRole('button', { name: '加载更多', exact: true })
       const refresh = () => page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+      await pressMouseOn(page, more)
       const held = f.holdSuccessfulResponses('GET', initialUrl.pathname + initialUrl.search)
       try {
         await refresh()
         await t.waitFor(() => assert.ok(held.count()), { timeout: 10000 })
-        assert.ok(
-          await more.isDisabled(),
-          'the button cannot use a cursor from a stale employee list',
-        )
+        await page.mouse.up()
+        assert.equal(await rows.count(), 40)
       } finally {
         held.release()
       }
-      await more.click()
       const person = page.locator('[data-roster-id="' + last.id + '"] button').first()
       await person.focus()
       assert.equal(await rows.count(), 41)

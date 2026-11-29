@@ -1,3 +1,4 @@
+import { DirectoryMoreButton } from '../work/DirectoryMoreButton.tsx'
 import { useRef } from 'react'
 import { Archive, MessageCircle, Search, X } from 'lucide-react'
 import {
@@ -334,9 +335,13 @@ export function TeamEmployeeRoster({
           </>
         ))}
       {page?.next && (
-        <button type="button" disabled={!fresh || loadingMore} onClick={() => void more()}>
-          {t('common.loadMore')}
-        </button>
+        <DirectoryMoreButton
+          key={path}
+          fresh={fresh}
+          loading={loadingMore}
+          more={more}
+          label={t('common.loadMore')}
+        />
       )}
     </section>
   )

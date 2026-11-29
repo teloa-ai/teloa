@@ -1,3 +1,4 @@
+import { DirectoryMoreButton } from '../../work/DirectoryMoreButton.tsx'
 import { FolderDialogs, FolderSection, EntryFolderMenu } from './FolderControls.tsx'
 import { useDialogueFolders, draggableEntry } from './folder-state.ts'
 import {
@@ -435,7 +436,8 @@ export function ConversationDirectory({
                 </FolderSection>
               </div>
               {page.next && (
-                <MoreConversations
+                <DirectoryMoreButton
+                  label={t('plan.directory.more')}
                   key={unfiledPath}
                   fresh={fresh}
                   loading={loadingMore}
@@ -450,31 +452,6 @@ export function ConversationDirectory({
       <FolderDialogs org={org} />
       {children}
     </section>
-  )
-}
-
-function MoreConversations({
-  fresh,
-  loading,
-  more,
-}: {
-  fresh: boolean
-  loading: boolean
-  more: () => Promise<void>
-}) {
-  const { t } = useI18n()
-  const [queued, setQueued] = useState(false)
-  useEffect(() => {
-    if (queued && fresh && !loading) {
-      setQueued(false)
-      void more()
-    }
-  }, [queued, fresh, loading, more])
-
-  return (
-    <button type="button" disabled={loading || queued} onClick={() => setQueued(true)}>
-      {t('plan.directory.more')}
-    </button>
   )
 }
 
@@ -510,7 +487,13 @@ function FiledConversations({
     <>
       {page.items.map(renderRow)}
       {page.next && (
-        <MoreConversations key={path} fresh={fresh} loading={loadingMore} more={more} />
+        <DirectoryMoreButton
+          label={t('plan.directory.more')}
+          key={path}
+          fresh={fresh}
+          loading={loadingMore}
+          more={more}
+        />
       )}
     </>
   )

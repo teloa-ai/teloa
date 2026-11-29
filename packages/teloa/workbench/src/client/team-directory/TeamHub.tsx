@@ -1,3 +1,4 @@
+import { DirectoryMoreButton } from '../work/DirectoryMoreButton.tsx'
 import clsx from 'clsx'
 import { Globe2, Plus, Store, Users } from 'lucide-react'
 import type { DirectoryTeamCard, DirectoryEmployeeCard } from '@teloa/protocol'
@@ -321,14 +322,14 @@ export default function TeamHub({
               />
             )}
             {visible.next && (
-              <button
-                type="button"
+              <DirectoryMoreButton
+                key={path}
                 className={css.more}
-                disabled={!fresh || loadingMore}
-                onClick={() => void more()}
-              >
-                {t('common.loadMore')}
-              </button>
+                fresh={fresh}
+                loading={loadingMore}
+                more={more}
+                label={t('common.loadMore')}
+              />
             )}
           </>
         )}
