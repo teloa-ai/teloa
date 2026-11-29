@@ -347,8 +347,16 @@ test(
     const then = await dbTime(),
       run = randomUUID()
     await clock.fire(plan, 1, 'archived-delivery', run, then, then)
-    await delay(1100)
-    const missed = await dbTime()
+    const firstDelivery = (await occurrences()).items
+    assert.equal(firstDelivery.length, 1)
+    assert.equal(firstDelivery[0].reason, 'team_archived')
+    // Distinct calendar deliveries must occupy different local seconds in the database.
+    const second = (instant) => Math.floor(Date.parse(instant) / 1000)
+    const missed = await until(
+      dbTime,
+      (instant) => second(instant) > second(then),
+      'next calendar slot',
+    )
     await decide(1, 'restore')
     const {
       rows: [window],
@@ -360,7 +368,10 @@ test(
     await clock.fire(plan, 1, 'archived-delivery', run, then, then)
     await clock.fire(plan, 1, 'late-archived-delivery', randomUUID(), missed, missed)
     let { items } = await occurrences()
-    assert.equal(items.length, 2)
+    assert.deepEqual(
+      items.map((item) => second(item.scheduledAt)).sort(),
+      [second(then), second(missed)].sort(),
+    )
     assert.ok(items.every((item) => item.state === 'skipped' && item.reason === 'team_archived'))
     assert.deepEqual((await json('GET', root + '/assignments')).tasks, [])
     // Use a distinct local minute, as the real scheduler identifies occurrences by local slot.
