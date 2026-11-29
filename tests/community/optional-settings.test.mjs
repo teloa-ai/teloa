@@ -184,13 +184,25 @@ test(
       const policy = connections.locator('details[open]')
       await policy.getByText('当前部署未启用网页搜索与读取策略。').waitFor()
       assert.equal(await policy.locator('input,select,button').count(), 0)
-      await connections.getByRole('heading', { name: '还没有团队采用的平台扩展' }).waitFor()
+      assert.equal(await page.locator('#settings-entry-extensions').count(), 0)
+      assert.equal(
+        await connections.getByRole('heading', { name: '还没有团队采用的平台扩展' }).count(),
+        0,
+      )
     }
+    await page.goto(f.base + '/#settings?section=extensions&extensionOwner=old&extension=old')
+    await page.locator('#settings-entry-general[aria-current="page"]').waitFor()
+    await page.goto(f.base + '/#settings?section=teloa-native-panels&extension=old')
+    await connections.locator('summary').waitFor()
+    await page.goto(
+      f.base + '/#market?type=apps&applicationView=installed&extensionDirectory=1&extension=old',
+    )
+    await page.getByRole('region', { name: '应用模块' }).waitFor()
     const foreign = requests.filter((address) => new URL(address).origin !== new URL(f.base).origin)
     const serviceRequests = requests
       .map((address) => new URL(address).pathname)
       .filter((path) =>
-        /(?:hardware|devices\/|im\/(?:channels|pairing|bindings|groups)|employee-computer|voice-service|usb-pairing|web-access|network-policy)/.test(
+        /(?:extensions|hardware|devices\/|im\/(?:channels|pairing|bindings|groups)|employee-computer|voice-service|usb-pairing|web-access|network-policy)/.test(
           path,
         ),
       )

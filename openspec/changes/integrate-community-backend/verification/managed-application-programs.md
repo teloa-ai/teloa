@@ -30,7 +30,7 @@
 
 另一个团队和同团队的 stdio MCP 应用各自从未授权开始。原件未核验、用锁文件摘要代替完整定义摘要、更换资源版本或借用另一团队的环境与 Node，均返回 HTTP 409。为该 MCP 单独授权，再撤销配对、换一个 Node，新节点的许可为空，原回执仍可读。团队准备页仍逐项列出缺少的程序。此处没有运行第三方程序。
 
-应用、扩展许可及锁文件三份测试串行 5/5 通过，耗时 54.8 秒。在保存许可的事务中同时锁定现行团队环境与配对后，应用和扩展两份测试再通过 3/3，用时 47.7 秒。[共用的许可记录](../../../../packages/teloa/platform/src/domains/resources/program-permissions.ts) · [扩展原行为](../../../../tests/community/extension-permissions.test.mjs)
+应用、扩展许可及锁文件三份测试串行 5/5 通过，耗时 54.8 秒。在保存许可的事务中同时锁定现行团队环境与配对后，应用和扩展两份测试再通过 3/3，用时 47.7 秒。[共用的许可记录](../../../../packages/teloa/platform/src/domains/resources/program-permissions.ts) · 扩展原行为（`9fd83e0d:tests/community/extension-permissions.test.mjs`）
 
 ## 命名 CLI 在一次性容器中的实际调用
 
@@ -120,4 +120,4 @@
 
 ## 核对许可回执的归属
 
-从两个已登录的 Firefox 窗口操作同一团队应用。桌面端授予运行许可后丢失响应，另一端撤销许可。桌面端核对原决定时，空对象和属于另一资源的空回执都不能开放重试或清除原请求。收到本团队、原资源、原请求号的完整答复后，页面分别显示当时的授权和当前的撤销决定。团队扩展使用同一回执检查。Ubuntu 串行运行应用程序与扩展许可用例，3/3 通过。[应用程序许可](../../../../tests/community/application-program-permissions.test.mjs) · [扩展许可](../../../../tests/community/extension-permissions.test.mjs)
+从两个已登录的 Firefox 窗口操作同一团队应用。桌面端授予运行许可后丢失响应，另一端撤销许可。桌面端核对原决定时，空对象和属于另一资源的空回执都不能开放重试或清除原请求。收到本团队、原资源、原请求号的完整答复后，页面分别显示当时的授权和当前的撤销决定。团队扩展使用同一回执检查。Ubuntu 串行运行应用程序与扩展许可用例，3/3 通过。[应用程序许可](../../../../tests/community/application-program-permissions.test.mjs) · 扩展许可（`9fd83e0d:tests/community/extension-permissions.test.mjs`）

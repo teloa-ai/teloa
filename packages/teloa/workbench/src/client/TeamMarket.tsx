@@ -501,7 +501,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     source && preview
       ? requests.find(preparationKey(source.kind, preview.digest, target))
       : undefined
-  if (['1', 'skills'].includes(route.get('extensionDirectory') ?? ''))
+  if (route.get('extensionDirectory') === 'skills')
     return <MaintenancePage owner={owner} teams={teams} back={marketLink(directoryQuery(route))} />
   const installed = kind === 'apps' && route.get('applicationView') === 'installed'
   const createMenu = (
@@ -603,9 +603,9 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
       )}
     </>
   )
-  function openMaintenance() {
+  function openSkillInstallations() {
     const params = directoryQuery(route)
-    params.set('extensionDirectory', '1')
+    params.set('extensionDirectory', 'skills')
     location.hash = marketLink(params)
   }
   return (
@@ -852,7 +852,6 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                 owner={owner}
                 filters={directoryQuery(route)}
                 change={updateDirectory}
-                maintenance={openMaintenance}
                 open={directory.open}
                 restoreListFocus={directory.restoreListFocus}
               />
@@ -888,9 +887,9 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                   </button>
                 </>
               )}
-              {kind === 'plugin' && (
-                <button type="button" onClick={openMaintenance}>
-                  {t('market.plugin.install.maintenance.title')}
+              {kind === 'skill' && (
+                <button type="button" onClick={openSkillInstallations}>
+                  {t('market.installation.title')}
                 </button>
               )}
               {importingSkill && (

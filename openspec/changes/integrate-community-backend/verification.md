@@ -4,6 +4,12 @@
 
 私人助手已用真实工作台、平台、Node 和固定版 DSH 验证创造模式的选择、工具使用、消息交付及重连续聊。[私人助手创造模式实测](verification/private-creator-mode.md)
 
+## 2026-11-29 · 默认安装的团队插件入口
+
+按 [A5 本轮交付范围](../../../docs/architecture/foundation/a5-extension-isolation.md#本轮交付范围)复查发现，平台仍注册团队插件模块，设置页和市场仍能打开管理页。现已撤下这些入口。以已登录的部署所有者身份请求插件目录、详情、许可、制品读写、启停和调用均返回 404。Firefox 从旧设置和市场书签分别回到通用设置和已安装应用。团队应用、技能和受管脚本继续使用各自的接口。[平台入口测试](../../../tests/community/team-extensions.test.mjs) · [团队应用和技能](../../../tests/community/team-application-skill-directory.test.mjs)
+
+macOS 上串行运行 `dsh-continuation`、`dsh-working-directory`、`market-installation-languages`、`optional-settings`、`skill-program-permissions` 和上述两份社区测试，13/13 通过。固定版 DSH 使用本地合成模型响应核对原生会话续接和所选目录。平台与工作台构建、工作台类型检查均通过。工作台来源检查核对了 53 行页面清单和两套截图，插件安装列表及详情源码均已移出 Vite 构建。此前的宿主与管理页联调记录保留为历史证据。当次验证针对运行与管理入口，包预览及采用另行核对。
+
 ## 本轮范围
 
 2026-11-22，以当前工作区 `47f474d2` 为起点，核对已有工程骨架、前端逐页清单与新编制的[后端总计划](../../../docs/architecture/foundation/a7-refactor-plan/index.md)。验证对象是规划文档、依赖关系、来源引用和 OpenSpec 结构。产品运行证据由对应实施批次补入。

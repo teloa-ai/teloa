@@ -13,14 +13,12 @@ export function InstalledApplications({
   owner,
   filters,
   change,
-  maintenance,
   open,
   restoreListFocus,
 }: {
   owner: DirectoryOwner
   filters: URLSearchParams
   change: (value: Record<string, string | null>) => void
-  maintenance: () => void
   open: (target: string) => void
   restoreListFocus: () => void
 }) {
@@ -113,11 +111,6 @@ export function InstalledApplications({
           )}
         </div>
       )}
-      <section className={directory.remote} aria-label={t('market.apps.installed.connections')}>
-        <button type="button" onClick={maintenance}>
-          {t('market.apps.managePlugins')}
-        </button>
-      </section>
     </section>
   )
 }

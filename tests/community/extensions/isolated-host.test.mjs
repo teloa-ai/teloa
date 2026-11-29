@@ -9,7 +9,6 @@ import { createInterface } from 'node:readline'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
 
-import { exercisePlatformPermit } from './platform-supervisor.mjs'
 import { exerciseSupervisor } from './supervisor.mjs'
 
 const exec = promisify(execFile)
@@ -273,22 +272,6 @@ test(
       imageId: await hostImage(),
       archive: await readFile(file),
       digest,
-      docker,
-    })
-  },
-)
-
-test(
-  'a live isolated host must retain the exact authorization granted by its platform',
-  { timeout: 750000 },
-  async (t) => {
-    const dir = await mkdtemp(join(tmpdir(), 'teloa-extension-platform-'))
-    t.after(() => rm(dir, { recursive: true, force: true }))
-    const { file } = await packageFixture(dir)
-    await exercisePlatformPermit(t, {
-      directory: join(dir, 'recovery'),
-      imageId: await hostImage(),
-      archive: await readFile(file),
       docker,
     })
   },

@@ -31,11 +31,6 @@ const ComponentsPage = lazy(() =>
   import('./components/ComponentsPage.tsx').then((m) => ({ default: m.ComponentsPage })),
 )
 const ApplicationOAuthSettings = lazy(() => import('./applications/ApplicationOAuthSettings.tsx'))
-const ExtensionDirectory = lazy(() =>
-  import('./extensions/MarketPluginInstallations.tsx').then((m) => ({
-    default: m.MarketPluginInstallations,
-  })),
-)
 import {
   EmployeeIntegrationSettings,
   employeeIntegrationSettingsTitle,
@@ -268,7 +263,6 @@ export default function TeamSettings({
         { id: 'private-memory', label: t('memory.private') },
         { id: 'teloa-auto-dream', label: t('autoDream.name') },
         { id: 'approval-delegations', label: t('delegate.title') },
-        { id: 'extensions', label: t('extension.team.title') },
         {
           id: 'plugins',
           label: t('settings.systemComponents'),
@@ -294,15 +288,7 @@ export default function TeamSettings({
           {tab === 'general' && keyboard && <KeyboardSettings keyboard={keyboard} />}
         </section>
       ) : tab === 'teloa-native-panels' ? (
-        <RuntimeConnectionSettings>
-          <Suspense fallback={null}>
-            <ExtensionDirectory page="settings" owner={owner} />
-          </Suspense>
-        </RuntimeConnectionSettings>
-      ) : tab === 'extensions' ? (
-        <Suspense fallback={null}>
-          <ExtensionDirectory page="settings" owner={owner} />
-        </Suspense>
+        <RuntimeConnectionSettings />
       ) : tab === 'plugins' ? (
         <Suspense fallback={null}>
           <ComponentsPage owner={owner} />

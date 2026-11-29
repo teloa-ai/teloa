@@ -358,8 +358,8 @@
       "sourceOnly": "market-preparation/EmployeeTemplateDifferences.tsx"
     },
     "extensions/MaintenancePage.tsx",
-    "extensions/MarketPluginInstallations.tsx",
-    "extensions/RuntimeExtensionDetail.tsx",
+    { "sourceOnly": "extensions/MarketPluginInstallations.tsx" },
+    { "sourceOnly": "extensions/RuntimeExtensionDetail.tsx" },
     { "sourceOnly": "models/presets/CreatePluginMenuItem.tsx" },
     "extensions/RealSkillInstallations.tsx"
   ],

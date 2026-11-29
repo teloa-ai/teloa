@@ -22,7 +22,6 @@ const originalSections = new Map([
 const sections = new Set([
   ...Object.keys(optionalConnectionSections),
   'plugins',
-  'extensions',
   'general',
   'profile',
   'models',

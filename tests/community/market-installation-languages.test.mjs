@@ -7,7 +7,7 @@ import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
 test(
-  'the installed applications directory opens maintenance by keyboard in every workbench language',
+  'the installed applications directory supports keyboard refresh without an extension management entry in every workbench language',
   { timeout: 150000 },
   async (t) => {
     const f = await protocolFixture(t, { pairAssistant: false })
@@ -71,23 +71,25 @@ test(
           locale,
         )
         await page.setViewportSize({ width: 390, height: 844 })
-        await input.fill('demo')
-        const [directory] = await Promise.all([
-          page.waitForResponse(
-            (r) =>
-              new URL(r.url()).pathname === '/api/extensions' && r.request().method() === 'GET',
-          ),
-          page.getByRole('button', { name: records, exact: true }).press('Enter'),
-        ])
-        assert.equal(directory.status(), 200, locale)
-        assert.deepEqual((await directory.json()).items, [], locale)
+        const queryResponse = () =>
+          page.waitForResponse((r) => {
+            const u = new URL(r.url())
+            return (
+              u.pathname === '/api/team-applications' &&
+              u.searchParams.get('q') === 'demo' &&
+              r.request().method() === 'GET'
+            )
+          })
+        await Promise.all([queryResponse(), input.fill('demo')])
         assert.equal(
-          new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('extensionDirectory'),
-          '1',
+          await page.getByRole('button', { name: records, exact: true }).count(),
+          0,
           locale,
         )
-        await page.goBack()
-        await input.waitFor()
+        await input.press('Tab')
+        const [directory] = await Promise.all([queryResponse(), page.keyboard.press('Enter')])
+        assert.equal(directory.status(), 200, locale)
+        assert.deepEqual((await directory.json()).items, [], locale)
         assert.equal(await input.inputValue(), 'demo', locale)
       } catch (error) {
         t.diagnostic('Installed applications in ' + locale + ' at ' + new URL(page.url()).hash)

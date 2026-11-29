@@ -6,7 +6,6 @@ import { useRouteQuery } from '../route-query.ts'
 import { ToolbarIconButton } from '../skills/ToolbarIconButton.tsx'
 import { LocalSkillDetails } from '../skills/LocalSkillDetails.tsx'
 import type { DirectoryOwner } from '../work/directory-data.ts'
-import { MarketPluginInstallations } from './MarketPluginInstallations.tsx'
 import { RealSkillInstallations } from './RealSkillInstallations.tsx'
 import { SkillProgramPermissionPanel } from './SkillProgramPermissionPanel.tsx'
 import css from '../MarketPage.module.css'
@@ -22,22 +21,17 @@ export function MaintenancePage({
 }) {
   const { t } = useI18n(),
     route = useRouteQuery('market'),
-    skills = route.get('extensionDirectory') === 'skills',
     edition = route.get('skillEdition'),
     program = route.get('skillProgram'),
     programTeam = route.get('skillTeam')
   const [revision, refresh] = useState(0)
-  function link(kind: 'skills' | '1', id?: string) {
+  function link(id?: string) {
     const next = new URLSearchParams(route)
-    next.set('extensionDirectory', kind)
+    next.set('extensionDirectory', 'skills')
     next.delete('skillProgram')
     next.delete('skillTeam')
     if (id) next.set('skillEdition', id)
     else next.delete('skillEdition')
-    if (kind === 'skills') {
-      next.delete('extension')
-      next.delete('extensionOwner')
-    }
     return '#market?' + next
   }
   return (
@@ -62,60 +56,55 @@ export function MaintenancePage({
         >
           <button
             type="button"
-            aria-current={skills ? 'page' : undefined}
+            aria-current="page"
             onClick={() => {
-              location.hash = link('skills')
+              location.hash = link()
             }}
           >
             {t('composition.row.skill')}
           </button>
           <button
             type="button"
-            aria-current={!skills ? 'page' : undefined}
             onClick={() => {
-              location.hash = link('1')
+              location.hash = '#market?type=apps&applicationView=installed'
             }}
           >
             {t('market.apps.title')}
           </button>
         </nav>
         <div className={css.maintenanceBody}>
-          {skills ? (
-            <RealSkillInstallations
-              revision={revision}
-              browse={back}
-              open={(row) => {
-                if (row.editionId) location.hash = link('skills', row.editionId)
-                else if (row.state === 'program-required' || row.state === 'program-staged') {
-                  location.hash =
-                    link('skills') +
-                    '&' +
-                    new URLSearchParams({ skillProgram: row.id, skillTeam: row.teamId })
-                } else
-                  location.hash =
-                    '#employees?' + new URLSearchParams({ team: row.teamId, resource: row.id })
-              }}
-            />
-          ) : (
-            <MarketPluginInstallations page="market" owner={owner} browse={back} />
-          )}
+          <RealSkillInstallations
+            revision={revision}
+            browse={back}
+            open={(row) => {
+              if (row.editionId) location.hash = link(row.editionId)
+              else if (row.state === 'program-required' || row.state === 'program-staged') {
+                location.hash =
+                  link() +
+                  '&' +
+                  new URLSearchParams({ skillProgram: row.id, skillTeam: row.teamId })
+              } else
+                location.hash =
+                  '#employees?' + new URLSearchParams({ team: row.teamId, resource: row.id })
+            }}
+          />
         </div>
-        {skills && edition && (
+        {edition && (
           <LocalSkillDetails
             key={edition}
             id={edition}
-            back={link('skills')}
+            back={link()}
             teams={teams.filter((team) => !team.isExample)}
             scope={owner.sessionId + ':' + owner.workspace.id}
           />
         )}
-        {skills && !edition && program && programTeam && (
+        {!edition && program && programTeam && (
           <SkillProgramPermissionPanel
             key={[owner.sessionId, owner.workspace.id, programTeam, program].join(':')}
             session={owner.sessionId}
             team={programTeam}
             resource={program}
-            back={link('skills')}
+            back={link()}
             changed={() => refresh((r) => r + 1)}
           />
         )}
