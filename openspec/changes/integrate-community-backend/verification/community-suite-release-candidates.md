@@ -16,6 +16,8 @@
 
 四份浏览器用例均只访问测试机的回环服务，现使用同一[本机浏览器夹具](../../../../tests/community/loopback-browser.mjs)。未更改页面断言和原有等待时限。串行运行审批语言、助手小窗、对话绑定和对话目录，macOS 9/9 通过（226.0 秒），独立 Ubuntu 9/9 通过（226.5 秒），均无跳过或取消。覆盖十种语言的完整审批参数和摘要、切换原对话及草稿、绑定失败后按原目标重读、Node 离线后按原消息定位。[审批](../../../../tests/community/approval-languages.test.mjs) · [小窗](../../../../tests/community/assistant-quick-chat.test.mjs) · [绑定](../../../../tests/community/conversation-binding-browser.test.mjs) · [目录](../../../../tests/community/conversation-directory.test.mjs)
 
+双会话的群消息测试在 `7d92e664` 及 `601e5b57` 两次均在访问回环群聊地址时超时。改用同一套直连夹具后，macOS 2/2 通过（37.7 秒），独立 Ubuntu 2/2 通过（33.9 秒）。两端仍须读到同一条回应，丢失回执后可撤回，引用回复只能指向本人选中的原消息。[群消息与回应](../../../../tests/community/group-message-interactions.test.mjs)
+
 ## Ubuntu 独立构建 1ea77b5c
 
 从该提交的独立源码构建运行 `node tests/community/run-suite.mjs --serial`。493 项中 488 项通过，3 项失败，零取消，2 项条件跳过，用时 1 小时 43 分 8 秒。Android Chrome 录音和本地 SenseVoice 识别需要另备设备或模型。三个失败项分别在以下提交复验。

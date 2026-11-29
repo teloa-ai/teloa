@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { recordTeam } from './business-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
@@ -123,7 +123,7 @@ test(
     const { f, first, other, messages, visitor, source } = await prepare(t)
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     async function open() {
       const p = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 900 } })
