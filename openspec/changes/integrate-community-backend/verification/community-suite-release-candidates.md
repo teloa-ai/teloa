@@ -15,3 +15,15 @@
 在 `601e5b57` 的串行复验中，审批、助手小窗、对话绑定和目录再次出现等待超时。随后在同一 macOS 构建上给审批用例的登录、页面加载、面板显示和关闭加了临时计时。Firefox 使用默认网络设置时，前五种语言从页面加载至审批面板可见用时 8.9 至 18.6 秒，第六种语言等候面板超时。使用相同浏览器、平台和测试输入，仅将测试浏览器设为直连本机后，十种语言全部通过，面板用时 0.2 至 1.1 秒，整项 27.4 秒。计时是两次实测，不作为产品响应时间指标。
 
 四份浏览器用例均只访问测试机的回环服务，现使用同一[本机浏览器夹具](../../../../tests/community/loopback-browser.mjs)。未更改页面断言和原有等待时限。串行运行审批语言、助手小窗、对话绑定和对话目录，macOS 9/9 通过（226.0 秒），独立 Ubuntu 9/9 通过（226.5 秒），均无跳过或取消。覆盖十种语言的完整审批参数和摘要、切换原对话及草稿、绑定失败后按原目标重读、Node 离线后按原消息定位。[审批](../../../../tests/community/approval-languages.test.mjs) · [小窗](../../../../tests/community/assistant-quick-chat.test.mjs) · [绑定](../../../../tests/community/conversation-binding-browser.test.mjs) · [目录](../../../../tests/community/conversation-directory.test.mjs)
+
+## Ubuntu 独立构建 1ea77b5c
+
+从该提交的独立源码构建运行 `node tests/community/run-suite.mjs --serial`。493 项中 488 项通过，3 项失败，零取消，2 项条件跳过，用时 1 小时 43 分 8 秒。Android Chrome 录音和本地 SenseVoice 识别需要另备设备或模型。三个失败项分别在以下提交复验。
+
+| 全量用例 | 失败时的操作                       | 后续复验                                                                                                                                          |
+| -------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 236      | 在原资料版本的读取错误上点「重试」 | `a034090d` 固定后台刷新与手动重试的次序，并核对实际返回的资料及版次。[资料阅读器](../../migrate-workbench-interface/evidence/material-library.md) |
+| 307      | 从接收项目重试读取固定版报告       | `457cecae` 确认手动操作确实重新访问了该项目，回包前原报告仍保持隐藏。[项目成果](../../migrate-workbench-interface/evidence/project-outputs.md)    |
+| 314      | 点开原规则的编辑表单               | `601e5b57` 修正刷新列表时按钮丢失点击。[原规则与版本核对](../../migrate-workbench-interface/evidence/project-rules.md)                            |
+
+后续 Ubuntu 整轮使用 `4145db93`。在新的独立目录核对源码归档的 SHA-256，只取新包，执行 `pnpm install --offline --frozen-lockfile` 和 `pnpm build:community-native` 成功，再串行运行同一社区测试入口。
