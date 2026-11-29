@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 import { until } from './compose-project.mjs'
@@ -18,7 +18,7 @@ test('a renewed event subscription preserves a bookmarked conversation search an
   await f.container.stop()
   f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
   await f.ctx.lifecycle.flush()
-  const browser = await firefox.launch()
+  const browser = await launchLoopbackFirefox()
   t.after(() => browser.close())
   const page = await browser.newPage({ locale: 'zh-CN' })
   const login = await page.request.post(f.base + '/api/session/login', {
@@ -153,7 +153,7 @@ test(
     await f.container.stop()
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const context = await browser.newContext({
       viewport: { width: 1366, height: 900 },

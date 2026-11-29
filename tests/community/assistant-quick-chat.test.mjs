@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
@@ -57,7 +57,7 @@ test(
     })
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     try {
       const context = await browser.newContext({
         locale: 'zh-CN',
@@ -214,7 +214,7 @@ test(
     )
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     try {
       const context = await browser.newContext({
         locale: 'en',
@@ -306,7 +306,7 @@ test(
       ['de', 'Schwebenden Teloa-Assistenten anzeigen', 'Gespräch fortsetzen', 'Schnellchat'],
       ['pt', 'Mostrar o assistente flutuante Teloa', 'Continuar conversa', 'Conversa rápida'],
     ]
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     try {
       for (const [locale, show, launch, title] of versions) {
         const context = await browser.newContext({ locale, viewport: { width: 1280, height: 900 } })
