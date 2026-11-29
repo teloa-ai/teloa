@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { canonicalJson, sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
@@ -181,7 +181,7 @@ test(
     const f = await scenario(t)
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1280, height: 850 } })
     assert.equal(
@@ -382,8 +382,24 @@ test(
     await reader.getByRole('alert').waitFor()
     await page.mouse.up()
     assert.equal(page.url(), documentUrl)
-    await page.unroute(f.base + sourcePath)
-    await reader.getByRole('button', { name: '重试', exact: true }).click()
+    const recovery = f.holdSuccessfulResponses('GET', sourcePath)
+    try {
+      await page.unroute(f.base + sourcePath)
+      await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+      assert.equal(await recovery.received, 200)
+      const retry = reader.getByRole('button', { name: '重试', exact: true })
+      assert.ok(await retry.isVisible(), 'the owner can retry during the background read')
+      assert.equal(await reader.locator('mark, pre').count(), 0)
+      const before = recovery.count()
+      await retry.click()
+      await until(
+        recovery.count,
+        (count) => count > before,
+        'the owner requested the original again',
+      )
+    } finally {
+      recovery.release()
+    }
     await sourceLink.waitFor()
     await pressMouseOn(page, sourceLink)
     const refreshing = f.holdSuccessfulResponses(

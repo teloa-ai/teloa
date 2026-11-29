@@ -23,6 +23,7 @@ export function ResourceMessageDrawer({
   const read = useBusinessRead<OriginalMaterialMessage>(
     open ? '/api/material-library/' + documentId + '/original-message' : null,
     revision + retry,
+    'error',
   )
   const message = read.data
   const bodyDigest = useMemo(
