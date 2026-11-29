@@ -134,8 +134,38 @@ test('a material link only displays and records the document and edition the own
   await retryWith(newerBody, teamPath + '/versions/1')
   await warning.waitFor()
   assert.equal(await reader.getByText(newerBody.body, { exact: true }).count(), 0)
-  await retryWith(null, teamPath + '/versions/1')
-  await reader.getByText('甲资料已选正文', { exact: true }).waitFor()
+  const teamEdition = teamPath + '/versions/1'
+  const slowEdition = holdSuccessfulResponses('GET', teamEdition)
+  try {
+    substitute = null
+    await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+    await until(slowEdition.count, (n) => n > 0, 'the team is rechecking the selected edition')
+    assert.ok(
+      await retry.isVisible(),
+      'the original retry remains available until the team edition is verified',
+    )
+    assert.equal(await reader.getByText(otherBody.body, { exact: true }).count(), 0)
+    const previousReads = slowEdition.count()
+    await retry.click()
+    await until(slowEdition.count, (n) => n > previousReads, 'retry reads the same team edition')
+  } finally {
+    slowEdition.release()
+  }
+  const teamBody = reader.getByText('甲资料已选正文', { exact: true })
+  await teamBody.waitFor()
+  const recheck = holdSuccessfulResponses('GET', teamEdition)
+  try {
+    await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+    await until(recheck.count, (n) => n > 0, 'the open team material is being rechecked')
+    assert.equal(
+      await teamBody.count(),
+      0,
+      'previously readable content is hidden during revalidation',
+    )
+  } finally {
+    recheck.release()
+  }
+  await teamBody.waitFor()
 })
 
 test(

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { z } from 'zod'
 import { MoreHorizontal, Search } from 'lucide-react'
 import type { MaterialVersion } from '@teloa/protocol'
 import { scopePath, RequestStatus, useBusinessRead } from '../business/read.tsx'
@@ -68,11 +69,21 @@ export function ScopedMaterialLibrary({
           version +
           '/content'
         : root + '/' + encodeURIComponent(documentId) + '/versions/' + version
-  const edition = useBusinessRead<MaterialVersion & { body: string }>(
+  type Edition = MaterialVersion & { body: string }
+  const selectedEdition = useMemo(
+    () =>
+      z.custom<Edition>(
+        (value) => !!verifiedEdition(value as Edition, documentId, version || null, team),
+      ),
+    [documentId, version, team],
+  )
+  const edition = useBusinessRead(
     reading ? scopePath(contentPath, employee) : null,
     revision,
+    'error',
+    selectedEdition,
   )
-  const body = verifiedEdition(edition.data, documentId, version || null, team)
+  const body = edition.data
   return (
     <section
       className={css.page}
@@ -168,7 +179,9 @@ export function ScopedMaterialLibrary({
                 ) : (
                   <RequestStatus
                     error={
-                      edition.error ?? (edition.data ? t('library.sourceReadFailed') : undefined)
+                      edition.failure === 'unreadable'
+                        ? t('library.sourceReadFailed')
+                        : edition.error
                     }
                     retry={refresh}
                   />
