@@ -50,6 +50,12 @@ SDK 单独检查公开声明。在临时副本中将导出类型指向一个不�
 
 2026-11-29，分别从仓库根目录运行 `pnpm release:pack --output` 和 `pnpm community:pack --output`，指定两个新文件。两份归档逐字节相同，清单均指向签署提交 `f99f6f4f`。向新入口传旧版的位置参数会在创建输出前报错。原 CLI 的版本及输出目录仍由 `release:pack:legacy` 接收。源码包与旧打包器回归 19/19 通过。[维护者打包命令](../../../../docs/deployment/release-versions.md)
 
+### 移除旧 CLI 发行链路
+
+2026-11-29，在签署提交 `9aad77a9` 移除旧 CLI 打包命令、生成器、三个专用模块以及只为这套发行格式设置的测试。现行安装指引使用社区版源码包。上节关于旧命令的记录对应当时的提交。[发行入口](../../../../package.json) · [发行说明](../../../../docs/deployment/release-versions.md)
+
+从干净检出执行 `pnpm install --offline --frozen-lockfile --package-import-method=hardlink`，随后分别使用 `release:pack`、`community:pack` 生成新文件。两份归档 SHA-256 均为 `3eba05651a45ba9b5d9261f72cfde0fcc358903c8cab44cc3af050a075f6859d`。与 `6de1e215` 的发行包比对，1,823 个普通文件的路径和权限相同，仅发行清单内容随提交更新。源码分发、版本比对和文档路径 7/7 通过。干净检出另执行过渡期仍在使用的 CLI 构建、维护进程、原生运行与仓库测试入口检查，12 项通过，2 项受 Darwin 内核版本限制跳过。[仓库测试入口](../../../../tests/repository-test-entrypoints.test.js) · [源码包检查](../../../../scripts/tests/community-source-package.test.mjs)
+
 ### 默认契约测试使用新包
 
 2026-11-29，`pnpm test:contract` 在完整检出与只含九个新包的检出分别通过 11/11。后者从冻结锁文件离线安装。测试使用本机 HTTP 和 WebSocket，覆盖真实 Node 降级期间保留未确认回执、重新协商后送达原事件，以及员工 SDK 的请求、版本和回调签名。两种测试都无需模型账号。[Node 协议版本](../../../../tests/community/node-protocol-versions.test.mjs) · [员工 SDK](../../../../packages/teloa/sdk/tests/employee-api.test.mjs)
