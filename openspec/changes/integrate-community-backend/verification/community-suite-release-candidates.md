@@ -90,3 +90,12 @@ macOS 和 Ubuntu 均在原有 90 秒时限内完成分页用例，分别用时 8
 ### 凭据的使用位置与十种语言
 
 凭据设置的浏览器测试改用本机回环连接后，完整运行 `node --test tests/community/credential-connections.test.mjs`，macOS 2/2 通过（106.0 秒），Ubuntu 2/2 通过（103.9 秒）。十种语言均能打开「使用位置」。51 条连接能跨页读全，拒绝读取下一页时界面清除原列表，重新打开后从第一页核对。另一条用例覆盖撤销凭据前后实际引用的变化。[凭据与连接用例](../../../../tests/community/credential-connections.test.mjs)
+
+## Ubuntu 候选 561cc145
+
+2026-11-29，从只包含新版工作区包的冻结检出运行 `node tests/community/run-suite.mjs --serial`。耗时 2 小时 48 分 55 秒。TAP 共计 492 项，486 项通过、2 项失败、2 项被测试时限取消、2 项条件跳过。跳过项为 Android Chrome 录音和需要预置 SenseVoice 模型的合成录音识别。
+
+- 两项失败分别是员工执行中的模型调用顺序和 Firefox 等待 Word 预览正文。调用顺序已在 `456e9e7c` 修正并独立复验。[模型调用顺序](listening-assigned-work.md#同一次执行中的模型调用顺序)
+- 两项取消分别发生在切换对话后恢复输入草稿、监听模式的 Node 回传 Office 预览。保留原时限，从独立构建的 `f463134d` 重跑完整 Office 文件，其中浏览器用例与监听模式用例均通过，合计 53.5 秒。[Office 预览与版本核对](../../../../tests/community/working-office-preview.test.mjs)
+
+macOS 的 `52c4af64` 在大段侧聊历史的文件通道用例超过 70 秒；在 `d8259baf` 的本机工作树单独运行原用例，通过 1/1，耗时 24.6 秒。[侧聊历史、重试与分页](../../../../tests/community/side-chats.test.mjs)
