@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
 
@@ -98,7 +98,7 @@ test(
     assert.deepEqual(searches.at(-1).keys, [key(current)])
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const context = await browser.newContext({
       locale: 'zh-CN',
@@ -120,11 +120,11 @@ test(
       .getByRole('checkbox', { name: '加入项目检索' })
     async function choose(enabled) {
       assert.equal(await toggle.isChecked(), !enabled)
-      const response = page.waitForResponse(
-        (r) => r.url() === f.base + root && r.request().method() === 'POST',
-      )
-      await toggle.click()
-      assert.equal((await response).status(), 200)
+      const [response] = await Promise.all([
+        page.waitForResponse((r) => r.url() === f.base + root && r.request().method() === 'POST'),
+        toggle.click(),
+      ])
+      assert.equal(response.status(), 200)
       await page.waitForFunction(
         ({ id, enabled }) => {
           const checkbox = globalThis.document.querySelector(

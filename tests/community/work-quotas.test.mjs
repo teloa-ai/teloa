@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { NodeJournal, TeloaNode } from '../../packages/teloa/node/lib/index.js'
 import { publicIdentity } from '../../packages/teloa/protocol/lib/node/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
@@ -156,7 +156,7 @@ test(
         'one signed team answer',
       )
 
-    browser = await firefox.launch()
+    browser = await launchLoopbackFirefox()
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1340, height: 920 } })
     page.setDefaultTimeout(14000)
     await page.goto(base)
