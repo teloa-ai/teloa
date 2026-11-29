@@ -6,6 +6,7 @@ import { resolve } from 'node:path'
 import { firefox } from 'playwright'
 import { pressMouseOn } from './pointer-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
+import { until } from './compose-project.mjs'
 import { recordTeam, activateTeamEmployee } from './business-fixture.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 
@@ -203,13 +204,15 @@ test(
     assert.ok((await visible.getAttribute('href')).includes(readable.documentId))
     assert.equal(await drawer.getByText('只在团队资料库中', { exact: true }).count(), 0)
     await pressMouseOn(page, visible)
-    // The paused read tests a refresh during an active press. A prior SSE refresh may
-    // otherwise hide the link and wait for the test to release it before the press starts.
-    const held = f.holdNextResponse('GET', root + '?asEmployee=' + person.id)
+    // Keep successful reads pending while the pointer is held, including a superseding refresh.
+    const held = f.holdSuccessfulResponses('GET', root + '?asEmployee=' + person.id)
     try {
       await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
       assert.equal(await held.received, 200)
       await visible.waitFor({ state: 'hidden' })
+      const beforeRefresh = held.count()
+      await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+      await until(held.count, (count) => count > beforeRefresh, 'overlapping material access read')
       assert.equal(await drawer.getByText('获准参考的资料', { exact: false }).count(), 0)
       held.release()
       await visible.waitFor()
