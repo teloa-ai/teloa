@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { MaterialVersion } from '@teloa/protocol'
+import type { MaterialVersion, TeamEditionState } from '@teloa/protocol'
 import { teamRequest } from '../teams-client.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { useMousePress } from '../use-mouse-press.ts'
@@ -27,14 +27,24 @@ export function MaterialEditTarget({
     setError('')
     try {
       if (team) {
-        const body = await teamRequest<MaterialVersion>(
-          '/api/teams/' + team + '/materials/' + edition.documentId + '/current',
+        const state = await teamRequest<TeamEditionState>(
+          '/api/teams/' + team + '/materials/' + edition.documentId + '/edition',
           'GET',
           undefined,
           request.signal,
         )
         if (request.signal.aborted) return
-        location.hash = scopedLibraryLink(team, null, body)
+        if (
+          state.teamId !== team ||
+          state.documentId !== edition.documentId ||
+          !Number.isSafeInteger(state.current) ||
+          state.current < 1
+        )
+          throw new Error(t('library.sourceReadFailed'))
+        location.hash = scopedLibraryLink(team, null, {
+          documentId: edition.documentId,
+          version: state.current,
+        })
         setTargets(null)
       } else {
         const data = await teamRequest<{ items: { id: string; name: string }[] }>(

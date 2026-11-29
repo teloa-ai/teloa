@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { clickDuringUpdate, pressMouseOn } from './pointer-fixture.mjs'
@@ -48,7 +48,7 @@ test(
     const path = root + '/' + allowed.documentId + '/employees/' + employee.id
     ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await ctx.lifecycle.flush()
-    browser = await firefox.launch()
+    browser = await launchLoopbackFirefox()
     const context = await browser.newContext({ locale: 'zh-CN' }),
       owner = await context.newPage()
     owner.setDefaultTimeout(12000)
@@ -270,7 +270,28 @@ test(
     }
     const chooser = owner.getByRole('group', { name: '修改哪一份资料？' })
     const pickTeam = chooser.getByRole('button', { name: ownerTeam.name, exact: true })
-    const currentTeamVersion = root + '/' + allowed.documentId + '/current'
+    const currentTeamVersion = root + '/' + allowed.documentId + '/edition'
+    const originalReader = new URL(owner.url()).hash
+    for (const wrongPath of [
+      root + '/' + hidden.documentId + '/edition',
+      '/api/teams/' + other.id + '/materials/' + allowed.documentId + '/edition',
+    ]) {
+      const wrongEdition = await json('GET', wrongPath)
+      await owner.route(
+        '**' + currentTeamVersion,
+        (route) => route.fulfill({ json: wrongEdition }),
+        {
+          times: 1,
+        },
+      )
+      await Promise.all([
+        owner.waitForResponse((r) => new URL(r.url()).pathname === currentTeamVersion && r.ok()),
+        pickTeam.click(),
+      ])
+      await owner.locator('[data-library-reader]').getByRole('alert').waitFor()
+      assert.equal(new URL(owner.url()).hash, originalReader)
+      assert.ok(await pickTeam.isEnabled())
+    }
     async function leaveWhileReadingTarget(leave) {
       const held = holdNextResponse('GET', currentTeamVersion)
       try {
@@ -300,6 +321,8 @@ test(
       .getByText(/未共享的片段/)
       .waitFor()
     await owner.goBack()
+    await owner.waitForURL((url) => url.hash === originalReader)
+    await owner.locator('pre').getByText('换版后的说明。').waitFor()
     await edit.press('Enter')
     await pickTeam.click()
     await owner.getByRole('button', { name: '编辑团队版本' }).click()
