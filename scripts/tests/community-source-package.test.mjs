@@ -61,6 +61,11 @@ test('a package preserves the selected Git tree, operator entry points and exact
   )
   const root = JSON.parse(file('package.json'))
   assert.equal(root.version, manifest.version)
+  const sourceRoot = JSON.parse(
+    execFileSync('git', ['-C', checkout, 'show', manifest.sourceCommit + ':package.json']),
+  )
+  assert.equal(root.scripts.build, sourceRoot.scripts.build)
+  assert.equal(root.scripts['build:community-native'], sourceRoot.scripts['build:community-native'])
   assert.deepEqual(Object.keys(root.devDependencies), ['typescript'])
   assert.match(root.scripts['community:start'], /deploy\/community\/native\.mjs start/)
   assert.ok(file('deploy/community/prepare-team-environment.mjs').byteLength > 0)

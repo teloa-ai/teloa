@@ -217,7 +217,7 @@ jobs:
           (
             cd "$RUNNER_TEMP/community-source"
             pnpm install --frozen-lockfile
-            pnpm build:community-native
+            pnpm build
             docker compose -f deploy/community/compose.yaml build platform node-identity worker
             docker build -f deploy/community/Executor.Dockerfile -t "$TELOA_EXECUTOR_IMAGE" .
           )

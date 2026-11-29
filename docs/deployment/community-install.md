@@ -15,6 +15,8 @@ pnpm install --frozen-lockfile
 pnpm community:start --workspace /path/to/project
 ```
 
+需要在启动服务前验证构建时，在安装依赖后运行 `pnpm build`。该命令从解压目录编译本次发行的组件。
+
 个人助手使用当前系统账号。它能使用该账号可读写的文件、凭据和已有 Docker 权限。业务团队各自使用独立的工作容器。
 
 打开启动终端显示的工作台地址。在另一个终端进入同一解压目录，执行 `pnpm community:setup-code`，使用显示的一次性初始化码设置密码。以后用设置的密码登录。通过 `--state` 选择安装目录时，启动与取码使用同一目录。

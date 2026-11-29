@@ -56,6 +56,7 @@ const paths = [
   ].map((file) => 'scripts/architecture/' + file),
 ]
 const commands = [
+  'build',
   'build:community-native',
   'community:start',
   'community:prepare-voice',
