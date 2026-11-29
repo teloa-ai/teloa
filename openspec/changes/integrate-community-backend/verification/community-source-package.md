@@ -211,3 +211,9 @@ Ubuntu 重启平台、Worker 和私人助手后，本人重新登录，原来的
 2026-11-29，Ubuntu arm64 核验签署提交 `6b4abdce` 的源码包，SHA-256 为 `8789f0cbe4c9d5714656ab81c1014c7d97d55730e7a6b6a74177d3f9fad14283`。在空目录解压后执行 `pnpm install --offline --frozen-lockfile` 和 `pnpm build`，九个职责包构建成功。从同一提交独立提取用例，用发行包的实际产物串行执行 `delegated-approvals.test.mjs`、`scripted-background.test.mjs`、`team-roster.test.mjs`。5/5 通过，无跳过或取消，耗时 98.0 秒。
 
 Firefox 按模板推荐的技能找到一名员工，按负责范围找到第二页的另一名员工，刷新后搜索词仍在。真实平台和测试业务服务还核对了三种操作：助手代批后撤回委托、本人亲批未发送的操作、本人批准后撤回。将后一次决定的数据库时间设为较早时刻，详情仍展示实际决定的先后关系，并保留原有时间值。[名册搜索](../../migrate-workbench-interface/evidence/team-directory.md#在选定团队的名册搜索) · [审批记录](delegated-tool-approvals.md#代批亲批和撤回的显示顺序)
+
+## 员工名册排序与业务库 136
+
+2026-11-29，从签署提交 `acc33be0330b2d1f7070b5ad5f8425f3c72f6e8d` 打出的源码包 SHA-256 为 `a6da62df9fca1322f4a15da2c9da20e97e77b4f0ad22cc7e5da5fbaa7cf21e11`。独立 Ubuntu arm64 核对摘要，在空目录执行 `pnpm install --offline --frozen-lockfile` 和 `pnpm build`，九个包均构建成功。从发行包启动平台，用 Firefox 和 PostgreSQL 串行复验团队目录与名册，9/9 通过（140.8 秒）。[排序、语言和分页验收](../../migrate-workbench-interface/evidence/team-directory.md#按姓名或岗位翻页)
+
+另从上个源码包 `047e2fa8` 启动旧版平台并创建一支合成团队，使用本包的平台迁移入口将同一业务库从 135 升到 136，再运行一次迁移。两次检查中，团队、员工编号和姓名均与升级前一致，12 个 ICU 排序规则各登记一次。macOS 的发行包、构建输出、文档引用、组件比对和测试发现共 9/9 通过。以 `0a13f393` 为基线运行分支质量检查，覆盖 3,172 个变更文件并通过。
