@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { PlanSchedules } from '../../packages/teloa/platform/lib/domains/plan-schedules/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
@@ -139,7 +139,7 @@ test(
     const delivery = root + '/assignments/' + original.taskId + '/delivery/commands'
     const command = (data) => json('POST', delivery, { requestId: randomUUID(), ...data })
     await command({ action: 'take-over' })
-    browser = await firefox.launch()
+    browser = await launchLoopbackFirefox()
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1080, height: 865 } })
     page.setDefaultTimeout(10000)
     await page.request.post(base + '/api/session/login', { data: { password: 'synthetic owner' } })
@@ -162,11 +162,20 @@ test(
     await page.getByRole('button', { name: '归档团队', exact: true }).click()
     await page.getByRole('button', { name: '确认归档', exact: true }).click()
     await page.getByText('receipt_unavailable', { exact: true }).waitFor()
-    await page.reload()
-    await page.getByRole('button', { name: '核对原团队请求' }).click()
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    const lookup = state + '/requests/' + posted[0].requestId
+    const [readBack] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === lookup && response.request().method() === 'GET',
+      ),
+      page.getByRole('button', { name: '核对原团队请求' }).click(),
+    ])
+    assert.equal(readBack.status(), 200)
     await page.getByRole('button', { name: '恢复团队', exact: true }).waitFor()
     assert.equal(posted.length, 1)
-    const originalArchive = await json('GET', state + '/requests/' + posted[0].requestId)
+    const originalArchive = await json('GET', lookup)
+    assert.deepEqual(await readBack.json(), originalArchive)
     assert.equal(originalArchive.receipt.lifecycleRevision, 1)
     assert.equal(originalArchive.current.archivedAt, originalArchive.receipt.archivedAt)
     assert.equal(
@@ -378,7 +387,7 @@ test(
       b = await recordTeam(f.json, '合成归档乙组')
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN' })
     page.setDefaultTimeout(12000)
@@ -414,7 +423,7 @@ test(
     await visit(a)
     await act('归档团队', '确认归档')
     await page.getByText('synthetic_receipt_unavailable', { exact: true }).waitFor()
-    await page.reload()
+    await page.reload({ waitUntil: 'domcontentloaded' })
     await check.click()
     await retry.waitFor()
     assert.equal(posted.length, 1)
@@ -435,7 +444,7 @@ test(
       action: 'archive',
       expectedRevision: 2,
     })
-    await page.reload()
+    await page.reload({ waitUntil: 'domcontentloaded' })
     await check.click()
     await page.getByText(/原请求已办理.*恢复团队.*v2/).waitFor()
     await page.getByText(/团队当前状态.*已归档.*v3/).waitFor()
