@@ -244,3 +244,53 @@ test(
     assert.deepEqual(errors, [])
   },
 )
+
+test('execution usage and its cursor follow the accepted attempts when the Node clock moves back', async (t) => {
+  const f = await protocolFixture(t)
+  const peer = await openPeer(f.endpoint, f.pairing, f.journal.key, {
+    capabilities: [chatCapability, modelAttemptsCapability],
+  })
+  f.closePeers(() => peer.stop())
+  const chat = await f.json('POST', '/conversations/assistant')
+  const run = await f.json('POST', '/conversations/' + chat.id + '/messages', {
+    requestId: randomUUID(),
+    text: '核对本次执行的模型调用顺序',
+  })
+  const command = await peer.receive('command')
+  assert.equal(f.journal.admit(f.pairing.binding, command), 'accepted')
+  for (const ordinal of [1, 2, 3]) {
+    const attemptId = randomUUID()
+    const at = new Date(Date.UTC(2026, 0, 1) - ordinal * 1000).toISOString()
+    for (const attempt of [
+      { phase: 'started', attemptId, ordinal, provider: 'fixture', model: 'test-model', at },
+      {
+        phase: 'finished',
+        attemptId,
+        status: 'completed',
+        actualModel: 'test-model',
+        usage: null,
+        at,
+      },
+    ]) {
+      const event = f.journal.append(f.pairing.binding, run.executionId, {
+        kind: 'modelAttempt',
+        attempt,
+      })
+      peer.send(event)
+      assert.equal((await peer.receive('received')).through, event.seq)
+    }
+  }
+  const root = '/executions/' + run.executionId
+  const usage = await f.json('GET', root + '/model-usage')
+  assert.deepEqual(
+    usage.attempts.map((a) => a.ordinal),
+    [3, 2, 1],
+  )
+  assert.equal((await f.json('GET', root + '/model-diagnostics')).latest.id, usage.attempts[0].id)
+  const cursor = root + '/model-usage?before='
+  assert.deepEqual(
+    (await f.json('GET', cursor + usage.attempts[0].id)).attempts.map((a) => a.ordinal),
+    [2, 1],
+  )
+  assert.deepEqual((await f.json('GET', cursor + usage.attempts[2].id)).attempts, [])
+})

@@ -91,11 +91,21 @@ export const modelDiagnosticsPlugin = {
               )
               if (!run.rowCount) throw new HttpError(404, 'execution_not_found')
             }
+            // Within one run the Node's admitted ordinal is authoritative even if its clock moves back.
+            // A conversation spans independent runs and platform jobs, each with its own ordinals.
+            const order =
+              resource === 'executions'
+                ? { position: 'a.ordinal', cursor: 'b.ordinal', latest: 'a.ordinal DESC' }
+                : {
+                    position: '(a.issued_at,a.id)',
+                    cursor: 'b.issued_at,b.id',
+                    latest: 'a.issued_at DESC,a.id DESC',
+                  }
             const { rows } = await c.query<ModelAttemptView>(
               columns +
                 ` WHERE a.workspace_id=$1 AND a.owner_id=$2 AND a.${column}=$3
-          AND ($4::uuid IS NULL OR (a.issued_at,a.id)<(SELECT b.issued_at,b.id FROM conversation_model_attempts b WHERE b.id=$4 AND b.workspace_id=$1 AND b.owner_id=$2 AND b.${column}=$3))
-          ORDER BY a.issued_at DESC,a.id DESC LIMIT 51`,
+          AND ($4::uuid IS NULL OR ${order.position}<(SELECT ${order.cursor} FROM conversation_model_attempts b WHERE b.id=$4 AND b.workspace_id=$1 AND b.owner_id=$2 AND b.${column}=$3))
+          ORDER BY ${order.latest} LIMIT 51`,
               [owner.workspace.id, owner.userId, params.id, before],
             )
             const attempts = rows.slice(0, 50)

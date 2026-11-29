@@ -24,3 +24,9 @@
 协议、平台和 Node 的 TypeScript 构建通过。员工资料执行、监听任务、员工单聊、项目资料、员工台账及协议版本六份文件串行 13/13 通过，耗时 70.2 秒。调整撤权时点后单独运行监听方向 1/1 通过。[两种方向的固定版 DSH 验收](../../../../tests/community/employee-material-execution.test.mjs) · [原任务断线交稿](../../../../tests/community/listening-work-turns.test.mjs)
 
 台账登记、更正需本人采用，以及固定版技能阅读的两种连接方向，见[员工任务工具验收](listening-task-tools.md)。
+
+## 同一次执行中的模型调用顺序
+
+2026-11-29，Ubuntu 在冻结提交 `561cc145` 的整轮验收中收到员工五次模型调用的记录，用量列表却把第 3 次排在第 5 次之前。独立复现时，让配对 Node 按顺序提交三次请求，每次报出的开始时间比前一次早一秒。原接口依次返回 1、2、3，第 3 次才是执行诊断确认的最新请求。
+
+按单次执行查询时，列表和翻页游标现在均采用平台已接收的调用序号。复验依次返回 3、2、1，从第 3 次向前翻得到 2、1，从第 1 次向前翻得到空列表。对话级汇总仍可合并多次执行和平台辅助请求，按调用时间浏览。macOS 的时钟回拨及固定版 DSH 双向连接用例通过 3/3，Ubuntu 合跑这三份文件通过 6/6，均无取消或跳过。[执行回执与翻页](../../../../tests/community/model-receipts.test.mjs) · [员工读取和修改资料](../../../../tests/community/employee-material-execution.test.mjs) · [平台辅助调用](../../../../tests/community/auxiliary-model.test.mjs)
