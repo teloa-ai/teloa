@@ -1,11 +1,6 @@
 export { checkToolIsolation } from './check.ts'
 export { openTeamSkillHost, type SkillHostOptions } from './skill-host.ts'
 export {
-  openExtensionSandbox,
-  type ExtensionSandboxOptions,
-  type ExtensionPermit,
-} from './extension-sandbox.ts'
-export {
   runSkillProgram,
   type SkillInvocation,
   type SkillApplicationCall,

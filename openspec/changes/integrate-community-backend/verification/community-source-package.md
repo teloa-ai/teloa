@@ -2,6 +2,8 @@
 
 执行 `pnpm community:pack --output /path/to/new.tar.gz` 可得到一个包含安装说明、构建输入和源码清单的归档。[发行命令](../../../../docs/deployment/release-versions.md) · [包内安装说明](../../../../docs/deployment/community-install.md)
 
+四个镜像的依赖范围、Node 镜像实测和团队扩展宿主的退出记录见[社区镜像的构建输入](community-image-inputs.md)。
+
 ## 2026-11-29 · 随包提供的运维入口
 
 社区源码包移除了团队 DSH 插件专用的建镜像和状态卷恢复命令。安装、团队执行器和平台恢复说明已随之修订。以本次暂存树制作临时 Git 候选，运行 [发行包测试](../../../../scripts/tests/community-source-package.test.mjs)，2/2 通过。两次打包摘要一致。解包检查覆盖实际文件，包括团队环境准备命令和固定依赖，两个暂缓的命令均未随包分发。

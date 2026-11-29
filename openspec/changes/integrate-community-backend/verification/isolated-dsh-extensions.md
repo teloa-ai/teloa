@@ -2,7 +2,7 @@
 
 此页保留范围调整前的专项记录。团队采用 DSH 插件已移出本轮交付与验收。[范围决定](../../../../docs/architecture/foundation/a5-extension-isolation.md#本轮交付范围)
 
-本次验收使用真实的 DSH Plugin Manager、Cordis、HMR 和 pnpm。合成扩展有一个后端条目，在启动和释放时各写一条本地回执。用 Docker 从容器侧独立读回回执，对照适配器从 DSH 条目读出的运行状态。[Node 适配器](../../../../packages/teloa/node-dsh-adapter/src/extension-host.ts) · [验收入口](../../../../tests/community/extensions/isolated-host.test.mjs)
+本次验收使用真实的 DSH Plugin Manager、Cordis、HMR 和 pnpm。合成扩展有一个后端条目，在启动和释放时各写一条本地回执。用 Docker 从容器侧独立读回回执，对照适配器从 DSH 条目读出的运行状态。Node 适配器（`456e9e7c:packages/teloa/node-dsh-adapter/src/extension-host.ts`） · 验收入口（`456e9e7c:tests/community/extensions/isolated-host.test.mjs`）
 
 | 操作                               | 核对的结果                                                                                               |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -12,15 +12,15 @@
 | 交叉使用团队目录或改动原件摘要     | 两次都在加载扩展前终止。包内名称与声明不一致也不能启用。                                                 |
 | 关闭 HMR 后启停                    | 启用后显示已选择、等待重启，运行条目仍为零。重启后实际启动，停用后能读到仍在运行，下一次重启后条目停止。 |
 
-隔离宿主是 Node 镜像构建文件的 `extension-host` 目标。普通平台和普通 Node 的启动入口各自独立。验收实际检查了非特权运行、UID/GID 1000、只读根文件系统、无外部网络及两个挂载。一个挂载只读地提供原件和归属，另一个挂载保存本安装的可写状态。环境内没有平台数据库、Docker 管理套接字或模型凭据。[镜像](../../../../deploy/community/Node.Dockerfile) · [宿主控制入口](../../../../deploy/community/extension-host.mjs)
+隔离宿主是 Node 镜像构建文件的 `extension-host` 目标。普通平台和普通 Node 的启动入口各自独立。验收实际检查了非特权运行、UID/GID 1000、只读根文件系统、无外部网络及两个挂载。一个挂载只读地提供原件和归属，另一个挂载保存本安装的可写状态。环境内没有平台数据库、Docker 管理套接字或模型凭据。[镜像](../../../../deploy/community/Node.Dockerfile) · 宿主控制入口（`456e9e7c:deploy/community/extension-host.mjs`）
 
 2026-11-25，Linux arm64 Docker 内使用 DSH 0.2.1-rc.2、pnpm 11.7.0 运行 `pnpm test:community-extension-host`。无作用域样本的完整生命周期通过一次。换用带作用域的样本重新构建镜像并按表复验，1/1 通过，取消和跳过均为 0，用时 3 分 49 秒。另在平台工作台联跑团队扩展准备、下载与团队包导出导入的两份测试，4/4 通过，耗时 1 分 43 秒。平台与浏览器用例（`9fd83e0d:tests/community/team-extensions.test.mjs`） · [跨部署导出导入](../../../../tests/community/team-export.test.mjs)
 
 ## 由受信任的执行器启动和撤销扩展
 
-工作台可以核验并下载原件。执行器的本机入口接收已审核的镜像标识、团队、环境、资源版本和原件，启动前核对摘要，再向授权来源核对管理权和运行权。宿主用私有输入输出通道返回状态。容器管理接口只由执行器持有。[授权与控制](../../../../packages/teloa/tool-executor/src/extension-sandbox.ts) · [容器和卷归属](../../../../packages/teloa/tool-executor/src/extension-container.ts)
+工作台可以核验并下载原件。执行器的本机入口接收已审核的镜像标识、团队、环境、资源版本和原件，启动前核对摘要，再向授权来源核对管理权和运行权。宿主用私有输入输出通道返回状态。容器管理接口只由执行器持有。授权与控制（`456e9e7c:packages/teloa/tool-executor/src/extension-sandbox.ts`） · 容器和卷归属（`456e9e7c:packages/teloa/tool-executor/src/extension-container.ts`）
 
-2026-11-25，从真实 Docker 守护进程读取两个宿主的镜像、进程账号、网络、资源限额与卷。每个宿主只有一份只读原件和本团队专用的持久目录。两队采用同一原件时，重复启动其中一队被拒，已有容器继续工作。直接撤销第一队的许可后，控制器移除其运行容器和临时卷。重新批准管理、未批准运行时，打开持久目录仍可看到已经安装的版本，扩展保持停止。第二队可以独立启用。静默收回第二队的运行许可，控制器定期复核后也将其回收，最后只剩各队的一份持久卷。[控制器真实容器用例](../../../../tests/community/extensions/supervisor.mjs)
+2026-11-25，从真实 Docker 守护进程读取两个宿主的镜像、进程账号、网络、资源限额与卷。每个宿主只有一份只读原件和本团队专用的持久目录。两队采用同一原件时，重复启动其中一队被拒，已有容器继续工作。直接撤销第一队的许可后，控制器移除其运行容器和临时卷。重新批准管理、未批准运行时，打开持久目录仍可看到已经安装的版本，扩展保持停止。第二队可以独立启用。静默收回第二队的运行许可，控制器定期复核后也将其回收，最后只剩各队的一份持久卷。控制器真实容器用例（`456e9e7c:tests/community/extensions/supervisor.mjs`）
 
 运行 `pnpm test:community-extension-host`，两项通过，用时 3 分 40 秒。既有受管脚本及隔离进程三项回归均通过，`pnpm community:check-tool-isolation` 也从 Docker 验证了输入只读、临时目录可写及资源回收。工作台展示实际运行状态还须接上目标环境的回执。远程执行器的接线及默认启动方式见[实施设计](../design.md#团队技能采用的程序)。第三方前端扩展按原范围后续讨论。
 
@@ -32,7 +32,7 @@
 
 ## 工作台读取受监督宿主
 
-可信控制器打开固定的安装后，可通过平台 Cordis 服务 `observeExtensionHost(owner, receipt, host.observation)` 登记只读状态来源。平台在请求前核验团队、Node、环境、固定版本和本次许可，再按实际读回的状态重新核验。浏览器只能读取自己的团队。启停和关闭会通知已打开的工作台重新读取，业务库只保存刷新通知。状态读取不占用业务事务，列表和详情可共用同一次在途读取。[平台读取](../../../../packages/teloa/platform/src/domains/extensions/observations.ts) · [宿主状态来源](../../../../packages/teloa/tool-executor/src/extension-sandbox.ts)
+可信控制器打开固定的安装后，可通过平台 Cordis 服务 `observeExtensionHost(owner, receipt, host.observation)` 登记只读状态来源。平台在请求前核验团队、Node、环境、固定版本和本次许可，再按实际读回的状态重新核验。浏览器只能读取自己的团队。启停和关闭会通知已打开的工作台重新读取，业务库只保存刷新通知。状态读取不占用业务事务，列表和详情可共用同一次在途读取。[平台读取](../../../../packages/teloa/platform/src/domains/extensions/observations.ts) · 宿主状态来源（`456e9e7c:packages/teloa/tool-executor/src/extension-sandbox.ts`）
 
 同一进程内的受信任控制器用于验证这项接入。发行时如何启用执行器和远程团队如何传递许可仍见[实施设计](../design.md#团队技能采用的程序)。
 
@@ -74,7 +74,7 @@
 
 2026-11-28，让实际加载的合成扩展在启动时写一行标准错误。原可信执行器在启用时关闭了宿主连接并返回 `executor/unavailable`。现在宿主将常规 `console` 输出送到标准错误，执行器只订阅宿主标准输出上的控制回执。复验时，扩展在启动和释放时均输出诊断，平台仍能核对原安装的启用选择、实际状态及撤销结果。
 
-编译 `@teloa/tool-executor` 后，运行 `node --test tests/community/extensions/isolated-host.test.mjs`，三个 Docker 场景 3/3 通过，耗时 105 秒。另跑受管技能程序与本地 MCP 会话两份测试，6/6 通过，耗时 30 秒。正式安装中按操作人员配置可接入的执行器能力见[部署说明](../../../../docs/deployment/team-skill-executor.md)；默认安装尚未接通扩展控制器。[宿主管道](../../../../deploy/community/extension-host.mjs) · [带诊断的扩展样本](../../../../tests/community/extensions/isolated-host.test.mjs)
+编译 `@teloa/tool-executor` 后，运行 `node --test tests/community/extensions/isolated-host.test.mjs`，三个 Docker 场景 3/3 通过，耗时 105 秒。另跑受管技能程序与本地 MCP 会话两份测试，6/6 通过，耗时 30 秒。正式安装中按操作人员配置可接入的执行器能力见[部署说明](../../../../docs/deployment/team-skill-executor.md)；默认安装尚未接通扩展控制器。宿主管道（`456e9e7c:deploy/community/extension-host.mjs`） · 带诊断的扩展样本（`456e9e7c:tests/community/extensions/isolated-host.test.mjs`）
 
 同日，在独立 Ubuntu 的发布源码检出中应用签署提交 `a3699b8b` 的宿主、执行器和样本，重编执行器及 Docker 扩展宿主镜像。上述三个真实场景 3/3 通过，零跳过，耗时 222 秒。Firefox 停用后，原使用地址拒绝新调用，管理页能继续读取尚未停止的宿主。
 

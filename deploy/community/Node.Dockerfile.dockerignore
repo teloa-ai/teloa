@@ -7,7 +7,6 @@
 !deploy/community/
 !deploy/community/isolate-build.cjs
 !deploy/community/verify-node-image.cjs
-!deploy/community/extension-host.mjs
 !packages/
 !packages/teloa/
 !packages/teloa/protocol/

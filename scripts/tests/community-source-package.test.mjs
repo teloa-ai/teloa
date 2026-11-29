@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -15,6 +16,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import test from 'node:test'
 import { parsers } from 'prettier/plugins/markdown'
 import { parse } from 'yaml'
+import { isolateWorkspace } from '../../deploy/community/isolate-build.cjs'
 import { communityLock } from '../release/community-lock.mjs'
 import { packCommunity } from '../release/community-package.mjs'
 
@@ -71,10 +73,14 @@ test('a package preserves the selected Git tree, operator entry points and exact
   assert.ok(file('deploy/community/prepare-team-environment.mjs').byteLength > 0)
   for (const path of [
     'deploy/community/prepare-extension-image.mjs',
+    'deploy/community/extension-host.mjs',
+    'packages/teloa/node-dsh-adapter/src/extension-host.ts',
+    'packages/teloa/tool-executor/src/extension-sandbox.ts',
     'deploy/community/recovery/extension-state.mjs',
   ]) {
     assert.equal(existsSync(join(extracted, path)), false, path)
   }
+  assert.doesNotMatch(file('deploy/community/Node.Dockerfile').toString(), /extension-host/)
   assert.equal(root.scripts['release:pack'], undefined)
   assert.deepEqual(readdirSync(join(extracted, 'packages')), ['teloa'])
   assert.deepEqual(readdirSync(join(extracted, 'packages/teloa')).sort(), [
@@ -140,6 +146,42 @@ test('a package preserves the selected Git tree, operator entry points and exact
   for (const path of ['team-packages/local-only.txt', '.git', '.runtime', '.env', 'node_modules'])
     assert.equal(existsSync(join(extracted, path)), false, path)
   const lock = parse(file('pnpm-lock.yaml').toString())
+  // Reproduce each image's manifest-only install step from the archive itself.
+  for (const [image, dependency] of [
+    ['Node', '@deepseek-ai/dsh'],
+    ['Worker', '@temporalio/worker'],
+    ['Platform', '@fortune-sheet/react'],
+    ['Executor', '@modelcontextprotocol/sdk'],
+  ]) {
+    const stage = join(area, image)
+    mkdirSync(stage)
+    const recipe = file('deploy/community/' + image + '.Dockerfile').toString()
+    const manifests = Array.from(
+      recipe.matchAll(/^COPY (packages\/teloa\/[^/]+\/package\.json) /gm),
+      (match) => match[1],
+    )
+    assert.ok(manifests.length > 0, image)
+    for (const path of ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', ...manifests]) {
+      mkdirSync(dirname(join(stage, path)), { recursive: true })
+      copyFileSync(join(extracted, path), join(stage, path))
+    }
+    isolateWorkspace(stage)
+    const isolated = parse(readFileSync(join(stage, 'pnpm-lock.yaml'), 'utf8'))
+    const hasPackage = (name) =>
+      Object.keys(isolated.packages).some((key) => key.startsWith(name + '@'))
+    assert.ok(hasPackage(dependency), image + ' retains its runtime dependencies')
+    assert.equal(
+      hasPackage('@fortune-sheet/react'),
+      image === 'Platform',
+      image + ' spreadsheet dependency',
+    )
+    assert.equal(hasPackage('@deepseek-ai/dsh'), image === 'Node', image + ' DSH dependency')
+    assert.ok(Object.keys(isolated.snapshots).length < Object.keys(lock.snapshots).length, image)
+    for (const [id, value] of Object.entries(isolated.snapshots))
+      assert.deepEqual(value, lock.snapshots[id])
+    for (const [id, value] of Object.entries(isolated.packages))
+      assert.deepEqual(value, lock.packages[id])
+  }
   const original = parse(
     execFileSync('git', ['-C', checkout, 'show', 'HEAD:pnpm-lock.yaml'], {
       maxBuffer: 4 * 1024 * 1024,
