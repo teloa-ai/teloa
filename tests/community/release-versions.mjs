@@ -53,6 +53,27 @@ export async function verifyRelease({ args, installed, mode, base, get, evidence
   assert.equal(node.engine.version, adapter.dependencies['@deepseek-ai/dsh'])
   assert.equal(node.framework.version, adapter.dependencies['@deepseek-ai/cordis'])
   assert.equal(platform.protocol.wire, node.protocol.wire)
+  // All three programs in the default release were built from the same source package.
+  const workerPlatform = worker.libraries.find((library) => library.name === platform.name)
+  assert.deepEqual(workerPlatform, {
+    name: platform.name,
+    version: platform.version,
+    codeSha256: platform.codeSha256,
+    libraries: platform.libraries,
+  })
+  for (const component of [platform, worker, node, node.adapter]) {
+    const declared = (await manifest(component.name.slice('@teloa/'.length))).dependencies ?? {}
+    assert.deepEqual(
+      component.libraries.map((library) => library.name),
+      Object.keys(declared)
+        .filter((name) => name.startsWith('@teloa/'))
+        .sort(),
+    )
+    for (const library of component.libraries) {
+      const shared = platform.libraries.find((other) => other.name === library.name)
+      if (shared) assert.deepEqual(library, shared)
+    }
+  }
   const dependencies = (await manifest('worker')).dependencies
   for (const [name, version] of Object.entries(worker.temporal))
     assert.equal(version, dependencies['@temporalio/' + name])

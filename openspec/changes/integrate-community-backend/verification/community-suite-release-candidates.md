@@ -1,10 +1,16 @@
 # 社区版发行候选的整轮回归
 
+## Ubuntu 候选 fd0c3ba3 的最终结果
+
+独立 Ubuntu arm64 检出完成社区版构建，串行运行 `node tests/community/run-suite.mjs --serial`，退出码为 0。495 项中通过 493 项，零失败、零取消，耗时 1 小时 33 分 37 秒。2 项条件跳过为 Android Chrome 实际录音和使用准备好的 SenseVoice 模型识别合成 WAV。同一提交在具备模拟器和模型的 macOS 安装上已单独运行语音用例 5/5 通过。本记录覆盖该签署提交的常规套件；后续协议、文件预览和发行探针的修改按各自提交验收。
+
 ## macOS 候选 a914f7fb 的最终结果
 
 从冻结源码构建后运行 `node tests/community/run-suite.mjs --serial`，退出码为 1。494 项中通过 472 项，失败 15 项，超时取消 5 项，条件跳过 2 项，用时 3 小时 20 分 20 秒。两项条件用例分别需要 Android 浏览器和本地 SenseVoice 模型。[录音用例](../../../../tests/community/web-voice-browser.test.mjs) · [本地识别用例](../../../../tests/community/web-voice.test.mjs)
 
 最后一组失败包括快捷键的十种语言和 PDF 撤销配对。单独在较新工作树复验时，快捷键用例仍在打开回环设置页时超时，失败语言从德语变成韩语。[直连回环后的实测](../../migrate-workbench-interface/evidence/workbench-shortcuts.md#设置页仍在加载其他资源时)。PDF 预览用例在较新工作树首次单独复验通过 1/1。两者都是专项结果；这次整轮记录保留失败结论。
+
+在签署提交 `ec52e765` 的干净检出中，仅选新包，离线安装冻结依赖并构建。根据上述 TAP 中的完整用例名称逐一选取 15 项失败和 5 项取消的检查，用 Node 测试入口串行执行。实际命中 20 项，通过 20 项，零失败、取消或跳过，用时 449.4 秒。随后在同一检出启动整轮常规回归。
 
 ## macOS 独立构建 7d92e664
 
