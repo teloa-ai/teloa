@@ -85,7 +85,6 @@ export const applicationProgramsPlugin = {
       return owner
     }
     mountProgramPermissionRoutes(ctx, {
-      kind: 'application_program',
       path: permissions,
       owner: requireOwner,
       subject: installedProgram,

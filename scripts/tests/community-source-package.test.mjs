@@ -75,6 +75,7 @@ test('a package preserves the selected Git tree, operator entry points and exact
     'deploy/community/prepare-extension-image.mjs',
     'deploy/community/extension-host.mjs',
     'packages/teloa/node-dsh-adapter/src/extension-host.ts',
+    'packages/teloa/platform/src/domains/extensions',
     'packages/teloa/tool-executor/src/extension-sandbox.ts',
     'deploy/community/recovery/extension-state.mjs',
   ]) {

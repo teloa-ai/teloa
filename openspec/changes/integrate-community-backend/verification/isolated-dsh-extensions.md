@@ -26,13 +26,13 @@
 
 ## 平台许可与宿主撤销
 
-2026-11-25，可信控制器通过平台的 Cordis 服务复核本次准许的团队、环境、Node、制品及许可号。团队仍未授权时，打开宿主后查询 Docker，容器和卷均为零。给予运行许可后，固定版 DSH 真实加载测试扩展，扩展在自己的数据卷写下启动记录。本人撤销并立即改授「仅允许准备」，控制器在下次定期核对时移除旧容器及临时卷。重新打开该团队的持久卷能看到原安装，旧许可和新的准备许可都无法恢复运行。[平台核验](../../../../packages/teloa/platform/src/domains/extensions/permissions.ts) · 从真实许可运行隔离宿主（`9fd83e0d:tests/community/extensions/platform-supervisor.mjs`）
+2026-11-25，可信控制器通过平台的 Cordis 服务复核本次准许的团队、环境、Node、制品及许可号。团队仍未授权时，打开宿主后查询 Docker，容器和卷均为零。给予运行许可后，固定版 DSH 真实加载测试扩展，扩展在自己的数据卷写下启动记录。本人撤销并立即改授「仅允许准备」，控制器在下次定期核对时移除旧容器及临时卷。重新打开该团队的持久卷能看到原安装，旧许可和新的准备许可都无法恢复运行。平台核验（`410b74b2:packages/teloa/platform/src/domains/extensions/permissions.ts`） · 从真实许可运行隔离宿主（`9fd83e0d:tests/community/extensions/platform-supervisor.mjs`）
 
 用 `pnpm test:community-extension-host` 合验三个 Docker 场景，3/3 通过，耗时 4 分 43 秒。可信控制器在本次验收中从同一进程调用平台核验，隔离宿主只收到原件和本团队数据卷。控制器的发行启动方式及远程接线另见[实施设计](../design.md#团队技能采用的程序)。获取实际运行回执前，工作台继续显示「待核对」。
 
 ## 工作台读取受监督宿主
 
-可信控制器打开固定的安装后，可通过平台 Cordis 服务 `observeExtensionHost(owner, receipt, host.observation)` 登记只读状态来源。平台在请求前核验团队、Node、环境、固定版本和本次许可，再按实际读回的状态重新核验。浏览器只能读取自己的团队。启停和关闭会通知已打开的工作台重新读取，业务库只保存刷新通知。状态读取不占用业务事务，列表和详情可共用同一次在途读取。[平台读取](../../../../packages/teloa/platform/src/domains/extensions/observations.ts) · 宿主状态来源（`456e9e7c:packages/teloa/tool-executor/src/extension-sandbox.ts`）
+可信控制器打开固定的安装后，可通过平台 Cordis 服务 `observeExtensionHost(owner, receipt, host.observation)` 登记只读状态来源。平台在请求前核验团队、Node、环境、固定版本和本次许可，再按实际读回的状态重新核验。浏览器只能读取自己的团队。启停和关闭会通知已打开的工作台重新读取，业务库只保存刷新通知。状态读取不占用业务事务，列表和详情可共用同一次在途读取。平台读取（`410b74b2:packages/teloa/platform/src/domains/extensions/observations.ts`） · 宿主状态来源（`456e9e7c:packages/teloa/tool-executor/src/extension-sandbox.ts`）
 
 同一进程内的受信任控制器用于验证这项接入。发行时如何启用执行器和远程团队如何传递许可仍见[实施设计](../design.md#团队技能采用的程序)。
 
@@ -48,7 +48,7 @@
 
 ## 停用后等待重启
 
-已接入的控制器可在登记安装时提供启停操作。经审查的平台插件可以为同一份安装登记使用入口。平台用团队、资源、版本和本次许可定位它，每次打开或调用都要重新从宿主读取启用选择和运行状态。宿主报告仍在运行时，单凭这个状态无法重新打开已经停用的入口。[平台检查](../../../../packages/teloa/platform/src/domains/extensions/observations.ts) · [正式决定](../../../../docs/architecture/foundation/a5-extension-isolation.md#6-热更新只影响对应环境a5-d11)
+已接入的控制器可在登记安装时提供启停操作。经审查的平台插件可以为同一份安装登记使用入口。平台用团队、资源、版本和本次许可定位它，每次打开或调用都要重新从宿主读取启用选择和运行状态。宿主报告仍在运行时，单凭这个状态无法重新打开已经停用的入口。平台检查（`410b74b2:packages/teloa/platform/src/domains/extensions/observations.ts`） · [正式决定](../../../../docs/architecture/foundation/a5-extension-isolation.md#6-热更新只影响对应环境a5-d11)
 
 2026-11-28，接口测试让原状态读取等待返回，在此期间使其失效，再迟交「运行中」回执；原调用被拒绝。提交停用后先让宿主等待，验证等待期间也无法使用。确认后模拟宿主仍有运行条目，管理详情分别返回已停用、需要重启和实际运行中。再次提交旧修订的请求，宿主收到的启停操作总数仍为一次。并发与旧请求（`9fd83e0d:tests/community/extension-observations.test.mjs`）
 

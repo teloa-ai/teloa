@@ -4,7 +4,6 @@ import type { PoolClient } from 'pg'
 import { z } from 'zod'
 import {
   applicationProgramPermissionRequest,
-  environmentProgramPermissionRequest,
   type EnvironmentProgramPermission,
   type EnvironmentProgramPermissionRequest,
 } from '@teloa/protocol'
@@ -87,7 +86,6 @@ function receipt({
 export function mountProgramPermissionRoutes(
   ctx: Context,
   options: {
-    kind: 'extension' | 'application_program'
     path: string
     owner: (request: IncomingMessage, url: URL) => Promise<TeamScope>
     subject: (
@@ -99,13 +97,11 @@ export function mountProgramPermissionRoutes(
     ) => Promise<ProgramPermissionSubject>
   },
 ) {
-  const { kind, path } = options
-  const schema =
-    kind === 'extension' ? environmentProgramPermissionRequest : applicationProgramPermissionRequest
+  const { path } = options
   ctx.http.route(ctx, 'POST', path, async ({ request, url, params }) => {
     const owner = await options.owner(request, url)
-    const parsed = schema.safeParse(await jsonBody(request))
-    if (!parsed.success) throw new HttpError(422, 'invalid_' + kind + '_permission')
+    const parsed = applicationProgramPermissionRequest.safeParse(await jsonBody(request))
+    if (!parsed.success) throw new HttpError(422, 'invalid_application_program_permission')
     const input = parsed.data,
       team = params.team!,
       resource = params.id!
@@ -118,7 +114,8 @@ export function mountProgramPermissionRoutes(
       ])
       const saved = await previous(c, owner, input.requestId)
       if (saved) {
-        if (saved.proof !== proof) throw new HttpError(409, kind + '_permission_request_conflict')
+        if (saved.proof !== proof)
+          throw new HttpError(409, 'application_program_permission_request_conflict')
         return {
           receipt: receipt(saved),
           current: await currentProgramPermission(c, owner, subject),
@@ -129,7 +126,7 @@ export function mountProgramPermissionRoutes(
         (prior?.revision ?? 0) !== input.previousRevision ||
         (prior?.level ?? 'none') === input.level
       )
-        throw new HttpError(409, kind + '_permission_changed')
+        throw new HttpError(409, 'application_program_permission_changed')
       if (input.level !== 'none') {
         await requireTeamIntake(c, team)
         if (
@@ -138,16 +135,17 @@ export function mountProgramPermissionRoutes(
           subject.environmentId !== input.environmentId ||
           subject.nodeId !== input.nodeId
         )
-          throw new HttpError(409, kind + '_target_changed')
+          throw new HttpError(409, 'application_program_target_changed')
         const binding = await c.query(
           `SELECT 1 FROM node_bindings n JOIN team_environments e ON e.team_id=n.team_id AND e.environment_id=n.environment_id
            WHERE n.node_id=$1 AND n.environment_id=$2 AND n.team_id=$3 AND n.workspace_id=$4 AND n.owner_id=$5 AND n.revoked_at IS NULL FOR SHARE OF n,e`,
           [input.nodeId, input.environmentId, team, owner.workspace.id, owner.userId],
         )
-        if (!binding.rowCount) throw new HttpError(409, kind + '_target_changed')
+        if (!binding.rowCount) throw new HttpError(409, 'application_program_target_changed')
         if ((await resourceFileState(ctx, subject.file)).state !== 'verified')
-          throw new HttpError(409, kind + '_artifact_required')
-      } else if (prior?.digest !== input.digest) throw new HttpError(409, kind + '_target_changed')
+          throw new HttpError(409, 'application_program_artifact_required')
+      } else if (prior?.digest !== input.digest)
+        throw new HttpError(409, 'application_program_target_changed')
       const { rows } = await c.query<Permission>(
         `INSERT INTO team_environment_program_permissions(workspace_id,owner_id,request_id,proof,team_id,resource_id,version_id,digest,environment_id,node_id,revision,level)
          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING ${columns}`,
@@ -166,13 +164,7 @@ export function mountProgramPermissionRoutes(
           input.level,
         ],
       )
-      await appendWorkbenchChange(
-        c,
-        owner.workspace.id,
-        kind === 'extension'
-          ? { kind: 'teamExtensionChanged', teamId: team, resourceId: resource }
-          : { kind: 'workChanged' },
-      )
+      await appendWorkbenchChange(c, owner.workspace.id, { kind: 'workChanged' })
       return { receipt: rows[0]!, current: await currentProgramPermission(c, owner, subject) }
     })
   })

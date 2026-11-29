@@ -6,6 +6,14 @@
 
 对暂存树两次打包得到相同摘要。解包确认普通团队环境准备命令、执行器和 Node 构建文件均在，插件专用入口已移除。macOS 真实 DSH 对话的环境操作与团队技能执行器登记两项通过。[打包用例](../../../../scripts/tests/community-source-package.test.mjs) · [个人环境工具](../../../../tests/community/personal-environment-tools.test.mjs) · [技能执行器登记](../../../../tests/community/skill-host-registration.test.mjs)
 
+### 平台发行源码中的团队插件接口
+
+2026-11-29，从 `410b74b2` 打出的社区源码包仍包含 `platform/src/domains/extensions`。平台启动入口没有注册这个 Cordis 模块，工作区其他包也没有导入它。移除模块的安装、许可、宿主观察和管理路由后，用空输出目录重新编译平台，应用准备模块仍在，团队插件模块不再生成。应用程序许可继续使用原请求格式、错误码和回执。原插件宿主的验收记录链接到对应 Git 版本。[历史记录](isolated-dsh-extensions.md)
+
+新增发行包断言在原版本查到了该目录，在移除四个模块文件后的打包预检中通过。资源草稿、可分发内容及接收方导入的四项用例通过；暂不支持的团队插件仍在准备时提示，不能写入团队。固定版 DSH 在两个工作目录读取同名文件的用例通过。[发行包](../../../../scripts/tests/community-source-package.test.mjs) · [接收方导入](../../../../tests/community/team-export.test.mjs) · [Node 的 DSH](../../../../tests/community/dsh-working-directory.test.mjs)
+
+应用许可及受管程序的三项用例通过。覆盖另一浏览器撤权、更换团队环境后仍能核对原回执，以及接收方在新安装中导入固定的 CLI 和本地 MCP 定义。[应用许可](../../../../tests/community/application-program-permissions.test.mjs) · [受管程序](../../../../tests/community/managed-application-programs.test.mjs)
+
 ## 各镜像实际安装哪些依赖
 
 第一次构建 Node 时，pnpm 核验了整份社区源码包的 1,300 条依赖快照，其中包括工作台的表格组件。npm 元数据请求失败后，冻结安装中止。同一归档的回归用例也在 Node 安装输入中找到了工作台专用依赖。
