@@ -117,6 +117,16 @@ test(
       await page.route(sessionUrl, delayInitial, { times: 1 })
       await page.goto(base)
       await initialRead.promise
+      const tabIcon = page.locator('head link[rel="icon"][type="image/svg+xml"][sizes="any"]')
+      const iconUrl = new URL(await tabIcon.getAttribute('href'), base)
+      assert.equal(iconUrl.origin, base)
+      const icon = await page.request.get(iconUrl.href)
+      assert.equal(icon.status(), 200)
+      assert.equal(icon.headers()['content-type'], 'image/svg+xml')
+      assert.deepEqual(
+        await icon.body(),
+        await readFile('packages/teloa/workbench/src/brand/teloa-mark.svg'),
+      )
       await page.getByRole('status').filter({ hasText: '正在读取' }).waitFor()
       assert.equal(await page.getByRole('button', { name: '设置', exact: true }).count(), 0)
       await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
@@ -151,6 +161,7 @@ test(
       const state = await page.evaluate(async () => (await fetch('/api/session')).json())
       assert.equal(state.status, 'signed-in')
       await page.locator('[data-authenticated-conversation]').waitFor()
+      assert.equal(new URL(await tabIcon.getAttribute('href'), base).href, iconUrl.href)
       const fresh = await browser.newContext({
         locale: 'zh-CN',
         storageState: await page.context().storageState(),
