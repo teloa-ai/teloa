@@ -1,5 +1,11 @@
 # 社区版发行候选的整轮回归
 
+## macOS 候选 a914f7fb 的最终结果
+
+从冻结源码构建后运行 `node tests/community/run-suite.mjs --serial`，退出码为 1。494 项中通过 472 项，失败 15 项，超时取消 5 项，条件跳过 2 项，用时 3 小时 20 分 20 秒。两项条件用例分别需要 Android 浏览器和本地 SenseVoice 模型。[录音用例](../../../../tests/community/web-voice-browser.test.mjs) · [本地识别用例](../../../../tests/community/web-voice.test.mjs)
+
+最后一组失败包括快捷键的十种语言和 PDF 撤销配对。单独在较新工作树复验时，快捷键用例仍在打开回环设置页时超时，失败语言从德语变成韩语。[直连回环后的实测](../../migrate-workbench-interface/evidence/workbench-shortcuts.md#设置页仍在加载其他资源时)。PDF 预览用例在较新工作树首次单独复验通过 1/1。两者都是专项结果；这次整轮记录保留失败结论。
+
 ## macOS 独立构建 7d92e664
 
 2026-11-28，只检出新包，离线安装冻结依赖并完成社区版构建后，以 `node tests/community/run-suite.mjs --serial` 运行整套常规社区测试。退出码为 1，用时 3 小时 14 分 7 秒。491 项中通过 457 项，失败 26 项，超时取消 6 项，条件跳过 2 项。[回归入口](../../../../tests/community/run-suite.mjs)

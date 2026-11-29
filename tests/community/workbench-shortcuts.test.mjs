@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
@@ -17,7 +17,7 @@ async function workbench(t, paired = false) {
     : await protocolFixture(t, { pairAssistant: false })
   f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
   await f.ctx.lifecycle.flush()
-  const browser = await firefox.launch()
+  const browser = await launchLoopbackFirefox()
   t.after(() => browser.close())
   async function device(platform = 'Win32', width = 1320, locale = 'zh-CN', withoutLocks = false) {
     const context = await browser.newContext({
