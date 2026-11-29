@@ -107,6 +107,8 @@ R02 将包定义和 SHA-256 随发行交付。平台的 Cordis 模块分别负�
 
 2026-11-26，项目负责人选择「复用已有 Node 连接，远程主机无需另开网络通道」。远程调用的验收须覆盖仅平台能主动连入的部署。[运行许可与执行器](../../../docs/architecture/foundation/a5-execution-environments.md#远程团队运行受管脚本)
 
+2026-11-29，核对普通技能脚本调用应用的账号。程序声明应用和操作，员工可以同时持有同一操作的多份账号授权。[员工授权表单](../../../packages/teloa/workbench/src/client/employees/ScriptApplicationGrants.tsx)能查看各账号。目前任务中的脚本目录只列[无应用依赖的计算](../../../packages/teloa/platform/src/domains/skill-library/employee-script-directory.ts)。已向项目负责人询问多个合格账号时的选用方式。建议唯一可用账号直接使用，多个时由本人在员工的脚本设置中指定，已选账号失效后重新选择；另一种做法是每个脚本都预先指定，或每次运行时选择。此项尚待确认，只影响依赖应用的脚本怎样选用账号。
+
 ### 团队应用采用的程序
 
 2026-11-26，在 [C9-D03](../../../docs/architecture/modules/c9-capabilities/team-dependencies.md) 和 [C10 的固定来源](../../../docs/architecture/modules/c10-distribution/team-package-resources.md)范围内，受管 CLI 与 stdio MCP 共用应用资源的程序声明。实施沿用原应用程序与依赖锁分别固定的身份，使接收者在采用前可以核对内容。[应用定义与验收](verification/managed-application-programs.md)
