@@ -106,7 +106,7 @@ export function useProjectMaterialChange(project: ProjectDetail, scope: string, 
     feedback: (
       <>
         {(book.storageError || write.error || (book.pending && !pending)) && (
-          <p role="alert">
+          <p role="alert" data-project-material-command-error>
             {book.storageError
               ? t(book.storageError)
               : write.error || t('error.browserRecoveryStorage')}

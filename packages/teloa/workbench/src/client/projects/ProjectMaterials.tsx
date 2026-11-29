@@ -155,9 +155,11 @@ export function ProjectMaterials(props: Props) {
     route = useProjectRoute(),
     [picking, pick] = useState(false)
   const path = '/api/projects/' + project.id + '/materials'
-  const list = useDirectoryPages<ProjectMaterialItem>(path, revision, {
-    preserveVisibleRange: true,
-  })
+  const list = useDirectoryPages<ProjectMaterialItem>(
+    path + '?revision=' + project.revision,
+    revision,
+    { preserveVisibleRange: true },
+  )
   const read = useBusinessRead<MaterialVersion & { body: string }>(
     route.material ? path + '/' + encodeURIComponent(route.material) : null,
     revision,
@@ -171,7 +173,7 @@ export function ProjectMaterials(props: Props) {
     <section className={css.relationSection} aria-label={t('project.resources')}>
       <header>
         <h3>{t('project.resources')}</h3>
-        <span>{list.fresh && list.page?.total}</span>
+        <span>{!list.error && list.page?.total}</span>
         {!archived && (
           <button type="button" disabled={write.blocked} onClick={() => pick(true)}>
             <Plus size={16} />
@@ -180,8 +182,8 @@ export function ProjectMaterials(props: Props) {
         )}
       </header>
       {(!picking || archived) && write.feedback}
-      {list.error || !list.fresh || !list.page ? (
-        <RequestStatus error={list.error} />
+      {list.error || !list.page ? (
+        <RequestStatus error={list.error} retry={refresh} />
       ) : list.page.items.length ? (
         <ul>
           {list.page.items.map((item) => (
@@ -243,8 +245,12 @@ export function ProjectMaterials(props: Props) {
       ) : (
         <p className={css.muted}>{t('project.noneLinked')}</p>
       )}
-      {list.page?.next && (
-        <button type="button" disabled={list.loadingMore} onClick={() => void list.more()}>
+      {!list.error && list.page?.next && (
+        <button
+          type="button"
+          disabled={!list.fresh || list.loadingMore}
+          onClick={() => void list.more()}
+        >
           {t('project.overview.loadMore')}
         </button>
       )}

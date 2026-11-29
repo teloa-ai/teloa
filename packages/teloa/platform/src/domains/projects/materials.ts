@@ -13,6 +13,7 @@ import type { ProjectAssignments } from './tasks.ts'
 import { commitProjectRequest, projectRecord, recordChange } from './store.ts'
 
 const pageQuery = z.strictObject({
+  revision: z.coerce.number().int().nonnegative().optional(),
   q: z
     .string()
     .trim()
@@ -41,6 +42,7 @@ async function authorizeReader(
       throw new HttpError(404, 'project_material_unavailable')
     await assignments.requireMember(c, owner, project, member.data)
   }
+  return row
 }
 
 async function page(
@@ -175,7 +177,9 @@ export function registerProjectMaterials(ctx: Context, assignments: ProjectAssig
         const parsed = pageQuery.safeParse(Object.fromEntries(query))
         if (!parsed.success) throw new HttpError(400, 'invalid_project_material_query')
         return ctx.database.transaction(async (c) => {
-          await authorizeReader(assignments, c, owner, params.project!, actor)
+          const row = await authorizeReader(assignments, c, owner, params.project!, actor)
+          if (parsed.data.revision !== undefined && parsed.data.revision !== row.revision)
+            throw new HttpError(409, 'project_changed')
           return page(c, owner, params.project!, candidates, parsed.data)
         })
       },

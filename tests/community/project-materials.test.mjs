@@ -118,6 +118,7 @@ test(
       change: { kind: 'settings', fields: { ...fields, employeeIds: [a.employee.id] } },
     })
     assert.equal((await f.api('GET', shares + '/' + share + forMember)).status, 404)
+    assert.equal((await f.api('GET', shares + forMember + '&revision=1')).status, 404)
     await f.json('POST', root + '/changes', {
       requestId: randomUUID(),
       expectedRevision: 2,
@@ -170,7 +171,7 @@ test(
       await route.abort('failed')
     })
     await picker.getByRole('button', { name: /关联所选/ }).click()
-    await picker.getByRole('alert').waitFor()
+    await picker.locator('[data-project-material-command-error]').waitFor()
     const reload = () => page.reload({ waitUntil: 'domcontentloaded' })
     await reload()
     const recovery = panel.locator('[data-project-material-recovery]')
@@ -186,7 +187,7 @@ test(
     assert.equal((await missing).status(), 404)
     assert.equal(commands.length, 1)
     await resubmit.click()
-    await panel.getByRole('alert').waitFor()
+    await panel.locator('[data-project-material-command-error]').waitFor()
     assert.deepEqual(commands, [commands[0], commands[0]])
     assert.deepEqual(commands[0].change.editions, [fixed(update)])
     await reload()
@@ -201,7 +202,7 @@ test(
       route.fulfill({ json: { ...proof, digest: '0'.repeat(64) } }),
     )
     await recover.click()
-    await panel.getByRole('alert').waitFor()
+    await panel.locator('[data-project-material-command-error]').waitFor()
     assert.equal(await resubmit.count(), 0)
     await page.unroute('**' + proofPath)
     await recover.click()
@@ -277,14 +278,25 @@ test(
     await page.goto(f.base + '/#projects?project=' + other.id, { waitUntil: 'domcontentloaded' })
     const toggle = panel.getByRole('checkbox', { name: '加入项目检索' })
     const target = (await f.json('GET', otherRoot)).items[0]
+    assert.equal((await f.api('GET', otherRoot + '?revision=0')).status, 409)
     const searchRequests = []
     await page.route('**' + otherRoot, (route) => {
       if (route.request().method() !== 'POST') return route.continue()
       searchRequests.push(route.request().postDataJSON())
       return route.abort('failed')
     })
-    await toggle.click()
-    await panel.getByRole('alert').waitFor()
+    await toggle.focus()
+    const reread = f.holdSuccessfulResponses('GET', otherRoot + '?revision=1')
+    try {
+      await createProject({ ...fields, title: '另一项目的更新' })
+      assert.equal(await reread.received, 200)
+      assert.equal(await toggle.count(), 1, 'the selected edition stays visible during a refresh')
+      assert.ok(await toggle.evaluate((input) => input === input.ownerDocument.activeElement))
+      await page.keyboard.press('Space')
+    } finally {
+      reread.release()
+    }
+    await panel.locator('[data-project-material-command-error]').waitFor()
     assert.deepEqual(searchRequests[0].change, {
       kind: 'search',
       shareId: target.id,
@@ -296,11 +308,16 @@ test(
       change: { kind: 'add', editions: [fixed(doc)] },
     })
     await reload()
-    const absent = page.waitForResponse(
-      f.base + '/api/projects/requests/' + searchRequests[0].requestId,
-    )
-    await recover.click()
-    assert.equal((await absent).status(), 404)
+    await recovery
+      .getByText(target.title + ' · v' + target.version + ' · ' + target.digest.slice(0, 8), {
+        exact: true,
+      })
+      .waitFor()
+    const [absent] = await Promise.all([
+      page.waitForResponse(f.base + '/api/projects/requests/' + searchRequests[0].requestId),
+      recover.click(),
+    ])
+    assert.equal(absent.status(), 404)
     const discard = recovery.getByRole('button', { name: '已核对，清除恢复记录', exact: true })
     await discard.waitFor()
     assert.equal(await resubmit.count(), 0)
