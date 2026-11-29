@@ -23,7 +23,12 @@ export async function pairedEnvironments(
   })
   async function add(name, kind, platformHost = false) {
     const journal = new NodeJournal(join(f.dir, name + '.sqlite'))
-    const pairing = await f.json('POST', '/api/nodes', { nodeKey: publicIdentity(journal.key) })
+    const nodeKey = publicIdentity(journal.key)
+    const pairing = platformHost
+      ? await f.ctx.nodes.registry.provisionDefault(nodeKey)
+      : await f.json('POST', '/api/nodes', { nodeKey })
+    if (typeof pairing === 'string')
+      throw Error('Default assistant environment unavailable: ' + pairing)
     const directory = join(await realpath(f.dir), name),
       project = join(directory, 'project')
     await mkdir(project, { recursive: true })
