@@ -23,3 +23,7 @@
 2026-11-25，在已核对的草稿和正式团队文件清单中，展开原分享界面的「提交官方审核」可查看投稿指南。实际官方仓库接受作者为一个条目或一个版本提交的 Pull Request，作者可在该请求跟进审核。[官方目录规则](../../../../docs/architecture/modules/c10-distribution/official-catalog.md#社区作者怎样投稿) · [官方仓库贡献指南](https://github.com/teloa-ai/marketplace/blob/main/CONTRIBUTING.md)
 
 Firefox 在展开时记录到零次对外访问。点击指南后，在测试拦截的外部页签收到一次只含固定指南地址的 GET，无请求正文和来源地址，打开的页签无法访问原窗口。返回草稿仍显示「未发布」。网页在每次重新打开分享窗口时查询当前草稿；已打开的窗口继续校验自己核对过的固定版。三个相关测试文件共 6 项通过，耗时 38 秒。[草稿与打开指南](../../../../tests/community/draft-file-sharing.test.mjs) · [正式团队入口](../../../../tests/community/team-export.test.mjs)
+
+## 从原草稿链接进入分享预览
+
+2026-11-28，macOS 整轮和单项复验均在打开原草稿链接时超时，尚未进入预览。验收现在直连隔离部署，在平台返回当前登录会话并送达页面后，等原草稿的控件出现。保留原来的浏览器操作时限。Firefox 实际预览、取消，再下载同一份草稿；独立安装核对收到的文件，官方投稿指南只在点击后打开模拟目标。两个系统完整运行三个文件分享用例均通过，macOS 用时 68.3 秒，Ubuntu 用时 54.5 秒。[草稿文件分享验收](../../../../tests/community/draft-file-sharing.test.mjs)

@@ -3,7 +3,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { inventoryPackage } from './business-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
@@ -211,7 +212,7 @@ test(
       before = await counts(f),
       receiverBefore = await counts(target)
     const draft = await f.json('POST', '/api/resource-drafts', draftInput(pkg))
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     f.closePeers(() => browser.close())
     const session = await browser.newContext({
       locale: 'zh-CN',
@@ -227,7 +228,11 @@ test(
     )
     const page = await session.newPage()
     page.setDefaultTimeout(12000)
-    await page.goto(f.base + '/#business?section=builder&origin=work&build=new&draft=' + draft.id)
+    await openWorkbenchPage(
+      page,
+      f.base + '/#business?section=builder&origin=work&build=new&draft=' + draft.id,
+      'signed-in',
+    )
     const opener = page.getByRole('button', { name: '预览并分享', exact: true })
     await opener.click()
     const modal = page.getByRole('dialog', { name: '预览并分享' }),
