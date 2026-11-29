@@ -166,12 +166,35 @@ test(
     await directory.getByText(/没有匹配的协作群/).waitFor()
     const other = await phone.newPage()
     await other.goto(page.url())
-    await other.getByRole('combobox', { name: '查看范围' }).selectOption(member)
     const notice = other
       .locator('details')
       .filter({ has: other.locator('summary strong', { hasText: '群公告' }) })
-    await notice.locator('summary').focus()
-    await other.keyboard.press('Enter')
+    const summary = notice.locator('summary')
+    await summary.waitFor()
+    const isMemberHistory = (url) =>
+      url.pathname === '/api/groups/' + id + '/messages' &&
+      url.searchParams.get('asEmployee') === member
+    const release = Promise.withResolvers()
+    await other.route(isMemberHistory, async (route) => {
+      await release.promise
+      await route.continue()
+    })
+    try {
+      await Promise.all([
+        other.waitForRequest((request) => isMemberHistory(new URL(request.url()))),
+        other.getByRole('combobox', { name: '查看范围' }).selectOption(member),
+      ])
+      await summary.waitFor({ state: 'detached' })
+      const response = other.waitForResponse(
+        (reply) => isMemberHistory(new URL(reply.url())) && reply.ok(),
+      )
+      release.resolve()
+      assert.equal((await (await response).json()).announcement, '窗口 DELTA，先核对清单')
+    } finally {
+      release.resolve()
+      await other.unroute(isMemberHistory)
+    }
+    await summary.press('Enter')
     await notice.locator('p').filter({ hasText: '窗口 DELTA，先核对清单' }).waitFor()
     await title.click()
     await form.getByLabel('群说明').fill('')

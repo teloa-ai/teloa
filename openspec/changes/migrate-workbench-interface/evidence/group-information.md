@@ -1,5 +1,7 @@
 # C07 协作群说明与公告
 
+2026-11-29，macOS 的 `7ed997d6` 整轮回归在切换成员视角后等候公告展开超时，当时公告正文在 DOM 中处于隐藏状态。同一提交单独复跑 2/2 通过，原日志无法确认按键发给了哪个视角。修订验收在窄屏保留本人公告，切到成员视角后暂缓该成员的历史读取，核对旧公告入口已移除。收到带该成员身份的真实回执后，用 Enter 从新入口展开公告。本人清空公告后，成员端的旧正文随即移除。macOS 和 Ubuntu 各通过 2/2，用时 36 秒和 35 秒。[群公告与成员范围](../../../../tests/community/group-information.test.mjs)
+
 从原 `SavedGroupForm` 取群名称、群说明和群公告三个字段，与当前工作台使用相同中文和数据取样。建群时可填写说明，公告在群建好后维护。原目录匹配群名、公告或群编号，详情在讨论区上方展示可展开的公告。原表单 `61192a3b:packages/client/ui-workbench/src/client/SavedCollaborationPage.tsx` · 原目录匹配 `61192a3b:packages/client/ui-workbench/src/client/saved-collaboration-state.ts` · [工作台入口](../../../../packages/teloa/workbench/src/client/groups/DiscussionGroups.tsx)
 
 | Firefox 视口 | 原表单字段                                                          | 新表单字段                                                           |
