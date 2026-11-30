@@ -37,6 +37,7 @@ test('a project has one final milestone by default and confirms a scoped initial
   assert.deepEqual(await f.json('GET', milestones(a)), {
     projectId: a.id,
     revision: 0,
+    canArrange: true,
     unassignedTaskIds: [],
     milestones: [
       {

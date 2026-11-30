@@ -654,3 +654,5 @@ Firefox 从群输入框发送已发布的报告，分别在桌面和窄屏打开
 [简报独立字段验收](evidence/project-background.md#单独记录项目不做的事项)覆盖项目编辑、冲突选取、原保存回执和实际成员工作输入。项目里程碑、调整申请和复盘继续按 [R06 实施任务](../integrate-community-backend/tasks.md#6-r06-助手知识与协作)推进。
 
 [项目详情中的里程碑安排](../integrate-community-backend/verification/project-milestone-plan.md#从项目详情确认和交办)覆盖窄屏确认、丢失回执后重读以及指定阶段交办。
+
+[项目阶段成果和「需要你」](../integrate-community-backend/verification/project-milestone-delivery.md#工作台打开原成果和验收)覆盖固定报告版本、逐条核对，以及刷新后找回原验收回执。

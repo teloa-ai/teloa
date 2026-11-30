@@ -15,11 +15,12 @@ import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
 import { useWorkChanges, useDirectoryPages, type DirectoryOwner } from '../work/directory-data.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
-import { projectLink, useProjectRoute } from './route.ts'
+import { projectLink, projectMilestoneLink, useProjectRoute } from './route.ts'
 import { setWorkbenchHash } from '../route-query.ts'
 import { MemoryPanel } from '../memory/MemoryPanel.tsx'
 import { ProjectMaterials } from './ProjectMaterials.tsx'
 import { ProjectMilestones } from './ProjectMilestones.tsx'
+import { ProjectMilestoneDelivery } from './ProjectMilestoneDelivery.tsx'
 import { ProjectBackgroundPanel } from './ProjectBackgroundPanel.tsx'
 import { ProjectPersonalPreferences } from './ProjectPersonalPreferences.tsx'
 import { ProjectAttention, ProjectTasks } from './ProjectTasks.tsx'
@@ -246,6 +247,25 @@ export default function ProjectsPage({
                   revision={revision}
                   refresh={refresh}
                 />
+                {route.milestoneDelivery && (
+                  <ContextDrawer
+                    title={t('project.milestones.deliveries')}
+                    close={() =>
+                      setWorkbenchHash(
+                        projectMilestoneLink(project.id, null, location.hash),
+                        'replace',
+                      )
+                    }
+                  >
+                    <ProjectMilestoneDelivery
+                      project={project.id}
+                      id={route.milestoneDelivery}
+                      scope={scope}
+                      revision={revision}
+                      refresh={refresh}
+                    />
+                  </ContextDrawer>
+                )}
                 <ProjectTasks
                   key={project.id}
                   team={route.team ?? ''}

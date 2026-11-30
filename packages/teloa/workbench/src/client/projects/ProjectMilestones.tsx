@@ -15,6 +15,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
 import { usePendingCommand } from '../use-pending-command.ts'
 import { useDirectoryPages } from '../work/directory-data.ts'
+import { ProjectMilestoneHistory } from './ProjectMilestoneHistory.tsx'
 import css from './ProjectWorkspace.module.css'
 
 const newStage = () => ({
@@ -45,6 +46,7 @@ export function ProjectMilestones({
   )
   const [stages, setStages] = useState(() => [newStage()])
   const [base, setBase] = useState<number | null>(null)
+  const [history, setHistory] = useState<string | null>(null)
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [missing, setMissing] = useState(false)
@@ -57,9 +59,7 @@ export function ProjectMilestones({
     }
   }, [])
   const pending = book.pending && book.pending !== 'damaged' ? book.pending : null
-  const allowed =
-    (project.state === 'planning' || project.state === 'running') &&
-    plan?.milestones[0]?.implicit === true
+  const allowed = plan?.canArrange === true
   const current = allowed && plan.revision === project.revision
   async function perform(action: 'save' | 'check' | 'resend') {
     if (lock.current || book.pending === 'damaged') return
@@ -214,6 +214,9 @@ export function ProjectMilestones({
                   {t('project.tasks')} · {number(stage.taskIds.length)}
                 </small>
               </div>
+              <button type="button" onClick={() => setHistory(stage.id)}>
+                {t('project.milestones.deliveries')}
+              </button>
             </li>
           ))}
           {!!plan.unassignedTaskIds.length && (
@@ -222,6 +225,16 @@ export function ProjectMilestones({
             </li>
           )}
         </ol>
+      )}
+      {history && (
+        <ProjectMilestoneHistory
+          key={history}
+          project={project.id}
+          stage={history}
+          revision={revision}
+          refresh={refresh}
+          close={() => setHistory(null)}
+        />
       )}
       {base !== null && (!pending || busy) && (
         <ContextDrawer

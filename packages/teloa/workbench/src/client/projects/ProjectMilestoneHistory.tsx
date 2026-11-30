@@ -1,0 +1,71 @@
+import { useState } from 'react'
+import type { MilestoneDeliveryHistory } from '@teloa/protocol'
+import { ContextDrawer } from '../ContextDrawer.tsx'
+import { RequestStatus, useBusinessRead } from '../business/read.tsx'
+import { useI18n } from '../i18n/provider.tsx'
+import { projectMilestoneLink } from './route.ts'
+import css from './ProjectWorkspace.module.css'
+
+export function ProjectMilestoneHistory({
+  project,
+  stage,
+  revision,
+  refresh,
+  close,
+}: {
+  project: string
+  stage: string
+  revision: number
+  refresh: () => void
+  close: () => void
+}) {
+  const { t, number } = useI18n()
+  const [cursors, setCursors] = useState<number[]>([])
+  const before = cursors.at(-1)
+  const path = '/api/projects/' + project + '/milestones/' + stage + '/deliveries'
+  const read = useBusinessRead<MilestoneDeliveryHistory>(
+    before === undefined ? path : path + '?before=' + before,
+    revision,
+    true,
+  )
+  const history = read.data
+  const next = history?.next
+  return (
+    <ContextDrawer title={t('project.milestones.deliveries')} close={close}>
+      {!history ? (
+        <RequestStatus error={read.error} retry={refresh} />
+      ) : history.items.length ? (
+        <div className={css.relationSection}>
+          <ul>
+            {history.items.map((item) => (
+              <li key={item.id}>
+                <div>
+                  <a
+                    className={css.itemOpen}
+                    href={projectMilestoneLink(project, item.id, location.hash)}
+                    onClick={close}
+                  >
+                    {item.title} · v{number(item.version)}
+                  </a>
+                  <small>{t('delivery.' + item.status)}</small>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <p>{t('project.milestones.noDelivery')}</p>
+      )}
+      {before !== undefined && (
+        <button type="button" onClick={() => setCursors((current) => current.slice(0, -1))}>
+          {t('components.previous')}
+        </button>
+      )}
+      {next != null && (
+        <button type="button" onClick={() => setCursors((current) => [...current, next])}>
+          {t('components.next')}
+        </button>
+      )}
+    </ContextDrawer>
+  )
+}

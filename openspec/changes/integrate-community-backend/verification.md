@@ -269,7 +269,7 @@ macOS 与独立 Ubuntu arm64 各通过 8 项项目回归。验证覆盖独立字
 
 macOS 与独立 Ubuntu arm64 各通过 3 项项目回归。已覆盖默认最终里程碑、首份安排的并发重试和两个项目间的任务隔离。[实际接口及回执](verification/project-milestone-plan.md)
 
-阶段成果接口已覆盖报告固定版、逐条验收、退回修订、项目状态及原请求回执。负责人在 Node 的提交入口与工作台验收仍待联验。[阶段成果验收记录](verification/project-milestone-delivery.md)
+阶段成果接口和工作台验收覆盖报告固定版、逐条核对、退回修订、项目状态及原请求回执。负责人在 Node 的提交入口仍待联验。[阶段成果验收记录](verification/project-milestone-delivery.md)
 
 ## R06 项目直接交办与本人验收 · 2026-11-22
 

@@ -89,6 +89,7 @@ export type ConfirmProjectMilestones = z.infer<typeof confirmProjectMilestones>
 export interface ProjectMilestonePlan {
   projectId: string
   revision: number
+  canArrange: boolean
   milestones: {
     id: string
     title: string

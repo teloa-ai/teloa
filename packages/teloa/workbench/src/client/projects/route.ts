@@ -24,10 +24,22 @@ export function useProjectRoute() {
     id: params.get('project'),
     team: params.get('team'),
     material: params.get('material'),
+    milestoneDelivery: params.get('delivery'),
     archivedChats: params.get('conversations') === 'archived',
     filters: {
       state: projectStates.find((value) => value === params.get('state')),
       query: (params.get('q') ?? '').slice(0, 240),
     },
   }
+}
+
+export function projectMilestoneLink(project: string, delivery: string | null, from = '') {
+  const params = new URLSearchParams(isProjectRoute(from) ? from.split('?')[1] : undefined)
+  if (params.get('project') !== project) {
+    params.delete('material')
+    params.set('project', project)
+  }
+  if (delivery) params.set('delivery', delivery)
+  else params.delete('delivery')
+  return '#projects?' + params
 }

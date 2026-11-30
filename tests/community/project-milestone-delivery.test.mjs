@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { resolve } from 'node:path'
 import { test } from 'node:test'
+import { firefox } from 'playwright'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { openProjectReportTask, reviewReport } from './project-report-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
@@ -27,6 +30,8 @@ const review = (decision, checks) => ({
 
 test('a stage delivery pins the chosen report and only the owner can settle its fixed criteria', async (t) => {
   const f = await protocolFixture(t, { pairAssistant: false })
+  f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+  await f.ctx.lifecycle.flush()
   const team = await recordTeam(f.json, '阶段成果合成团队')
   const { employee, peer } = await activateTeamEmployee(f.json, team, f.endpoint)
   f.closePeers(() => peer.stop())
@@ -140,13 +145,63 @@ test('a stage delivery pins the chosen report and only the owner can settle its 
       [1, 'returned'],
     ],
   )
-  const accept = review('accept', [true, true])
-  const accepted = await f.json('POST', revisedPath + '/review', accept)
-  assert.deepEqual(await f.json('POST', revisedPath + '/review', accept), accepted)
+  const browser = await firefox.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } })
+  page.setDefaultTimeout(12000)
+  assert.ok(
+    (
+      await page.request.post(f.base + '/api/session/login', {
+        data: { password: 'synthetic owner' },
+      })
+    ).ok(),
+  )
+  await page.goto(f.base + '/#attention')
+  const item = page.locator('[data-attention-id="' + revised.deliveryId + '"]')
+  await item.getByRole('button', { name: /阶段成果修订/ }).press('Enter')
+  const reviewCard = page.locator('[data-milestone-delivery="' + revised.deliveryId + '"]')
+  await reviewCard.getByRole('link', { name: '甲项目的任务报告 · v2' }).waitFor()
+  const acceptButton = reviewCard.getByRole('button', { name: '验收通过' })
+  const reason = '已对照原报告第二版及两项标准'
+  await reviewCard.getByRole('textbox', { name: '验收意见' }).fill(reason)
+  await reviewCard.getByRole('checkbox', { name: '验收数据' }).check()
+  assert.ok(await acceptButton.isDisabled())
+  await reviewCard.getByRole('checkbox', { name: '验收依据' }).check()
+  const lost = f.dropNextResponse('POST', revisedPath + '/review')
+  await acceptButton.press('Enter')
+  assert.equal(await lost, 200)
+  await page.reload()
+  const check = reviewCard.getByRole('button', { name: '核对上次结果' })
+  await check.press('Enter')
+  await check.waitFor({ state: 'hidden' })
+  await reviewCard.getByText(reason, { exact: true }).waitFor()
+  assert.deepEqual((await f.json('GET', revisedPath)).review.checks, [true, true])
+  assert.ok((await f.json('GET', '/workbench/attention/' + revised.deliveryId)).resolvedAt)
+  await item.waitFor({ state: 'hidden' })
+
+  await page.goto(f.base + '/#projects?project=' + main.id)
+  const milestones = page.getByRole('region', { name: '里程碑', exact: true })
+  const firstStage = milestones.getByRole('listitem').filter({ hasText: '核对阶段' })
+  await firstStage.getByRole('button', { name: '成果版本' }).press('Enter')
+  await page
+    .getByRole('dialog', { name: '成果版本' })
+    .getByRole('link', { name: '阶段成果 · v1', exact: true })
+    .press('Enter')
+  const earlier = page.locator('[data-milestone-delivery="' + delivered.deliveryId + '"]')
+  const originalEvidence = earlier.getByRole('link', { name: '甲项目的任务报告 · v1' })
+  await originalEvidence.waitFor()
+  const evidenceHash = new URL(await originalEvidence.getAttribute('href'), f.base).hash
+  assert.ok(evidenceHash.includes('report=1'))
+  assert.ok(evidenceHash.includes(task.taskId))
+  assert.equal(await earlier.getByRole('button', { name: '验收通过' }).count(), 0)
+
+  const accepted = await f.json('GET', projectPath(main))
   assert.equal((await f.json('GET', projectPath(main))).state, 'running')
   const last = await asLead(final, submission(accepted.revision, { title: '最终成果' }))
   assert.equal((await f.json('GET', projectPath(main))).state, 'review')
-  await f.json('POST', deliveryPath(main, last) + '/review', review('accept', [true]))
+  const accept = review('accept', [true])
+  const completed = await f.json('POST', deliveryPath(main, last) + '/review', accept)
+  assert.deepEqual(await f.json('POST', deliveryPath(main, last) + '/review', accept), completed)
   assert.equal((await f.json('GET', projectPath(main))).state, 'completed')
 })
 

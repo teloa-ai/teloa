@@ -41,9 +41,14 @@ export interface MilestoneDelivery {
   reports: { reportId: string; version: number; taskId: string; teamId: string; title: string }[]
   review: { reviewerId: string; checks: boolean[]; reason: string; reviewedAt: string } | null
 }
-export interface MilestoneDeliveryReceipt {
-  id: string
-  revision: number
-  deliveryId: string
-  version: number
+export const milestoneDeliveryReceipt = z.strictObject({
+  id: z.uuid(),
+  revision: z.int().nonnegative(),
+  deliveryId: z.uuid(),
+  version,
+})
+export type MilestoneDeliveryReceipt = z.infer<typeof milestoneDeliveryReceipt>
+export interface MilestoneDeliveryHistory {
+  items: Pick<MilestoneDelivery, 'id' | 'version' | 'title' | 'final' | 'status' | 'createdAt'>[]
+  next: number | null
 }

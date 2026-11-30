@@ -33,9 +33,14 @@ export async function projectMilestones(
     else byMilestone.set(task.milestone, [task.id])
   }
   const unassigned = byMilestone.get(null) ?? []
+  const canArrange =
+    (project.state === 'planning' || project.state === 'running') &&
+    !definitions.length &&
+    !(await hasDeliveries(client, id))
   return {
     projectId: project.id,
     revision: project.revision,
+    canArrange,
     milestones: definitions.length
       ? definitions.map((stage, position) => ({
           ...stage,
@@ -57,6 +62,14 @@ export async function projectMilestones(
   }
 }
 
+async function hasDeliveries(client: PoolClient, project: string) {
+  const { rows } = await client.query<{ exists: boolean }>(
+    'SELECT EXISTS(SELECT 1 FROM project_milestone_deliveries WHERE project_id=$1)',
+    [project],
+  )
+  return rows[0]!.exists
+}
+
 export function confirmMilestones(
   client: PoolClient,
   owner: TeamScope,
@@ -74,13 +87,9 @@ export function confirmMilestones(
       if (project.state !== 'planning' && project.state !== 'running')
         throw new HttpError(409, 'project_closed')
       if (
-        (
-          await client.query(
-            `SELECT 1 FROM project_milestones WHERE project_id=$1
-           UNION ALL SELECT 1 FROM project_milestone_deliveries WHERE project_id=$1 LIMIT 1`,
-            [id],
-          )
-        ).rowCount
+        (await client.query('SELECT 1 FROM project_milestones WHERE project_id=$1 LIMIT 1', [id]))
+          .rowCount ||
+        (await hasDeliveries(client, id))
       )
         throw new HttpError(409, 'project_milestones_require_adjustment')
       const stages = input.milestones.map(({ title, acceptance, taskIds }, position) => ({

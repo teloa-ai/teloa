@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import type {
   MilestoneDelivery,
+  MilestoneDeliveryHistory,
   MilestoneDeliveryReceipt,
   ProjectSummary,
   ReviewMilestoneDelivery,
@@ -62,7 +63,7 @@ export async function milestoneDeliveryHistory(
   projectId: string,
   milestone: string,
   before: number | null,
-) {
+): Promise<MilestoneDeliveryHistory> {
   const project = await projectRecord(client, owner, projectId)
   await milestoneDefinition(client, project, milestone)
   const { rows } = await client.query<

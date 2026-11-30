@@ -13,7 +13,8 @@ import { StatusPill } from '../StatusPill.tsx'
 import { directoryChoiceCopy } from '../directory-choice-copy.ts'
 import { observeWorkbench } from '../feeds/shared-events.ts'
 import { useI18n } from '../i18n/provider.tsx'
-import { projectLink } from '../projects/route.ts'
+import { projectLink, projectMilestoneLink } from '../projects/route.ts'
+import { ProjectMilestoneDelivery } from '../projects/ProjectMilestoneDelivery.tsx'
 import { setWorkbenchHash, useRouteQuery } from '../route-query.ts'
 import { BusinessChangeSetPreview } from '../business/BusinessChangeSetPreview.tsx'
 import { businessLink } from '../business/route.ts'
@@ -49,6 +50,8 @@ function objectLink(item: AttentionEntry) {
   if (item.sourceKind === 'task-assignee' && item.teamId && item.taskId)
     return directoryLink('tasks', { team: item.teamId, item: item.taskId })
   if (item.sourceKind === 'project-leader') return projectLink(item.sourceId)
+  if (item.sourceKind === 'project-milestone' && item.projectId)
+    return projectMilestoneLink(item.projectId, item.sourceId)
   if (item.handoffId && item.teamId && item.taskId)
     return directoryLink('tasks', { team: item.teamId, item: item.taskId, handoff: item.handoffId })
   if (item.teamId && item.recordId)
@@ -143,7 +146,11 @@ export default function AttentionPage({
       setSelected(null)
       location.hash =
         '#attention?' + new URLSearchParams({ team: item.teamId, change: item.sourceId })
-    } else if (item.sourceKind === 'tool-approval' || item.sourceKind === 'work-report') {
+    } else if (
+      item.sourceKind === 'tool-approval' ||
+      item.sourceKind === 'work-report' ||
+      item.sourceKind === 'project-milestone'
+    ) {
       setSelected(null)
       location.hash = '#attention?' + new URLSearchParams({ item: item.id })
     } else setSelected(item)
@@ -216,7 +223,7 @@ export default function AttentionPage({
         })
       : '—'
   const source = (item: AttentionEntry) =>
-    item.sourceKind === 'project-leader'
+    item.sourceKind === 'project-leader' || item.sourceKind === 'project-milestone'
       ? t('navigation.projects')
       : (item.teamName ?? t('attention.source.task'))
   const approval = useBusinessRead<BackgroundRecord>(
@@ -456,6 +463,15 @@ export default function AttentionPage({
                   taskId={selected.taskId}
                   turnId={selected.sourceId}
                   revision={revision}
+                />
+              )}
+              {selected.sourceKind === 'project-milestone' && selected.projectId && (
+                <ProjectMilestoneDelivery
+                  project={selected.projectId}
+                  id={selected.sourceId}
+                  scope={owner.workspace.id + ':' + owner.sessionId}
+                  revision={revision}
+                  refresh={refresh}
                 />
               )}
               {selected.sourceKind === 'work-report' &&
