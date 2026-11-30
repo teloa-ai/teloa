@@ -38,6 +38,7 @@ export { submitProjectMilestone } from './milestone-deliveries.ts'
 export { proposeAdjustment } from './adjustments.ts'
 export { latestProjectRetrospective, writeProjectRetrospective } from './retrospectives.ts'
 export { projectMilestones } from './milestones.ts'
+export { retrospectiveAdoptionsPlugin } from './retrospective-adoptions.ts'
 declare module 'cordis' {
   interface Context {
     projectAssignments: ProjectAssignments

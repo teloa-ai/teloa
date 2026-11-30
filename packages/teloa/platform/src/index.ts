@@ -46,7 +46,7 @@ import {
   memoryAuxiliaryPlugin,
 } from './domains/auxiliary/index.ts'
 import { memoriesPlugin } from './domains/memories/index.ts'
-import { projectsPlugin } from './domains/projects/index.ts'
+import { projectsPlugin, retrospectiveAdoptionsPlugin } from './domains/projects/index.ts'
 import { groupReplyDraftsPlugin } from './domains/group-reply-drafts/index.ts'
 import { groupsPlugin } from './domains/groups/index.ts'
 import { teamExportPlugin } from './domains/team-export/index.ts'
@@ -214,6 +214,7 @@ export async function createPlatform(options: {
   install('task-responsibility', taskResponsibilityPlugin)
   install('publications', publicationsPlugin)
   install('memories', memoriesPlugin, options.nodeSigningKey ? { key: options.nodeSigningKey } : {})
+  install('project-retrospective-adoptions', retrospectiveAdoptionsPlugin)
   install('handoffs', handoffsPlugin)
   install(
     'work-actions',

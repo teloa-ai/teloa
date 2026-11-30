@@ -6,4 +6,8 @@
 
 macOS 和 Ubuntu 均构建了工作台、平台、Node 与固定 DSH 适配器。使用 `node --test --test-concurrency=1 --test-reporter=tap` 运行 `node-protocol-versions`、`project-adjustment`、`project-milestone-node`、`project-retrospective` 四个用例文件，两边各通过 12 项，无失败或跳过。初次联调发现旧版报文可能包含 34 项能力，已在 Node 按旧协议的 32 项上限收敛，再用相同四组用例复验。OpenSpec 严格校验 7 项通过，变更文件质量检查通过。
 
-经验采纳到团队资料或员工记忆的接口和验收待接通。
+## 本人采纳一段经验
+
+在窄屏 Firefox 核对第二版时，选择「下次怎么做」和在岗项目成员，保存为员工记忆。首个请求已提交并丢失响应，重载后从原复盘核对回执，员工只能读取为自己采纳的段落和依据。通过同一项目第一版保存团队资料，核对只在目标团队登记、资料指回第一版和原段落。越权请求不会占用后续合法请求的编号，重复提交原请求读回原结果，同一段落向同一目标重复采纳会被拒绝。[浏览器操作和资源计数](../../../../tests/community/project-retrospective.test.mjs)
+
+在 macOS 和独立 Ubuntu 上重建平台、协议与工作台，执行工作台 TypeScript 检查，并用 `node --test --test-concurrency=1 --test-reporter=tap` 运行 `project-retrospective.test.mjs`、`memory-boundaries.test.mjs` 和 `material-versions.test.mjs`。两端各通过 7 项，零失败、零跳过。

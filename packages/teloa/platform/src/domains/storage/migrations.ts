@@ -1252,6 +1252,14 @@ const migrations = [
      created_at timestamptz NOT NULL DEFAULT clock_timestamp(), UNIQUE(project_id,version)
    );`,
   'ALTER TABLE employee_dialogue_inputs ADD COLUMN project_retrospective_tools boolean NOT NULL DEFAULT false;',
+  `CREATE TABLE project_retrospective_adoptions (
+     id uuid PRIMARY KEY, retrospective_id uuid NOT NULL REFERENCES project_retrospectives,
+     section text NOT NULL CHECK(section IN ('wentWell','rework','nextTime')),
+     destination_kind text NOT NULL CHECK(destination_kind IN ('team','employee')),
+     destination_id uuid NOT NULL, title text NOT NULL, result_id uuid,
+     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+     UNIQUE(retrospective_id,section,destination_kind,destination_id)
+   );`,
 ]
 
 export const businessSchemaVersion = migrations.length

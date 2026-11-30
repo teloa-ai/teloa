@@ -18,6 +18,7 @@ export const memorySource = z.discriminatedUnion('kind', [
   fixedMaterialRef.extend({ kind: z.literal('material') }),
   z.strictObject({ kind: z.literal('message'), conversationId: z.uuid(), messageId: z.uuid() }),
   z.strictObject({ kind: z.literal('group'), groupId: z.uuid(), messageId: z.uuid() }),
+  z.strictObject({ kind: z.literal('project-retrospective'), adoptionId: z.uuid() }),
   z.strictObject({
     kind: z.literal('report'),
     teamId: z.uuid(),

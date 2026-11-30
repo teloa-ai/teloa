@@ -671,7 +671,9 @@ function OwnerMaterialLibrary({
                               ? t('knowledge.local.track')
                               : versions.data?.source.kind === 'edition-copy'
                                 ? t('library.copy.independent')
-                                : t('material.write')}{' '}
+                                : versions.data?.source.kind === 'project-retrospective'
+                                  ? t('project.retrospective.title')
+                                  : t('material.write')}{' '}
                         · SHA-256 {body.digest}
                       </p>
                       {versions.data && 'message' in versions.data.source && (
@@ -684,6 +686,16 @@ function OwnerMaterialLibrary({
                       )}
                       {versions.data?.source.kind === 'edition-copy' && (
                         <MaterialCopySource origin={versions.data.source} link />
+                      )}
+                      {versions.data?.source.kind === 'project-retrospective' && (
+                        <a
+                          href={
+                            '#attention?' +
+                            new URLSearchParams({ item: versions.data.source.retrospectiveId })
+                          }
+                        >
+                          {t('project.retrospective.title')}
+                        </a>
                       )}
                       {tracked && (
                         <div tabIndex={-1} ref={sourceControls}>

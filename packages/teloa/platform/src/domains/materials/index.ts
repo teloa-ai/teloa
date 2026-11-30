@@ -39,7 +39,7 @@ import { enrollEmployeeMaterial, setMaterialSearch } from './search-enrollment.t
 import { readSearchExcerpt, rebuildMaterialIndex, searchTeamMaterials } from './retrieval.ts'
 export { requireMaterialAccess } from './employee-access.ts'
 export { searchTeamMaterials } from './retrieval.ts'
-export { teamMaterials, teamMaterialVersion } from './team-use.ts'
+export { teamMaterials, teamMaterialVersion, teamUse } from './team-use.ts'
 export { exportOptions, readDistributable } from './distribution.ts'
 export type { MaterialStore } from './store.ts'
 declare module 'cordis' {

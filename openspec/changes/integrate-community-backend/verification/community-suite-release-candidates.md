@@ -286,3 +286,7 @@ Ubuntu 整轮第 108 项等待分组的下一页，第 121 项等待员工资料
 ## 8cb6055f 的 Ubuntu 整轮回归
 
 2026-11-30，从签署提交 `8cb6055f` 提取新版包，在独立 Ubuntu arm64 构建并串行运行社区版常规套件。504 项中 502 项通过，零失败、零取消，退出码 0，用时 87 分 20 秒。条件跳过为 Android Chrome 录音和需预先准备固定语音模型的 SenseVoice。结果对应此提交，后续的项目里程碑实现另行验证。[本地语音实测](release-browser-regression.md#7ca3ab0e-的本地语音复验)
+
+## cc4d8424 的 macOS 整轮回归
+
+2026-11-30，从签署提交 `cc4d8424` 提取新版包并运行串行社区版套件，命令退出码为 0。506 项中 504 项通过，零失败、零取消，用时 93 分 17 秒。跳过 Android Chrome 录音与需预先准备固定模型的 SenseVoice。后续阶段成果、调整申请和复盘的证据见各自专项记录。[本地语音实测](release-browser-regression.md#7ca3ab0e-的本地语音复验) · [阶段成果](project-milestone-delivery.md) · [复盘提交](project-retrospective.md)

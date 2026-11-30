@@ -27,6 +27,30 @@ export const projectRetrospectiveReceipt = z.strictObject({
   version: z.int().positive(),
 })
 export type ProjectRetrospectiveReceipt = z.infer<typeof projectRetrospectiveReceipt>
+
+export const retrospectiveSection = z.enum(['wentWell', 'rework', 'nextTime'])
+export const retrospectiveDestination = z.strictObject({
+  kind: z.enum(['team', 'employee']),
+  id: z.uuid(),
+})
+export const adoptProjectRetrospective = z.strictObject({
+  requestId: z.uuid(),
+  section: retrospectiveSection,
+  destination: retrospectiveDestination,
+  title: text(240),
+})
+export const retrospectiveAdoption = adoptProjectRetrospective.omit({ requestId: true }).extend({
+  id: z.uuid(),
+  resultId: z.uuid(),
+  createdAt: z.iso.datetime({ offset: true }),
+})
+export const retrospectiveAdoptionReceipt = projectRetrospectiveReceipt.extend({
+  adoption: retrospectiveAdoption,
+})
+export type AdoptProjectRetrospective = z.infer<typeof adoptProjectRetrospective>
+export type RetrospectiveAdoption = z.infer<typeof retrospectiveAdoption>
+export type RetrospectiveAdoptionReceipt = z.infer<typeof retrospectiveAdoptionReceipt>
+export type RetrospectiveSection = z.infer<typeof retrospectiveSection>
 export interface ProjectRetrospective {
   id: string
   projectId: string

@@ -3,6 +3,7 @@ export * from './milestone-deliveries.ts'
 export * from './adjustments.ts'
 export * from './retrospectives.ts'
 import { z } from 'zod'
+import { retrospectiveAdoption } from './retrospectives.ts'
 import { assignmentBudget } from '../records/turns.ts'
 import type { GroupParticipant } from '../workbench/groups.ts'
 
@@ -47,6 +48,7 @@ export const projectCommandReceipt = savedProject.extend({
   version: z.int().positive().optional(),
   adjustmentId: z.uuid().optional(),
   retrospectiveId: z.uuid().optional(),
+  adoption: retrospectiveAdoption.optional(),
 })
 export const changeProject = z.strictObject({
   requestId: z.uuid(),

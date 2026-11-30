@@ -483,6 +483,7 @@ export default function AttentionPage({
                 <ProjectRetrospectiveReview
                   project={selected.projectId}
                   id={selected.sourceId}
+                  scope={owner.workspace.id + ':' + owner.sessionId}
                   revision={revision}
                   refresh={refresh}
                 />

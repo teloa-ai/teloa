@@ -113,7 +113,9 @@ export class MaterialStore {
       | CreateMaterial
       | FromMessage
       | ReviseMaterial
-      | (Omit<CreateMaterial, 'source'> & { source: { kind: 'tracked-markdown' } }),
+      | (Omit<CreateMaterial, 'source'> & {
+          source: Extract<MaterialSource, { kind: 'tracked-markdown' | 'project-retrospective' }>
+        }),
     execution?: {
       team: string
       employee?: string
@@ -121,6 +123,11 @@ export class MaterialStore {
       authorize: (c: PoolClient) => Promise<void>
     },
     file?: MaterialFileWrite,
+    placeInTeam?: {
+      teamId: string
+      authorize: (c: PoolClient) => Promise<void>
+      save: (c: PoolClient, result: { documentId: string; version: number }) => Promise<void>
+    },
   ) {
     const bytes = Buffer.from(input.body)
     if (bytes.length > 512000) throw new HttpError(413, 'material_too_large')
@@ -129,6 +136,7 @@ export class MaterialStore {
           id,
           input,
           ...(file ? { file } : {}),
+          ...(placeInTeam ? { teamId: placeInTeam.teamId } : {}),
           ...(execution
             ? {
                 team: execution.team,
@@ -146,10 +154,11 @@ export class MaterialStore {
     await this.ctx.database.transaction(async (client) => {
       if (id) await this.document(client, owner, id)
       if (execution) await execution.authorize(client)
-      await client.query(
+      const reserved = await client.query(
         'INSERT INTO material_write_requests(workspace_id,request_id,input_digest,document_id,file_id)VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING',
         [...key, inputDigest, id ?? randomUUID(), randomUUID()],
       )
+      if (placeInTeam && reserved.rowCount) await placeInTeam.authorize(client)
     })
     return this.ctx.database.transaction(async (client) => {
       const doc = id ? await this.document(client, owner, id, true) : null
@@ -245,6 +254,8 @@ export class MaterialStore {
         await recordMaterialFileRead(client, owner, receipt.document, input.requestId, digest, file)
       await reconcileTeamEditions(client, owner, receipt.document)
       await indexPassages(client, receipt.document, next, input.body)
+      if (placeInTeam)
+        await placeInTeam.save(client, { documentId: receipt.document, version: next })
       await client.query(
         'UPDATE material_write_requests SET version=$3 WHERE workspace_id=$1 AND request_id=$2',
         [...key, next],

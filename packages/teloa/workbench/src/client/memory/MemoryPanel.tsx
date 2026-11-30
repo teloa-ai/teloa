@@ -446,7 +446,9 @@ function MemorySources({
                       ? 'material.version'
                       : s.kind === 'report'
                         ? 'memory.reportSource'
-                        : 'memory.messageSource',
+                        : s.kind === 'project-retrospective'
+                          ? 'project.retrospective.title'
+                          : 'memory.messageSource',
                 )}
                 {'version' in s ? ' · v' + s.version : ''}
               </button>

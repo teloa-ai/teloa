@@ -4,17 +4,21 @@ import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
 test('completed owner-led projects retain each retrospective and its original request', async (t) => {
   const f = await protocolFixture(t, { pairAssistant: false })
   f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
-  const create = (title) =>
+  const team = await recordTeam(f.json, '复盘所属团队')
+  const employee = team.employees[0]
+  const otherTeam = await recordTeam(f.json, '项目外团队')
+  const create = (title, employeeIds = []) =>
     f.json('POST', '/api/projects', {
       requestId: randomUUID(),
-      fields: { title, goal: '核对项目结果', acceptance: '达到约定标准', employeeIds: [] },
+      fields: { title, goal: '核对项目结果', acceptance: '达到约定标准', employeeIds },
     })
-  const project = await create('本人负责的项目')
+  const project = await create('本人负责的项目', [employee.id])
   const foreign = await create('另一项目')
   const root = '/api/projects/' + project.id
   const collection = root + '/retrospectives'
@@ -45,6 +49,8 @@ test('completed owner-led projects retain each retrospective and its original re
       reason: '完成项目',
     },
   )
+  const { peer } = await activateTeamEmployee(f.json, team, f.endpoint)
+  f.closePeers(() => peer.stop())
   const resources = () =>
     f.ctx.database.pool
       .query(
@@ -113,4 +119,78 @@ test('completed owner-led projects retain each retrospective and its original re
     [2, 1],
   )
   assert.deepEqual(await resources(), before)
+
+  const firstAdoptions = original + '/adoptions'
+  const secondAdoptions = collection + '/' + second.retrospectiveId + '/adoptions'
+  const material = {
+    requestId: randomUUID(),
+    section: 'nextTime',
+    title: '首版复盘整理',
+    destination: { kind: 'team', id: team.id },
+  }
+  assert.equal(
+    (await f.api('POST', firstAdoptions + '?asEmployee=' + employee.id, material)).status,
+    403,
+  )
+  assert.equal(
+    (
+      await f.api('POST', firstAdoptions, {
+        ...material,
+        destination: { kind: 'team', id: otherTeam.id },
+      })
+    ).status,
+    404,
+  )
+  assert.deepEqual(await resources(), before)
+  const made = await f.json('POST', firstAdoptions, material)
+  assert.deepEqual(await f.json('POST', firstAdoptions, material), made)
+  assert.equal(
+    (await f.api('POST', firstAdoptions, { ...material, title: '变更内容' })).status,
+    409,
+  )
+  assert.equal(
+    (await f.api('POST', firstAdoptions, { ...material, requestId: randomUUID() })).status,
+    409,
+  )
+  assert.equal(made.retrospectiveId, receipt.retrospectiveId)
+  const doc = '/api/materials/' + made.adoption.resultId + '/versions'
+  assert.equal((await f.json('GET', doc + '/1')).body, first.nextTime)
+  assert.deepEqual((await f.json('GET', doc)).source, {
+    kind: 'project-retrospective',
+    projectId: project.id,
+    retrospectiveId: receipt.retrospectiveId,
+    section: 'nextTime',
+  })
+  const use = (id) => '/api/teams/' + id + '/materials/' + made.adoption.resultId + '/use'
+  assert.ok((await f.json('GET', use(team.id))).active)
+  assert.equal((await f.json('GET', use(otherTeam.id))).active, false)
+
+  await card.getByRole('combobox', { name: '采纳到' }).selectOption('employee:' + employee.id)
+  await card.getByRole('textbox', { name: '保存标题' }).fill('第二版下次怎么做')
+  const lostAdoption = f.dropNextResponse('POST', secondAdoptions)
+  await card.getByRole('button', { name: '确认采纳' }).press('Enter')
+  assert.equal(await lostAdoption, 200)
+  await page.reload()
+  const checkAdoption = card.getByRole('button', { name: '核对上次结果' })
+  await checkAdoption.press('Enter')
+  await checkAdoption.waitFor({ state: 'hidden' })
+  await card.getByText('第二版下次怎么做', { exact: false }).waitFor()
+  const [adoption] = await f.json('GET', secondAdoptions)
+  const memory = '/api/memories/employee/' + employee.id + '/' + adoption.resultId + '/versions/1'
+  const edition = await f.json('GET', memory + '?asEmployee=' + employee.id)
+  const evidence = { kind: 'project-retrospective', adoptionId: adoption.id }
+  assert.equal(edition.body, '第一轮提前核对出处')
+  assert.deepEqual(edition.evidence, [[evidence]])
+  assert.equal(
+    (await f.json('POST', memory + '/source?asEmployee=' + employee.id, evidence)).body,
+    edition.body,
+  )
+  assert.equal(
+    (await f.api('GET', memory + '?asEmployee=' + otherTeam.employees[0].id)).status,
+    404,
+  )
+  assert.deepEqual(await resources(), {
+    documents: String(BigInt(before.documents) + 1n),
+    memories: String(BigInt(before.memories) + 1n),
+  })
 })

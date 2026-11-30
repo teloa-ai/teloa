@@ -77,6 +77,20 @@ export async function sourceText(
   switch (source.kind) {
     case 'owner':
       return ''
+    case 'project-retrospective': {
+      if (scope.kind !== 'employee' || reader?.employee !== scope.id)
+        throw new HttpError(404, 'memory_source_unavailable')
+      const { rows } = await c.query<{ body: string }>(
+        `SELECT r.content->>a.section AS body
+         FROM project_retrospective_adoptions a JOIN project_retrospectives r ON r.id=a.retrospective_id
+         JOIN projects p ON p.id=r.project_id
+         WHERE a.id=$1 AND a.destination_kind='employee' AND a.destination_id=$2
+           AND p.workspace_id=$3 AND p.owner_id=$4`,
+        [source.adoptionId, scope.id, owner.workspace.id, owner.userId],
+      )
+      if (!rows[0]) throw new HttpError(404, 'memory_source_unavailable')
+      return withBody ? rows[0].body : ''
+    }
     case 'message': {
       if (scope.kind !== 'private' || reader) throw new HttpError(404, 'memory_source_unavailable')
       const { rows } = await c.query<{ body: string }>(

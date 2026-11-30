@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { MaterialMessageOrigin } from './message.ts'
+import type { RetrospectiveSection } from '../projects/retrospectives.ts'
 
 export const materialId = z.uuid()
 export const materialFormat = z.enum(['markdown', 'text'])
@@ -171,6 +172,12 @@ export type MaterialSource =
   | { kind: 'authored'; message: MaterialMessageOrigin }
   | { kind: 'package'; source: string; key: string }
   | { kind: 'tracked-markdown' }
+  | {
+      kind: 'project-retrospective'
+      projectId: string
+      retrospectiveId: string
+      section: RetrospectiveSection
+    }
 const localPath = z
   .string()
   .min(1)
