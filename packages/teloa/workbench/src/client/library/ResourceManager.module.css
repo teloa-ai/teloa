@@ -37,6 +37,9 @@
   border-right: 1px solid var(--teloa-border);
   background: var(--teloa-panel);
 }
+.registrationSeat {
+  display: contents;
+}
 .taxonomy {
   display: flex;
   flex: 1;
@@ -644,7 +647,23 @@
     cursor: pointer;
   }
   .page[data-mobile-detail='open'] .directoryColumn {
+    display: contents;
+  }
+  .page[data-mobile-detail='open'] .directoryColumn > :not(.registrationSeat) {
     display: none;
+  }
+  .page[data-mobile-detail='open'] .workspace {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .page[data-mobile-detail='open'] .mainColumn {
+    grid-row: 2;
+  }
+  .page[data-mobile-detail='open'] .registrationSeat:not(:empty) {
+    display: block;
+    grid-row: 1;
+    min-width: 0;
+    max-height: 40dvh;
+    overflow: auto;
   }
   .page[data-mobile-detail='directory'] .workspace {
     grid-template-rows: auto minmax(0, 1fr);

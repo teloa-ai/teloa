@@ -62,6 +62,12 @@
   border-top: 1px solid var(--teloa-border);
 }
 
+@media (max-width: 720px) {
+  .batch {
+    max-height: none;
+  }
+}
+
 /* 仅规范本组件的界面标签；正文和代码中的强调保持原样。 */
 .batch > ul > li > strong {
   font-weight: var(--teloa-weight-regular);

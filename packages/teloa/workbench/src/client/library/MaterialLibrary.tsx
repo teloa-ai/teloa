@@ -449,13 +449,15 @@ function OwnerMaterialLibrary({
               }}
             />
           </div>
-          <EmployeeMaterialRegistration
-            documentId={body?.documentId ?? ''}
-            scope={owner.userId + '/' + owner.workspace.id}
-            revision={revision}
-            slot={employeeActionSlot}
-            onRetry={refresh}
-          />
+          <div className={css.registrationSeat}>
+            <EmployeeMaterialRegistration
+              documentId={body?.documentId ?? ''}
+              scope={owner.userId + '/' + owner.workspace.id}
+              revision={revision}
+              slot={employeeActionSlot}
+              onRetry={refresh}
+            />
+          </div>
           <LibraryFileTree
             directory={directory.data}
             error={directory.error}

@@ -1,6 +1,7 @@
 import type { RetrievalBatchSnapshot } from './employee-retrieval-batch.ts'
 import { employeeRetrievalBatchCopy } from './employee-retrieval-batch-copy.ts'
 import { useI18n } from '../../i18n/provider.tsx'
+import { useMousePress } from '../../use-mouse-press.ts'
 import css from './EmployeeRetrievalBatch.module.css'
 
 export function EmployeeRetrievalBatch({
@@ -21,6 +22,7 @@ export function EmployeeRetrievalBatch({
   review: () => void
 }) {
   const { locale, t } = useI18n()
+  const reviewPress = useMousePress()
   const copy = employeeRetrievalBatchCopy(locale),
     counts = Object.fromEntries(
       Object.keys(copy.states).map((state) => [
@@ -78,7 +80,12 @@ export function EmployeeRetrievalBatch({
       </ul>
       {unknown && <p role="alert">{copy.unknown}</p>}
       {(canReview || (snapshot.storageBlocked && snapshot.items.length > 0)) && (
-        <button type="button" disabled={snapshot.running || snapshot.reviewing} onClick={review}>
+        <button
+          type="button"
+          {...reviewPress}
+          disabled={snapshot.running || snapshot.reviewing}
+          onClick={review}
+        >
           {snapshot.reviewing ? copy.reviewing : copy.review}
         </button>
       )}

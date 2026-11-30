@@ -7,6 +7,7 @@ import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { until } from './compose-project.mjs'
+import { pressMouseOn } from './pointer-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
 test(
@@ -191,9 +192,39 @@ test(
         journal.includes(name),
       ),
     )
-    await result.getByRole('button', { name: '核对原操作结果' }).click()
+    const review = result.getByRole('button', { name: '核对原操作结果' })
+    const desktop = p.viewportSize()
+    await p.setViewportSize({ width: 390, height: 844 })
+    const pressed = await pressMouseOn(p, review)
+    try {
+      await p.setViewportSize(desktop)
+      await until(
+        () =>
+          review.evaluate(
+            (button, { clientX, clientY }) =>
+              !button.contains(button.ownerDocument.elementFromPoint(clientX, clientY)),
+            pressed,
+          ),
+        Boolean,
+        'restored batch review moves away from the original press',
+      )
+    } finally {
+      await p.mouse.up()
+    }
     await result.locator('[data-batch-state="present"]').first().waitFor()
     await result.getByRole('button', { name: '核对原操作结果' }).waitFor({ state: 'hidden' })
+    await p.setViewportSize({ width: 390, height: 844 })
+    await result.locator('[data-batch-state="present"]').first().waitFor()
+    await p.locator('[data-library-reader]').getByRole('heading', { name: chosen.title }).waitFor()
+    if (process.env.TELOA_UI_EVIDENCE) {
+      await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
+      await result.evaluate((panel) => panel.parentElement?.scrollTo(0, 0))
+      await p.screenshot({
+        path: resolve(process.env.TELOA_UI_EVIDENCE, 'current-employee-search-batch-mobile.png'),
+        animations: 'disabled',
+      })
+    }
+    await p.setViewportSize(desktop)
     assert.equal(writes.length, 1)
     const before = new Set((await allowed(a)).filter((r) => r.searchable).map((r) => r.documentId))
     const began = Promise.withResolvers(),
