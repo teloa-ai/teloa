@@ -291,3 +291,7 @@ macOS 的 pnpm 与 Compose 正式空安装共 2/2 通过，用时 211.2 秒、�
 ## 2bb63756 的源码包复验
 
 2026-11-30，从签署提交 `2bb63756` 两次生成源码包。归档逐字节相同，SHA-256 为 `6c878eafca4324ff63d5ab81a1a4b2229d7a1fce865e06caa99b233ac6257de5`。在 macOS 空目录解包，清单指向该提交，`packages/` 只含九个社区版组件。`pnpm install --offline --frozen-lockfile` 和 `pnpm build` 均成功。包内工作台和同提交开发检出的 699 个输出文件逐一核对，路径和 SHA-256 一致。正式安装及恢复另行核对。[源码包测试](../../../../scripts/tests/community-source-package.test.mjs)
+
+独立 Ubuntu arm64 核对源码包摘要后，从空目录离线安装并构建。与 macOS 打包构建逐一比较，699 个工作台产物的路径和摘要完全一致。四个发行镜像在只读、断网模式下逐镜像核对了 28 份许可与声明，Worker 镜像的 Temporal 历史重放 5/5 通过。镜像归档转交独立 Ubuntu 时核对了 SHA-256，导入后的四个镜像 ID 均与本机相同。[发行检查步骤](../../../../.github/workflows/ci.yml)
+
+两端从空 Compose 卷实跑断网开箱，均通过。示例三条记录，看板为 1、1、0，从同一包新建的正式团队为零记录、零来源绑定。浏览器均无外部请求。用 macOS pnpm、本机 Compose 和独立 Ubuntu Compose 的安装回执运行 `compare-release-modes.mjs`，三套实际组件、数据库结构与 Worker 程序均匹配。[断网开箱用例](../../../../tests/community/example/release.mjs) · [安装回执对照](../../../../tests/community/compare-release-modes.mjs)
