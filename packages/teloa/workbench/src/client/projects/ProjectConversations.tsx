@@ -80,6 +80,10 @@ export function ProjectConversations({
   const chosen = employees.find((m) => m.id === draft.employeeId)
   const fields = pending ?? draft
   const blocked = write.busy || !!recovery.pending
+  function retryList() {
+    if (list.fresh && list.page?.next) void list.more()
+    else refresh()
+  }
   async function start() {
     let command = pending
     if (!command) {
@@ -165,41 +169,40 @@ export function ProjectConversations({
         </div>
       )}
       {recovery.storageError && <p role="alert">{t(recovery.storageError)}</p>}
-      {list.error || !list.page ? (
-        <RequestStatus error={list.error} />
-      ) : list.page.items.length ? (
-        list.page.items.map((row) => {
-          if (!row.employee) return null
-          const member = project.members.find((m) => m.id === row.employee!.id)
-          return (
-            <div key={row.id} className={css.conversationRow}>
-              <div>
-                <a href={'#conversation=' + row.id}>
-                  {row.title ??
-                    t('conversationDirectory.employeeTitle', { name: row.employee.name })}
-                </a>
-                <small>
-                  {[
-                    member?.teamName,
-                    row.employee.name,
-                    t(
-                      row.includeProjectMemory
-                        ? 'project.chat.useMemory'
-                        : 'project.chat.skipMemory',
-                    ),
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </small>
-              </div>
+      {list.page?.items.map((row) => {
+        if (!row.employee) return null
+        const member = project.members.find((m) => m.id === row.employee!.id)
+        return (
+          <div key={row.id} className={css.conversationRow}>
+            <div>
+              <a href={'#conversation=' + row.id}>
+                {row.title ?? t('conversationDirectory.employeeTitle', { name: row.employee.name })}
+              </a>
+              <small>
+                {[
+                  member?.teamName,
+                  row.employee.name,
+                  t(
+                    row.includeProjectMemory ? 'project.chat.useMemory' : 'project.chat.skipMemory',
+                  ),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </small>
             </div>
-          )
-        })
-      ) : (
+          </div>
+        )
+      })}
+      {(list.error || !list.page) && <RequestStatus error={list.error} retry={retryList} />}
+      {list.page?.items.length === 0 && !list.error && (
         <p className={formCss.muted}>{t('project.noneLinked')}</p>
       )}
-      {list.page?.next && (
-        <button type="button" disabled={list.loadingMore} onClick={() => void list.more()}>
+      {list.page?.next && !list.error && (
+        <button
+          type="button"
+          disabled={!list.fresh || list.loadingMore}
+          onClick={() => void list.more()}
+        >
           {t('project.overview.loadMore')}
         </button>
       )}

@@ -171,6 +171,57 @@ test(
     assert.match(f.seen.at(-1).text, /逐条复核项目交付/)
     assert.ok(!f.seen.at(-1).text.includes('本次项目使用蓝色校印'))
     assert.equal(f.seen.at(-1).employee, b.employee.id)
+
+    const activeList = (target) =>
+      target.pathname === dir &&
+      target.searchParams.get('project') === p.id &&
+      target.searchParams.get('state') === 'active'
+    let secondPageUnavailable = true
+    let directoryDenied = false
+    const cursors = []
+    await page.route(activeList, async (route) => {
+      if (directoryDenied) return route.fulfill({ status: 403, json: { error: 'forbidden' } })
+      const target = new URL(route.request().url())
+      const cursor = target.searchParams.get('cursor')
+      if (cursor) {
+        cursors.push(cursor)
+        if (secondPageUnavailable)
+          return route.fulfill({ status: 503, json: { error: 'unavailable' } })
+      }
+      target.searchParams.set('limit', '1')
+      return route.fulfill({ response: await route.fetch({ url: target.href }) })
+    })
+    await page.goto(url, { waitUntil: 'domcontentloaded' })
+    const links = panel.getByRole('link')
+    await links.first().waitFor()
+    const firstLink = await links.first().getAttribute('href')
+    const more = panel.getByRole('button', { name: '加载更多', exact: true })
+    await Promise.all([
+      page.waitForResponse((r) => activeList(new URL(r.url())) && r.status() === 503),
+      more.click(),
+    ])
+    await panel.getByRole('alert').waitFor()
+    assert.equal(await links.count(), 1, 'the first confirmed conversation remains available')
+    assert.equal(await links.first().getAttribute('href'), firstLink)
+
+    secondPageUnavailable = false
+    await panel.getByRole('button', { name: '重试', exact: true }).press('Enter')
+    await links.nth(1).waitFor()
+    assert.equal(cursors[1], cursors[0], 'retry uses the failed page cursor')
+    assert.deepEqual(
+      (await links.evaluateAll((rows) => rows.map((row) => row.getAttribute('href')))).sort(),
+      [next.id, receipt.id].map((id) => '#conversation=' + id).sort(),
+    )
+    await panel.getByRole('alert').waitFor({ state: 'hidden' })
+    directoryDenied = true
+    await Promise.all([
+      page.waitForResponse((r) => activeList(new URL(r.url())) && r.status() === 403),
+      panel.getByRole('button', { name: '刷新', exact: true }).press('Enter'),
+    ])
+    await panel.getByRole('alert').waitFor()
+    assert.equal(await links.count(), 0, 'a denied read clears previous conversation links')
+    await page.unroute(activeList)
+
     await f.json('POST', '/api/projects/' + p.id + '/changes', {
       requestId: randomUUID(),
       expectedRevision: 0,
