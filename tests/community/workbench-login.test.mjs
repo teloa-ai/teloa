@@ -205,6 +205,24 @@ test(
       assert.equal(again.userId, state.userId)
       assert.equal(again.workspace.generalTeamId, state.workspace.generalTeamId)
       assert.notEqual(again.sessionId, state.sessionId)
+      await page.setViewportSize({ width: 1366, height: 900 })
+      const views = [
+        ['home', page.locator('[data-teloa-home-briefing]')],
+        ['attention', page.locator('[data-task-directory-mode="attention"]')],
+        ['conversations', page.locator('[data-conversation-directory]')],
+        ['employees', page.getByRole('heading', { name: '员工', exact: true })],
+        ['teams', page.locator('[data-team-directory]')],
+        ['market', page.getByRole('heading', { name: '市场', exact: true })],
+        ['materials', page.getByRole('region', { name: /^资料(?:库)?$/ })],
+        ['tasks', page.locator('[data-task-directory-mode="tasks"]')],
+        ['plans', page.locator('[data-task-directory-mode="plans"]')],
+        ['projects', page.getByRole('heading', { name: '项目', exact: true })],
+        ['settings?section=general', page.locator('[data-teloa-settings-layout]')],
+      ]
+      for (const [hash, renderedView] of views) {
+        await page.goto(base + '/#' + hash)
+        await renderedView.waitFor()
+      }
       assert.deepEqual(errors, [])
     } finally {
       await browser.close()
