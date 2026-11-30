@@ -107,12 +107,19 @@ test(
       await focused(team)
       assert.equal(await search.inputValue(), pack.title)
 
-      await page.goto(f.base + '/#market?type=work-template')
       const resource = page
         .getByRole('button')
         .filter({ has: page.getByText(item.title, { exact: true }) })
+      await page.goto(f.base + '/#market?type=all')
+      await search.fill('任务模板')
+      await resource.waitFor()
+      await page.goto(f.base + '/#market?type=work-template')
+      await search.fill(pack.title)
       await resource.press('Enter')
       await page.getByRole('tab', { name: '包含资源' }).waitFor()
+      assert.equal(parameters().get('package'), pack.key)
+      assert.equal(parameters().get('version'), pack.version)
+      assert.equal(parameters().get('source'), pack.source)
       assert.equal(
         parameters().get('resource'),
         [item.source, item.kind, item.key].join('/') + '@' + item.version,
@@ -149,6 +156,7 @@ test(
       await page.goBack()
       await focused(resource)
       assert.equal(parameters().get('type'), 'work-template')
+      assert.equal(await search.inputValue(), pack.title)
       const changed = new URL(detail)
       const missing = new URLSearchParams(changed.hash.split('?')[1])
       missing.set('resource', 'missing-resource@' + item.version)

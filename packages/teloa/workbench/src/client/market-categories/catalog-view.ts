@@ -8,7 +8,12 @@ import {
   type MarketTaxonomy,
   type ResourceRef,
 } from '@teloa/protocol'
-import { marketNavigation, type MarketBrowseKind } from '../MarketModuleNavigation.tsx'
+import {
+  marketKindLabels,
+  marketNavigation,
+  type MarketBrowseKind,
+} from '../MarketModuleNavigation.tsx'
+import type { TeloaTranslate } from '../i18n/index.ts'
 import {
   createClassification,
   matchesCategory,
@@ -66,6 +71,7 @@ export function marketView(
   requested: CategoryFilter,
   config: MarketCategoryConfiguration,
   locale: string,
+  t: TeloaTranslate,
   savedSkills: LocalSkillSummary[] = [],
   teamApplications: TeamMcpApplication[] = [],
 ) {
@@ -73,9 +79,21 @@ export function marketView(
     filter = classification.filter(requested)
   const counts: ClassifiedRow[] = []
   const search = query.trim().toLocaleLowerCase()
-  function include(text: string, tags?: MarketTaxonomy) {
+  const matchingKinds = new Set<MarketBrowseKind | undefined>(
+    search
+      ? marketNavigation.filter((value) =>
+          t(marketKindLabels[value]).toLocaleLowerCase().includes(search),
+        )
+      : [],
+  )
+  function include(rowKind: MarketBrowseKind | undefined, text: string, tags?: MarketTaxonomy) {
     const data = classification.classify(tags)
-    if (search && !text.toLocaleLowerCase().includes(search) && !data.terms.includes(search))
+    if (
+      search &&
+      !matchingKinds.has(rowKind) &&
+      !text.toLocaleLowerCase().includes(search) &&
+      !data.terms.includes(search)
+    )
       return false
     counts.push(data)
     return matchesCategory(data, filter)
@@ -83,7 +101,7 @@ export function marketView(
   const entries = catalog.filter(
     (e) =>
       (kind === 'teams' || kind === 'all') &&
-      include([e.title, e.description, e.key, e.source, e.version].join(' '), e.taxonomy),
+      include('teams', [e.title, e.description, e.key, e.source, e.version].join(' '), e.taxonomy),
   )
   const resources =
     kind === 'teams'
@@ -93,7 +111,11 @@ export function marketView(
             .filter(
               (r) =>
                 (kind === 'all' || resourceKinds[r.kind] === kind) &&
-                include([r.title, r.description, r.key, r.source, r.version].join(' '), r.taxonomy),
+                include(
+                  resourceKinds[r.kind],
+                  [r.title, r.description, r.key, r.source, r.version, entry.title].join(' '),
+                  r.taxonomy,
+                ),
             )
             .map((resource) => ({ entry, resource })),
         )
@@ -102,6 +124,7 @@ export function marketView(
       (e) =>
         (kind === 'all' || publicationKinds[e.kind] === kind) &&
         include(
+          publicationKinds[e.kind],
           [
             e.id,
             e.version,
@@ -115,13 +138,16 @@ export function marketView(
     kind === 'skill' || kind === 'all'
       ? savedSkills.filter(({ metadata }) =>
           include(
+            'skill',
             [metadata.id, metadata.title, metadata.version, ...metadata.categories].join(' '),
           ),
         )
       : []
   const mcpApplications =
     kind === 'apps' || kind === 'all'
-      ? teamApplications.filter((app) => include([app.title, app.teamName, 'MCP'].join(' ')))
+      ? teamApplications.filter((app) =>
+          include('apps', [app.title, app.teamName, 'MCP'].join(' ')),
+        )
       : []
   return { entries, resources, publications, localSkills, mcpApplications, counts, filter }
 }

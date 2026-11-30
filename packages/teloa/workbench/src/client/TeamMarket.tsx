@@ -151,6 +151,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
             { industry, fn },
             categories.data ?? initialCategories,
             locale,
+            t,
             savedSkills.data?.items,
             installedMcp.data?.items,
           )
@@ -164,6 +165,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
       fn,
       categories.data,
       locale,
+      t,
       savedSkills.data,
       installedMcp.data,
     ],

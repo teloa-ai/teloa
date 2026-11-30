@@ -71,3 +71,11 @@
 现在，本人从市场确认新建团队或为团队实际添加资源时，平台在采用事务内写入工作台变更。预览、重试同一确认请求、再次采用同一固定版资源，均未增加目录通知。应用列表通过已有的共享事件流重读当前筛选页。在同一页面为两个团队采用同名应用后，另处改名让旧行消失，键盘打开留下的链接，地址中的团队编号和资源编号均与第二个团队的实际采用记录相同。浏览器返回后仍是原筛选。[跨会话操作](../../../../tests/community/market-directory-navigation.test.mjs) · [采用回执和通知](../../../../tests/community/team-market.test.mjs)
 
 从重建的平台和工作台运行目录导航、十种语言的应用入口、团队包预览、资源草稿和两个随包示例测试文件，9/9 通过，用时 133 秒。此前一次联跑已登录后等候「看看示例」按钮超时；该项随后单独通过，又在最终九项联跑中通过。第一次超时的原因尚未确定。
+
+## 按团队包名称和资源类型搜索
+
+2026-11-30，基准 `61192a3b` 的 `MarketModuleDirectory.tsx` 将资源来源的团队名称和当前语言的类型名称纳入搜索。在新版 Firefox 工作台分别复现了两项遗漏。在任务模板目录输入「安全运营团队」，或在全部资源中输入「任务模板」，均找不到目录中已有的「告警初判调查」。
+
+修正后，两种搜索都能找到该模板。在 1366 和 390 像素视口用键盘打开，重新载入详情并从一次预览失败恢复，浏览器返回时仍保留搜索词、类型和原条目焦点。类型名称直接沿用当前语言的市场导航词条。[市场导航](../../../../packages/teloa/workbench/src/client/MarketModuleNavigation.tsx) · [搜索字段](../../../../packages/teloa/workbench/src/client/market-categories/catalog-view.ts) · [浏览器验收](../../../../tests/community/market-directory-navigation.test.mjs)
+
+macOS 构建和工作台类型检查通过。目录往返、市场分类及模板导航三个测试文件共 6 项通过。Ubuntu 使用同一份工作台构建，加上十种语言的已安装应用目录，共 7 项通过。另在 macOS 回归团队导出、资源草稿和团队 DSH 插件入口，共 5 项通过。[应用目录语言验收](../../../../tests/community/market-installation-languages.test.mjs) · [团队插件入口检查](../../../../tests/community/team-extensions.test.mjs)

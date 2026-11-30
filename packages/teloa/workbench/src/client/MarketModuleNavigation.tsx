@@ -19,7 +19,7 @@ export const marketNavigation = [
 export type MarketBrowseKind = (typeof marketNavigation)[number]
 import css from './MarketModuleDirectory.module.css'
 
-const labels = {
+export const marketKindLabels = {
   teams: 'market.primary.teams',
   employees: 'navigation.v2.colleagues',
   apps: 'market.modules.apps',
@@ -54,7 +54,7 @@ export function MarketModuleNavigation({
             aria-current={kind === value ? 'page' : undefined}
             onClick={() => select(value)}
           >
-            {t(labels[value])}
+            {t(marketKindLabels[value])}
           </button>
         ))}
       </div>
@@ -71,7 +71,7 @@ export function MarketModuleNavigation({
           )}
           {marketNavigation.map((value) => (
             <option key={value} value={value}>
-              {t(labels[value])}
+              {t(marketKindLabels[value])}
             </option>
           ))}
         </select>
