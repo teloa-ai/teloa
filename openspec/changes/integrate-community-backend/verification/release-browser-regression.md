@@ -161,3 +161,11 @@ Ubuntu 冻结检出 `62f73dc1` 整轮执行 503 项，499 项通过、2 项失�
 ## 6a3efd5c 的 macOS 整轮
 
 2026-11-30，从冻结的源码构建后运行 `node tests/community/run-suite.mjs --serial`。513 项中 509 项通过、2 项失败、2 项跳过，耗时 1 小时 36 分 53 秒。两项失败分别是市场 MCP 应用的模板提交和项目固定副本的分页。随后复现了按压期间的布局变化，两处修复后分别补验。按环境跳过的 Android Chrome 和 SenseVoice 在较新的 `67a6ae57` 上通过。[市场 MCP 应用](../../migrate-workbench-interface/evidence/custom-mcp-applications.md) · [项目分页](../../migrate-workbench-interface/evidence/project-outputs.md#报告列表刷新后分页按钮移位) · [语音补验](#67a6ae57-的本地语音与浏览器复验)
+
+## 1f13adbb 的本地语音复验
+
+2026-11-30，从 `1f13adbb` 签署源码离线构建。在 macOS 上用固定版 SenseVoice 和合成 WAV，实际本地识别与 Firefox 录音共 2/2 通过，零跳过，用时 66.5 秒。独立只读 Android 15 模拟器的 Chrome 124.0.6367.219 使用同一段合成录音及本地转写程序，1/1 通过，零跳过，用时 81.6 秒。Firefox 和 Android 均核对了转写回到发起的草稿、保留同时键入的文字和取消后清除暂存录音。[语音用例](../../../../tests/community/web-voice-browser.test.mjs) · [本地识别用例](../../../../tests/community/web-voice.test.mjs)
+
+## 1f13adbb 的 Ubuntu 浏览器复验
+
+2026-11-30，在独立 Ubuntu arm64 对完整源码冻结安装、离线构建，核对工作台产物与同一提交的发行归档构建一致。串行运行 `conversation-task-cards`、`daily-work-keyboard` 和 `employee-profiles`，7/7 通过，零跳过，用时 142.6 秒。前一候选 `431c815b` 在整轮中失败的跨标签审批及员工档案，在这一构建分别通过。纯键盘派活、查进度、看证据、批准和验收也通过。[审批回归](../../../../tests/community/conversation-task-cards.test.mjs) · [桌面键盘](../../../../tests/community/daily-work-keyboard.test.mjs) · [员工档案](../../../../tests/community/employee-profiles.test.mjs)

@@ -73,3 +73,9 @@ Firefox，1280 × 880，简体中文。用 Tab 和 Shift+Tab 移动实际焦点�
 同候选的前两次试跑在 Android 批量注入键盘输入时，任务目标字段出现字符截断或空格错位。通过的一轮改用系统按键逐字符输入，并等待每次输入在原控件显示。触摸操作及业务断言沿用原流程。此次核对读屏焦点和文字，未采集扬声器音频。结束后移除转发和焦点观察程序，停止只读模拟器。需要人工复验时可运行 `pnpm test:daily-work:mobile`。[手机复验入口](../../../../tests/community/daily-work/mobile-session.mjs)
 
 同一候选也在 macOS 与独立 Ubuntu arm64 各执行 `node --test --test-concurrency=1 tests/community/daily-work-keyboard.test.mjs`。两端各通过 1/1，分别用时 21.4 秒和 24.6 秒。Firefox 只用键盘完成对应五项操作，保留同一组业务回执断言。[桌面键盘入口](../../../../tests/community/daily-work-keyboard.test.mjs)
+
+## 2026-11-30 · 1f13adbb 的桌面与手机复验
+
+从 `1f13adbb` 签署源码离线构建。macOS Firefox 纯键盘用例 1/1 通过，零跳过，用时 50.5 秒。从原消息派活，在目录找回同一个任务，通过批准、看证据和验收回执核对实际结果。[桌面键盘入口](../../../../tests/community/daily-work-keyboard.test.mjs)
+
+在专用 Android 15 模拟器上用 Chrome 和 TalkBack 复验同一构建。第一次打开原回复后，触摸探索停在 Chrome 原生提示。第二次用 TalkBack 找到「No thanks」并双击关闭，然后完成全部五项工作。用例 1/1 通过，零跳过，用时 221.0 秒。读到的任务为「Awaiting review」，审批前核对原账号、目标、参数与完整摘要，目标端接到一次写入。报告证据和第 1 版验收意见均可回读，状态为 `accepted`。读取的是 Android 无障碍焦点和文字。退出后移除本次临时转发与焦点观察程序。[五项工作与业务回执](../../../../tests/community/daily-work/flows.mjs)

@@ -67,3 +67,9 @@ TELOA_DSH_CANDIDATE_ADAPTER="$candidate_adapter" node --test tests/community/eng
 2026-11-30，从 `af2611c4` 构建，候选适配器依赖从缓存离线安装。`0.2.1-rc.2` 与 `0.2.1-rc.3` 共用平台 `0.1.0`，实际工作台入口组合摘要均为 `fdac86360e8a0ab6da05cb138490f0ec220489ab3655fcf8d636d21eae05ce37`。原会话、跨版接续和私人助手文件工具及无工具侧聊合计 3/3 通过，零跳过，用时约 77 秒。[同一平台的两版对照](../../../../tests/community/engine-upgrade/compare.mjs)
 
 同日从 `4023ec56` 的独立构建重新准备候选适配器。在 macOS 串行运行两版 DSH 对照及私人执行环境用例，3/3 通过，零跳过，用时 88 秒。固定版 `0.2.1-rc.2` 和候选版 `0.2.1-rc.3` 保持同一平台、工作台、配对身份和原生对话。候选依赖全部从缓存取得，安装时仍有 peer 依赖提示。[实际对照](../../../../tests/community/engine-upgrade/compare.mjs) · [私人环境与侧聊](../../../../tests/community/personal-environment-tools.test.mjs)
+
+## 1f13adbb 的引擎和协议对照
+
+2026-11-30，离线构建签署提交 `1f13adbb`，用本机缓存准备候选适配器。固定版 `0.2.1-rc.2` 与候选版 `0.2.1-rc.3` 依次接入平台 `0.1.0`，两次实际访问的工作台摘要均为 `f959e5eb09bbbe887a024e229b9f984436f2062b7a0c4624df0f2950e07f1e34`。候选引擎接续了原生会话和固定版留下的失败输入，私人执行环境用例核对原文件、选定目录和无工具侧聊。[两版引擎的实际对照](../../../../tests/community/engine-upgrade/compare.mjs) · [私人执行环境](../../../../tests/community/personal-environment-tools.test.mjs)
+
+串行联跑两版对照、私人执行环境和 Node 协议兼容三份测试，含子用例共 11/11 通过，零跳过，用时 51.0 秒。协议回退会保留尚未收到确认的原工具回执，资料版本事件要等原回执确认后才移除。候选依赖安装报出 peer 依赖提示。[协议兼容用例](../../../../tests/community/node-protocol-versions.test.mjs)
