@@ -10,7 +10,7 @@ import {
 import { PathLabel } from './PathLabel.tsx'
 import { FileTypeIcon } from '../conversation/primitives/FileTypeIcon.tsx'
 import { useI18n } from '../i18n/provider.tsx'
-import { teamRequest } from '../teams-client.ts'
+import { TeamRequestError, teamRequest } from '../teams-client.ts'
 import { useDirectoryRefresh, type DirectoryReader } from './use-directory-refresh.ts'
 import css from './FilesBody.module.css'
 
@@ -78,10 +78,17 @@ function Level({ path, tree }: { path: string; tree: TreeProps }) {
         }
       } catch (cause) {
         if (abort.signal.aborted) return
-        listing.current = undefined
-        pagesRead.current = 1
-        setPage(undefined)
-        setError(cause instanceof Error ? cause.message : 'directory_unavailable')
+        const reason = cause instanceof Error ? cause.message : 'directory_unavailable'
+        const retryable =
+          cause instanceof TeamRequestError &&
+          (cause.status === 429 || cause.status >= 500) &&
+          reason !== 'node_offline'
+        if (!retryable) {
+          listing.current = undefined
+          pagesRead.current = 1
+          setPage(undefined)
+        }
+        setError(reason)
       } finally {
         scope?.removeEventListener('abort', cancel)
         if (request.current === abort) {
@@ -101,20 +108,23 @@ function Level({ path, tree }: { path: string; tree: TreeProps }) {
       request.current = undefined
     }
   }, [observe, read])
-  if (error)
-    return (
-      <li className={css.note} role="status">
-        {t(error === 'node_offline' ? 'place.offline' : 'place.unavailable')}
-      </li>
-    )
+  const unavailable = error === 'node_offline' ? 'place.offline' : 'place.unavailable'
+  const problem = error && (
+    <li className={css.note} role="status">
+      {t(page ? 'workingFile.directoryReadFailed' : unavailable)}
+    </li>
+  )
   if (!page)
     return (
-      <li className={css.note} role="status">
-        {t('workingFile.loading')}
-      </li>
+      problem || (
+        <li className={css.note} role="status">
+          {t('workingFile.loading')}
+        </li>
+      )
     )
   return (
     <>
+      {problem}
       {page.entries.length === 0 && <li className={css.note}>{t('workingFile.empty')}</li>}
       {sorted(page.entries).map((item) => (
         <Entry key={item.path} item={item} tree={tree} />

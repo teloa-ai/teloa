@@ -44,3 +44,9 @@ macOS 和 Ubuntu 均完成平台构建。运行 `conversation-environments`、`n
 2026-11-29，Ubuntu 候选 `3fed6f15` 的整轮回归中，Firefox 从消息侧聊返回后打开文件浏览器，10 秒内没有找到合成文件。原运行没有记录当时的根目录响应。保持同一检出、构建和时限，单跑原用例通过，用时 66.1 秒。
 
 随后用[候选 `19bd9a3a` 的正式源码包](../../integrate-community-backend/verification/community-source-package.md#从发行包核对项目资料与安全运营闭环)及从同一提交提取的测试串行复验，3/3 通过，用时 151 秒。Firefox 从消息和文件选段发起侧聊，回执丢失后仅带回一次指定文字。另在两台已配对的 Node 上展开目录、预览同名文件、下载原版本，核对暂停刷新、移除配对后的可见内容。最初未看到文件的原因尚未确定。[侧聊与原文件](../../../../tests/community/side-chats-browser.test.mjs) · [目录和预览](../../../../tests/community/working-files-browser.test.mjs)
+
+## 暂时读取失败后继续展开目录
+
+2026-11-30，在已配对 Node 的合成目录中准备 40 个文件。打开第一页后让下一页返回 HTTP 504，原工作台的第一页也随之消失。修正后显示上次读到的目录，点「显示更多」使用相同游标继续读取。随后改动目录并让两页刷新中的第二页返回 HTTP 503。上次完整的两页留在原处，刷新成功后才显示改名、新建和删除的实际结果。注入 Node 离线与环境不可用的响应分别核对旧列表收起，另一个用例实际解除原 Node 的配对并核对预览撤回。[真实 Node 与 Firefox 用例](../../../../tests/community/working-files-browser.test.mjs) · [文件树使用说明](../../../../docs/teams/environment-files.md#刷新文件树)
+
+macOS 重建工作台，串行运行 `working-files-browser`、`reply-working-files-browser`、`working-file-reads`、`working-pdf-preview` 四份社区测试。8/8 通过，零取消、零跳过，用时约 82 秒。已打开文件的原 Node、固定下载版本和访问撤销也一并核对。

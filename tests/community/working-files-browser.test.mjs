@@ -231,8 +231,34 @@ test(
       await auto.click()
       assert.equal(await auto.getAttribute('aria-pressed'), 'false')
       await project.click()
-      await tree.getByRole('button', { name: '显示更多' }).click()
-      await tree.getByRole('button', { name: 'row-39.txt', exact: true }).waitFor()
+      const more = tree.getByRole('button', { name: '显示更多' })
+      const firstFile = tree.getByRole('button', { name: 'row-00.txt', exact: true })
+      const lastFile = tree.getByRole('button', { name: 'row-39.txt', exact: true })
+      let directoryFailure
+      const pageCursors = []
+      await page.route(
+        (url) =>
+          url.pathname === '/api/environments/' + personal.id + '/directories' &&
+          url.searchParams.get('path') === personal.project,
+        async (route) => {
+          const after = new URL(route.request().url()).searchParams.get('after')
+          if (after) pageCursors.push(after)
+          if (!directoryFailure || (directoryFailure.next && !after)) return route.continue()
+          const { status, json } = directoryFailure
+          directoryFailure = undefined
+          return route.fulfill({ status, json })
+        },
+      )
+      await firstFile.waitFor()
+      directoryFailure = { next: true, status: 504, json: { error: 'directory_timed_out' } }
+      await more.click()
+      await tree.getByRole('status').waitFor()
+      assert.equal(await firstFile.count(), 1, 'a failed next page preserves the confirmed rows')
+      assert.match(await tree.getByRole('status').innerText(), /上次读取的内容/)
+      await more.click()
+      await lastFile.waitFor()
+      assert.equal(pageCursors.length, 2)
+      assert.equal(pageCursors[1], pageCursors[0], 'retry uses the failed page cursor')
       assert.equal(await tree.getByRole('button', { name: '显示更多' }).count(), 0)
       const standby = directoryReads.length
       await writeFile(join(personal.project, 'a-added.txt'), 'new data')
@@ -240,6 +266,12 @@ test(
       // Cover one complete polling interval even if no filesystem requests are made.
       await new Promise((resolve) => setTimeout(resolve, 3700))
       assert.equal(directoryReads.length, standby)
+      assert.equal(await tree.getByRole('button', { name: 'a-added.txt', exact: true }).count(), 0)
+      directoryFailure = { next: true, status: 503, json: { error: 'directory_timed_out' } }
+      await reload.click()
+      await tree.getByRole('status').waitFor()
+      assert.equal(await firstFile.count(), 1)
+      assert.equal(await lastFile.count(), 1, 'an incomplete refresh preserves both loaded pages')
       assert.equal(await tree.getByRole('button', { name: 'a-added.txt', exact: true }).count(), 0)
       await reload.click()
       await tree.getByRole('button', { name: 'a-added.txt', exact: true }).waitFor()
@@ -263,6 +295,20 @@ test(
       await panel.getByRole('tab', { name: '文件', exact: true }).click()
       await tree.getByRole('button', { name: 'b-hidden.txt', exact: true }).waitFor()
       assert.equal(await project.getAttribute('aria-expanded'), 'true')
+      await auto.click()
+      assert.equal(await auto.getAttribute('aria-pressed'), 'false')
+      const currentFile = tree.getByRole('button', { name: 'a-added.txt', exact: true })
+      for (const failure of [
+        { status: 503, json: { error: 'node_offline' } },
+        { status: 404, json: { error: 'environment_unavailable' } },
+      ]) {
+        directoryFailure = failure
+        await reload.click()
+        await currentFile.waitFor({ state: 'hidden' })
+        assert.equal(await firstFile.count(), 0, failure.json.error)
+        await reload.click()
+        await currentFile.waitFor()
+      }
       assert.deepEqual(turns, [])
     } finally {
       await browser.close()
