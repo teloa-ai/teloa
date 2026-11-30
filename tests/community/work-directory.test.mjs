@@ -152,7 +152,8 @@ test(
     await copied.locator('[data-teloa-entry="' + selected.id + '"]').waitFor()
     assert.equal(await copied.locator('[data-teloa-entry="' + getPlan(right).id + '"]').count(), 0)
     await copied.close()
-    await page.goto(base + '/#plans?team=' + left.id + '&item=' + selected.id)
+    const planUrl = base + '/#plans?team=' + left.id + '&item=' + selected.id
+    await page.goto(planUrl)
     const detail = page.locator('article[data-teloa-pane="detail"]')
     await detail
       .getByRole('heading', { name: plan.title })
@@ -169,11 +170,16 @@ test(
       })
     const enablePlan = detail.getByRole('button', { name: /恢复|启动|启用/ })
     const enablePath = root + '/resources/' + selected.id + '/enabled'
+    const planChanges = []
+    page.on('request', (request) => {
+      if (request.url() === base + enablePath && request.method() === 'PUT')
+        planChanges.push(request.postDataJSON().enabled)
+    })
     const [enabled] = await Promise.all([
       page.waitForResponse(
         (r) => new URL(r.url()).pathname === enablePath && r.request().method() === 'PUT',
       ),
-      enablePlan.click(),
+      clickAcrossTaskLayouts(page, enablePlan),
     ])
     assert.equal(enabled.status(), 200)
     const firstActivity = await until(
@@ -483,7 +489,24 @@ test(
       (await api('GET', '/api/work/tasks/' + receipt.taskId + '/executions', undefined, '')).status,
       401,
     )
-    await json('PUT', root + '/resources/' + selected.id + '/enabled', { enabled: false })
+    await page.goto(planUrl)
+    const pausePlan = detail.getByRole('button', { name: '暂停后续触发', exact: true })
+    await pausePlan.evaluate((button) => {
+      button.addEventListener('click', () => (button.dataset.heldClickDelivered = 'true'), {
+        once: true,
+      })
+    })
+    await pressMouseOn(page, pausePlan)
+    try {
+      await json('PUT', enablePath, { enabled: false })
+      await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+      await enablePlan.waitFor()
+    } finally {
+      await page.mouse.up()
+    }
+    await detail.locator('[data-held-click-delivered="true"]').waitFor()
+    assert.deepEqual(planChanges, [true], 'a held pause never becomes resume after a refresh')
+    assert.equal((await json('GET', '/api/work/plans/' + selected.id)).state, 'paused')
     const other = firstActivity.inputs.find((item) => item.factId !== candidate.factId)
     assert.equal(
       (await api('POST', taskPath, { ...request, requestId: randomUUID(), factId: other.factId }))

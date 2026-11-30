@@ -56,3 +56,11 @@ Ubuntu 从冻结提交 `6c666de7` 单独检出新架构的九个包，离线安�
 ```sh
 node --test --test-concurrency=1 tests/community/{attention-report-browser,conversation-overview,record-delivery,report-follow-up,task-run-configuration}.test.mjs
 ```
+
+## 计划启停时布局或状态变化
+
+2026-11-30，在 `35c0fc2f` 的 Firefox 工作台窄屏按下「恢复后续触发」，切回桌面宽度，确认按钮已移出按压位置后松手。浏览器等待计划启用的 PUT 响应超时，复现了[接口联验](platform-contracts.md)中缺少响应的症状。
+
+修正后，按钮移动期间一次按压仍提交原计划的启用请求。另按住「暂停后续触发」，在另一请求成功暂停同一计划并刷新页面后松手。原控件收到了原生点击，浏览器没有发出恢复请求，平台仍返回已暂停。两次都按原计划编号核对。历史补办、任务状态和 Worker 离线时的原回执继续使用同一用例验证。[浏览器及平台回执](../../../../tests/community/work-directory.test.mjs) · [计划详情按钮](../../../../packages/teloa/workbench/src/client/work/PlanDetail.tsx)
+
+macOS 与独立 Ubuntu arm64 重建工作台并完成类型检查，699 个产物的路径和摘要一致。串行运行 `work-directory`、`plan-schedule-summary` 和 `conversation-plans`，两端各通过 4/4，零跳过，分别用时约 158 秒和 116 秒。

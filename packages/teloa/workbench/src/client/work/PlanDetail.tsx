@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { PlanDirectoryRow, TeamReadiness } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest } from '../teams-client.ts'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
+import { useMousePress } from '../use-mouse-press.ts'
 import { PlanQuotaSettings } from './WorkBudgetPanel.tsx'
 import { PlanHandoff } from './PlanHandoff.tsx'
 import { PlanCatchupPanel } from './PlanCatchupPanel.tsx'
@@ -25,6 +26,8 @@ export function PlanDetail({
     [busy, setBusy] = useState(false),
     [error, setError] = useState('')
   const [editedZone, setZone] = useState<string | null>(null)
+  const mouse = useMousePress()
+  const pressed = useRef<{ enabled: boolean; pointer: boolean }>()
   const zone = editedZone ?? plan.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
   const ready = useBusinessRead<TeamReadiness>(
       '/api/teams/' + plan.teamId + '/readiness',
@@ -111,7 +114,29 @@ export function PlanDetail({
         <button
           type="button"
           disabled={busy || (!active && (!resource || resource.missing.length > 0))}
-          onClick={() => void save(!active)}
+          {...mouse}
+          onPointerDown={(event) => {
+            mouse.onPointerDown(event)
+            if (event.isPrimary && event.button === 0)
+              pressed.current = { enabled: !active, pointer: true }
+          }}
+          onPointerCancel={() => {
+            pressed.current = undefined
+          }}
+          onKeyDown={(event) => {
+            if (!event.repeat && (event.key === ' ' || event.key === 'Enter'))
+              pressed.current = { enabled: !active, pointer: false }
+          }}
+          onBlur={() => {
+            if (pressed.current?.pointer === false) pressed.current = undefined
+          }}
+          onClick={(event) => {
+            const action = pressed.current
+            pressed.current = undefined
+            // Refresh can turn the same button into the opposite action during a press.
+            if (action?.pointer === event.detail > 0 && action.enabled !== !active) return
+            void save(!active)
+          }}
         >
           {t(active ? 'continuous.detail.pause' : 'continuous.detail.resume')}
         </button>
