@@ -112,7 +112,7 @@ export async function groupHistory(
   const increasing = query.after !== undefined,
     order = increasing ? 'ASC' : 'DESC',
     sign = increasing ? '>' : '<'
-  const { rows } = await client.query<GroupMessage>(
+  const { rows } = await client.query<GroupMessage & { hasOpposite: boolean }>(
     visibleGroups +
       `, page AS(
      SELECT m.* FROM visible_messages m WHERE m.group_id=$4 AND ($5::bigint IS NULL OR m.position ` +
@@ -121,7 +121,10 @@ export async function groupHistory(
      AND strpos(lower(m.body),lower($6))>0 ORDER BY m.position ` +
       order +
       ` LIMIT $7
-   ) SELECT m.id,m.position::text,m.body,m.created_at AS "createdAt",jsonb_build_object('kind',CASE WHEN m.employee_id IS NULL THEN 'owner' ELSE 'employee' END,'id',m.author_id,'name',e.name) AS author,
+   ) SELECT m.id,m.position::text,m.body,m.created_at AS "createdAt",
+   ($5::bigint IS NOT NULL AND EXISTS (SELECT 1 FROM visible_messages other WHERE other.group_id=$4
+     AND other.position ${increasing ? '<=' : '>='} $5 AND strpos(lower(other.body),lower($6))>0)) AS "hasOpposite",
+   jsonb_build_object('kind',CASE WHEN m.employee_id IS NULL THEN 'owner' ELSE 'employee' END,'id',m.author_id,'name',e.name) AS author,
    COALESCE((SELECT jsonb_agg(jsonb_build_object('id',a.id,'documentId',a.document_id,'version',a.version,'title',v.title,'digest',v.digest) ORDER BY a.id) FROM discussion_attachments a
    JOIN material_versions v ON v.document_id=a.document_id AND v.version=a.version WHERE a.message_id=m.id AND a.active),'[]'::jsonb) AS attachments,
    ` +
@@ -149,9 +152,21 @@ export async function groupHistory(
       query.limit + 1,
     ],
   )
-  const messages = rows.slice(0, query.limit)
+  const hasMore = rows.length > query.limit
+  const messages: GroupMessage[] = []
+  let hasOpposite = false
+  for (const { hasOpposite: opposite, ...message } of rows.slice(0, query.limit)) {
+    hasOpposite ||= opposite
+    messages.push(message)
+  }
   if (!increasing) messages.reverse()
-  return { messages, hasMore: rows.length > query.limit, announcement }
+  return {
+    messages,
+    announcement,
+    hasMore,
+    hasOlder: increasing ? hasOpposite : hasMore,
+    hasNewer: increasing ? hasMore : hasOpposite,
+  }
 }
 export async function groupAttachment(
   ctx: Context,

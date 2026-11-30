@@ -194,4 +194,6 @@ export interface GroupHistoryPage {
   announcement: string
   messages: GroupMessage[]
   hasMore: boolean
+  hasOlder: boolean
+  hasNewer: boolean
 }

@@ -96,7 +96,23 @@ test(
     assert.deepEqual(await getBodies('throughMessage=' + sent.id), [afterJoin.body])
     assert.equal((await api('GET', messages + '?before=4&throughMessage=' + sent.id)).status, 400)
     assert.equal((await api('POST', messages, { ...afterJoin, body: '替换正文' })).status, 409)
-    await post('同群但没有交给任务的合成消息')
+    const later = await post('同群但没有交给任务的合成消息')
+    const firstVisible = await read('after=' + old.position + '&limit=1')
+    assert.deepEqual(
+      firstVisible.messages.map((m) => m.id),
+      [sent.id],
+    )
+    assert.deepEqual([firstVisible.hasOlder, firstVisible.hasNewer], [false, true])
+    const ownerWindow = await json('GET', messages + '?after=' + old.position + '&limit=1')
+    assert.deepEqual([ownerWindow.hasOlder, ownerWindow.hasNewer], [true, true])
+    const filtered = await read(
+      'before=' + later.position + '&q=' + encodeURIComponent(afterJoin.body),
+    )
+    assert.deepEqual(
+      filtered.messages.map((m) => m.id),
+      [sent.id],
+    )
+    assert.deepEqual([filtered.hasOlder, filtered.hasNewer], [false, false])
     assert.deepEqual(await getBodies('after=0'), [afterJoin.body, '同群但没有交给任务的合成消息'])
     assert.deepEqual(await getBodies('q=' + encodeURIComponent('入群前')), [])
     await change({ kind: 'history', enabled: true })

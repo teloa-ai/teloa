@@ -1,5 +1,18 @@
 export const GROUP_HISTORY_ROWS = [
   [
+    'group.history.latestMessages',
+    '回到最新消息',
+    '回到最新訊息',
+    'Back to latest messages',
+    '最新のメッセージに戻る',
+    '최신 메시지로 돌아가기',
+    'Quay lại tin nhắn mới nhất',
+    'Volver a los mensajes más recientes',
+    'Revenir aux derniers messages',
+    'Zurück zu den neuesten Nachrichten',
+    'Voltar às mensagens mais recentes',
+  ],
+  [
     'group.history.reader',
     '查看范围',
     '查看範圍',

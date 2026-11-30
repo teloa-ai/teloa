@@ -22,6 +22,7 @@ import type {
   GroupAttachment,
   GroupDetail,
   GroupHistoryPage,
+  GroupHistoryQuery,
   GroupMessage,
   GroupPublishedArtifact,
   SharedGroupFile,
@@ -77,10 +78,11 @@ export function GroupDiscussion({
 }) {
   const { t, locale } = useI18n(),
     root = '/api/groups/' + group.id
-  const [anchor, setAnchor] = useState(message),
+  const [cursor, setCursor] = useState<
+      Pick<GroupHistoryQuery, 'before' | 'after' | 'throughMessage'>
+    >(message ? { throughMessage: message } : {}),
     [search, setSearch] = useState(''),
-    [query, setQuery] = useState(''),
-    [pages, setPages] = useState<string[]>([])
+    [query, setQuery] = useState('')
   const composerInput = useRef<HTMLTextAreaElement>(null)
   const [replyId, selectReply, clearReply] = useLightDraft<string | null>(
     'group-reply:' + draftScope + ':' + group.id,
@@ -107,8 +109,9 @@ export function GroupDiscussion({
     } | null>(null)
   const historyPath = scopePath(root + '/messages', employee, {
     q: query,
-    before: pages.at(-1) ?? null,
-    throughMessage: pages.length ? null : anchor,
+    before: cursor.before ?? null,
+    after: cursor.after ?? null,
+    throughMessage: cursor.throughMessage ?? null,
   })
   const read = useBusinessRead<GroupHistoryPage>(historyPath, revision)
   const press = useSurfacePress(historyPath)
@@ -155,13 +158,12 @@ export function GroupDiscussion({
     if (await write.send(root + '/attachments/' + id, {}, 'DELETE')) refresh()
   }
   function changeReader(id: string) {
-    setAnchor(null)
+    setCursor({})
     lastMessageFocus.current = null
     press.clear()
     setDraftSource(undefined)
     focusMessage('')
     changeEmployee(id || null)
-    setPages([])
     setTaskMessage('')
     setAssignmentSource(undefined)
     setOpenFile(null)
@@ -265,8 +267,7 @@ export function GroupDiscussion({
               onSubmit={(e) => {
                 e.preventDefault()
                 setQuery(search.trim())
-                setAnchor(null)
-                setPages([])
+                setCursor({})
               }}
             >
               <input
@@ -335,26 +336,20 @@ export function GroupDiscussion({
             aria-label={t('collaboration.composer.aria')}
           >
             <div>
-              {read.data?.hasMore && (
+              {read.data?.hasOlder && (
                 <button
                   type="button"
                   className={css.historyButton}
-                  onClick={() => setPages([...pages, read.data!.messages[0]!.position])}
+                  onClick={() => setCursor({ before: read.data!.messages[0]!.position })}
                 >
                   {t('group.messages.older')}
                 </button>
               )}
-              {(pages.length > 0 || anchor) && (
+              {read.data?.hasNewer && (
                 <button
                   type="button"
                   className={css.historyButton}
-                  onClick={() => {
-                    if (pages.length) setPages(pages.slice(0, -1))
-                    else {
-                      setAnchor(null)
-                      location.hash = groupLink(group.id)
-                    }
-                  }}
+                  onClick={() => setCursor({ after: read.data!.messages.at(-1)!.position })}
                 >
                   {t('group.messages.newer')}
                 </button>
@@ -366,12 +361,28 @@ export function GroupDiscussion({
                   onClick={() => {
                     setSearch('')
                     setQuery('')
-                    setPages([])
+                    setCursor({})
                   }}
                 >
                   {t('group.messages.closeSearch')}
                 </button>
               )}
+              {(read.error || read.data?.messages.length === 0) &&
+                Object.keys(cursor).length > 0 && (
+                  <button
+                    type="button"
+                    className={css.historyButton}
+                    onClick={() => {
+                      setSearch('')
+                      setQuery('')
+                      setCursor({})
+                      focusMessage('')
+                      if (message) location.hash = groupLink(group.id)
+                    }}
+                  >
+                    {t('group.history.latestMessages')}
+                  </button>
+                )}
             </div>
             {read.error ? (
               <p role="alert">{t('group.history.unavailable')}</p>
@@ -415,8 +426,7 @@ export function GroupDiscussion({
                             if (!m.replyTo) return
                             setSearch('')
                             setQuery('')
-                            setPages([])
-                            setAnchor(m.replyTo.id)
+                            setCursor({ throughMessage: m.replyTo.id })
                             focusMessage(m.replyTo.id)
                           }}
                         >
@@ -598,10 +608,9 @@ export function GroupDiscussion({
               sent={() => {
                 selectReply(null)
                 clearReply()
-                setPages([])
                 setSearch('')
                 setQuery('')
-                setAnchor(null)
+                setCursor({})
                 refresh()
               }}
             />
@@ -648,10 +657,9 @@ export function GroupDiscussion({
             preview={(reference) => setArtifact({ message: reference.messageId, reference })}
             source={(id) => {
               setResults(false)
-              setPages([])
               setSearch('')
               setQuery('')
-              setAnchor(id)
+              setCursor({ throughMessage: id })
               focusMessage(id)
             }}
             close={() => setResults(false)}
@@ -678,11 +686,10 @@ export function GroupDiscussion({
             scope={draftScope}
             revision={revision}
             close={() => setDraftSource(undefined)}
-            view={(message, position) => {
+            view={(message) => {
               setDraftSource(undefined)
               setQuery('')
-              setAnchor(null)
-              setPages([String(BigInt(position) + 1n)])
+              setCursor({ throughMessage: message })
               focusMessage(message)
               refresh()
             }}

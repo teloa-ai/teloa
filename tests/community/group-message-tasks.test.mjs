@@ -243,6 +243,8 @@ test(
     const first = await groupFor(f, '联合讨论', [employee.id])
     const second = await groupFor(f, '联合讨论', [employee.id])
     const source = await first.message('复核选中的读数。')
+    const following = []
+    for (let i = 1; i <= 83; i++) following.push((await first.message('后续讨论 ' + i)).id)
     const other = await second.message('另一个群的独立消息。')
     const target = await f.json('POST', first.tasks(source.id), brief(employee.id))
     await f.json('POST', second.tasks(other.id), { ...brief(employee.id), title: '其他群的工作' })
@@ -318,6 +320,21 @@ test(
       await page.getByRole('link', { name: '来源消息' }).click()
       await page.locator('[data-group-message="' + source.id + '"]').waitFor()
       assert.ok(page.url().includes('group=' + first.id))
+      const visibleIds = () =>
+        page
+          .locator('[data-group-message]')
+          .evaluateAll((rows) => rows.map((row) => row.dataset.groupMessage))
+      const newer = page.getByRole('button', { name: '加载后续消息', exact: true })
+      const older = page.getByRole('button', { name: '加载更早消息', exact: true })
+      for (let start = 0; start < following.length; start += 40) {
+        await newer.press('Enter')
+        await page.locator('[data-group-message="' + following[start] + '"]').waitFor()
+        assert.deepEqual(await visibleIds(), following.slice(start, start + 40))
+      }
+      assert.equal(await newer.count(), 0)
+      await older.press('Enter')
+      await page.locator('[data-group-message="' + following[40] + '"]').waitFor()
+      assert.deepEqual(await visibleIds(), following.slice(40, 80))
     }
     await page.setViewportSize({ width: 1366, height: 900 })
     const wrong = await f.json('GET', '/api/work/tasks?group=' + second.id)

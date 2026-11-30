@@ -41,3 +41,16 @@ Ubuntu 在 `278574fe` 的全量回归中，群任务用例期望按 HTTP 提交�
 验收通过正式接口交办 41 项工作，再在测试数据库固定时间。编号最小的一项比其他 40 项晚一微秒，其余任务的相同时间横跨两页。旧断言在这组数据上会失败。现在按事先安排的时刻和编号逐项比较两页，并继续检查其他消息、群和员工不能借用该游标或扩张访问范围。[分页及权限测试](../../../../tests/community/group-message-tasks.test.mjs)
 
 macOS 联跑时，概览刷新等待整个页面的 load 事件超过 12 秒。复验在测试浏览器直连本地平台，刷新后核对平台回执里的原群编号及唯一任务，再从该任务返回来源消息。整份群交办用例共 4 项，macOS 4/4（111.6 秒），Ubuntu 4/4（103.3 秒）。
+
+## 从任务来源翻阅群历史
+
+基线 `1f40a3d6` 可从任务详情定位交办消息，但「加载后续消息」直接打开最新一页。在来源后追加 83 条合成消息，基线等不到紧随来源的第一条。修复后，工作台从页尾向后翻、从页首向前翻。平台按同一读者、群和搜索条件判断能否继续翻页。
+
+- Firefox 在 1366 × 900 和 390 × 844 两个视口从真实任务打开来源，通过键盘依次翻出 40、40、3 条消息，逐条比对编号，翻回前页仍是原来的 40 条。
+- 员工首次入群前的消息只在本人视图计入分页。按正文检索时，其他消息也不会让页面多出翻页入口。两个视图均通过正式平台接口核对。
+
+浏览器及接口回归使用以下命令。工作台另通过 TypeScript 检查和生产构建。
+
+```sh
+node --test --test-concurrency=1 tests/community/discussion-groups.test.mjs tests/community/discussion-groups-browser.test.mjs tests/community/group-message-interactions.test.mjs tests/community/group-message-tasks.test.mjs tests/community/group-published-artifacts.test.mjs tests/community/group-reply-drafts.test.mjs
+```
