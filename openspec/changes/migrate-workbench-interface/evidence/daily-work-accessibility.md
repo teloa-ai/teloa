@@ -39,3 +39,9 @@ Firefox，1280 × 880，简体中文。用 Tab 和 Shift+Tab 移动实际焦点�
 在专用 Android 15 模拟器的 Chrome 124 和 TalkBack 15 上，从员工原回复双击「New task」，填写交办内容，再从目录找到同一任务并读到「Awaiting review」。继续打开依据、核对摘要、在审批页选择「Allow once」，最后验收固定的第 1 版报告并读回签收说明。平台查到的来源是原消息，合成目标只收到一次写入，报告决定为 `accepted`。这轮沿用 `e7a99f6d` 的工作台源码、触摸探索、双击和 Android 无障碍焦点观察，用时 110.6 秒。读屏结果按焦点和文字查验，未采集扬声器音频。[五项操作与业务回执](../../../../tests/community/daily-work/flows.mjs)
 
 前两次运行停在 Android 为无障碍套件显示的通知许可提示。验收驱动按返回键收起该系统提示后完成全部操作。结束时已恢复模拟器原有的无障碍设置、移除本次转发和焦点观察程序。Ubuntu 在 `bb0cf4d1` 的整轮中也通过了相同五项工作的纯键盘测试。[桌面键盘验收](../../../../tests/community/daily-work-keyboard.test.mjs)
+
+## 2026-11-30 · 移动复验的浏览器启动结果
+
+重新创建专用 Android 15 模拟器，并在启动工作台前用本地合成页面核对 Chrome。硬件和软件渲染两次均完成 Android 启动与 ADB 连接，随后 Android 事件日志记录 `com.android.chrome` 以原生段错误退出，调试连接未就绪。撤销自定义 Chrome 启动参数后再次核对，调试连接仍未就绪，系统日志另记录启动器和系统搜索进程无响应。所有尝试都在工作台打开前结束，最新候选的 TalkBack 操作及业务回执仍待复验。
+
+同日 macOS 候选 `5918b117` 的整轮回归已通过纯键盘的五项操作用例。[桌面键盘验收](../../../../tests/community/daily-work-keyboard.test.mjs)

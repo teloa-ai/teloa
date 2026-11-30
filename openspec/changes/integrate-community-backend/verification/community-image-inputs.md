@@ -90,3 +90,9 @@ macOS 在解压目录运行 `pnpm community:start`，指定本次构建的 Node 
 在表中 Worker 镜像内，按 CI 的只读、断网配置分别重放后台审批、团队定时工作、每日私人记忆整理、定期采集和员工执行的历史，5/5 通过。员工执行用例覆盖额度变化和 Worker 重启。[历史重放用例](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
 
 在同一 Ubuntu 主机使用表中四个镜像运行一次性 Compose 安装，团队容器经只读通信卷读到已登记执行器的状态。另两项检查核对按路径和标准输入准备同一份应用制品，以及中断或超限后完整制品仍可使用。三项均通过，零跳过。[执行器接入](../../../../tests/community/executor/deployment.test.mjs) · [应用制品准备](../../../../tests/community/executor/application-package-preparation.test.mjs)
+
+## 2026-11-30 · da4e3829 的社区源码包与镜像
+
+从签署提交 `da4e38290781ce8bea9a7abc7aff2c6508486018` 制作源码包，SHA-256 为 `73786c2912f95b542aa7e02b12e924417933c51e14fdc346847e9fe460eeeb3e`。解包核对清单中的 Git 提交，共 1,824 个文件，包目录只含 `packages/teloa/`。冻结离线安装、本机构建及四个镜像的构建完成。平台、Node、Worker 和工具执行器各自在只读、断网环境逐项核对 28 份声明文件的摘要，均与源码包一致。[发行构建流程](../../../../.github/workflows/ci.yml)
+
+在隔离网络从空缓存启动，随附安全运营示例显示 3 条虚构记录；从同一包新建正式团队后有 0 条记录、0 个来源绑定。浏览器外部请求为零。[断网首用](../../../../tests/community/example/release.mjs)
