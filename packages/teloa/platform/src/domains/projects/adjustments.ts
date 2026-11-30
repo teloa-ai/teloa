@@ -1,0 +1,209 @@
+import { randomUUID } from 'node:crypto'
+import type { PoolClient } from 'pg'
+import type {
+  ProjectAdjustment,
+  ProjectAdjustmentReceipt,
+  ProjectAdjustmentSettings,
+  ProjectFields,
+  ReviewProjectAdjustment,
+  SubmitProjectAdjustment,
+} from '@teloa/protocol'
+import { appendWorkbenchChange } from '../events/index.ts'
+import { HttpError } from '../http/index.ts'
+import type { TeamScope } from '../teams/index.ts'
+import { applyProjectChange } from './settings.ts'
+import { candidates, commitProjectRequest, projectRecord } from './store.ts'
+
+const adjustmentColumns = `id,project_id AS "projectId",project_revision AS "projectRevision",author_id AS "authorId",
+  previous,settings,reason,impact,status,created_at AS "createdAt",review`
+
+async function projectFields(
+  client: PoolClient,
+  project: Awaited<ReturnType<typeof projectRecord>>,
+): Promise<ProjectFields> {
+  const { rows: members } = await client.query<{ employeeId: string }>(
+    'SELECT employee_id AS "employeeId" FROM project_members WHERE project_id=$1 ORDER BY employee_id',
+    [project.id],
+  )
+  return {
+    title: project.title,
+    goal: project.goal,
+    scope: project.scope,
+    outOfScope: project.outOfScope,
+    acceptance: project.acceptance,
+    dueDate: project.dueDate,
+    employeeIds: members.map((member) => member.employeeId),
+    leaderId: project.leaderId,
+  }
+}
+
+export async function projectAdjustment(
+  client: PoolClient,
+  owner: TeamScope,
+  projectId: string,
+  id: string,
+) {
+  const project = await projectRecord(client, owner, projectId)
+  return readAdjustment(client, project.id, id)
+}
+
+async function readAdjustment(client: PoolClient, project: string, id: string, write = false) {
+  const { rows } = await client.query<ProjectAdjustment>(
+    `SELECT ${adjustmentColumns} FROM project_adjustments WHERE project_id=$1 AND id::text=$2` +
+      (write ? ' FOR UPDATE' : ''),
+    [project, id],
+  )
+  if (!rows[0]) throw new HttpError(404, 'project_adjustment_not_found')
+  return rows[0]
+}
+
+export async function projectAdjustments(
+  client: PoolClient,
+  owner: TeamScope,
+  projectId: string,
+  before: string | null,
+) {
+  const project = await projectRecord(client, owner, projectId)
+  if (before) await readAdjustment(client, project.id, before)
+  const { rows } = await client.query<
+    Omit<ProjectAdjustment, 'previous' | 'settings' | 'impact' | 'review'>
+  >(
+    `WITH anchor AS (SELECT created_at,id FROM project_adjustments WHERE project_id=$1 AND id=$2)
+     SELECT id,project_id AS "projectId",project_revision AS "projectRevision",author_id AS "authorId",
+       status,reason,created_at AS "createdAt" FROM project_adjustments
+     WHERE project_id=$1 AND ($2::uuid IS NULL OR (created_at,id)<(SELECT created_at,id FROM anchor))
+     ORDER BY created_at DESC,id DESC LIMIT 21`,
+    [project.id, before],
+  )
+  const items = rows.slice(0, 20)
+  return { items, next: rows.length > 20 ? items.at(-1)!.id : null }
+}
+
+export function decideAdjustment(
+  client: PoolClient,
+  owner: TeamScope,
+  projectId: string,
+  adjustmentId: string,
+  { requestId, ...input }: ReviewProjectAdjustment,
+): Promise<ProjectAdjustmentReceipt> {
+  return commitProjectRequest(
+    client,
+    owner,
+    requestId,
+    { kind: 'review-adjustment', projectId, adjustmentId, ...input },
+    async () => {
+      const project = await projectRecord(client, owner, projectId, 'snapshot')
+      const adjustment = await readAdjustment(client, project.id, adjustmentId, true)
+      if (adjustment.status !== 'proposed') throw new HttpError(409, 'project_adjustment_changed')
+      let applied: number | null = null
+      if (input.decision === 'adopt') {
+        if (project.revision !== adjustment.projectRevision)
+          throw new HttpError(409, 'project_changed')
+        if (project.state === 'completed' || project.state === 'archived')
+          throw new HttpError(409, 'project_closed')
+        const fields = await projectFields(client, project)
+        const settings = adjustment.settings
+        fields.goal = settings.goal ?? fields.goal
+        fields.scope = settings.scope ?? fields.scope
+        fields.outOfScope = settings.outOfScope ?? fields.outOfScope
+        if (settings.dueDate !== undefined) fields.dueDate = settings.dueDate
+        fields.employeeIds = settings.employeeIds ?? fields.employeeIds
+        // Removing the former lead hands the project back to the owner through the normal settings path.
+        if (fields.leaderId && !fields.employeeIds.includes(fields.leaderId)) fields.leaderId = null
+        const result = await applyProjectChange(client, owner, project.id, {
+          expectedRevision: adjustment.projectRevision,
+          change: { kind: 'settings', fields },
+        })
+        applied = result.revision
+      }
+      const status = input.decision === 'adopt' ? 'adopted' : 'returned'
+      await client.query(
+        `UPDATE project_adjustments SET status=$2,review=jsonb_build_object('reviewerId',$3::uuid,'reason',$4::text,
+       'reviewedAt',clock_timestamp(),'appliedRevision',$5::integer) WHERE id=$1`,
+        [adjustment.id, status, owner.userId, input.reason, applied],
+      )
+      await client.query('UPDATE attention_entries SET resolved_at=clock_timestamp() WHERE id=$1', [
+        adjustment.id,
+      ])
+      await appendWorkbenchChange(client, owner.workspace.id, { kind: 'attentionChanged' })
+      return {
+        projectId: project.id,
+        receipt: {
+          id: project.id,
+          revision: applied ?? project.revision,
+          adjustmentId: adjustment.id,
+        },
+      }
+    },
+  )
+}
+
+/** The caller has authenticated the employee and supplies their project membership pinned at input. */
+export function proposeAdjustment(
+  client: PoolClient,
+  owner: TeamScope,
+  projectId: string,
+  actor: { id: string; membership: string },
+  { requestId, ...input }: SubmitProjectAdjustment,
+): Promise<ProjectAdjustmentReceipt> {
+  return commitProjectRequest(
+    client,
+    owner,
+    requestId,
+    { kind: 'propose-adjustment', projectId, actor, ...input },
+    async () => {
+      const [employee] = await candidates(client, owner, [actor.id])
+      const project = await projectRecord(client, owner, projectId, true)
+      const member = await client.query(
+        'SELECT 1 FROM project_members WHERE project_id=$1 AND employee_id=$2 AND membership_id=$3',
+        [project.id, actor.id, actor.membership],
+      )
+      if (!employee?.canReceiveWork || project.leaderId !== actor.id || !member.rowCount)
+        throw new HttpError(403, 'project_adjustment_leader_required')
+      if (project.state === 'archived' || project.state === 'completed')
+        throw new HttpError(409, 'project_closed')
+      if (project.revision !== input.expectedRevision) throw new HttpError(409, 'project_changed')
+      if (input.impact.taskIds.length) {
+        const tasks = await client.query(
+          `SELECT a.task_id FROM work_assignments a JOIN work_briefs b ON b.id=a.brief_id AND b.team_id=a.team_id
+         WHERE b.project_id=$1 AND a.task_id=ANY($2::uuid[])`,
+          [project.id, input.impact.taskIds],
+        )
+        if (tasks.rowCount !== input.impact.taskIds.length)
+          throw new HttpError(404, 'project_task_not_found')
+      }
+      const current = await projectFields(client, project)
+      const previous = Object.fromEntries(
+        Object.keys(input.settings).map((key) => [
+          key,
+          current[key as keyof ProjectAdjustmentSettings],
+        ]),
+      )
+      const id = randomUUID()
+      await client.query(
+        `INSERT INTO project_adjustments(id,project_id,project_revision,author_id,previous,settings,reason,impact,status)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,'proposed')`,
+        [
+          id,
+          project.id,
+          project.revision,
+          actor.id,
+          JSON.stringify(previous),
+          JSON.stringify(input.settings),
+          input.reason,
+          JSON.stringify(input.impact),
+        ],
+      )
+      await client.query(
+        `INSERT INTO attention_entries(id,owner_id,workspace_id,source_kind,source_id,category,title)
+       VALUES($1,$2,$3,'project-adjustment',$1,'review',$4)`,
+        [id, owner.userId, owner.workspace.id, project.title],
+      )
+      await appendWorkbenchChange(client, owner.workspace.id, { kind: 'attentionChanged' })
+      return {
+        projectId: project.id,
+        receipt: { id: project.id, revision: project.revision, adjustmentId: id },
+      }
+    },
+  )
+}

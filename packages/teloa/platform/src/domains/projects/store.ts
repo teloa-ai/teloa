@@ -44,14 +44,14 @@ export async function projectRecord(
   client: PoolClient,
   owner: TeamScope,
   id: string,
-  lock = false,
+  lock: boolean | 'snapshot' = false,
 ) {
   const row = (
     await client.query<ProjectSummary>(
       'SELECT ' +
         projectColumns +
-        ' FROM projects p WHERE p.workspace_id=$1 AND p.owner_id=$2 AND p.id::text=$3 FOR ' +
-        (lock ? 'UPDATE' : 'SHARE'),
+        ' FROM projects p WHERE p.workspace_id=$1 AND p.owner_id=$2 AND p.id::text=$3' +
+        (lock === 'snapshot' ? '' : lock ? ' FOR UPDATE' : ' FOR SHARE'),
       [owner.workspace.id, owner.userId, id],
     )
   ).rows[0]

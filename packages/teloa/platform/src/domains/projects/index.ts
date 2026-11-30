@@ -7,6 +7,7 @@ import {
   createProject,
   changeProject,
   projectDirectoryQuery,
+  reviewProjectAdjustment,
   reviewMilestoneDelivery,
   submitMilestoneDelivery,
 } from '@teloa/protocol'
@@ -20,6 +21,7 @@ import { memberInstructions, registerProjectBackground } from './background.ts'
 import { registerProjectRules } from './rules.ts'
 import { mountProjectRoster } from './roster.ts'
 import { confirmMilestones, projectMilestones } from './milestones.ts'
+import { decideAdjustment, projectAdjustment, projectAdjustments } from './adjustments.ts'
 import {
   decideProjectMilestone,
   milestoneDelivery,
@@ -99,6 +101,29 @@ export const projectsPlugin = {
     })
     const deliveryCollection = project + '/milestones/:milestone/deliveries'
     const delivery = project + '/milestone-deliveries/:delivery'
+    const adjustments = project + '/adjustments'
+    const adjustment = adjustments + '/:adjustment'
+    ctx.http.route(ctx, 'GET', adjustments, async ({ request, params, url }) => {
+      const owner = await requireOwner(request, url)
+      const before = url.searchParams.get('before')
+      if (before !== null && !z.uuid().safeParse(before).success)
+        throw new HttpError(400, 'invalid_project_adjustment_cursor')
+      return ctx.database.transaction((c) => projectAdjustments(c, owner, params.project!, before))
+    })
+    ctx.http.route(ctx, 'GET', adjustment, async ({ request, params, url }) => {
+      const owner = await requireOwner(request, url)
+      return ctx.database.transaction((c) =>
+        projectAdjustment(c, owner, params.project!, params.adjustment!),
+      )
+    })
+    ctx.http.route(ctx, 'POST', adjustment + '/review', async ({ request, params, url }) => {
+      const owner = await requireOwner(request, url)
+      const input = reviewProjectAdjustment.safeParse(await jsonBody(request, 64 * 1024))
+      if (!input.success) throw new HttpError(422, 'invalid_project_adjustment_review')
+      return ctx.database.transaction((c) =>
+        decideAdjustment(c, owner, params.project!, params.adjustment!, input.data),
+      )
+    })
     ctx.http.route(ctx, 'GET', deliveryCollection, async ({ request, params, url }) => {
       const owner = await requireOwner(request, url)
       const cursor = url.searchParams.get('before')

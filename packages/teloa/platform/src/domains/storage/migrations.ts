@@ -1237,6 +1237,14 @@ const migrations = [
      PRIMARY KEY(delivery_id,ordinal), UNIQUE(delivery_id,report_id)
    );`,
   'ALTER TABLE employee_dialogue_inputs ADD COLUMN project_milestone_tools boolean NOT NULL DEFAULT false;',
+  `CREATE TABLE project_adjustments (
+     id uuid PRIMARY KEY, project_id uuid NOT NULL REFERENCES projects, project_revision integer NOT NULL,
+     author_id uuid NOT NULL REFERENCES team_employees, previous jsonb NOT NULL, settings jsonb NOT NULL,
+     reason text NOT NULL, impact jsonb NOT NULL, status text NOT NULL CHECK(status IN ('proposed','adopted','returned')),
+     created_at timestamptz NOT NULL DEFAULT clock_timestamp(), review jsonb,
+     CHECK((status='proposed')=(review IS NULL))
+   );
+   CREATE INDEX project_adjustments_by_project ON project_adjustments(project_id,created_at DESC,id DESC);`,
 ]
 
 export const businessSchemaVersion = migrations.length

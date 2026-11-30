@@ -95,60 +95,67 @@ export function editProject(
     owner,
     input.requestId,
     { id, expectedRevision: input.expectedRevision, change: input.change },
-    async () => {
-      const change = input.change,
-        members = change.kind === 'settings' ? await roster(client, owner, change.fields, id) : []
-      const previous = await projectRecord(client, owner, id, true)
-      if (previous.revision !== input.expectedRevision) throw new HttpError(409, 'project_changed')
-      const revision = previous.revision + 1
-      if (change.kind === 'settings') {
-        if (previous.state === 'archived') throw new HttpError(409, 'project_archived')
-        const f = change.fields,
-          { leader, needed } = leadership(f, members, previous)
-        await setMembers(client, id, f.employeeIds)
-        await client.query(
-          'UPDATE projects SET title=$2,goal=$3,scope=$4,acceptance=$5,due_date=$6,leader_id=$7,needs_leader=$8,revision=$9,out_of_scope=$10,updated_at=clock_timestamp() WHERE id=$1',
-          [
-            id,
-            f.title,
-            f.goal,
-            f.scope,
-            f.acceptance,
-            f.dueDate,
-            leader,
-            needed,
-            revision,
-            f.outOfScope ?? previous.outOfScope,
-          ],
-        )
-        await leaderNotice(client, owner, id, f.title, needed && previous.state !== 'completed')
-        await recordChange(client, owner, id, revision, 'settings', f.title)
-      } else {
-        if (
-          (change.action === 'start' && previous.state !== 'planning') ||
-          (change.action === 'archive' && previous.state === 'archived') ||
-          (change.action === 'restore' && previous.state !== 'archived')
-        )
-          throw new HttpError(409, 'project_state_changed')
-        const { rows } = await client.query<{ state: string }>(
-          `UPDATE projects SET
-        state=CASE $2 WHEN 'start' THEN 'running' WHEN 'archive' THEN 'archived' ELSE archived_from END,
-        archived_from=CASE WHEN $2='archive' THEN state ELSE NULL END,
-        revision=$3,updated_at=clock_timestamp() WHERE id=$1 RETURNING state`,
-          [id, change.action, revision],
-        )
-        await leaderNotice(
-          client,
-          owner,
-          id,
-          previous.title,
-          previous.needsLeader && !['completed', 'archived'].includes(rows[0]!.state),
-        )
-        await recordChange(client, owner, id, revision, 'state:' + rows[0]!.state, change.reason)
-      }
-      return { projectId: id, receipt: { id, revision } }
-    },
+    async () => ({ projectId: id, receipt: await applyProjectChange(client, owner, id, input) }),
   )
+}
+
+export async function applyProjectChange(
+  client: PoolClient,
+  owner: TeamScope,
+  id: string,
+  input: Omit<ChangeProject, 'requestId'>,
+) {
+  const change = input.change,
+    members = change.kind === 'settings' ? await roster(client, owner, change.fields, id) : []
+  const previous = await projectRecord(client, owner, id, true)
+  if (previous.revision !== input.expectedRevision) throw new HttpError(409, 'project_changed')
+  const revision = previous.revision + 1
+  if (change.kind === 'settings') {
+    if (previous.state === 'archived') throw new HttpError(409, 'project_archived')
+    const f = change.fields,
+      { leader, needed } = leadership(f, members, previous)
+    await setMembers(client, id, f.employeeIds)
+    await client.query(
+      'UPDATE projects SET title=$2,goal=$3,scope=$4,acceptance=$5,due_date=$6,leader_id=$7,needs_leader=$8,revision=$9,out_of_scope=$10,updated_at=clock_timestamp() WHERE id=$1',
+      [
+        id,
+        f.title,
+        f.goal,
+        f.scope,
+        f.acceptance,
+        f.dueDate,
+        leader,
+        needed,
+        revision,
+        f.outOfScope ?? previous.outOfScope,
+      ],
+    )
+    await leaderNotice(client, owner, id, f.title, needed && previous.state !== 'completed')
+    await recordChange(client, owner, id, revision, 'settings', f.title)
+  } else {
+    if (
+      (change.action === 'start' && previous.state !== 'planning') ||
+      (change.action === 'archive' && previous.state === 'archived') ||
+      (change.action === 'restore' && previous.state !== 'archived')
+    )
+      throw new HttpError(409, 'project_state_changed')
+    const { rows } = await client.query<{ state: string }>(
+      `UPDATE projects SET
+    state=CASE $2 WHEN 'start' THEN 'running' WHEN 'archive' THEN 'archived' ELSE archived_from END,
+    archived_from=CASE WHEN $2='archive' THEN state ELSE NULL END,
+    revision=$3,updated_at=clock_timestamp() WHERE id=$1 RETURNING state`,
+      [id, change.action, revision],
+    )
+    await leaderNotice(
+      client,
+      owner,
+      id,
+      previous.title,
+      previous.needsLeader && !['completed', 'archived'].includes(rows[0]!.state),
+    )
+    await recordChange(client, owner, id, revision, 'state:' + rows[0]!.state, change.reason)
+  }
+  return { id, revision }
 }
 export async function releaseLeader(client: PoolClient, owner: TeamScope, employee: string) {
   const { rows } = await client.query<{
