@@ -1207,6 +1207,7 @@ const migrations = [
         `CREATE COLLATION "teloa_roster_${locale}" (provider = icu, locale = '${locale}-u-kn-true-ks-level1', deterministic = false);`,
     )
     .join('\n'),
+  `ALTER TABLE projects ADD COLUMN out_of_scope text NOT NULL DEFAULT '';`,
 ]
 
 export const businessSchemaVersion = migrations.length

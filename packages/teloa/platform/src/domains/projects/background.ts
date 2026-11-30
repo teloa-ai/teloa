@@ -25,20 +25,21 @@ export async function memberInstructions(
   employee: string,
   purpose: 'dialogue' | 'task',
 ) {
-  const { rowCount } = await c.query(
-    `SELECT 1 FROM projects p JOIN project_members m ON m.project_id=p.id
+  const { rows } = await c.query<{ outOfScope: string }>(
+    `SELECT p.out_of_scope AS "outOfScope" FROM projects p JOIN project_members m ON m.project_id=p.id
      WHERE p.id=$1 AND p.workspace_id=$2 AND p.owner_id=$3 AND m.employee_id=$4
        AND p.state<>'archived' FOR SHARE OF p,m`,
     [project, owner.workspace.id, owner.userId, employee],
   )
-  if (!rowCount) return null
+  if (!rows[0]) return null
   const background = await latest(c, project)
   const instructions = {
     background: background.body ? background : null,
     rules: await activeProjectRules(c, project),
+    outOfScope: rows[0].outOfScope,
   }
-  // Mandatory rules cannot be shortened or dropped to fit an execution.
-  if (instructions.rules.length) {
+  // Mandatory project instructions cannot be shortened or dropped to fit an execution.
+  if (instructions.rules.length || instructions.outOfScope) {
     const prompt =
       purpose === 'dialogue' ? employeeDialogueInput.shape.prompt : teamWorkInput.shape.prompt
     if (!prompt.safeParse(JSON.stringify(instructions)).success)

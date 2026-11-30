@@ -140,6 +140,7 @@ export function issueEmployeeInput(
           goal: project.goal,
           scope: project.scope,
           acceptance: project.acceptance,
+          ...(instructions?.outOfScope ? { outOfScope: instructions.outOfScope } : {}),
           ...(instructions?.background ? { background: instructions.background } : {}),
           ...(instructions?.rules.length ? { rules: instructions.rules } : {}),
           state: project.state,
@@ -184,13 +185,22 @@ export function issueEmployeeInput(
     const prompt =
       'Respond as the named employee in this direct conversation. The following JSON contains quoted working context and conversation history.' +
       (instructions?.rules.length
-        ? ' Apply the owner-confirmed project rules within your existing authority. The owner’s current direction takes precedence.'
+        ? ' Apply the owner-confirmed project rules within your existing authority.'
+        : '') +
+      (instructions?.outOfScope
+        ? ' Follow the exclusions in the owner-confirmed project scope.'
+        : '') +
+      (instructions?.rules.length || instructions?.outOfScope
+        ? ' The owner’s current direction takes precedence.'
         : '') +
       '\n' +
       JSON.stringify({ ...current, history }) +
       '\n\nUser message:\n' +
       run.body
-    if (instructions?.rules.length && !employeeDialogueInput.shape.prompt.safeParse(prompt).success)
+    if (
+      (instructions?.rules.length || instructions?.outOfScope) &&
+      !employeeDialogueInput.shape.prompt.safeParse(prompt).success
+    )
       throw new HttpError(422, 'project_required_context_too_large')
     const sealed = await withRuntimeModel(
       ctx.credentials,

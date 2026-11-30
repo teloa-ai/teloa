@@ -7,6 +7,7 @@ const enteredFields = z.strictObject({
   title: z.string().max(160),
   goal: z.string().max(8000),
   scope: z.string().max(4000),
+  outOfScope: z.string().max(4000).default(''),
   acceptance: z.string().max(4000),
 })
 export const projectEditorDraft = z.strictObject({
@@ -17,11 +18,14 @@ export const projectEditorDraft = z.strictObject({
   titleEdited: z.boolean(),
 })
 export type ProjectEditorDraft = z.infer<typeof projectEditorDraft>
-export function projectFields(project: ProjectDetail | null): ProjectFields {
+export function projectFields(
+  project: ProjectDetail | null,
+): ProjectFields & { outOfScope: string } {
   return {
     title: project?.title ?? '',
     goal: project?.goal ?? '',
     scope: project?.scope ?? '',
+    outOfScope: project?.outOfScope ?? '',
     acceptance: project?.acceptance ?? '',
     dueDate: project?.dueDate ?? null,
     employeeIds: project?.members.map((m) => m.id).sort() ?? [],

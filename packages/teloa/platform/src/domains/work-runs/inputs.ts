@@ -291,6 +291,7 @@ export async function turnPrompt(
   const context = {
     ...(instructions?.background ? { projectBackground: instructions.background } : {}),
     ...(instructions?.rules.length ? { projectRules: instructions.rules } : {}),
+    ...(instructions?.outOfScope ? { projectOutOfScope: instructions.outOfScope } : {}),
     ...(skills.length ? { skills } : {}),
     ...(turn.employee_profile ? { employee: turn.employee_profile } : {}),
     ...(turn.owner_basics ? { ownerSettings: turn.owner_basics } : {}),
@@ -398,9 +399,15 @@ export async function turnPrompt(
     (instructions?.rules.length
       ? '\nApply the owner-confirmed project rules within your existing authority.'
       : '') +
+    (instructions?.outOfScope
+      ? '\nFollow the owner-confirmed project exclusions in projectOutOfScope.'
+      : '') +
     '\nWork context: ' +
     JSON.stringify(context)
-  if (instructions?.rules.length && !teamWorkInput.shape.prompt.safeParse(prompt).success)
+  if (
+    (instructions?.rules.length || instructions?.outOfScope) &&
+    !teamWorkInput.shape.prompt.safeParse(prompt).success
+  )
     throw new HttpError(422, 'project_required_context_too_large')
   return {
     prompt,

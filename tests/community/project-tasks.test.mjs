@@ -70,6 +70,7 @@ test(
         goal: '合成交付',
         employeeIds: [employee],
         scope: '项目内另存的内容不会自动进入任务输入',
+        outOfScope: '不重算上一期读数',
       },
       projectRequest = randomUUID(),
       p = await json('POST', '/api/projects', { requestId: projectRequest, fields }),
@@ -172,6 +173,7 @@ test(
       acceptance: input.criteria,
     })
     assert.equal(inputs[0].employeeId, employee)
+    assert.equal(inputs[0].projectOutOfScope, undefined)
     assert.ok(!JSON.stringify(inputs).includes(fields.scope))
     const report = await json('GET', path + '/delivery/versions/1')
     await expectCard(p.id, 'archived', { completed: 0, total: 1, attention: 1 })
@@ -189,6 +191,16 @@ test(
     await expectCard(p.id, 'archived', { completed: 1, total: 1, attention: 0 })
     await stopNode()
     await state('restore', 1)
+    await runNode()
+    const scoped = await create({ ...input, requestId: randomUUID(), expectedRevision: 2 })
+    await until(
+      () => json('GET', '/api/teams/' + team.id + '/assignments/' + scoped.taskId),
+      (r) => r.state === 'awaiting-review',
+      'an active member receives the project exclusions',
+    )
+    assert.equal(inputs[1].projectOutOfScope, fields.outOfScope)
+    assert.equal(inputs[1].source.acceptance, input.criteria)
+    await stopNode()
     const second = await create({
       ...input,
       requestId: randomUUID(),
@@ -214,6 +226,6 @@ test(
       (r) => r.turns.some((turn) => turn.reason === 'active_project_member_not_found'),
       'membership removed before the signed input',
     )
-    assert.equal(inputs.length, 1)
+    assert.equal(inputs.length, 2)
   },
 )

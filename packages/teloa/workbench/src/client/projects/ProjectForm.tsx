@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
-import type { ProjectDetail, ProjectFields, ProjectMember } from '@teloa/protocol'
+import type { ProjectDetail, ProjectMember } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { openDialog } from '../dialog-focus.ts'
 import { useRequiredFieldFeedback } from '../use-required-field-feedback.ts'
@@ -56,7 +56,7 @@ export function ProjectForm({
     setDraft(next)
     persist(next)
   }
-  function setFields(fields: ProjectFields, manualTitle = titleEdited) {
+  function setFields(fields: ProjectEditorDraft['fields'], manualTitle = titleEdited) {
     update({ ...draft, fields, titleEdited: manualTitle })
   }
   useEffect(() => openDialog(dialog.current, initial ? input.current : description.current), [])
@@ -179,7 +179,8 @@ export function ProjectForm({
           </label>
           <details className={css.optionalFields}>
             <summary>
-              {t('project.staffing.scope')} · {t('project.staffing.criteria')}
+              {t('project.staffing.scope')} · {t('project.staffing.outOfScope')} ·{' '}
+              {t('project.staffing.criteria')}
             </summary>
             <label>
               {t('project.staffing.scope')}
@@ -188,6 +189,15 @@ export function ProjectForm({
                 disabled={busy}
                 maxLength={4000}
                 onChange={(e) => setFields({ ...fields, scope: e.target.value })}
+              />
+            </label>
+            <label>
+              {t('project.staffing.outOfScope')}
+              <textarea
+                value={fields.outOfScope}
+                disabled={busy}
+                maxLength={4000}
+                onChange={(e) => setFields({ ...fields, outOfScope: e.target.value })}
               />
             </label>
             <label>

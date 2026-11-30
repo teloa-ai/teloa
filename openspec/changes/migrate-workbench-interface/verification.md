@@ -648,3 +648,7 @@ Firefox 从群输入框发送已发布的报告，分别在桌面和窄屏打开
 [协作群第二页的重试和刷新](evidence/employee-profile-activity.md#员工活动第二页的重试与刷新)覆盖真实成员身份、HTTP 503 后的键盘重试及第 21 行的原群链接。
 
 [名册载入时打开原档案](evidence/employee-profiles.md#名册载入时打开员工档案)覆盖按下后页面移动的真实鼠标操作。恢复后从原入口继续编辑同一员工的档案。
+
+## T02 项目简报的不做事项 · 2026-11-30
+
+[简报独立字段验收](evidence/project-background.md#单独记录项目不做的事项)覆盖项目编辑、冲突选取、原保存回执和实际成员工作输入。项目里程碑、调整申请和复盘继续按 [R06 实施任务](../integrate-community-backend/tasks.md#6-r06-助手知识与协作)推进。

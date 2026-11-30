@@ -8,10 +8,10 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
-const create = (f, title, employeeIds = []) =>
+const create = (f, title, employeeIds = [], extra = {}) =>
   f.json('POST', '/api/projects', {
     requestId: randomUUID(),
-    fields: { title, goal: '核对交付约定', employeeIds },
+    fields: { title, goal: '核对交付约定', employeeIds, ...extra },
   })
 const request = (version, body) => ({ requestId: randomUUID(), expectedVersion: version, body })
 
@@ -20,8 +20,9 @@ test(
   { timeout: 120000 },
   async (t) => {
     const f = await employeeDialogueFixture(t)
+    const outOfScope = '保留原始资料，不修改供应记录。'
     const staff = await f.staff('项目核对组'),
-      project = await create(f, '甲项目', [staff.employee.id]),
+      project = await create(f, '甲项目', [staff.employee.id], { outOfScope }),
       other = await create(f, '乙项目', [staff.employee.id])
     const path = '/api/projects/' + project.id + '/background',
       elsewhere = '/api/projects/' + other.id + '/background'
@@ -49,11 +50,12 @@ test(
       const turn = f.seen.at(-1).text
       return JSON.parse(turn.split('\n')[1])
     }
-    assert.deepEqual((await delivered(conversation.id)).project.background, a)
-    assert.equal(
-      (await delivered((await f.open(staff, other.id)).id)).project.background,
-      undefined,
-    )
+    const scoped = (await delivered(conversation.id)).project
+    assert.deepEqual(scoped.background, a)
+    assert.equal(scoped.outOfScope, outOfScope)
+    const elsewhereContext = (await delivered((await f.open(staff, other.id)).id)).project
+    assert.equal(elsewhereContext.background, undefined)
+    assert.equal(elsewhereContext.outOfScope, undefined)
     assert.equal((await delivered((await f.open(staff)).id)).project, null)
     const second = await f.json('POST', path, request(1, '第二版：另附负责人。'))
     assert.deepEqual((await delivered(conversation.id)).project.background, second)

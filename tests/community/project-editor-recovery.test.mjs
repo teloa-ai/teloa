@@ -160,17 +160,30 @@ test(
     const save = () => modal.getByRole('button', { name: '保存项目', exact: true }).click()
     const reason = modal.getByLabel('项目目标', { exact: true })
     const name = modal.getByLabel('项目名称', { exact: true })
+    const exclusions = modal.getByRole('textbox', { name: '不做什么', exact: true })
+    async function showExclusions() {
+      if (!(await exclusions.isVisible()))
+        await modal.locator('summary').filter({ hasText: '不做什么' }).click()
+    }
     await page.goto(f.base + '/#projects?project=' + project.id)
     await edit()
     await reason.fill('我留下的目标')
     await name.fill('本人起的名字')
+    await showExclusions()
+    await exclusions.fill('不改历史成果')
     await modal.getByRole('button', { name: '取消', exact: true }).click()
     await f.json('POST', path + '/changes', {
       requestId: randomUUID(),
       expectedRevision: 0,
       change: {
         kind: 'settings',
-        fields: { ...fields, title: '另一个标题', goal: '对方的目标', scope: '增加一段范围' },
+        fields: {
+          ...fields,
+          title: '另一个标题',
+          goal: '对方的目标',
+          scope: '增加一段范围',
+          outOfScope: '不调整历史截止日期',
+        },
       },
     })
     await page.reload()
@@ -184,20 +197,27 @@ test(
     await nameConflict.getByRole('radio', { name: /采用最新内容.*另一个标题/ }).check()
     assert.equal(await rebase.isDisabled(), true)
     await goalConflict.getByRole('radio', { name: /保留我的草稿.*我留下的目标/ }).check()
+    assert.equal(await rebase.isDisabled(), true)
+    await modal
+      .getByRole('group', { name: '不做什么', exact: true })
+      .getByRole('radio', { name: /保留我的草稿.*不改历史成果/ })
+      .check()
     await rebase.click()
     assert.equal(await name.inputValue(), '另一个标题')
     await page.reload()
     await edit()
     assert.equal(await reason.inputValue(), '我留下的目标')
     assert.equal(await name.inputValue(), '另一个标题')
+    await showExclusions()
+    assert.equal(await exclusions.inputValue(), '不改历史成果')
     const lost = f.dropNextResponse('POST', path + '/changes')
     await save()
     assert.equal(await lost, 200)
     await page.getByRole('button', { name: '找回原项目', exact: true }).waitFor()
     const latest = await f.json('GET', path)
     assert.deepEqual(
-      [latest.revision, latest.scope, latest.goal],
-      [2, '增加一段范围', '我留下的目标'],
+      [latest.revision, latest.scope, latest.outOfScope, latest.goal],
+      [2, '增加一段范围', '不改历史成果', '我留下的目标'],
     )
     await f.json('POST', path + '/changes', {
       requestId: randomUUID(),
@@ -212,7 +232,25 @@ test(
     assert.deepEqual([response.status(), (await response.json()).revision], [200, 2])
     await page.getByRole('button', { name: '找回原项目', exact: true }).waitFor({ state: 'hidden' })
     await page.getByRole('heading', { name: '随后确认的新标题', exact: true }).waitFor()
-    assert.equal((await f.json('GET', path)).revision, 3)
+    await page.getByText('不改历史成果', { exact: true }).waitFor()
+    const saved = await f.json('GET', path)
+    assert.equal(saved.revision, 3)
+    assert.equal(saved.outOfScope, '不改历史成果')
     assert.equal(writes.length, 1)
+    await f.json('POST', path + '/changes', {
+      requestId: randomUUID(),
+      expectedRevision: 3,
+      change: {
+        kind: 'settings',
+        fields: {
+          ...fields,
+          title: saved.title,
+          goal: saved.goal,
+          scope: saved.scope,
+          outOfScope: '',
+        },
+      },
+    })
+    assert.equal((await f.json('GET', path)).outOfScope, '')
   },
 )

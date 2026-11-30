@@ -15,6 +15,7 @@ export const projectDefinition = z
     title: text(160).refine(Boolean),
     goal: text(8000).refine(Boolean),
     scope: text(4000).default(''),
+    outOfScope: text(4000).optional(),
     acceptance: text(4000).default(''),
     dueDate: z.iso.date().nullable().default(null),
     employeeIds: z
@@ -94,6 +95,7 @@ export interface ProjectSummary {
   title: string
   goal: string
   scope: string
+  outOfScope: string
   acceptance: string
   dueDate: string | null
   state: ProjectState

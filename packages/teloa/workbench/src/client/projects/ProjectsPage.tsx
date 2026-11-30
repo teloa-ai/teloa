@@ -196,6 +196,12 @@ export default function ProjectsPage({
                     <p>{project.scope}</p>
                   </>
                 )}
+                {project.outOfScope && (
+                  <>
+                    <h3>{t('project.staffing.outOfScope')}</h3>
+                    <p>{project.outOfScope}</p>
+                  </>
+                )}
                 {project.acceptance && (
                   <>
                     <h3>{t('project.staffing.criteria')}</h3>

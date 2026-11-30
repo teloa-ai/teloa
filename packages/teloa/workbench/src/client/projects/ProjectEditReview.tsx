@@ -8,6 +8,7 @@ const labels = {
   title: 'project.name',
   goal: 'project.goal',
   scope: 'project.staffing.scope',
+  outOfScope: 'project.staffing.outOfScope',
   acceptance: 'project.staffing.criteria',
   dueDate: 'project.dueDate',
   employeeIds: 'collaboration.form.selectMembers',

@@ -64,7 +64,7 @@ export function startProject(client: PoolClient, owner: TeamScope, input: Create
         { leader } = leadership(fields, members),
         id = randomUUID()
       await client.query(
-        'INSERT INTO projects(id,workspace_id,owner_id,title,goal,scope,acceptance,due_date,leader_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+        'INSERT INTO projects(id,workspace_id,owner_id,title,goal,scope,acceptance,due_date,leader_id,out_of_scope) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
         [
           id,
           owner.workspace.id,
@@ -75,6 +75,7 @@ export function startProject(client: PoolClient, owner: TeamScope, input: Create
           fields.acceptance,
           fields.dueDate,
           leader,
+          fields.outOfScope ?? '',
         ],
       )
       await setMembers(client, id, fields.employeeIds)
@@ -106,8 +107,19 @@ export function editProject(
           { leader, needed } = leadership(f, members, previous)
         await setMembers(client, id, f.employeeIds)
         await client.query(
-          'UPDATE projects SET title=$2,goal=$3,scope=$4,acceptance=$5,due_date=$6,leader_id=$7,needs_leader=$8,revision=$9,updated_at=clock_timestamp() WHERE id=$1',
-          [id, f.title, f.goal, f.scope, f.acceptance, f.dueDate, leader, needed, revision],
+          'UPDATE projects SET title=$2,goal=$3,scope=$4,acceptance=$5,due_date=$6,leader_id=$7,needs_leader=$8,revision=$9,out_of_scope=$10,updated_at=clock_timestamp() WHERE id=$1',
+          [
+            id,
+            f.title,
+            f.goal,
+            f.scope,
+            f.acceptance,
+            f.dueDate,
+            leader,
+            needed,
+            revision,
+            f.outOfScope ?? previous.outOfScope,
+          ],
         )
         await leaderNotice(client, owner, id, f.title, needed && previous.state !== 'completed')
         await recordChange(client, owner, id, revision, 'settings', f.title)
