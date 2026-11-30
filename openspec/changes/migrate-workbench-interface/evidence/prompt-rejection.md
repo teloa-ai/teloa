@@ -79,6 +79,8 @@ macOS 重建协议、平台和工作台后，消息回执、小窗、草稿、�
 
 macOS 重建工作台后，使用 `node --test --test-concurrency=1` 串行复验 `conversation-receipt-review`、`conversation-stop`、`conversation-drafts`、`conversation-attachments-browser` 和 `workbench-shortcuts`，14/14 通过，用时 216.9 秒。`pnpm check:quality`、工作台类型检查及 `openspec validate --all --strict` 均通过。
 
+独立 Ubuntu 使用相同输入栏源码重建，同组回归 14/14 通过。另按签署提交 `a8c78350` 核对输入栏与浏览器测试的文件摘要，单独运行 `conversation-receipt-review`，2/2 通过，用时 18.4 秒。
+
 ### 刷新期间用键盘翻看已受理的失败记录
 
 2026-11-27，Firefox 的手机宽度冷启动出现了两种时序。首屏仍在刷新时，禁用状态的刷新按钮接不到焦点，Enter 作用在原来聚焦的标题上，已经展开的面板随即收起。用户翻页期间，已结束的早期执行送来状态通知，旧实现会取消已经发出的翻页请求。固定住真实平台的翻页响应、重送该执行的已存状态后，用例在旧实现中等不到响应。
