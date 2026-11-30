@@ -1,6 +1,6 @@
 # A6 重写期间的新旧包与依赖（A6-D06）
 
-新架构的职责包统一放在 `packages/teloa/` 下，包内按业务领域组织。创建子包时登记 pnpm workspace 路径及唯一包名。现有的 `packages/backend/`、`packages/client/`、`packages/harness-dsh/` 等旧包在重写期间只作参考。新入口仅装配新包。最终清理包括旧入口、构建、部署、测试和专属依赖。[A6 工程结构](a6-project-structure-and-ai-development.md) · [A7 复用与清理](a7-reconstruction-boundary.md)
+新架构的职责包统一放在 `packages/teloa/` 下，包内按业务领域组织。创建子包时登记 pnpm workspace 路径及唯一包名。`packages/backend/`、`packages/client/`、`packages/harness-dsh/` 等旧包可从固定 Git 基准查阅。新入口只装配新包，工作区只登记 `packages/teloa/*`。[A6 工程结构](a6-project-structure-and-ai-development.md) · [A7 复用与清理](a7-reconstruction-boundary.md)
 
 ## DSH 适配器的包名
 
@@ -25,7 +25,7 @@
 
 平台和团队 Node 均可执行标准 HTTP 历史读取，共用 `@teloa/source-http` 的公开入口。该包按声明的字段映射读取一页，依赖共享契约。归属校验、凭据解封、游标提交和来源记录留在各自的模块。[可回查来源的配置](../../teams/history-feed.md)
 
-对外员工 SDK 位于 `packages/teloa/sdk/`，公开包名为 `@teloa/sdk`。平台读取该包的 `/contract` 和 `/openapi.json`，外部系统从包的主入口使用客户端。旧 SDK 暂用私有包名 `@teloa/legacy-employee-sdk`，随 R09 清理。[D5 对外接口](../entrypoints/d5-api-and-sdk.md)
+对外员工 SDK 位于 `packages/teloa/sdk/`，公开包名为 `@teloa/sdk`。平台读取该包的 `/contract` 和 `/openapi.json`，外部系统从包的主入口使用客户端。原契约的对照测试从固定 Git 基准独立运行。[D5 对外接口](../entrypoints/d5-api-and-sdk.md) · [原版对照](../../../openspec/changes/integrate-community-backend/verification/legacy-package-retirement.md#原版对照从-git-独立检出)
 
 ## 导入边界检查
 

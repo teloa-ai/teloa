@@ -61,3 +61,26 @@
 在独立检出应用 `41740bdb` 的新版代码，再移除 18 条旧命令及 606 个旧启动、部署、示例和测试文件。运行冻结离线安装、构建、TypeScript 检查、仓库测试（25/25）、Node 与员工 SDK 契约（11/11）。指定固定 DSH 源码复核 66 处注册和 53 行两套截图。440 份现行设计和验收文档原有 9 处链接会随文件清理失效，已改用 Git 基准出处，再扫为零。
 
 从签署的演练提交 `f18e022f` 打出源码包，与 `41740bdb` 的源码包逐文件比较。1,864 个普通文件的路径和权限相同，只有发行清单所记录的源码提交号不同。演练提交位于独立检出，正式清理仍按 R09.3 办理。[发行打包器](../../../../scripts/release/community-package.mjs)
+
+## 重构分支移除旧源码与入口
+
+2026-11-30，签署提交 `a18112c1` 移除演练确认的 5,941 个旧文件，工作区只登记 `packages/teloa/*` 的九个新包。移除 18 条旧命令，并从锁文件清掉相应的工作区导入项和专属依赖。与 `41740bdb` 比较，新包、社区版测试、部署入口和根 README 无内容变化。
+
+在该提交的 macOS 干净 Git 检出中，冻结离线安装、构建、九个新包的 TypeScript 检查均通过。仓库检查 25/25、Node 和员工 SDK 契约 11/11，通过七项 OpenSpec 严格检查及与 `41740bdb` 比较的质量检查。工作台清册从固定 Git 和 DSH 源码核对 74 个上游包、66 处原注册和 53 行迁前迁后截图。440 份现行文档中无链接指向本次移除的文件或目录。[工作台来源检查](../../../../scripts/architecture/workbench-source-inventory.mjs)
+
+同一检出制作的源码包 SHA-256 为 `8b3a6b0b3ca4f7b1b520fddab464f4df6f7f4c028847767b57ac854837398404`。与 `41740bdb` 已验证安装的源码包比对，2,067 项归档条目的路径、类型和权限一致。1,864 个普通文件中，只有发行清单的 `sourceCommit` 发生变化。[三种正式安装](community-source-package.md#41740bdb-的三种正式安装)
+
+macOS 的同一干净检出通过六项主要链路。Firefox 从独立打包且未安装 DSH 的平台登录。断网示例与同包另建正式团队、独立阶段成果与任务报告版次、自有项目的最终成果及审批后断开再回查原工单目标均通过，零跳过。[独立平台登录](../../../../tests/community/workbench-login.test.mjs) · [阶段成果](project-milestone-delivery.md) · [断网示例](../../../../tests/community/team-example.test.mjs) · [审批及回查](../../../../tests/community/work-actions.test.mjs)
+
+独立 Ubuntu arm64 对同一 `a18112c1` 提交核对 Git 源码，冻结离线安装、构建和类型检查通过。按相同入口执行仓库检查、契约及六项主要链路，分别通过 25/25、11/11、6/6，零跳过。
+
+签署提交 `7e28e29c` 继续移除旧根 Dockerfile 的构建上下文清单和三项不再使用的根开发依赖。工作台需要的依赖仍由工作台包声明。九个包的锁文件导入项、发行锁均一致。在独立 Git 检出重新冻结安装并构建，仓库检查 25/25，四份新版 Dockerfile 的 BuildKit 构建定义都能解析。该提交的 699 个工作台输出与已安装的候选逐文件相同。源码包 SHA-256 为 `9d84cbd545eb765300bbf60f3b984b7a0b78d7b681fa585cbcf1a83671eac46c`，与 `41740bdb` 的包仅有源码提交号字段不同。
+
+### 旧部件去向
+
+- 从 `a83410e4:packages/harness-dsh/src/credentials/envelope.ts` 读取凭据信封的原实现，格式化后与平台文件逐字节相同。凭据由平台的连接服务使用，冷恢复实测核对了缺少主密钥的失败行为。[平台加密信封](../../../../packages/teloa/platform/src/domains/credentials/envelope.ts) · [正式冷恢复](community-source-package.md#41740bdb-的三种正式安装)
+- Docker 适配和普通文件归档沿用同仓旧执行器的做法。旧出处为 `a83410e4:packages/executor/src/docker.ts` 和 `a83410e4:packages/executor/src/archive.ts`。新版通过可信进程启动单次执行、核对许可并回收资源。[权限与回收验证](managed-tool-isolation.md#复用范围)
+- 旧看板 SQL 白名单随原后端清理。首发看板使用平台的声明式筛选、分组、汇总和下钻，按访问者范围读取记录。[看板查询边界](../../../../docs/architecture/modules/c8-business-data/views-and-actions.md)
+- Node 镜像直接检查固定版 DSH 的实际安装和启动入口。旧宿主补丁验证可以从独立 Git 基准查阅。浏览器源码与许可的来源、目的文件和构建状态由独立工作台清册登记。[Node 镜像检查](../../../../deploy/community/verify-node-image.cjs) · [工作台来源](../../migrate-workbench-interface/evidence/source-inventory.md#固定版-dsh-迁入文件的去向)
+
+在 `7e28e29c` 独立检出串行执行凭据连接与看板浏览器用例，4/4 通过，零跳过。分别核对撤权前后的有效连接、读取失败后从原团队重试，以及两个团队按当前授权下钻到对应记录版次。[凭据连接](../../../../tests/community/credential-connections.test.mjs) · [看板与下钻](../../../../tests/community/business-data.test.mjs)

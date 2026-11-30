@@ -297,3 +297,13 @@ macOS 的 pnpm 与 Compose 正式空安装共 2/2 通过，用时 211.2 秒、�
 两端从空 Compose 卷实跑断网开箱，均通过。示例三条记录，看板为 1、1、0，从同一包新建的正式团队为零记录、零来源绑定。浏览器均无外部请求。用 macOS pnpm、本机 Compose 和独立 Ubuntu Compose 的安装回执运行 `compare-release-modes.mjs`，三套实际组件、数据库结构与 Worker 程序均匹配。[断网开箱用例](../../../../tests/community/example/release.mjs) · [安装回执对照](../../../../tests/community/compare-release-modes.mjs)
 
 macOS 运行该源码包的正式安装用例，pnpm 首装和 Compose 宿主配对 2/2 通过，用时 238.7 秒，零跳过。配对测试核对宿主身份、明确选用本机及撤销后的入口。随后使用同一批镜像冷恢复，恢复 11 个卷、三套数据库和 70,016 字节已确认正文，保留原生会话、失败输入检查点和验收报告版本。未提供单独保管的密钥时返回 503。拒绝待办产生零次目标写入和查询，两条已执行事项各保留唯一目标记录；模拟部分恢复失败后成功回滚。[安装用例](../../../../tests/community/run-suite.mjs) · [冷恢复](../../../../tests/community/recovery/acceptance.mjs)
+
+## 41740bdb 的三种正式安装
+
+2026-11-30，从签署提交 `41740bdb` 两次生成源码包。归档逐字节相同，SHA-256 为 `ea8a5e2b30b3347904e069905de62d5c0f5b6a312fca54007b186cdfaa878009`。macOS 与独立 Ubuntu arm64 解出同一归档，冻结依赖后离线构建。两端的 699 个工作台产物逐一核对路径和摘要，均相同。[打包和安装入口](../../../../scripts/release/community-package.mjs)
+
+本机 pnpm 首装及本机 Compose 宿主配对 2/2 通过，用时 285.3 秒，零跳过。独立 Ubuntu 验证镜像归档摘要并导入同一批镜像，从空卷运行 Compose。两个系统均通过网页断网首用。示例含 3 条记录，看板显示 1、1、0，以同一包新建的正式团队有 0 条记录、0 个来源绑定，浏览器对外请求数为 0。
+
+三种安装的实际组件、数据库和 Worker 程序相同。版本报告记录 PostgreSQL 16.15、业务库结构 145、Temporal Server 1.32.2、Node 日志库结构 5。[正式安装](../../../../tests/community/run-suite.mjs) · [安装回执对照](../../../../tests/community/compare-release-modes.mjs) · [断网首用](../../../../tests/community/example/release.mjs)
+
+同一批镜像在独立 Compose 部署完成冷恢复，找回 11 个卷、三套数据库、70,016 字节的已确认正文、原生会话、输入检查点、团队环境及验收报告第 1 版。未提供单独保管的密钥时，受保护入口返回 503。本人拒绝待批操作后目标无查询和写入。两条已执行事项各有一条目标记录，均只写入一次、查询一次。模拟部分恢复失败后成功回滚。[冷恢复](../../../../tests/community/recovery/acceptance.mjs)
