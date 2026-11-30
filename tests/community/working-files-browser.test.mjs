@@ -29,6 +29,9 @@ test(
         viewport: { width: 1360, height: 900 },
         acceptDownloads: true,
       })
+      await context.addInitScript(() => {
+        Object.defineProperty(navigator, 'platform', { value: 'Win32' })
+      })
       const page = await context.newPage()
       page.setDefaultTimeout(12000)
       const errors = []
@@ -159,12 +162,36 @@ test(
         .locator('pre[data-file-plain]')
         .getByText(/# 原环境的研判/)
         .waitFor()
+      const personalTab = panel.getByRole('tab', { name: 'report.md', exact: true, selected: true })
+      const latest = '# 原环境的研判更新\n\n同名容器文件保持原样。'
+      await writeFile(join(personal.project, 'report.md'), latest)
+      const reads = []
+      const observeRead = (request) => {
+        const url = new URL(request.url())
+        if (url.pathname.endsWith('/file')) reads.push(url.pathname)
+      }
+      page.on('request', observeRead)
+      try {
+        await personalTab.press('Control+Alt+KeyR')
+        await panel
+          .locator('pre[data-file-plain]')
+          .getByText(/原环境的研判更新/)
+          .waitFor()
+      } finally {
+        page.off('request', observeRead)
+      }
+      assert.deepEqual(reads, ['/api/environments/' + personal.id + '/file'])
+      assert.ok(await personalTab.evaluate((tab) => tab === tab.ownerDocument.activeElement))
+      const updatedFile = page.waitForEvent('download')
+      await panel.getByRole('link').click()
+      assert.equal(await readFile(await (await updatedFile).path(), 'utf8'), latest)
+      assert.equal((await json('GET', root + '/context')).environmentId, container.id)
       await viewer.click()
       await page.getByRole('menuitem', { name: 'Markdown', exact: true }).click()
-      await panel.getByRole('heading', { name: '原环境的研判' }).waitFor()
+      await panel.getByRole('heading', { name: '原环境的研判更新' }).waitFor()
       await json('DELETE', '/api/nodes/' + personal.nodeId)
       await panel.getByText('已解除配对', { exact: true }).waitFor()
-      assert.equal(await panel.getByText('本机临时文件。', { exact: true }).count(), 0)
+      assert.equal(await panel.getByText('同名容器文件保持原样。', { exact: true }).count(), 0)
       assert.equal(turns.length, 0)
       assert.deepEqual(external, [])
       assert.deepEqual(errors, [])

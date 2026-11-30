@@ -194,6 +194,7 @@ export function WorkingFilePreview({
         )}
         <button
           type="button"
+          data-file-preview-reload
           aria-label={t('workingFile.reload')}
           onClick={() => setRevision((n) => n + 1)}
         >

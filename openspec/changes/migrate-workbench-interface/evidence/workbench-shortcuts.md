@@ -51,3 +51,11 @@ macOS 串行运行快捷键、六标签页与终端、文件树及对话概览�
 新版命令与原手动刷新按钮共用目录读取。焦点在当前「文件」页签或树内时，重新读取同一个环境中已展开的目录并保留焦点。Firefox 中切到另一台配对 Node、暂停自动刷新、加入文件，再分别在输入框和文件页签按组合键。整个操作只发出一次目录请求，目标是所选 Node。文件出现后，用方向键回到原终端，终端编号与此前输入均可核对。[浏览器回归](../../../../tests/community/workbench-shortcuts.test.mjs) · [使用方法](../../../../docs/teams/environment-files.md#刷新文件树)
 
 macOS 和独立 Ubuntu arm64 分别重建工作台并通过类型检查，串行联跑 `workbench-shortcuts.test.mjs` 和 `working-files-browser.test.mjs`，各通过 7/7，零跳过。两端的浏览器用例均采用 Windows 网页键位，现有回归同时检查了十种界面语言。[文件树回归](../../../../tests/community/working-files-browser.test.mjs)
+
+## 用同一快捷键重新读取已打开的文件
+
+2026-11-30，固定版 DSH 的 `ui-sidebar-documentpreview/src/client/TextPreview.tsx` 为文件标签登记刷新。以 `e9feb378` 构建运行 Firefox，从两台环境分别打开同名文件，切回第一台环境的文件标签。在该 Node 写入新内容后按 Ctrl+Alt+R，等待新正文超时。
+
+工作台右栏现把同一命令交给当前获得焦点的文件树或文件预览，复用各自的刷新按钮。对话留在容器环境时，从原电脑的同名文件标签发起刷新，目录选择仍指向容器。浏览器只向原 Node 读文件，保留焦点和纯文本模式。下载读到原电脑的更新版，解除该 Node 的配对后正文收起。[两台环境、下载和撤权回归](../../../../tests/community/working-files-browser.test.mjs) · [文件操作](../../../../docs/teams/environment-files.md#刷新文件树)
+
+macOS 与独立 Ubuntu arm64 重建工作台并通过类型检查，串行联跑 `working-files-browser.test.mjs`、`workbench-shortcuts.test.mjs`、`reply-working-files-browser.test.mjs` 和 `working-office-preview.test.mjs`，两端各通过 10/10，零跳过。工作台来源和 53 行截图索引、仓库质量及 OpenSpec 严格校验通过。

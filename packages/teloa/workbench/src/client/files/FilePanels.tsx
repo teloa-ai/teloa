@@ -19,6 +19,7 @@ import { ConversationObjectTab } from './ConversationObjectTab.tsx'
 import { SidebarRightTabBody } from '../conversation/inspection/SidebarRightTabBody.tsx'
 import type { BusinessTabTarget } from '../conversation/inspection/use-conversation-panels.ts'
 import { BusinessNavigationContext } from '../business/route.ts'
+import { useKeyboard, useKeyboardTarget } from '../shortcuts/use-shortcuts.ts'
 import type { DirectoryOwner } from '../work/directory-data.ts'
 import {
   useTaskInspection,
@@ -107,19 +108,12 @@ export default function FilePanels({
     [activeKey],
   )
   const readingWork = overviewActive || taskActive || employeeActive || businessActive
-  const treeTab = useRef<HTMLButtonElement | null>(null)
-  const setTreeTab = useCallback(
-    (button: HTMLButtonElement | null) => {
-      treeTab.current = button
-      fileTreeRef(button)
-    },
-    [fileTreeRef],
-  )
   const businessTitle =
     businessTab && place.teams.find((team) => team.id === businessTab.team)?.name
   const session = owner.sessionId
   const task = useTaskInspection(conversation, taskTab, workRevision)
   const tabList = useRef<HTMLDivElement>(null)
+  const fileContent = useRef<HTMLDivElement>(null)
   const taskTrigger = useRef<HTMLButtonElement | null>(null)
   const focusAfterChange = useRef<'tab' | 'return' | null>(null)
   useLayoutEffect(() => {
@@ -152,6 +146,22 @@ export default function FilePanels({
   const chosen = place.environments.find((e) => e.id === place.environmentId)
   const oldEnvironment = terminal?.environmentId ?? active?.environment
   const origin = oldEnvironment ? place.environments.find((e) => e.id === oldEnvironment) : chosen
+  const keyboard = useKeyboard()
+  useKeyboardTarget(keyboard, 'page.refresh', () => {
+    if (readingWork || terminal || (!active && changingPlace)) return
+    const content = fileContent.current?.querySelector(
+      active ? '[data-file-preview]' : '[data-files-body]',
+    )
+    if (!content) return
+    const focused = content.ownerDocument.activeElement
+    if (!focused) return
+    const tab = tabList.current?.querySelector('[role=tab][aria-selected=true]')
+    if (focused !== tab && !content.contains(focused)) return
+    const reload = content.querySelector<HTMLButtonElement>(
+      '[data-files-reload], [data-file-preview-reload]',
+    )
+    if (reload) return () => reload.click()
+  })
   function selectTerminal(tab: TerminalView) {
     showFiles()
     setActiveKey(null)
@@ -283,7 +293,7 @@ export default function FilePanels({
           }}
         >
           <button
-            ref={setTreeTab}
+            ref={fileTreeRef}
             type="button"
             role="tab"
             tabIndex={readingWork || active || terminal ? -1 : 0}
@@ -473,7 +483,7 @@ export default function FilePanels({
         </div>
       )}
       {renderFiles && (
-        <div role="tabpanel" className={css.body} hidden={readingWork}>
+        <div ref={fileContent} role="tabpanel" className={css.body} hidden={readingWork}>
           {(error || launcher.error || list.error) && (
             <p role="alert">
               {t('pty.unavailable')}{' '}
@@ -492,7 +502,6 @@ export default function FilePanels({
             <div hidden={!!active || !!terminal || changingPlace} className={css.tree}>
               <FilesBody
                 key={chosen.id + ':' + place.directory}
-                tab={treeTab}
                 environment={chosen.id}
                 directory={place.directory}
                 visible={!readingWork && !active && !terminal && !changingPlace}
