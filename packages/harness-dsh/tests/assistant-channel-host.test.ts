@@ -125,8 +125,9 @@ test('已有硬件来源时身份缺失或不匹配须拒绝，不能生成新�
   assert.equal(typeof implementation.readAssistantChannelInstallation, 'function')
   const ownerId = randomUUID(),
     read = () => implementation.readAssistantChannelInstallation(pool, ownerId, root)
-  const installationId = await read(),
-    store = createHardwareStore(pool, { ownerId, installationId })
+  const installationId = await read()
+  assert.ok(installationId)
+  const store = createHardwareStore(pool, { ownerId, installationId })
   const binding = await store.bind({ assistantSessionId: 'original-assistant', contextVersion: 1 })
   const op = await store.prepare(binding.id, '恢复原硬件请求')
   const path = join(root, 'usage-stats', 'installation-id.json'),
