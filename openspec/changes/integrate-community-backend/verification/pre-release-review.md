@@ -62,7 +62,7 @@ SDK 单独检查公开声明。在临时副本中将导出类型指向一个不�
 
 2026-11-29，在签署提交 `9aad77a9` 移除旧 CLI 打包命令、生成器、三个专用模块以及只为这套发行格式设置的测试。现行安装指引使用社区版源码包。上节关于旧命令的记录对应当时的提交。[发行入口](../../../../package.json) · [发行说明](../../../../docs/deployment/release-versions.md)
 
-从干净检出执行 `pnpm install --offline --frozen-lockfile --package-import-method=hardlink`，随后分别使用 `release:pack`、`community:pack` 生成新文件。两份归档 SHA-256 均为 `3eba05651a45ba9b5d9261f72cfde0fcc358903c8cab44cc3af050a075f6859d`。与 `6de1e215` 的发行包比对，1,823 个普通文件的路径和权限相同，仅发行清单内容随提交更新。源码分发、版本比对和文档路径 7/7 通过。干净检出另执行过渡期仍在使用的 CLI 构建、维护进程、原生运行与仓库测试入口检查，12 项通过，2 项受 Darwin 内核版本限制跳过。[仓库测试入口](../../../../tests/repository-test-entrypoints.test.js) · [源码包检查](../../../../scripts/tests/community-source-package.test.mjs)
+从干净检出执行 `pnpm install --offline --frozen-lockfile --package-import-method=hardlink`，随后分别使用 `release:pack`、`community:pack` 生成新文件。两份归档 SHA-256 均为 `3eba05651a45ba9b5d9261f72cfde0fcc358903c8cab44cc3af050a075f6859d`。与 `6de1e215` 的发行包比对，1,823 个普通文件的路径和权限相同，仅发行清单内容随提交更新。源码分发、版本比对和文档路径 7/7 通过。干净检出另执行过渡期仍在使用的 CLI 构建、维护进程、原生运行与仓库测试入口检查，12 项通过，2 项受 Darwin 内核版本限制跳过。原入口检查见 `9aad77a9:tests/repository-test-entrypoints.test.js`。[源码包检查](../../../../scripts/tests/community-source-package.test.mjs)
 
 ### 默认契约测试使用新包
 
@@ -99,11 +99,11 @@ SDK 单独检查公开声明。在临时副本中将导出类型指向一个不�
 
 从同一检出运行 `pnpm check:workbench-sources`，指定固定 DSH 源码和迁移样本并要求迁后截图，53 行的来源、构建目标及两套截图均通过清单核对。逐页交互验收仍按 R08.3 跟踪。
 
-[CI 配置](../../../../.github/workflows/ci.yml)将这些检查放在只检出新包的作业。旧包的构建、类型与契约在完整检出的迁移对照作业运行，改动文件的质量检查也在完整检出执行。[仓库入口守卫](../../../../tests/repository-test-entrypoints.test.js)在修改前检出了新旧检查混用，修改后 5 项均通过。此次命令在本机运行，托管 CI 回执由 R09.4 跟踪。
+[CI 配置](../../../../.github/workflows/ci.yml)将这些检查放在只检出新包的作业。旧包的构建、类型与契约在完整检出的迁移对照作业运行，改动文件的质量检查也在完整检出执行。当时的入口守卫 `50a4a9e0:tests/repository-test-entrypoints.test.js` 在修改前检出了新旧检查混用，修改后 5 项均通过。此次命令在本机运行，托管 CI 回执由 R09.4 跟踪。
 
 ### 仓库测试入口与两个 SDK
 
-2026-11-27，从完整开发检出运行 `node --test tests/repository-test-entrypoints.test.js`。原守卫把 `packages/teloa/` 当作一个包，读取清单时就报错。找到实际包后，又发现旧 SDK 的用例已退出 CI。现由工程已有的包清单找到 27 个包，逐个核对其中自带 `test` 脚本的 16 个包。CI 继续用 `pnpm test:sdk` 验证新 SDK，旧 SDK 的用例随旧契约执行。[入口守卫](../../../../tests/repository-test-entrypoints.test.js) · [根命令](../../../../package.json)
+2026-11-27，从完整开发检出运行 `node --test tests/repository-test-entrypoints.test.js`。原守卫把 `packages/teloa/` 当作一个包，读取清单时就报错。找到实际包后，又发现旧 SDK 的用例已退出 CI。现由工程已有的包清单找到 27 个包，逐个核对其中自带 `test` 脚本的 16 个包。CI 继续用 `pnpm test:sdk` 验证新 SDK，旧 SDK 的用例随旧契约执行。当时的入口守卫见 `3430a8b4:tests/repository-test-entrypoints.test.js`。[现行根命令](../../../../package.json)
 
 本机入口守卫 5/5、新 SDK 3/3、旧契约与旧 SDK 875/875 通过。在临时副本分别移除旧 SDK 测试、把新 SDK 的测试换成构建、把后端测试换成名称相近的 Workflow 命令，三次均准确指出漏测的包。本次在本机执行，远程 runner 回执由 R09.4 跟踪。
 

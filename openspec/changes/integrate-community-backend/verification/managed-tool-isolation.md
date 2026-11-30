@@ -61,3 +61,7 @@ node --test --test-concurrency=1 --test-reporter=tap packages/teloa/tool-executo
 2026-11-30，使用真实 Docker 创建普通工具的隔离容器，在创建成功后延迟或丢弃回执，同时撤权并关闭执行器。修复前两项测试均在关闭时报 `executor/unavailable`。修复后，关闭通知触发的再次关闭共用同一次清理。两种情况下都只创建一次工具容器，工具未启动，也没有向调用方发送消息。准备容器、工具容器和输入卷各删除一次，事后按本次执行器标签查询均为空。[回收实现](../../../../packages/teloa/tool-executor/src/containers.ts) · [撤权回归](../../../../packages/teloa/tool-executor/tests/isolation.test.mjs)
 
 macOS 的 Docker Desktop 与独立 Ubuntu Docker 各通过 3/3 隔离用例。macOS 上执行器和社区工具相关测试首次运行 36/37 通过，部署用例因缺少默认测试镜像未能启动。随后显式传入从签署提交构建的平台、Node 和 Worker 镜像，单独重建含修复的执行器镜像，部署用例复验 1/1 通过。执行器类型检查及 `pnpm community:check-tool-isolation` 也通过。[部署用例](../../../../tests/community/executor/deployment.test.mjs)
+
+## 2bb63756 的独立 Ubuntu 复验
+
+2026-11-30，独立 Ubuntu arm64 使用从 `2bb63756` 源码包构建并核对的四个发行镜像。`pnpm community:check-tool-isolation` 返回 UID 1000、输入只读、临时目录可写、网络关闭和清理完成。按本页的发行 CI 命令串行运行完整受管工具测试，37/37 通过，用时 652.2 秒，零跳过。覆盖两种连接方向的 CLI、本地 MCP、固定版技能、回执丢失与撤权回收。默认启用方式及普通脚本的应用账号选择沿用[待确认事项](../design.md#团队技能采用的程序)。[发行镜像与安装记录](community-source-package.md#2bb63756-的源码包复验)

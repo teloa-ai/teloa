@@ -6,7 +6,7 @@
 
 另在英语页面单独延迟历史读取 11 秒。浏览器收到已确认的历史正文和分工清单后通过全部断言。在常规速度下复验，原标题栏和历史回复的多语言浏览器用例、真实 DSH 清单及两项协议测试均通过。它们所在的八项联合回归有七项通过，另一个跨标签页审批用例等待参数预览超时。[会话与协议测试](../../../../tests/community/execution-team-protocol.test.mjs)
 
-原工作台的默认配置装配了 DSH Agent Teams。对话标题栏里的「智能体团队」可查看这一次执行的临时成员、状态、共享任务与依赖，点击成员会交给原宿主打开其会话。这些数据来自 DSH 执行。业务团队和员工名册由平台独立维护。[原装配位置](../../../../scripts/runtime/profile.mjs) · [固定源码清册](dsh-browser-packages.md)
+原工作台的默认配置装配了 DSH Agent Teams。对话标题栏里的「智能体团队」可查看这一次执行的临时成员、状态、共享任务与依赖，点击成员会交给原宿主打开其会话。这些数据来自 DSH 执行。业务团队和员工名册由平台独立维护。原装配见 `61192a3b:scripts/runtime/profile.mjs`。[固定源码清册](dsh-browser-packages.md)
 
 2026-11-25 的独立组件验收覆盖了 `TeamAction`、原样式、中英文文案、状态点和浮层定位。当时的装置提供可撤回的成员详情入口，线上工作台的交办方式在次日确定。[目的源码](../../../../packages/teloa/workbench/src/client/conversation/agent-team/TeamAction.tsx) · [上游许可](../../../../packages/teloa/workbench/public/licenses/deepseek-harness.txt)
 

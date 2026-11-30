@@ -24,7 +24,7 @@ M01/M02 迁入当前工作区的市场卡片样式、四分类导航、`Industry
 
 - `git rev-parse --short HEAD` 在开工时返回 `c7d88108`。`git diff --exit-code 61192a3b HEAD -- packages config scripts pnpm-lock.yaml` 用于核对当前源文件与 D1 选定的界面基准。
 - 路由取导航状态 `61192a3b:packages/client/ui-workbench/src/client/workbench-navigation-state.ts`、实际页面挂载 `61192a3b:packages/client/ui-workbench/src/client/WorkbenchFrame.tsx`、设置装配 `61192a3b:packages/client/ui-workbench/src/client/settings-integration.ts` 和独立入口声明 `61192a3b:packages/client/ui-workbench/package.json`。文件存在、视图可注册、服务实际可用分别核对。
-- DSH 取[固定包版本](../../../config/dsh-package-versions.json)、本机安装包的 `package.json#repository.directory`、`lib/types`、组件/`lib/client.js`、组合与停用项 `61192a3b:packages/bundle/cordis.patch.yml` 和[补丁装配](../../../scripts/runtime/native-runtime.mjs)。固定源包中的组件可用来定位实现，不等于已经迁入前端或在该部署启用。
+- DSH 取[固定包版本](../../../config/dsh-package-versions.json)、本机安装包的 `package.json#repository.directory`、`lib/types`、组件/`lib/client.js`、组合与停用项 `61192a3b:packages/bundle/cordis.patch.yml` 和补丁装配 `61192a3b:scripts/runtime/native-runtime.mjs`。固定源包中的组件可用来定位实现，不等于已经迁入前端或在该部署启用。
 - 历史浏览器样本可从工作台测试目录 `61192a3b:packages/client/ui-workbench/tests` 定位，如 `attention-drawer.browser.test.ts`、`business-dashboard-live.browser.test.ts`、`employee-first-chrome.browser.test.ts`、`artifact-reading.browser.test.ts`、`market-share-import.browser.test.ts` 和 `guest-workbench.browser.test.ts`。它们描述原有操作，当前规划不引用其以往运行结果作为新实现的证据。
 
 ## 本轮检查结果
