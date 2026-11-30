@@ -19,3 +19,11 @@
 在本机独立测试部署运行 pnpm 和 Compose 首装，2/2 通过；两种方式报告相同的组件、数据库和 Worker 程序版本。网页断网首启可查看 3 条虚构业务记录，用同一份包新建的正式团队有 0 条记录、0 个来源绑定，浏览器外部请求数为 0。Compose 冷恢复还原了 11 个卷和 70,016 字节的已确认正文。原生会话、失败输入检查点均可找回，结果不明的操作通过一次查询找回原目标的唯一写入；模拟部分还原失败后成功回滚。[安装核对](../../../../tests/community/compare-release-modes.mjs) · [冷恢复](../../../../tests/community/recovery/acceptance.mjs)
 
 另用回环模型端点在清理后的依赖组合上切换 DSH `0.2.1-rc.2` 和 `0.2.1-rc.3`。两个引擎沿用平台 `0.1.0` 及同一工作台入口摘要，跨版本接续、私人助手文件工具和无工具侧聊合计 3/3 通过。[两版真实引擎对照](../../../../tests/community/engine-upgrade/compare.mjs)
+
+## 旧版可选硬件接入包
+
+2026-11-30，移除旧宿主的 `packages/xiaozhi-mcp`、装配补丁、专属测试以及旧宿主测试中直接装配该包的用例。原实现可在 `5ef3f366:packages/xiaozhi-mcp` 查阅。锁文件只移除该包的工作区条目，其余依赖解析保持一致。硬件设置沿用已经迁入的原界面，按照 D3 显示当前部署的配对状态。[D3 交付范围](../../../../docs/architecture/entrypoints/d3-voice-and-devices.md) · [硬件设置对照](../../migrate-workbench-interface/evidence/optional-voice-and-device-interfaces.md)
+
+从空目录离线安装冻结依赖并构建，固定版 DSH 的 316 个包全部通过检查。工作台输出的 695 个文件与 `a5776e17` 发行包的构建逐文件摘要相同。四份社区测试通过 21 项。Firefox 从设置进入原硬件页，停用状态下的配对请求数为零。原通话条的目标、返回和挂断由独立界面样本核对。直接语音识别因首轮缺少录音样本而跳过，使用本机固定版 SenseVoice 和合成录音补验后 1/1 通过。[设置验收](../../../../tests/community/optional-settings.test.mjs) · [通话条](../../../../tests/community/voice-call-panel.test.mjs) · [本地转写](../../../../tests/community/web-voice.test.mjs)
+
+同一检出构建旧工作台对照程序，原硬件页浏览器用例及旧宿主仍在使用的通道回归合计 7/7 通过。现行源码清册仍可从固定基准定位 66 处原注册及 53 行的原、新两套截图，源码检查的四项测试均通过。工作区剩余 16 个旧包。[源码清册](../../migrate-workbench-interface/evidence/source-inventory.md)

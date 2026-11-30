@@ -1447,28 +1447,6 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
-  packages/xiaozhi-mcp:
-    dependencies:
-      '@deepseek-ai/cordis':
-        specifier: 4.0.5
-        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
-      '@deepseek-ai/dsh-credentials':
-        specifier: 0.2.1-rc.2
-        version: 0.2.1-rc.2(@deepseek-ai/cordis@4.0.5)
-      '@modelcontextprotocol/sdk':
-        specifier: 1.30.0
-        version: 1.30.0(zod@4.5.4)
-      '@teloa/contract':
-        specifier: workspace:*
-        version: link:../contract
-      ws:
-        specifier: 8.21.3
-        version: 8.21.3
-    devDependencies:
-      '@types/ws':
-        specifier: 8.18.1
-        version: 8.18.1
-
 packages:
 
   '@agentclientprotocol/sdk@1.4.0':
