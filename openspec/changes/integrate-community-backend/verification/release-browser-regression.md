@@ -194,3 +194,11 @@ Ubuntu 冻结检出 `62f73dc1` 整轮执行 503 项，499 项通过、2 项失�
 在已核对提交号和干净工作区的 Ubuntu arm64 检出，项目对话、成果发布、业务记录发到原对话共 5/5，零跳过。文件预览整组两次均是 5/6。首轮切回 PDF 页签后，等待第 1 页文字超时。加上浏览器事件与当前页签诊断，PDF 单独连跑三次均通过。保持原组与原断言重跑，PDF 通过，Office 旧格式样本的正文等待超时。两次整组的失败分别保留，目前尚未定位成因。[项目对话](../../../../tests/community/project-conversation-directory.test.mjs) · [业务记录交办](../../../../tests/community/record-conversations.test.mjs) · [PDF](../../../../tests/community/working-pdf-preview.test.mjs) · [Office](../../../../tests/community/working-office-preview.test.mjs)
 
 Office 单独增加临时诊断，观察选中页签及节点文件请求状态。保持原限时和断言连跑三次，双向连接的六次用例均通过。两份诊断副本退出后已删除，独立检出恢复干净。专项通过记录与整组超时同时保留。
+
+## 912c16e9 的文档预览复验
+
+旧实现的 PDF 在正文可见之后，24 帧内仍重新挂载 44 次可见性观察。稳定文件显示回调并跳过相同状态的更新后，Firefox 通过新增观察次数断言，仍能打开原文件、缩放、切换及撤销配对。macOS 的文件预览整组 6/6 通过。Office 验收分步核对转换后，单独运行两种连接方向，2/2 通过。[PDF 修复与断言](../../migrate-workbench-interface/evidence/environment-pdf-preview.md#阅读时的页面可见性) · [Office 转换和渲染](../../migrate-workbench-interface/evidence/environment-office-preview.md#分步核对转换和渲染)
+
+独立 Ubuntu arm64 从清理后的源码冻结安装、重新构建并通过类型检查，核对两份实现及两份浏览器测试均与签署提交 `912c16e9` 的 Git 对象一致。使用最终测试组复验 HTML、图片、Office、PDF 和表格，6/6 通过，用时 179.3 秒，零跳过。两次旧构建的整组超时按原结果保留。[Ubuntu 前一组结果](#a18112c1-的独立-ubuntu-专项)
+
+macOS 另复验原回复取文件、两种连接方向、分块读取期间文件替换、伪造回执、撤销配对、文件树和源码选段，共 9/9，零跳过。两端均已准备 `912c16e9` 的完整源码用于整轮。Ubuntu 在解包后核对 3,656 个文件对象、类型和模式，待正在运行的较早候选完成后启动。Ubuntu 原先排队的 `41740bdb` 尚未开始运行，由 `912c16e9` 接替。macOS 已运行的整轮维持各自版本。[文件协议验收](../../../../tests/community/working-file-reads.test.mjs) · [原回复文件](../../../../tests/community/reply-working-files-browser.test.mjs)
