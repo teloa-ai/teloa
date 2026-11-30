@@ -44,10 +44,11 @@ test('CI 从新包检出检查平台与仓库，原工程的构建及 DSH 准备
   const current = steps.indexOf('pnpm test:repo')
   const build = steps.indexOf('pnpm build:legacy')
   const prepare = steps.indexOf('pnpm setup:dsh')
-  const legacy = steps.indexOf('pnpm test:repo:legacy')
+  const legacy = job.steps.findIndex((step) => step.name === 'Run the original repository checks')
   assert.ok(current >= 0 && build > current && prepare > build && legacy > prepare)
   assert.equal(job.steps[current].if, "matrix.suite == 'community' && matrix.shard == 1")
   assert.equal(job.steps[legacy].if, "matrix.suite == 'comparison'")
+  assert.equal(steps[legacy], 'pnpm test:repo')
   assert.equal(
     job.steps[build].if,
     "matrix.suite == 'comparison' || matrix.suite == 'bindings' || matrix.suite == 'native' || matrix.suite == 'work'",

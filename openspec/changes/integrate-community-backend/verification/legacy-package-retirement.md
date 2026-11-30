@@ -45,3 +45,5 @@
 本机使用独立 Git 检出复现 CI 的目录布局，两边分别执行冻结离线安装。原版检出构建原工作台并通过客户端检查，核对 316 个实际安装的 DSH 包，原契约通过 875/875。当前检出的 `packages` 只含新版目录，`pnpm build`、`pnpm test:repo`（25/25）、`pnpm check:quality --base HEAD` 均通过。CI 先构建新版包再检查变更，供 ESLint 解析包公开出口。另核对了 34 段工作流 Shell 语法及七项 OpenSpec 严格校验。以上是本机复现结果，GitHub Actions 运行结果待独立复验。
 
 补跑旧工程的 `pnpm typecheck:legacy` 时，旧硬件测试在预期生成安装身份后直接将可能为空的返回值传给存储组件，TypeScript 因此报错。提交 `25a81e6e60ef40d5841d5e082ef945666433d3b4` 加入安装身份存在的断言，在独立检出中复测通过类型检查及该文件的 4 项测试。CI 对照更新到此提交，已按工作流命令验证独立检出的完整 Git 提交号和测试源码。历史测试仍在独立的原版环境运行。[固定检出步骤](../../../../.github/workflows/ci.yml)
+
+继续运行旧执行器的 Compose 用例时发现，以上两个提交的根部署定义已经改为社区版，旧测试期望其中仍有 `app` 和 `executor`。CI 对照改用切换根部署方式前的 `a83410e448c72bc15bbb52bead8c027de728adc4`，同时保留当时的旧代码、部署文件与测试命令。该提交的旧仓库检查入口为 `pnpm test:repo`。独立检出执行冻结离线安装和旧执行器构建，用真实 Docker 执行 Compose 用例 1/1 通过，核对只读控制卷、Docker 套接字归属和重启后的身份。另一个旧 CLI 实例迁移用例在本机找不到 CI 准备的 Docker 套接字路径，待在 Ubuntu 复验。[原版对照作业](../../../../.github/workflows/ci.yml)

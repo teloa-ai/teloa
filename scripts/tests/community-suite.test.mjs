@@ -38,7 +38,6 @@ test('the original comparison jobs use one frozen checkout while community jobs 
     'pnpm typecheck:legacy',
     'pnpm test:contract:legacy',
     'pnpm setup:dsh',
-    'pnpm test:repo:legacy',
     'pnpm test:references',
     'pnpm test:extensions',
     'pnpm test:runtime-packages',
@@ -53,8 +52,13 @@ test('the original comparison jobs use one frozen checkout while community jobs 
   }
   const bindings = steps.find((step) => step.run?.includes('packages/client/ui-workbench/tests/'))
   assert.equal(bindings?.['working-directory'], reference)
+  const originalRepository = steps.find(
+    (step) => step.name === 'Run the original repository checks',
+  )
+  assert.equal(originalRepository?.run, 'pnpm test:repo')
+  assert.equal(originalRepository?.['working-directory'], reference)
   for (const command of ['pnpm test:repo', 'pnpm test:platform', 'pnpm test:node-protocol']) {
-    const step = steps.find((item) => item.run === command)
+    const step = steps.find((item) => item.run === command && item !== originalRepository)
     assert.ok(step, command)
     assert.equal(step['working-directory'], undefined, command)
   }
