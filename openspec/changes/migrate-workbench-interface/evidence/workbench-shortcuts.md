@@ -75,3 +75,11 @@ macOS 与独立 Ubuntu arm64 重建工作台并通过类型检查，串行联跑
 Firefox 分别在终端、文件和任务页签上切换。终端保留原编号、连接和焦点，全屏组合键没有写入 Shell，普通输入与回车仍送到原终端。两台环境打开同名文件时，在原文件上切换全屏会保留 Markdown 阅读方式。任务页签继续显示当前报告依据，退出后仍可关闭，并将焦点还给原入口。[终端](../../../../tests/community/workbench-shortcuts.test.mjs) · [文件](../../../../tests/community/working-files-browser.test.mjs) · [任务](../../../../tests/community/conversation-overview.test.mjs)
 
 macOS 与独立 Ubuntu arm64 重建工作台并通过类型检查。初次联跑 12 项时 macOS 发现展开后主聊宽度增加一个像素，其余 11 项通过，Ubuntu 通过 12 项。令保留的栏位使用相同边框宽度后，重建并串行重跑 `working-files-browser.test.mjs`、`conversation-overview.test.mjs` 和 `workbench-shortcuts.test.mjs`，两端各通过 8/8，零跳过。六标签页在终端输出停滞时仍可完成审批，项目的固定版成果和最终成果也通过前一组联验。
+
+## 窄屏退出全屏并回到原文件页
+
+固定版 DSH 的 `ui-sidebar-right/src/client/service.ts` 在窄屏自动全屏时，通过「退出全屏」收起右栏。以 `595f15f8` 的工作台在 390 像素宽的 Firefox 测试，该按钮不可用。
+
+工作台在原有窄屏布局下恢复该按钮和同一快捷键。退出后，焦点回到「文件浏览器」。重新打开时，用本次对话保留的页签重新读取原 Node。收起时卸载文件、终端和预览界面。测试保留容器中的同名文件，先用按钮退出并重新打开，再用 Ctrl+Alt+Enter 退出。两次退出都核对入口焦点，整个流程发送消息数为零。[实际用例](../../../../tests/community/working-files-browser.test.mjs)
+
+2026-11-30，macOS 和独立 Ubuntu arm64 重建工作台并通过类型检查，串行执行 `working-files-browser`、`workbench-shortcuts`、`conversation-overview` 和 `interactive-terminal-browser`。两端各通过 10/10，零跳过，并复验桌面右栏、六标签页与终端及批准回执。

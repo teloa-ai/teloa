@@ -209,6 +209,22 @@ test(
       assert.ok(await currentTree.evaluate((tab) => tab === tab.ownerDocument.activeElement))
       await panel.getByRole('tab', { name: 'report.md', exact: true }).press('Enter')
       await panel.getByRole('heading', { name: '容器中的研判', exact: true }).waitFor()
+      await page.setViewportSize({ width: 390, height: 844 })
+      const restore = panel.getByRole('button', { name: '退出全屏', exact: true })
+      await restore.click()
+      await panel.waitFor({ state: 'hidden' })
+      const opener = page.locator('[data-environment-panel-toggle]')
+      assert.ok(await opener.evaluate((button) => button === button.ownerDocument.activeElement))
+      await opener.press('Enter')
+      await panel.getByRole('heading', { name: '容器中的研判', exact: true }).waitFor()
+      const restoredFile = panel.getByRole('tab', {
+        name: 'report.md',
+        exact: true,
+        selected: true,
+      })
+      await restoredFile.press('Control+Alt+Enter')
+      await panel.waitFor({ state: 'hidden' })
+      assert.ok(await opener.evaluate((button) => button === button.ownerDocument.activeElement))
       assert.equal(turns.length, 0)
       assert.deepEqual(external, [])
       assert.deepEqual(errors, [])

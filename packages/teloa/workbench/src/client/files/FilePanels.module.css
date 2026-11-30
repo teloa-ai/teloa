@@ -171,8 +171,7 @@
   }
 }
 @media (max-width: 740px) {
-  .sizer,
-  .strip button.mode {
+  .sizer {
     display: none;
   }
   .panel {

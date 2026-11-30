@@ -99,6 +99,12 @@ export default function SignedInConversation({
   const columns = useRef<HTMLDivElement>(null)
   const room = useOverviewRoom(columns, filesOpen, chat.id)
   const panels = useConversationPanels(chat.id, filesOpen && !home, room, openFiles, closeFiles)
+  const [openedFilesFor, setOpenedFilesFor] = useState<string>()
+  useEffect(() => {
+    if (filesOpen && !panels.leavingObject && chat.place.data) setOpenedFilesFor(chat.id)
+  }, [filesOpen, panels.leavingObject, chat.id, Boolean(chat.place.data)])
+  const panePlace =
+    !panels.leavingObject && (filesOpen || openedFilesFor === chat.id) ? chat.place.data : undefined
   const workPanel = panels.current
   const chooseFiles = panels.showFiles
   const openOverview = panels.showOverview
@@ -193,6 +199,7 @@ export default function SignedInConversation({
       fileTreeButton.current = button
       if (button && chat.id && focusTreeFor.current === chat.id) {
         focusTreeFor.current = undefined
+        button.click()
         button.focus()
       }
     },
@@ -428,13 +435,14 @@ export default function SignedInConversation({
             />
           </div>
         </div>
-        {filesOpen && !panels.leavingObject && chat.id && chat.place.data && (
+        {chat.id && panePlace && (
           <Suspense fallback={null}>
             <FilePanels
               key={chat.id}
+              visible={filesOpen}
               fileTreeRef={attachFileTree}
               conversation={chat.id}
-              place={chat.place.data}
+              place={panePlace}
               changingPlace={chat.changingPlace}
               launcher={launcher}
               requestedFile={requestedFile?.conversation === chat.id ? requestedFile : null}
@@ -462,6 +470,9 @@ export default function SignedInConversation({
                 returnToEmployee.current = employeeActive
                 returnToBusiness.current = businessActive
                 closeFiles()
+                document
+                  .querySelector<HTMLButtonElement>('[data-environment-panel-toggle]')
+                  ?.focus()
               }}
             />
           </Suspense>

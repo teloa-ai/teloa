@@ -30,12 +30,14 @@ const TaskInspection = lazy(() => import('../conversation/inspection/TaskInspect
 const EmployeeInspection = lazy(() => import('../conversation/inspection/EmployeeInspection.tsx'))
 const BusinessPage = lazy(() => import('../business/BusinessPage.tsx'))
 const TerminalBody = lazy(() => import('../terminals/TerminalBody.tsx'))
+const narrowPanel = '(max-width: 740px)'
 
 function fileKey(tab: Pick<FileTab, 'environment' | 'path'>) {
   return tab.environment + ':' + tab.path
 }
 
 export default function FilePanels({
+  visible,
   fileTreeRef,
   place,
   changingPlace,
@@ -64,6 +66,7 @@ export default function FilePanels({
   showFiles,
   workRevision,
 }: {
+  visible: boolean
   fileTreeRef: (button: HTMLButtonElement | null) => void
   place: ConversationPlace
   changingPlace: boolean
@@ -97,8 +100,17 @@ export default function FilePanels({
     [activeKey, setActiveKey] = useState<string | null>(null)
   const [replyFileOpenCount, setReplyFileOpenCount] = useState(0)
   const [fullscreen, setFullscreen] = useState(false)
+  const [narrow, setNarrow] = useState(() => window.matchMedia(narrowPanel).matches)
+  useEffect(() => {
+    const media = window.matchMedia(narrowPanel)
+    const resize = () => setNarrow(media.matches)
+    media.addEventListener('change', resize)
+    resize()
+    return () => media.removeEventListener('change', resize)
+  }, [])
   const modeButton = useRef<HTMLButtonElement>(null)
-  const modeLabel = t(fullscreen ? 'workingFile.exitFullscreen' : 'workingFile.fullscreen')
+  const expanded = narrow || fullscreen
+  const modeLabel = t(expanded ? 'workingFile.exitFullscreen' : 'workingFile.fullscreen')
   const active = tabs.find((tab) => fileKey(tab) === activeKey)
   const changeDisplay = useCallback(
     (patch: Partial<FileDisplay>) => {
@@ -146,7 +158,11 @@ export default function FilePanels({
     [terminal, setTerminal] = useState<TerminalView | null>(null),
     [error, setError] = useState(false)
   const [width, setWidth] = useState<number>(),
-    list = useBusinessRead<{ terminals: TerminalView[] }>(renderFiles ? path : null, revision, true)
+    list = useBusinessRead<{ terminals: TerminalView[] }>(
+      visible && renderFiles ? path : null,
+      revision,
+      true,
+    )
   const chosen = place.environments.find((e) => e.id === place.environmentId)
   const oldEnvironment = terminal?.environmentId ?? active?.environment
   const origin = oldEnvironment ? place.environments.find((e) => e.id === oldEnvironment) : chosen
@@ -261,6 +277,7 @@ export default function FilePanels({
     setReplyFileOpenCount((count) => count + 1)
     fileOpened()
   }, [requestedFile])
+  if (!visible) return null
   const sizing = width ? { flexBasis: width } : undefined
   return [
     <aside
@@ -453,12 +470,14 @@ export default function FilePanels({
         <button
           ref={modeButton}
           type="button"
-          className={css.mode}
           aria-label={modeLabel}
           title={modeLabel}
-          onClick={() => setFullscreen((value) => !value)}
+          onClick={() => {
+            setFullscreen(!expanded)
+            if (narrow) close()
+          }}
         >
-          {fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
+          {expanded ? <Minimize size={16} /> : <Maximize size={16} />}
         </button>
         <button type="button" aria-label={t('workingFile.close')} onClick={close}>
           <X size={16} />
