@@ -243,18 +243,35 @@ test(
       'saved folder placement',
       10000,
     )
-    await views(phone).getByRole('button', { name: '我的收藏' }).click()
+    await views(phone).getByRole('button', { name: '全部资料' }).click()
+    await rows(phone).getByRole('button', { name: '轮值手册', exact: true }).waitFor()
+    const opening = await phone.evaluate(() => {
+      // Exercise consecutive actions before the browser delivers the hashchange event.
+      const buttons = [...globalThis.document.querySelectorAll('button')]
+      const favorites = buttons.find((button) => button.textContent.trim() === '我的收藏')
+      const material = buttons.find((button) => button.textContent.trim() === '轮值手册')
+      if (!favorites || !material) throw Error('Missing library controls')
+      favorites.click()
+      const selectedView = new URLSearchParams(globalThis.location.hash.split('?')[1]).get('view')
+      material.click()
+      const opened = new URLSearchParams(globalThis.location.hash.split('?')[1])
+      return { selectedView, openedView: opened.get('view'), document: opened.get('id') }
+    })
+    assert.deepEqual(opening, { selectedView: 'star', openedView: 'star', document: first })
+    const phoneReader = phone.locator('[data-library-reader]')
+    await phoneReader.getByRole('button', { name: '返回列表' }).click()
+    const selectedFavorites = views(phone)
+      .getByRole('button', { name: '我的收藏' })
+      .and(phone.locator('[aria-current="page"]'))
+    await selectedFavorites.waitFor()
     const search = phone.getByRole('searchbox', { name: '搜索资料名称或所在位置' })
     await search.fill('交班')
     await rows(phone).getByRole('button', { name: '轮值手册', exact: true }).click()
     await phone.locator('[data-library-reader]').getByText('第一份资料的已存正文').waitFor()
     await phone.reload({ waitUntil: 'domcontentloaded' })
     await phone.locator('[data-library-reader]').getByRole('button', { name: '返回列表' }).click()
+    await selectedFavorites.waitFor()
     assert.equal(await search.inputValue(), '交班')
-    assert.equal(
-      await views(phone).getByRole('button', { name: '我的收藏' }).getAttribute('aria-current'),
-      'page',
-    )
     await rows(phone).getByRole('button', { name: '取消收藏 轮值手册' }).click()
     await phone.getByRole('heading', { name: '没有找到匹配的资料' }).waitFor()
     await phone.getByRole('button', { name: '清空搜索' }).click()

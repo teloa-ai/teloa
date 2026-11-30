@@ -301,9 +301,14 @@ function OwnerMaterialLibrary({
     setError('')
     setSelected({ id, version: n })
     readFileGeneration.current++
-    const target = new URLSearchParams({ view })
-    if (folder) target.set('folder', folder)
-    if (query) target.set('q', query)
+    // A view change can update the address before React receives the hashchange.
+    const current = new URLSearchParams(location.hash.split('?')[1])
+    const currentView = libraryView.safeParse(current.get('view')).data ?? 'recent'
+    const target = new URLSearchParams({ view: currentView })
+    const currentFolder = currentView === 'space' ? current.get('folder') : null
+    const searchQuery = current.get('q')
+    if (currentFolder) target.set('folder', currentFolder)
+    if (searchQuery) target.set('q', searchQuery)
     if (id) {
       target.set('id', id)
       target.set('version', String(n))
