@@ -1,3 +1,0 @@
-import type {MarketCatalogModule} from '../../src/market-module-catalog.ts'
-export const moduleFixture:MarketCatalogModule={key:'a'.repeat(64),id:'document',kind:'knowledge',identity:{namespace:'example',name:'document'},artifactHash:'d'.repeat(64),title:'文档',version:'1.0.0',required:true,available:true,source:{entryId:'example.team',version:'2.0.0',treeHash:'b'.repeat(64),contentHash:'c'.repeat(64),contentId:null,resourceId:'document',title:'团队'},via:{entryId:'example.team',version:'2.0.0',resourceId:'document',title:'团队'}}
-export const pageFixture={revision:'e'.repeat(64),items:[moduleFixture],nextCursor:null,total:1,issues:[]}

@@ -1,5 +1,0 @@
-.impact{border:1px solid var(--teloa-border);border-radius:8px;padding:12px;margin:12px 0;font-size:13px;overflow-wrap:anywhere}
-.impact p{margin:8px 0;color:var(--teloa-muted)}
-.impact ul{padding:0;list-style:none;max-height:280px;overflow:auto}
-.impact li{display:flex;flex-direction:column;gap:3px;padding:6px 0}
-.impact li span:first-child{color:var(--teloa-muted);font-size:12px}

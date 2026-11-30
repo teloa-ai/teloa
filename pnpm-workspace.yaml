@@ -1,7 +1,5 @@
 # 固定官方能力依赖；client-store 的运行依赖补声明待上游修复后移除。
 packages:
-  - packages/*
-  - packages/client/*
   - packages/teloa/*
 patchedDependencies:
   "@fortune-sheet/core@1.0.4": packages/teloa/workbench/patches/fortune-sheet-core.patch

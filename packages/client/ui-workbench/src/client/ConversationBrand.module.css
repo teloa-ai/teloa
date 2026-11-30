@@ -1,5 +1,0 @@
-.mark{display:block;max-width:100%}
-/* 原生欢迎区域只提供 mark 插槽；保留原 composer/workspace，收敛该插槽所在的品牌行。 */
-:global(div:has(>span>[data-slot="conversation.hero.brand.mark"] [data-teloa-welcome])){display:block;max-width:100%}
-:global(div:has(>span>[data-slot="conversation.hero.brand.mark"] [data-teloa-welcome])>span){display:block;max-width:100%}
-:global(div:has(>span>[data-slot="conversation.hero.brand.mark"] [data-teloa-welcome])>span+span){display:none}

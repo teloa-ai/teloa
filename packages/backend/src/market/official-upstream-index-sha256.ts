@@ -1,2 +1,0 @@
-// 由固定市场来源生成，原件通过逐文件摘要核对。
-export const officialUpstreamIndexSha256='0866a9334deaf706a6c9fb0b84bb2e9974452ab8691b8911e95194dfbf73f58f'
