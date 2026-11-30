@@ -248,3 +248,9 @@ Ubuntu 整轮第 108 项等待分组的下一页，第 121 项等待员工资料
 | Office 旧格式样本未在 14 秒内显示第一页文字             | 同一 Ubuntu 构建单独运行两项 Office 测试均通过。另在临时测试副本记录转换响应，与 PDF 预览并行运行 3/3 通过，两个旧格式样本的 PDF 请求均返回 200，约用时 2.5 秒和 1.6 秒。原超时发生在哪一阶段仍待复现。[Office 浏览器及回复校验](../../../../tests/community/working-office-preview.test.mjs) |
 
 整轮和定向复验分别留存。后续整轮从签署提交 `87b2fdf7` 重新解出新版包，在独立 Ubuntu 冻结离线安装和构建，使用 `node tests/community/run-suite.mjs --serial` 运行。该轮结果待收集。
+
+## 5918b117 的 macOS 整轮回归
+
+2026-11-30，从签署提交 `5918b117` 解出新版包，冻结离线安装、构建并运行 `node tests/community/run-suite.mjs --serial`。504 项中通过 501，失败 1，跳过 2，取消 0，用时约 105 分钟。两项跳过是 Android Chrome 录音及本地 SenseVoice 识别。
+
+第 232 项等待批量登记的「核对原操作结果」按钮超时。同一候选单独复跑通过，另一次加入请求阶段诊断并与检索摘录并行复跑，两项均通过。整轮保留该超时结果。之后的 `9389efff` 在 macOS 和独立 Ubuntu 各通过包含该用例的 7 项资料回归。[批量登记记录](../../migrate-workbench-interface/evidence/employee-search-batch.md#2026-11-30--核对原结果入口的回归超时) · [资料目录与邻近回归](../../migrate-workbench-interface/evidence/material-library.md#快速切换视图后从阅读器返回)
