@@ -96,3 +96,7 @@ macOS 在解压目录运行 `pnpm community:start`，指定本次构建的 Node 
 从签署提交 `da4e38290781ce8bea9a7abc7aff2c6508486018` 制作源码包，SHA-256 为 `73786c2912f95b542aa7e02b12e924417933c51e14fdc346847e9fe460eeeb3e`。解包核对清单中的 Git 提交，共 1,824 个文件，包目录只含 `packages/teloa/`。冻结离线安装、本机构建及四个镜像的构建完成。平台、Node、Worker 和工具执行器各自在只读、断网环境逐项核对 28 份声明文件的摘要，均与源码包一致。[发行构建流程](../../../../.github/workflows/ci.yml)
 
 在隔离网络从空缓存启动，随附安全运营示例显示 3 条虚构记录；从同一包新建正式团队后有 0 条记录、0 个来源绑定。浏览器外部请求为零。[断网首用](../../../../tests/community/example/release.mjs)
+
+从同一源码包执行本机 pnpm 和 Compose 首装，2/2 通过，无跳过。两个运行中的安装报告了相同的组件版本、数据库结构和 Worker 程序。同一 Worker 镜像在断网、只读条件下重放 5 份流程历史，5/5 通过。[两种安装的版本核对](../../../../tests/community/compare-release-modes.mjs) · [流程重放](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
+
+Compose 冷恢复按同一停写点还原 11 个卷、3 个数据库及 70,016 字节的确认正文，同时保留原生会话、失败输入检查点、团队环境与已验收报告。待批准操作恢复后由本人拒绝，合成系统没有收到该操作的写入或查询。结果不明确的操作经一次查询找到唯一原写入，模拟部分还原失败后顺利回滚。[恢复用例](../../../../tests/community/recovery/acceptance.mjs)
