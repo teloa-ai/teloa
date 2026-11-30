@@ -222,25 +222,62 @@ test(
       await moreCopies.scrollIntoViewIfNeeded()
       const button = await moreCopies.boundingBox()
       assert.ok(button)
+      const press = { x: button.x + button.width / 2, y: button.y + button.height / 2 }
+      const reportsPath = root(recipient)
+      const original = await json('GET', reportsPath)
+      const arriving = Array.from({ length: 8 }, (_, index) => ({
+        ...original.items[0],
+        id: 'arriving-report-' + index,
+        title: '刚读取的项目报告 ' + index,
+      }))
+      let growReports = false
+      const showArrivingReports = (route) =>
+        growReports
+          ? route.fulfill({
+              json: {
+                ...original,
+                items: [...original.items, ...arriving],
+                total: original.total + arriving.length,
+              },
+            })
+          : route.continue()
+      await page.route(base + reportsPath, showArrivingReports)
+      // Keep the viewport stationary when newly read reports grow the section above the button.
+      const scrollStyle = await page.addStyleTag({ content: '* { overflow-anchor: none }' })
       const refreshing = holdSuccessfulResponses('GET', copiesPath)
       try {
-        await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2)
+        await page.mouse.move(press.x, press.y)
         await page.mouse.down()
+        growReports = true
         await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
         await until(refreshing.count, (n) => n > 0, 'the first page refresh during the press')
-        await page.mouse.up()
-        assert.equal(heldCopies.count(), 0, 'no cursor from the stale first page is read')
+        await link('刚读取的项目报告 7').waitFor({ state: 'attached' })
+        assert.equal(
+          await moreCopies.evaluate(
+            (el, { x, y }) => el.contains(el.ownerDocument.elementFromPoint(x, y)),
+            press,
+          ),
+          false,
+        )
       } finally {
-        refreshing.release()
+        try {
+          await page.mouse.up()
+          await scrollStyle.evaluate((el) => el.remove())
+          assert.equal(heldCopies.count(), 0, 'no cursor from the stale first page is read')
+        } finally {
+          refreshing.release()
+          await page.unroute(base + reportsPath, showArrivingReports)
+        }
       }
-      await until(heldCopies.count, (n) => n === 1, 'the owner requested older copies')
+      await until(heldCopies.count, (n) => n > 0, 'the owner requested older copies')
+      const requestedCopies = heldCopies.count()
       await Promise.all([
         page.waitForResponse((r) => r.url() === base + copiesPath && r.ok()),
         page.evaluate(() => globalThis.dispatchEvent(new Event('focus'))),
       ])
       await until(
         heldCopies.count,
-        (n) => n > 1,
+        (n) => n > requestedCopies,
         'the refreshed list follows through on the requested page',
       )
     } finally {

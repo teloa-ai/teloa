@@ -2,6 +2,7 @@ import type { ProjectDetail, ProjectTaskReport, PublicationRow } from '@teloa/pr
 import { publicationLink } from '../artifacts/publication-requests.ts'
 import { RequestStatus } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
+import { useMousePress } from '../use-mouse-press.ts'
 import { useDirectoryPages } from '../work/directory-data.ts'
 import { directoryLink } from '../work/directory-route.ts'
 import css from './ProjectWorkspace.module.css'
@@ -45,6 +46,8 @@ export function ProjectOutputs({
   refresh: () => void
 }) {
   const { t, number } = useI18n()
+  const reportPagePress = useMousePress()
+  const copyPagePress = useMousePress()
   const reports = useDirectoryPages<ProjectTaskReport>(
     '/api/projects/' + project + '/reports',
     revision,
@@ -98,7 +101,12 @@ export function ProjectOutputs({
         </ul>
       )}
       {tasks?.next && (
-        <button type="button" disabled={reports.loadingMore} onClick={() => void reports.more()}>
+        <button
+          type="button"
+          disabled={reports.loadingMore}
+          {...reportPagePress}
+          onClick={() => void reports.more()}
+        >
           {t('project.overview.loadMore')}
         </button>
       )}
@@ -129,7 +137,12 @@ export function ProjectOutputs({
         </ul>
       )}
       {published?.next && (
-        <button type="button" disabled={copies.loadingMore} onClick={() => void copies.more()}>
+        <button
+          type="button"
+          disabled={copies.loadingMore}
+          {...copyPagePress}
+          onClick={() => void copies.more()}
+        >
           {t('artifact.publication.more')}
         </button>
       )}
