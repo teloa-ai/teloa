@@ -131,3 +131,9 @@ macOS 使用相同构建和用例再次单跑，1/1 通过，用时 57.2 秒。�
 2026-11-30，从提交 `46f597bf` 的干净构建跑社区回归时，一项语言验收在 20 秒内没有找到审批面板。原记录没有标出语言和读取审批的结果。该构建单独重跑成功，三次加观察记录的重复运行也成功，首次超时原因尚未确定。
 
 [审批语言用例](../../../../tests/community/approval-languages.test.mjs)现在按浏览器语言报告问题，并读取页面实际收到的登录状态和原对话的工作列表。每种语言先核对会话、待批状态和参数摘要，再从具体审批面板用键盘打开完整参数。macOS 和独立 Ubuntu 各 1/1 通过，用时 36 秒和 38 秒。两端均逐一核对十种语言，最后原操作仍为待批。
+
+## 4023ec56 的原消息与工具行复验
+
+从签署提交 `4023ec56` 提取九个社区版包，在 macOS 构建后串行运行 `approval-history-browser`、`conversation-work-controls`、`conversation-task-cards`、`personal-environment-tools` 和 `tool-activity-browser` 五份用例，9/9 通过，耗时 569 秒。核对超过 64 KiB 的原参数与同一批准号，关掉事件流后找回异设备的决定，续办已确认的原任务，以及 Node 离线时只读原调用所属的历史。固定版 DSH 用例仍核对所选环境内的工具和侧聊的工具边界。[原审批路径](../../../../tests/community/conversation-task-cards.test.mjs) · [工具过程与实际记录](tool-process-outcomes.md)
+
+在独立 Ubuntu 核对这版社区包与测试的 2,161 个 Git 文件，发现复验工作区的计划卡源码和两份测试文件版本不同。同步三处后，逐文件摘要均与签署候选一致。重建工作台后重跑同样五份用例，9/9 通过，耗时 186 秒。再核对主聊从原回执打开计划，以及阶段与最终成果的固定版验收，追加用例 3/3 通过，耗时 80 秒。[计划卡](../../../../tests/community/conversation-plans.test.mjs) · [里程碑验收](../../../../tests/community/project-milestone-delivery.test.mjs)

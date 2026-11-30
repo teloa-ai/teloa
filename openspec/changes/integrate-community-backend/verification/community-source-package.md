@@ -251,3 +251,15 @@ Firefox 按模板推荐的技能找到一名员工，按负责范围找到第二
 本机 Docker Desktop 的独立测试项目用正式 Compose 入口断网首启。浏览器读到 3 条虚构示例记录，从同一份安全运营包另建正式团队后，记录数和来源绑定数均为零，浏览器外部请求数为零。随后从同一解包目录运行 `node tests/community/run-suite.mjs --installers --release-dir <解压目录>`，本机 pnpm 和本机 Compose 两项通过 2/2，零跳过，用时约 149 秒。运行 `compare-release-modes.mjs` 核对两次安装的实际回执，平台、工作台、Node 与 Worker 组件、Worker 程序及数据库版本一致。PostgreSQL 为 `16.15`，业务库结构为 `136`，Temporal 为 `1.32.2`，Node 日志库结构为 `5`。这些结果来自本机临时安装。[断网用例](../../../../tests/community/example/release.mjs) · [安装入口](../../../../tests/community/run-suite.mjs) · [实际组合比较](../../../../tests/community/compare-release-modes.mjs)
 
 用同一批镜像执行 Compose 冷恢复，恢复了 11 个卷、三套 PostgreSQL 数据库、70,016 字节的确认正文、私人助手的原生会话与失败输入检查点，以及已配对团队环境。未交付单独保存的密钥时，受保护入口返回 503。模拟某个卷只恢复了一部分时，恢复过程成功回滚。完整恢复后，待批准请求可由本人拒绝，合成目标收到零次写入和查询。结果不确定的请求只写入一次，经一次只读核对取回原结果。[冷恢复用例](../../../../tests/community/recovery/acceptance.mjs)
+
+## 83913bc2 的候选源码包
+
+2026-11-30，从签署提交 `83913bc2bd4e03d32b82a392256f612987dccb4c` 两次运行 `pnpm release:pack --output <文件>`，归档逐字节相同，SHA-256 为 `8391bc1b4abd140c794a4ce9cc1ea1af21f2e65efec3bfb0b7883bcae7f39527`。从新的空目录解压，核对包中只有九个社区版组件，声明的锁文件摘要与实际文件一致。执行 `pnpm install --offline --frozen-lockfile` 和 `pnpm build` 均成功。从编译出的平台迁移模块读到业务库目标结构为 `145`，包内固定 DSH 为 `0.2.1-rc.2`。实际启动、版本核对和冷恢复由同一归档的安装用例继续验证。[打包器](../../../../scripts/release/community-package.mjs) · [安装版本核对](../../../../tests/community/compare-release-modes.mjs)
+
+从同一归档构建平台、Node、Worker 和执行器四个镜像。平台镜像通过 DSH 与 `dsh-context` 的依赖边界检查。四个镜像均断网、只读核对 28 份许可证及声明文件，摘要全部一致。Worker 镜像断网重放五份 Temporal 流程历史，5/5 通过。[镜像检查步骤](../../../../.github/workflows/ci.yml) · [流程历史重放](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
+
+在两个 Docker 内部网络、空数据卷和空目录缓存上完成断网开箱。浏览器显示 3 条虚构记录，从同一包另建的正式团队有 0 条记录、0 个来源绑定，浏览器外部请求数为 0。Compose 实际报告 PostgreSQL `16.15`、业务库 `145`、Temporal Server `1.32.2` 与 Node 日志库 `5`。[断网开箱用例](../../../../tests/community/example/release.mjs)
+
+本机 pnpm 和本机 Compose 两个空安装用例 2/2 通过，耗时 186 秒。pnpm 重启后保留原数据库、Node 身份和两个团队环境。Compose 从工作台配对宿主并核对文件与终端。从运行部署取得的两份清单通过 `compare-release-modes.mjs`，实际组件、数据库版本和 Worker 程序一致，业务库均为 `145`。[正式安装入口](../../../../tests/community/run-suite.mjs) · [实际组合比对](../../../../tests/community/compare-release-modes.mjs)
+
+用同一批镜像冷备并还原到独立 Compose 部署。恢复 11 个卷、三套 PostgreSQL 数据库、70,016 字节的确认正文、原生会话、输入检查点、原团队环境和第 1 版已验收报告。未交付单独保存的密钥时，受保护入口返回 503。由本人拒绝的待批操作产生零次写入、零次查询。已完成及结果不确定的两笔操作分别保持一次写入、一条目标记录，各经一次只读查询核对。模拟部分恢复失败后成功回滚。[冷恢复实测](../../../../tests/community/recovery/acceptance.mjs)

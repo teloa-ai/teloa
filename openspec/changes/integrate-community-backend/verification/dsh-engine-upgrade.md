@@ -65,3 +65,5 @@ TELOA_DSH_CANDIDATE_ADAPTER="$candidate_adapter" node --test tests/community/eng
 2026-11-29，在 `62f73dc1` 对应的工作台构建上重新准备候选适配器并切换两个真实引擎。同一平台 `0.1.0` 服务的工作台入口组合摘要均为 `85b119383cf19fd98947a2d91f2c64204be543925d9c8c02b544143cf495b756`。固定 DSH `0.2.1-rc.2` 与候选 `0.2.1-rc.3` 的对照及跨版本接续通过，连同私人助手文件工具与无工具侧聊共 3/3 通过，零跳过，用时 33.6 秒。模型端点使用回环合成服务。[发行工作流的对照用例](../../../../tests/community/engine-upgrade/compare.mjs)
 
 2026-11-30，从 `af2611c4` 构建，候选适配器依赖从缓存离线安装。`0.2.1-rc.2` 与 `0.2.1-rc.3` 共用平台 `0.1.0`，实际工作台入口组合摘要均为 `fdac86360e8a0ab6da05cb138490f0ec220489ab3655fcf8d636d21eae05ce37`。原会话、跨版接续和私人助手文件工具及无工具侧聊合计 3/3 通过，零跳过，用时约 77 秒。[同一平台的两版对照](../../../../tests/community/engine-upgrade/compare.mjs)
+
+同日从 `4023ec56` 的独立构建重新准备候选适配器。在 macOS 串行运行两版 DSH 对照及私人执行环境用例，3/3 通过，零跳过，用时 88 秒。固定版 `0.2.1-rc.2` 和候选版 `0.2.1-rc.3` 保持同一平台、工作台、配对身份和原生对话。候选依赖全部从缓存取得，安装时仍有 peer 依赖提示。[实际对照](../../../../tests/community/engine-upgrade/compare.mjs) · [私人环境与侧聊](../../../../tests/community/personal-environment-tools.test.mjs)

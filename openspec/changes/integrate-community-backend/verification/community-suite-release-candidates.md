@@ -290,3 +290,9 @@ Ubuntu 整轮第 108 项等待分组的下一页，第 121 项等待员工资料
 ## cc4d8424 的 macOS 整轮回归
 
 2026-11-30，从签署提交 `cc4d8424` 提取新版包并运行串行社区版套件，命令退出码为 0。506 项中 504 项通过，零失败、零取消，用时 93 分 17 秒。跳过 Android Chrome 录音与需预先准备固定模型的 SenseVoice。后续阶段成果、调整申请和复盘的证据见各自专项记录。[本地语音实测](release-browser-regression.md#7ca3ab0e-的本地语音复验) · [阶段成果](project-milestone-delivery.md) · [复盘提交](project-retrospective.md)
+
+## 4023ec56 的执行小组和成果翻页复查
+
+macOS 串行整轮的第 25 项在任务已提交报告后，等待「执行小组」内的已完成清单超时。同一独立构建原样重跑 `assistant-report.test.mjs` 和 `execution-team-browser.test.mjs`，4/4 通过，用时 83.3 秒。
+
+Ubuntu 在较早的 `82f119d5` 整轮第 317 项等待申请下一页副本的请求时超时。逐文件核对 `4023ec56` 的社区包和测试，并重建工作台后单独运行 `project-outputs.test.mjs`，1/1 通过，用时 23 秒。两次整轮的超时原因仍待定位，原整轮结果继续按各自候选保留。[项目成果与固定版本](../../migrate-workbench-interface/evidence/project-outputs.md)
