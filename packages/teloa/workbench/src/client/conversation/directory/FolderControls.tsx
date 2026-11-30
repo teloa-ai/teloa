@@ -60,34 +60,45 @@ export function FolderSection({
   children: ReactNode
 }) {
   const { t } = useI18n()
-  const [over, setOver] = useState(false)
+  const [hovered, setHovered] = useState<FolderController['drag']>()
+  const over = !!org.drag && hovered === org.drag
   const expanded = !folder || !folder.collapsed || !!query
+  const folderId = folder?.id
+  useEffect(() => {
+    if (!over || expanded || !folderId || !hovered) return
+    const timer = setTimeout(
+      () => hovered.apply({ kind: 'collapse', folderId, collapsed: false }),
+      450,
+    )
+    return () => clearTimeout(timer)
+  }, [over, expanded, folderId, hovered])
   const target: HTMLAttributes<HTMLElement> = {
     onDragLeave: (event) => {
       if (
         !(event.relatedTarget instanceof Node) ||
         !event.currentTarget.contains(event.relatedTarget)
       )
-        setOver(false)
+        setHovered(undefined)
     },
     onDragOver: (event) => {
       if (org.drag) {
         event.preventDefault()
         event.dataTransfer.dropEffect = 'move'
-        setOver(true)
+        setHovered(org.drag)
       }
     },
     onDrop: (event) => {
       const dragged = org.drag
       if (!dragged) return
       event.preventDefault()
-      setOver(false)
-      org.dragging(undefined)
-      void org.save({
+      setHovered(undefined)
+      org.endDrag()
+      if (dragged.from === (folderId ?? null) && !folder?.collapsed) return
+      dragged.apply({
         kind: 'move',
         entry: dragged.entry,
         fromFolderId: dragged.from,
-        folderId: folder?.id ?? null,
+        folderId: folderId ?? null,
         expandDestination: true,
       })
     },
@@ -115,7 +126,8 @@ export function FolderSection({
       <header>
         <button
           type="button"
-          disabled={!!query || org.busy}
+          // Firefox suppresses the native drop on a disabled button under the pointer.
+          disabled={!!query || (org.busy && !over)}
           aria-expanded={expanded}
           onClick={() =>
             void org.save({ kind: 'collapse', folderId: folder.id, collapsed: !folder.collapsed })

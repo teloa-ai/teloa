@@ -14,18 +14,24 @@ type Edit =
   | { kind: 'rename'; folder: DialogueFolder }
   | { kind: 'remove'; folder: DialogueFolder }
   | { kind: 'move'; entry: FolderEntry; title: string; from: string | null }
+type FolderChange = DialogueFolderChange['change']
+type FolderDrag = {
+  entry: FolderEntry
+  from: string | null
+  apply: (change: FolderChange) => void
+}
 export function useDialogueFolders(session: string, revision: number) {
   const [version, refresh] = useState(0),
     state = useBusinessRead<DialogueFolders>(path, version + revision, true)
   const write = useWorkbenchWrite(session, 'dialogue-folders')
   const [dialog, edit] = useState<{ target: Edit; revision: number }>(),
-    [drag, dragging] = useState<{ entry: FolderEntry; from: string | null }>()
+    [drag, dragging] = useState<FolderDrag>()
   function open(target: Edit) {
     write.clearError()
     if (state.data) edit({ target, revision: state.data.revision })
   }
-  async function save(change: DialogueFolderChange['change'], base = state.data?.revision) {
-    if (base === undefined) return false
+  async function save(change: FolderChange, base = state.data?.revision) {
+    if (base === undefined) return
     const result = await write.send<{ revision: number; folderId: string | null }>(
       path + '/changes',
       { expectedRevision: base, change },
@@ -34,7 +40,21 @@ export function useDialogueFolders(session: string, revision: number) {
       change,
     )
     refresh((n) => n + 1)
-    return !!result
+    return result
+  }
+  function startDrag(entry: FolderEntry, from: string | null) {
+    if (!state.data || write.busy) return
+    // A drop can arrive before the hover expansion receipt or its directory refresh.
+    let revision = Promise.resolve<number | undefined>(state.data.revision)
+    dragging({
+      entry,
+      from,
+      apply(change) {
+        revision = revision.then(async (base) =>
+          base === undefined ? undefined : (await save(change, base))?.revision,
+        )
+      },
+    })
   }
   return {
     session,
@@ -56,18 +76,19 @@ export function useDialogueFolders(session: string, revision: number) {
     },
     save,
     drag,
-    dragging,
+    startDrag,
+    endDrag: () => dragging(undefined),
   }
 }
 export type FolderController = ReturnType<typeof useDialogueFolders>
 export function draggableEntry(folders: FolderController, entry: FolderEntry, from: string | null) {
   return {
-    draggable: !!folders.state?.folders.length,
+    draggable: !!folders.state?.folders.length && (!folders.busy || !!folders.drag),
     onDragStart: (event: DragEvent) => {
-      folders.dragging({ entry, from })
+      folders.startDrag(entry, from)
       event.dataTransfer.setData('application/x-teloa-dialogue-entry', JSON.stringify(entry))
       event.dataTransfer.effectAllowed = 'move'
     },
-    onDragEnd: () => folders.dragging(undefined),
+    onDragEnd: folders.endDrag,
   }
 }
