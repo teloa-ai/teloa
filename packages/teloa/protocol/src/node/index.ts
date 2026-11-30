@@ -48,6 +48,7 @@ export * from './enrollment.ts'
 export * from './voice.ts'
 
 export * from './employee-dialogues.ts'
+export * from './project-milestones.ts'
 
 export * from './local-models.ts'
 export * from './assistant-presets.ts'

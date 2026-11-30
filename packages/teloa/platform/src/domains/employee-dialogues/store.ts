@@ -26,7 +26,13 @@ export async function member(c: PoolClient, owner: TeamScope, team: string, empl
   if (!row) throw new HttpError(404, 'employee_not_found')
   return row
 }
-async function projectMember(c: PoolClient, owner: TeamScope, project: string, employee: string) {
+async function projectMember(
+  c: PoolClient,
+  owner: TeamScope,
+  project: string,
+  employee: string,
+  lock: boolean,
+) {
   const row = (
     await c.query<{
       id: string
@@ -36,9 +42,12 @@ async function projectMember(c: PoolClient, owner: TeamScope, project: string, e
       acceptance: string
       state: string
       membership: string
+      leaderId: string | null
     }>(
-      `SELECT p.id,p.title,p.goal,p.scope,p.acceptance,p.state,m.membership_id AS membership FROM projects p JOIN project_members m ON m.project_id=p.id
-     WHERE p.id=$1 AND p.workspace_id=$2 AND p.owner_id=$3 AND m.employee_id=$4 FOR SHARE OF p,m`,
+      `SELECT p.id,p.title,p.goal,p.scope,p.acceptance,p.state,p.leader_id AS "leaderId",m.membership_id AS membership
+     FROM projects p JOIN project_members m ON m.project_id=p.id
+     WHERE p.id=$1 AND p.workspace_id=$2 AND p.owner_id=$3 AND m.employee_id=$4` +
+        (lock ? ' FOR SHARE OF p,m' : ''),
       [project, owner.workspace.id, owner.userId, employee],
     )
   ).rows[0]
@@ -53,11 +62,14 @@ export async function activeMember(
   employee: string,
   project: string | null,
   existingExecution = false,
+  lockProject = true,
 ) {
   const person = await member(c, owner, team, employee)
   if (person.archived || person.status !== 'active' || (person.retiring && !existingExecution))
     throw new HttpError(409, 'employee_unavailable')
-  const projectContext = project ? await projectMember(c, owner, project, employee) : null
+  const projectContext = project
+    ? await projectMember(c, owner, project, employee, lockProject)
+    : null
   return { person, project: projectContext }
 }
 export async function dialogue(c: PoolClient, owner: TeamScope, id: string) {

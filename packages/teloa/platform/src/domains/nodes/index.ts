@@ -26,6 +26,7 @@ import {
   listenerEmployeeDialogueCapability,
   componentReportCapability,
   employeeDialogueCapability,
+  projectMilestoneCapability,
   questionCapability,
   questionModelCapability,
   workspaceCapability,
@@ -110,6 +111,7 @@ import {
   type OperationInput,
   type CollectionInputReader,
   type MaterialReader,
+  type MilestoneReader,
   type TaskToolReader,
 } from './private-inputs.ts'
 import { WorkingFileReads } from './working-files.ts'
@@ -237,6 +239,7 @@ export class NodeGateway {
   private readonly mcpActions = new WeakSet<WebSocket>()
   private readonly conversationAttachments = new WeakSet<WebSocket>()
   private readonly employeeDialogues = new WeakSet<WebSocket>()
+  private readonly projectMilestones = new WeakSet<WebSocket>()
   private readonly questions = new WeakSet<WebSocket>()
   private readonly questionModels = new WeakSet<WebSocket>()
   private readonly acceptsStops = new WeakSet<WebSocket>()
@@ -322,9 +325,15 @@ export class NodeGateway {
     this.privateInputs.registerCollection(ctx, read)
     this.listeningCollections.register(ctx, save)
   }
-  registerEmployeeDialogue(ctx: Context, read: SignedInputReader, materials: MaterialReader) {
+  registerEmployeeDialogue(
+    ctx: Context,
+    read: SignedInputReader,
+    materials: MaterialReader,
+    milestones: MilestoneReader,
+  ) {
     this.privateInputs.registerReader(ctx, 'employee-dialogue', read)
     this.privateInputs.registerMaterials(ctx, 'dialogue-material', materials)
+    this.privateInputs.registerMilestones(ctx, milestones)
   }
   online(id: string) {
     return this.connected.get(id)?.readyState === WebSocket.OPEN
@@ -345,6 +354,10 @@ export class NodeGateway {
   supportsEmployeeDialogue(nodeId: string) {
     const socket = this.socketFor(nodeId)
     return !!socket && this.employeeDialogues.has(socket)
+  }
+  supportsProjectMilestones(nodeId: string) {
+    const socket = this.socketFor(nodeId)
+    return !!socket && this.projectMilestones.has(socket)
   }
   supportsQuestion(nodeId: string, model = false) {
     const socket = this.socketFor(nodeId)
@@ -593,6 +606,12 @@ export class NodeGateway {
         hello.capabilities.includes(listenerEmployeeDialogueCapability) &&
         !hello.capabilities.includes(employeeDialogueCapability),
       )
+      const projectMilestones = Boolean(
+        pairing.binding.teamId &&
+        (listenerDialogue || hello.capabilities.includes(employeeDialogueCapability)) &&
+        this.privateInputs.offersMilestones &&
+        hello.capabilities.includes(projectMilestoneCapability),
+      )
       const listenerWorkMaterials = Boolean(
         listenerWork &&
         pairing.binding.teamId &&
@@ -666,6 +685,7 @@ export class NodeGateway {
             ? [employeeDialogueCapability]
             : []),
           ...(listenerDialogue ? [listenerEmployeeDialogueCapability] : []),
+          ...(projectMilestones ? [projectMilestoneCapability] : []),
           ...(listenerWorkMaterials ? [listenerWorkMaterialsCapability] : []),
           ...(listenerTaskTools ? [listenerTaskToolsCapability] : []),
           ...(listenerHandoffFiles ? [listenerHandoffFilesCapability] : []),
@@ -821,6 +841,8 @@ export class NodeGateway {
         this.speech.enable(socket, pairing, expected?.origin)
       if (listenerDialogue || negotiated.capabilities.includes(employeeDialogueCapability))
         this.employeeDialogues.add(socket)
+      if (negotiated.capabilities.includes(projectMilestoneCapability))
+        this.projectMilestones.add(socket)
       if (negotiated.capabilities.includes(questionCapability)) this.questions.add(socket)
       const listenerModel = negotiated.capabilities.includes(listenerModelCapability)
       const listenerContext = negotiated.capabilities.includes(listenerContextCapability)
@@ -845,6 +867,7 @@ export class NodeGateway {
         }
         if (listenerApplication) allowed.push('application-operation')
         if (listenerDialogue) allowed.push('employee-dialogue', 'dialogue-material')
+        if (listenerDialogue && projectMilestones) allowed.push('dialogue-milestone')
         if (listenerWorkMaterials) allowed.push('work-material')
         if (listenerTaskTools) allowed.push('task-tool')
         if (listenerWork) allowed.push('assigned-work')
@@ -1044,6 +1067,7 @@ export class NodeGateway {
       frame.type === 'privateInputRequest' ||
       frame.type === 'operationInputRequest' ||
       frame.type === 'dialogueMaterialRequest' ||
+      frame.type === 'dialogueMilestoneRequest' ||
       frame.type === 'workMaterialRequest' ||
       frame.type === 'taskToolRequest' ||
       frame.type === 'collectionInputRequest' ||

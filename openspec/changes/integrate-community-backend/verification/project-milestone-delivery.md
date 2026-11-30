@@ -16,4 +16,10 @@ macOS 与独立 Ubuntu arm64 均执行 `pnpm --filter @teloa/platform... build`�
 
 macOS 与独立 Ubuntu arm64 重建平台及工作台，各复验上述三组共 5 项，全部通过。工作台类型检查也在两端通过。
 
-待验收范围包括项目负责人在真实配对 Node 提交成果、本人负责项目的工作台提交入口、调整申请与复盘。
+## 负责人从项目对话提交
+
+同一用例分别让 Node 主动连接平台和平台连接只监听的团队 Node。在固定版 DSH 中，用合成模型先取得该项目的里程碑及交付版次，再尝试引用另一项目的报告，最后提交选定的原报告。只有正确的提交写入，正文、负责人身份、报告版次和本人待办可回读。监听用例阻断 Node 反向访问平台，仍能提交。主动连接用例丢弃一次已提交的 HTTP 响应，重送原请求后仍只有一个成果版本。员工直聊的模型工具列表没有这项能力。[固定版 DSH 用例](../../../../tests/community/project-milestone-node.test.mjs)
+
+macOS 与独立 Ubuntu arm64 重建平台、Node 和 DSH 适配包，串行运行 `project-milestone-node`、`listening-employee-dialogue`、`employee-dialogues` 和 `project-milestone-delivery`。两端各通过 9/9，含一个 Firefox 子用例，零失败、取消和跳过。
+
+待验收范围包括本人负责项目的工作台提交入口、调整申请与复盘。

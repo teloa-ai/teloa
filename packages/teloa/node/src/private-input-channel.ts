@@ -6,6 +6,9 @@ import {
   collectionInputPath,
   mcpCheckPath,
   dialogueMaterialPath,
+  dialogueMilestonePath,
+  projectMilestoneByteLimit,
+  projectMilestoneCapability,
   workMaterialPath,
   taskToolPath,
   taskToolByteLimits,
@@ -31,6 +34,7 @@ import {
   type OperationInputRequest,
   type McpCheckInputRequest,
   type DialogueMaterialRequest,
+  type DialogueMilestoneRequest,
   type WorkMaterialRequest,
   type TaskToolResource,
   type TaskToolRequest,
@@ -49,6 +53,7 @@ type RequestFields =
   | Omit<McpCheckInputRequest, 'ticket' | 'proof'>
   | Omit<CollectionInputRequest, 'ticket' | 'proof'>
   | Omit<DialogueMaterialRequest, 'ticket' | 'proof'>
+  | Omit<DialogueMilestoneRequest, 'ticket' | 'proof'>
   | Omit<WorkMaterialRequest, 'ticket' | 'proof'>
   | Omit<TaskToolRequest, 'ticket' | 'proof'>
 type Claim = {
@@ -230,6 +235,28 @@ export class NodePrivateInputs {
       signal,
     )
   }
+  readMilestone(command: ExecutionCommand, body: string, signal: AbortSignal) {
+    const bytes = Buffer.byteLength(body)
+    if (
+      command.action.kind !== 'employeeDialogue' ||
+      !this.capabilities.has(projectMilestoneCapability)
+    )
+      throw Error('Project milestone connection unavailable')
+    if (bytes > projectMilestoneByteLimit)
+      throw Error('Project milestone request exceeds its limit')
+    return this.exchange(
+      command.commandId,
+      dialogueMilestonePath(command.executionId),
+      body,
+      {
+        type: 'dialogueMilestoneRequest',
+        executionId: command.executionId,
+        bytes,
+        digest: sha256(body),
+      },
+      signal,
+    )
+  }
   serveRequestPart(
     ticket: string,
     part: number,
@@ -257,6 +284,7 @@ export class NodePrivateInputs {
     const ticket = randomUUID()
     const transfer =
       frame.type === 'dialogueMaterialRequest' ||
+      frame.type === 'dialogueMilestoneRequest' ||
       frame.type === 'workMaterialRequest' ||
       frame.type === 'taskToolRequest'
         ? new AbortController()

@@ -26,6 +26,8 @@ import {
   milestoneDeliveryHistory,
   submitProjectMilestone,
 } from './milestone-deliveries.ts'
+export { submitProjectMilestone } from './milestone-deliveries.ts'
+export { projectMilestones } from './milestones.ts'
 declare module 'cordis' {
   interface Context {
     projectAssignments: ProjectAssignments

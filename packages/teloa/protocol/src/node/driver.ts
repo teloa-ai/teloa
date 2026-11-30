@@ -20,6 +20,10 @@ export interface ChatTurn {
       signal?: AbortSignal,
     ) => Promise<import('./materials.ts').MaterialToolResult>
   }
+  projectMilestones?: (
+    request: import('./project-milestones.ts').ProjectMilestoneCall,
+    signal?: AbortSignal,
+  ) => Promise<import('./project-milestones.ts').ProjectMilestoneResult>
   recordChanges?: (
     call: import('../records/record-changes.ts').RecordChangeCommand,
     signal?: AbortSignal,
@@ -74,6 +78,7 @@ export type QuestionTurn = Omit<
   | 'nativeSessionId'
   | 'continuation'
   | 'materials'
+  | 'projectMilestones'
   | 'recordChanges'
   | 'recordEntry'
   | 'employeeScripts'

@@ -13,6 +13,7 @@ export const employeeDialogueInput = z.strictObject({
   expiresAt: z.iso.datetime(),
   model: runtimeModel,
   canEdit: z.boolean(),
+  projectMilestones: z.literal(true).optional(),
   prompt: z
     .string()
     .min(1)

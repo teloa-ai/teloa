@@ -2,6 +2,7 @@ import { shellDetailProtocolVersion, shellDetailQuery, shellDetailReply } from '
 import { employeeLocalMcpProtocolVersion } from './local-mcp-employee.ts'
 import {
   dialogueMaterialRequest,
+  dialogueMilestoneRequest,
   taskToolRequest,
   workMaterialRequest,
   mcpCheckInputRequest,
@@ -380,6 +381,7 @@ const controlFrame = z.union([
   operationInputRequest,
   mcpCheckInputRequest,
   dialogueMaterialRequest,
+  dialogueMilestoneRequest,
   workMaterialRequest,
   privateInputUnavailable,
   skillAuthorityQuery,

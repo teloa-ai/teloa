@@ -15,6 +15,7 @@ import {
   type CollectionInputRequest,
   type Pairing,
   type DialogueMaterialRequest,
+  type DialogueMilestoneRequest,
   type MaterialRequest,
   type WorkMaterialRequest,
   type TaskToolRequest,
@@ -48,11 +49,13 @@ type SignedBodyReader<R> = (
 ) => Promise<{ sealed: string; proof: string }>
 export type MaterialReader = SignedBodyReader<MaterialRequest>
 export type TaskToolReader = SignedBodyReader<TaskToolRequest>
+export type MilestoneReader = SignedBodyReader<DialogueMilestoneRequest>
 type InputRequest =
   | PrivateInputRequest
   | OperationInputRequest
   | McpCheckInputRequest
   | DialogueMaterialRequest
+  | DialogueMilestoneRequest
   | WorkMaterialRequest
   | TaskToolRequest
   | CollectionInputRequest
@@ -63,21 +66,25 @@ export type InputResource =
   | 'mcp-inventory'
   | MaterialResource
   | 'task-tool'
+  | 'dialogue-milestone'
   | 'source-collection'
 type ReaderResource = 'assigned-work' | 'mcp-inventory' | 'employee-dialogue'
 function resourceFor(req: InputRequest): InputResource {
   if (req.type === 'taskToolRequest') return 'task-tool'
   if (req.type === 'collectionInputRequest') return 'source-collection'
   if (req.type === 'dialogueMaterialRequest') return 'dialogue-material'
+  if (req.type === 'dialogueMilestoneRequest') return 'dialogue-milestone'
   if (req.type === 'workMaterialRequest') return 'work-material'
   if (req.type === 'mcpCheckInputRequest') return 'mcp-inventory'
   return req.type === 'operationInputRequest' ? 'application-operation' : req.resource
 }
 function hasRequestParts(
   req: InputRequest,
-): req is DialogueMaterialRequest | WorkMaterialRequest | TaskToolRequest {
+): req is
+  DialogueMaterialRequest | DialogueMilestoneRequest | WorkMaterialRequest | TaskToolRequest {
   return (
     req.type === 'dialogueMaterialRequest' ||
+    req.type === 'dialogueMilestoneRequest' ||
     req.type === 'workMaterialRequest' ||
     req.type === 'taskToolRequest'
   )
@@ -96,6 +103,7 @@ export class PrivateInputDeliveries {
   private readonly readers = new Map<ReaderResource, SignedInputReader>()
   private readonly materials = new Map<MaterialResource, MaterialReader>()
   private taskTools: TaskToolReader | undefined
+  private dialogueMilestones: MilestoneReader | undefined
   private operation: OperationInput | undefined
   private collection: CollectionInputReader | undefined
   private readonly targets = new WeakMap<WebSocket, Target>()
@@ -117,6 +125,15 @@ export class PrivateInputDeliveries {
     ctx.on('dispose', () => {
       if (this.materials.get(scope) === read) this.materials.delete(scope)
     })
+  }
+  registerMilestones(ctx: Context, read: MilestoneReader) {
+    this.dialogueMilestones = read
+    ctx.on('dispose', () => {
+      if (this.dialogueMilestones === read) this.dialogueMilestones = undefined
+    })
+  }
+  get offersMilestones() {
+    return Boolean(this.dialogueMilestones)
   }
   registerOperation(ctx: Context, read: OperationInput) {
     this.operation = read
@@ -165,6 +182,8 @@ export class PrivateInputDeliveries {
           this.key,
         )
       if (req.type === 'taskToolRequest') return this.taskTools?.(req, binding, readBody, signal)
+      if (req.type === 'dialogueMilestoneRequest')
+        return this.dialogueMilestones?.(req, binding, readBody, signal)
       const scope = req.type === 'workMaterialRequest' ? 'work-material' : 'dialogue-material'
       return this.materials.get(scope)?.(req, binding, readBody, signal)
     }

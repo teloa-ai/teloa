@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { scopedPublicKey } from './scoped-input.ts'
 import { actionAccessRequest } from './action-input.ts'
 import { dialogueMaterialByteLimit } from './materials.ts'
+import { projectMilestoneByteLimit } from './project-milestones.ts'
 
 export const listenerModelCapability = 'listener-execution-model-v1'
 export const listenerContextCapability = 'listener-assistant-context-v1'
@@ -70,6 +71,11 @@ export type DialogueMaterialRequest = z.infer<typeof dialogueMaterialRequest>
 export const workMaterialRequest = dialogueMaterialRequest.extend({
   type: z.literal('workMaterialRequest'),
 })
+export const dialogueMilestoneRequest = dialogueMaterialRequest.extend({
+  type: z.literal('dialogueMilestoneRequest'),
+  bytes: z.int().positive().max(projectMilestoneByteLimit),
+})
+export type DialogueMilestoneRequest = z.infer<typeof dialogueMilestoneRequest>
 export type WorkMaterialRequest = z.infer<typeof workMaterialRequest>
 export const taskToolRequest = dialogueMaterialRequest
   .extend({

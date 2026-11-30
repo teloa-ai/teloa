@@ -91,6 +91,7 @@ import {
   handoffFilesCapability,
   listenerHandoffFilesCapability,
   employeeDialogueCapability,
+  projectMilestoneCapability,
   handoffMaterialCapability,
   employeeHandoffCapability,
   recordEntryCapability,
@@ -358,6 +359,7 @@ export class TeloaNode {
               mcpActionCapability,
               fileOrigin ? mcpDiscoveryCapability : listenerMcpInventoryCapability,
               fileOrigin ? employeeDialogueCapability : listenerEmployeeDialogueCapability,
+              projectMilestoneCapability,
               fileOrigin ? collectionCapability : listenerCollectionCapability,
             ]
           : []),
@@ -1215,7 +1217,13 @@ export class TeloaNode {
   ): Promise<
     Pick<
       ChatTurn,
-      'text' | 'model' | 'materials' | 'environmentTools' | 'nativeSessionId' | 'assistantMode'
+      | 'text'
+      | 'model'
+      | 'materials'
+      | 'projectMilestones'
+      | 'environmentTools'
+      | 'nativeSessionId'
+      | 'assistantMode'
     > & {
       sources?: string[]
     }

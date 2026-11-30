@@ -1236,6 +1236,7 @@ const migrations = [
      ordinal integer NOT NULL CHECK(ordinal>=0), report_id uuid NOT NULL REFERENCES work_report_versions,
      PRIMARY KEY(delivery_id,ordinal), UNIQUE(delivery_id,report_id)
    );`,
+  'ALTER TABLE employee_dialogue_inputs ADD COLUMN project_milestone_tools boolean NOT NULL DEFAULT false;',
 ]
 
 export const businessSchemaVersion = migrations.length

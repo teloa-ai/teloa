@@ -1,0 +1,46 @@
+import { z } from 'zod'
+import {
+  milestoneDeliveryReceipt,
+  submitMilestoneDelivery,
+} from '../projects/milestone-deliveries.ts'
+import { scopedPublicKey } from './scoped-input.ts'
+
+export const projectMilestoneCapability = 'employee-project-milestones-v1'
+export const projectMilestoneByteLimit = 256 * 1024
+export const dialogueMilestonePath = (id: string) =>
+  '/node/employee-dialogues/' + id + '/milestones'
+
+export const projectMilestoneCall = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('list') }),
+  z.strictObject({
+    kind: z.literal('submit'),
+    milestoneId: z.uuid(),
+    delivery: submitMilestoneDelivery,
+  }),
+])
+export const signedProjectMilestoneCall = z.strictObject({
+  key: scopedPublicKey,
+  call: projectMilestoneCall,
+})
+export const projectMilestoneResult = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('milestones'),
+    revision: z.int().nonnegative(),
+    items: z
+      .array(
+        z.strictObject({
+          id: z.uuid(),
+          title: z.string(),
+          acceptance: z.string(),
+          final: z.boolean(),
+          deliveryId: z.uuid().nullable(),
+          version: z.int32().nonnegative(),
+          status: z.enum(['missing', 'submitted', 'accepted', 'returned']),
+        }),
+      )
+      .max(50),
+  }),
+  z.strictObject({ kind: z.literal('submitted'), receipt: milestoneDeliveryReceipt }),
+])
+export type ProjectMilestoneCall = z.infer<typeof projectMilestoneCall>
+export type ProjectMilestoneResult = z.infer<typeof projectMilestoneResult>

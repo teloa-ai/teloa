@@ -114,6 +114,7 @@ export function submitProjectMilestone(
   milestone: string,
   actor: MilestoneDelivery['author'],
   { requestId, ...input }: SubmitMilestoneDelivery,
+  authorizeEvidence?: () => Promise<void>,
 ): Promise<MilestoneDeliveryReceipt> {
   return commitProjectRequest(
     client,
@@ -140,6 +141,7 @@ export function submitProjectMilestone(
       ).rows[0]
       if ((prior?.version ?? 0) !== input.baseVersion || (prior && prior.status !== 'returned'))
         throw new HttpError(409, 'milestone_delivery_changed')
+      await authorizeEvidence?.()
       const deliveryId = randomUUID(),
         version = input.baseVersion + 1
       const criteria = stage.acceptance

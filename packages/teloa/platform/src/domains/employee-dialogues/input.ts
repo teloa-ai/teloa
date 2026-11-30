@@ -26,6 +26,7 @@ export async function authenticatedRun(
   digest: string,
   proof: string,
   binding?: Binding,
+  lockProject = true,
 ) {
   const run = (
     await c.query<{
@@ -74,7 +75,7 @@ export async function authenticatedRun(
   )
     throw new HttpError(403, 'employee_dialogue_proof_rejected')
   const owner = { userId: run.owner, workspace: { id: run.workspace } }
-  const actor = await activeMember(c, owner, run.team, run.employee, run.project, true)
+  const actor = await activeMember(c, owner, run.team, run.employee, run.project, true, lockProject)
   return { run, owner, ...actor }
 }
 export async function serveInput(
@@ -100,7 +101,7 @@ export function issueEmployeeInput(
 ) {
   const path = privateInputPath(id, 'employee-dialogue')
   return ctx.database.transaction(async (c) => {
-    const { run, owner, project } = await authenticatedRun(
+    const { run, owner, project, person } = await authenticatedRun(
       c,
       id,
       path,
@@ -146,6 +147,12 @@ export function issueEmployeeInput(
           state: project.state,
         }
       : null
+    const canSubmitMilestone =
+      !!project &&
+      !person.retiring &&
+      project.leaderId === run.employee &&
+      project.state !== 'completed' &&
+      ctx.nodes.supportsProjectMilestones(run.node)
     const current = {
       employee: run.role,
       project: projectContext,
@@ -161,6 +168,7 @@ export function issueEmployeeInput(
         accounts.accountId,
         run.model,
         materialAccess.digest,
+        ...(canSubmitMilestone ? ['project-milestones'] : []),
         ...(project ? [await projectShareDigest(c, project.id)] : []),
       ]),
     )
@@ -178,8 +186,10 @@ export function issueEmployeeInput(
       )
     ).rows.reverse()
     const saved = await c.query(
-      'INSERT INTO employee_dialogue_inputs(execution_id,context_digest,material_edit,project_membership_id) VALUES($1,$2,$3,$4) ON CONFLICT(execution_id) DO UPDATE SET context_digest=excluded.context_digest WHERE employee_dialogue_inputs.context_digest=excluded.context_digest RETURNING execution_id',
-      [id, sourceKey, materialAccess.canEdit, project?.membership ?? null],
+      `INSERT INTO employee_dialogue_inputs(execution_id,context_digest,material_edit,project_membership_id,project_milestone_tools)
+       VALUES($1,$2,$3,$4,$5) ON CONFLICT(execution_id) DO UPDATE SET context_digest=excluded.context_digest
+       WHERE employee_dialogue_inputs.context_digest=excluded.context_digest RETURNING execution_id`,
+      [id, sourceKey, materialAccess.canEdit, project?.membership ?? null, canSubmitMilestone],
     )
     if (!saved.rowCount) throw new HttpError(409, 'employee_dialogue_context_changed')
     const prompt =
@@ -221,6 +231,7 @@ export function issueEmployeeInput(
           model,
           prompt,
           canEdit: materialAccess.canEdit,
+          ...(canSubmitMilestone ? { projectMilestones: true } : {}),
         }),
     )
     return { sealed, proof: requestProof(key, run.token, 'RESPONSE', path, sha256(sealed)) }

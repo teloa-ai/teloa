@@ -4,6 +4,7 @@ import { registerRecordEntry } from './record-entry-tools.ts'
 import { registerEmployeeScripts } from './employee-script-tools.ts'
 import { registerEmployeeCli } from './employee-cli-tools.ts'
 import { registerMaterialTools } from './material-tools.ts'
+import { registerProjectMilestoneTools } from './project-milestone-tools.ts'
 import { registerSkillTool } from './skill-tool.ts'
 import { registerPrivateCapabilities } from './capability-tool.ts'
 import { capabilityToolName } from '@teloa/protocol'
@@ -33,6 +34,7 @@ export function apply(
     reportInputCheckpoint?: boolean
     maxOutputTokens?: number
     materialTools?: { canEdit: boolean }
+    projectMilestones?: boolean
     recordEntry?: boolean
     employeeScripts?: boolean
     employeeCli?: boolean
@@ -52,6 +54,7 @@ export function apply(
       config.employeeLocalMcp ||
       config.recordChanges ||
       config.materialTools ||
+      config.projectMilestones ||
       config.readSkills ||
       config.sharedReadPaths ||
       config.allowedTools.length
@@ -105,6 +108,7 @@ export function apply(
           : undefined,
       )
     if (config.readSkills) registerSkillTool(ctx)
+    if (config.projectMilestones) registerProjectMilestoneTools(ctx)
     if (config.inspectPrivateCapabilities)
       registerPrivateCapabilities(
         ctx,

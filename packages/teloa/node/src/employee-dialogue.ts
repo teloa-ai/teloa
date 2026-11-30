@@ -2,14 +2,18 @@ import { randomUUID, type KeyObject } from 'node:crypto'
 import {
   canonicalJson,
   dialogueMaterialPath,
+  dialogueMilestonePath,
   employeeDialogueInput,
   materialToolCall,
   materialToolResult,
   openScopedInput,
+  projectMilestoneResult,
+  signedProjectMilestoneCall,
   scopedKey,
   type ChatTurn,
   type ExecutionCommand,
   type Pairing,
+  type ProjectMilestoneCall,
 } from '@teloa/protocol/node'
 import { requestNodeInput } from './scoped-request.ts'
 import { requestPrivateInput, type PrivateInputChannel } from './private-input-channel.ts'
@@ -22,7 +26,7 @@ export async function employeeTurn(
   command: ExecutionCommand,
   action: Extract<ExecutionCommand['action'], { kind: 'employeeDialogue' }>,
   signal: AbortSignal,
-): Promise<Pick<ChatTurn, 'text' | 'model' | 'materials'>> {
+): Promise<Pick<ChatTurn, 'text' | 'model' | 'materials' | 'projectMilestones'>> {
   if (!channel || !pairing.binding.teamId) throw new Error('Employee dialogue not negotiated')
   const keys = await scopedKey()
   const sealed = await requestPrivateInput(
@@ -50,6 +54,30 @@ export async function employeeTurn(
   return {
     text: input.prompt,
     model: localModel(input.model),
+    ...(input.projectMilestones
+      ? {
+          projectMilestones: async (call: ProjectMilestoneCall, requestSignal?: AbortSignal) => {
+            const body = canonicalJson(
+              signedProjectMilestoneCall.parse({ key: keys.publicKey, call }),
+            )
+            const active = requestSignal ? AbortSignal.any([requestSignal, signal]) : signal
+            const response =
+              channel instanceof URL
+                ? await requestNodeInput(
+                    channel,
+                    dialogueMilestonePath(command.executionId),
+                    identity,
+                    pairing,
+                    command.commandId,
+                    body,
+                    active,
+                  )
+                : await channel.readMilestone(command, body, active)
+            if (!response) throw new Error('Project milestone unavailable')
+            return openScopedInput(keys.privateKey, projectMilestoneResult, response)
+          },
+        }
+      : {}),
     materials: {
       canEdit: input.canEdit,
       call: async (raw, requestSignal) => {

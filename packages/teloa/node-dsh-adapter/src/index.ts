@@ -4,6 +4,10 @@ import { mkdir, mkdtemp, realpath, readFile, rm, writeFile } from 'node:fs/promi
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { connectMaterialTools, materialToolNames } from './material-tools.ts'
+import {
+  connectProjectMilestoneTools,
+  projectMilestoneToolNames,
+} from './project-milestone-tools.ts'
 import { connectRecordChanges, recordChangeToolNames } from './record-change-tools.ts'
 import { connectRecordEntry, recordEntryToolNames } from './record-entry-tools.ts'
 import { connectEmployeeScripts, employeeScriptToolNames } from './employee-script-tools.ts'
@@ -306,6 +310,7 @@ async function runDshTurn(
                   ...(turn.employeeCli ? employeeCliToolNames : []),
                   ...(turn.employeeLocalMcp ? employeeLocalMcpToolNames : []),
                   ...(turn.materials ? materialToolNames(turn.materials.canEdit) : []),
+                  ...(turn.projectMilestones ? projectMilestoneToolNames : []),
                   ...(turn.readSkill ? [skillToolName] : []),
                 ],
                 ...(scopedFileReads ? { sharedReadPaths: scopedFileReads } : {}),
@@ -317,6 +322,7 @@ async function runDshTurn(
                   : {}),
                 ...(turn.onModelAttempt || sumAttempts ? { modelAttempts: true } : {}),
                 ...(turn.materials ? { materialTools: { canEdit: turn.materials.canEdit } } : {}),
+                ...(turn.projectMilestones ? { projectMilestones: true } : {}),
                 ...(turn.recordChanges ? { recordChanges: true } : {}),
                 ...(turn.recordEntry ? { recordEntry: true } : {}),
                 ...(turn.employeeScripts ? { employeeScripts: true } : {}),
@@ -365,6 +371,7 @@ async function runDshTurn(
         'pipe',
         'pipe',
         ...(turn.materials ||
+        turn.projectMilestones ||
         turn.readSkill ||
         turn.recordEntry ||
         turn.recordChanges ||
@@ -397,6 +404,9 @@ async function runDshTurn(
     const closeCli = turn.employeeCli ? connectEmployeeCli(child, turn.employeeCli) : undefined
     const closeMaterialTools = turn.materials
       ? connectMaterialTools(child, turn.materials)
+      : undefined
+    const closeMilestoneTools = turn.projectMilestones
+      ? connectProjectMilestoneTools(child, turn.projectMilestones)
       : undefined
     const closeSkillTool = turn.readSkill ? connectSkillTool(child, turn.readSkill) : undefined
     turn.signal.addEventListener('abort', interrupt, { once: true })
@@ -560,6 +570,7 @@ async function runDshTurn(
       closeCli?.()
       closeLocalMcp?.()
       closeMaterialTools?.()
+      closeMilestoneTools?.()
       closeSkillTool?.()
       turn.signal.removeEventListener('abort', interrupt)
       interrupt()

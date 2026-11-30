@@ -10,6 +10,8 @@ import { registerDialogueMaterialSources } from './sources.ts'
 import { registerDialogueMaterialEdits } from './edited-materials.ts'
 import { issueEmployeeInput, serveInput } from './input.ts'
 import { receiveListeningMaterial, serveDialogueMaterials } from './materials.ts'
+import { dialogueMilestonePath } from '@teloa/protocol/node'
+import { receiveDialogueMilestone, serveDialogueMilestone } from './milestones.ts'
 
 export const employeeDialoguesPlugin = {
   inject: [
@@ -24,6 +26,7 @@ export const employeeDialoguesPlugin = {
     'teamAccess',
     'credentials',
     'materials',
+    'workDeliveries',
   ],
   apply(ctx: Context, options: { key?: KeyObject }) {
     registerDialogueMaterialSources(ctx)
@@ -36,6 +39,8 @@ export const employeeDialoguesPlugin = {
           issueEmployeeInput(ctx, key, id, recipient, proof, binding),
         (frame, binding, readBody, signal) =>
           receiveListeningMaterial(ctx, key, frame, binding, readBody, signal),
+        (frame, binding, readBody, signal) =>
+          receiveDialogueMilestone(ctx, key, frame, binding, readBody, signal),
       )
     ctx.http.route(
       ctx,
@@ -56,6 +61,9 @@ export const employeeDialoguesPlugin = {
     )
     ctx.http.route(ctx, 'POST', '/node/employee-dialogues/:id/materials', ({ request, params }) =>
       serveDialogueMaterials(ctx, options.key, params.id!, request),
+    )
+    ctx.http.route(ctx, 'POST', dialogueMilestonePath(':id'), ({ request, params }) =>
+      serveDialogueMilestone(ctx, options.key, params.id!, request),
     )
   },
 }
