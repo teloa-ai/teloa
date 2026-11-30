@@ -133,3 +133,9 @@ Ubuntu 冻结检出 `62f73dc1` 整轮执行 503 项，499 项通过、2 项失�
 从签署提交 `45e89a76` 导出工作台与测试，在 Ubuntu 独立构建新版前端，串行运行应用依赖锁、员工名册和对话分组三份文件。Firefox 与真实 PostgreSQL 共 11 项通过、无跳过，耗时 64 秒。
 
 `6f008a52` 的 Ubuntu 整轮最后执行 503 项，500 项通过、1 项失败、2 项跳过。唯一失败是上述依赖锁首次保存用例。上一轮失败的对话分组分页和员工访问检查在这次整轮均通过。
+
+## Ubuntu 整轮及两个环境限定用例
+
+`2a3a0aa1` 独立构建后运行 `node tests/community/run-suite.mjs --serial`，退出码 0。503 项中 501 项通过，0 项失败，0 项取消，2 项按环境条件跳过，耗时 48 分 41 秒。应用依赖锁上传、对话分组和员工详情三个先前失败的用例在整轮均通过。
+
+在 Mac 工作树确认专用模拟器为 TeloaCommunityAcceptance，使用合成编号录音、已准备的固定版 SenseVoice 和真实工作台补测这两项。Android Chrome 录音进入发起口述的草稿，保留录音期间的键入，取消后清除录音。另一段合成 WAV 在本地识别出预期的 report 和 Friday。两个用例均通过，无跳过，耗时 18 秒。[Android 工作台](../../../../tests/community/web-voice-browser.test.mjs) · [本地识别](../../../../tests/community/web-voice.test.mjs)

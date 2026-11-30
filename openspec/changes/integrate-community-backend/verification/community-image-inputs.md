@@ -75,3 +75,14 @@ macOS 在解压目录运行 `pnpm community:start`，指定本次构建的 Node 
 在独立的 Ubuntu arm64 Docker Engine 中载入本次构建的四个镜像，从空卷和空缓存运行正式 Compose。默认 Firefox 两次在点「看看示例」后等待创建回执超时。带时间记录的两次运行通过，尚无法确定首次超时原因。发行测试现与其他回环测试共用直连本机的 Firefox 配置，继续拦截并计数所有外部请求。macOS 和 Ubuntu 实际取得的示例摘要相同，两端均有 3 条示例记录，正式团队均有 0 条记录、0 个绑定，浏览器外部请求均为 0。[离线首装入口](../../../../tests/community/example/release.mjs) · [浏览器与业务库断言](../../../../tests/community/example/first-use.mjs)
 
 在 Ubuntu 以镜像默认用户启动 `teloa-verified-node:acc33be0`，关闭网络，使用只读文件系统。读取实际安装目录中的 428 个编译产物，按相对路径和 SHA-256 与 `48a74138` 的干净源码包构建逐项相符，含 Node 78 个、DSH 适配器 50 个、协议 298 个、HTTP 数据源 2 个。本次核对范围限于上述项目产物。新版 Node 的完整 Dockerfile 仍待重建。[源码包构建](community-source-package.md#从当前发行包核对九个组件和安全运营闭环)
+
+## 从同一正式包重建全部四个镜像
+
+2026-11-29，从 `48a74138` 的[正式源码包](community-source-package.md#从当前发行包核对九个组件和安全运营闭环)解压构建上下文，在 Ubuntu arm64 独立 Docker 引擎上按角色分别运行 Docker Compose build。每次都使用发行目录内对应的完整 Dockerfile。四个构建均成功。随后每个镜像以默认用户、只读文件系统、无网络、无额外能力运行 `sha256sum --check --strict`，28 份声明与许可证逐项符合该源码包。
+
+| 角色       | 镜像 ID（SHA-256）                                                 |
+| ---------- | ------------------------------------------------------------------ |
+| 平台       | `541043e74471a8b577fc290a4d55f4ad6a7cafd76ab8de58f22861dabbf2d9c9` |
+| Node       | `f2242b5a98c2194c132d25141a664bce6616677b7bc67b9b654bc23113a57a1f` |
+| Worker     | `38d73886143ef532facca7dab06eeb202e516894b2351e50c97e55a82646a24c` |
+| 工具执行器 | `5738b4b9d660aee0bed5fb12348e24edda79d788b5810591641ed7ab9609f469` |
