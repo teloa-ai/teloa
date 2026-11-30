@@ -341,3 +341,9 @@ Ubuntu 在较早的 `82f119d5` 整轮第 317 项等待申请下一页副本的�
 
 - 两端失败的 HTML、图片、Office、PDF 和表格验收均在撤销配对后匹配了文件树和文件页签两条提示。该冻结候选尚未包含 `6e416843` 的限定方式。本节保留原测试失败。[撤权后的页签断言](../../../../tests/community/working-html-preview.test.mjs)
 - Ubuntu 的项目对话目录在等待点击「加载更多」对应的第二页请求时超时。后续 `b3fe1312` 加入了按住按钮时刷新的受控回归。[项目目录复现与两端测试](../../migrate-workbench-interface/evidence/project-conversations.md#按住加载更多时刷新目录)
+
+### cc858c08 的项目目录和文件浏览补测
+
+在 `cc858c08` 对应的工作台构建上串行运行项目对话目录、HTML、图片和表格四项。macOS 通过 4/4，零跳过。与独立 Ubuntu 整轮并行的专项运行通过项目目录，HTML 和图片在打开大文件后切回原页签时超时，表格达到 125 秒用例时限而取消。现象与旧候选的撤权提示定位重复不同。
+
+在 Ubuntu 增加临时鼠标事件观察后，HTML 复验记录按下、松开和点击均落在报告页签，切换后的报告正文、原始下载和撤权检查通过。图片复验停在初次打开对话，浏览器等待整页加载达到 12 秒，尚未执行页签切换。原专项失败保留。[HTML 验收](../../../../tests/community/working-html-preview.test.mjs) · [图片验收](../../../../tests/community/working-image-preview.test.mjs) · [表格验收](../../../../tests/community/working-spreadsheet.test.mjs)
