@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 
 test(
   'the same pending tool approval uses the browser language without changing its parameters or decision',
@@ -51,7 +52,21 @@ test(
         })
         assert.ok(response.ok())
         const page = await context.newPage()
-        await page.goto(f.base + '/#conversation=' + id, { waitUntil: 'domcontentloaded' })
+        const [records] = await Promise.all([
+          page.waitForResponse(
+            (reply) =>
+              reply.url() === f.base + root + '/work' && reply.request().method() === 'GET',
+            { timeout: 20000 },
+          ),
+          openWorkbenchPage(page, f.base + '/#conversation=' + id, 'signed-in'),
+        ])
+        assert.equal(records.status(), 200, locale)
+        const pending = (await records.json()).work.find(
+          (item) => item.approvalId === work.approvalId,
+        )
+        assert.equal(pending?.conversationId, id, locale)
+        assert.equal(pending.approval, 'pending', locale)
+        assert.equal(pending.digest, work.digest, locale)
         const panel = page.locator('[data-approval-key="' + work.approvalId + '"]')
         await panel.waitFor({ timeout: 20000 })
         assert.equal(
@@ -75,6 +90,8 @@ test(
           parameters,
         )
         assert.ok(await panel.getByText('SHA-256 ' + work.digest, { exact: true }).isVisible())
+      } catch (cause) {
+        throw new Error('Could not verify the original approval in ' + locale, { cause })
       } finally {
         await context.close()
       }
