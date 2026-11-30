@@ -8,7 +8,7 @@ import { recordTeam, activateTeamEmployee } from './business-fixture.mjs'
 import { sourceReport } from './handoff-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { until } from './compose-project.mjs'
-import { clickDuringUpdate } from './pointer-fixture.mjs'
+import { clickDuringUpdate, pressMouseOn } from './pointer-fixture.mjs'
 import { openProjectReportTask, reviewReport } from './project-report-fixture.mjs'
 
 test(
@@ -197,7 +197,24 @@ test(
     assert.equal(job.attempts, 1)
     assert.equal(job.version, 2)
     const history = page.getByRole('region', { name: '规则执行记录' })
-    await history.getByRole('link', { name: '打开发布副本' }).click()
+    const openCopy = history.getByRole('link', { name: '打开发布副本' })
+    await page.setViewportSize({ width: 390, height: 844 })
+    const before = await pressMouseOn(page, openCopy)
+    try {
+      await page.setViewportSize({ width: 1300, height: 900 })
+      await until(
+        () =>
+          openCopy.evaluate(
+            (link, at) =>
+              !link.contains(link.ownerDocument.elementFromPoint(at.clientX, at.clientY)),
+            before,
+          ),
+        Boolean,
+        'the link to the chosen copy moves away from the pressed point',
+      )
+    } finally {
+      await page.mouse.up()
+    }
     await page
       .locator('[data-published-copy]')
       .getByText('本人已核对的修订版本。', { exact: true })

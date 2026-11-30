@@ -10,6 +10,7 @@ import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import type { DirectoryOwner } from '../work/directory-data.ts'
 import { directoryLink } from '../work/directory-route.ts'
+import { useMousePress } from '../use-mouse-press.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { publicationLink } from './publication-requests.ts'
 import css from './ArtifactPublicationPanel.module.css'
@@ -61,6 +62,7 @@ export function ArtifactPublicationRules(props: Props) {
 function Editor({ owner, revision, refresh, team, targets }: Props) {
   const { t, dateTime } = useI18n(),
     scope = owner.sessionId + ':' + owner.workspace.id
+  const openCopyPress = useMousePress()
   const [draft, setDraft] = useState(() => blank(team)),
     [review, setReview] = useState(false),
     [confirmed, setConfirmed] = useState(false)
@@ -398,7 +400,7 @@ function Editor({ owner, revision, refresh, team, targets }: Props) {
               {t('artifact.rules.openSource')}
             </a>
             {j.publicationId && (
-              <a href={publicationLink(j.publicationId, null, team)}>
+              <a href={publicationLink(j.publicationId, null, team)} {...openCopyPress}>
                 {t('artifact.publication.open')}
               </a>
             )}
