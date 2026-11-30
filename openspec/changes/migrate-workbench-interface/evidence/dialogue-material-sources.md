@@ -50,3 +50,11 @@
 当前工作台按原回复所列的资料版本和片段起止位置核对详情。第一页提前结束，或返回全部页但把一个片段重复交付、漏掉另一个时，正文收起。用键盘在原位置重试，平台返回完整五页，工作台按原文顺序显示 66 段。同一浏览器保持抽屉打开，移除员工的项目成员资格后，正文收起，详情接口返回 404。来源清单暂不可用时可在原对话重读；从资料库搜索打开的片段也可从原抽屉重试。[对话来源及项目成员资格](../../../../tests/community/dialogue-material-sources.test.mjs) · [搜索命中的固定版片段](../../../../tests/community/material-search-excerpts.test.mjs)
 
 从各自构建的工作台联跑上述两份用例，macOS 通过 3/3（112 秒），独立 Ubuntu arm64 通过 3/3（76 秒）。随后在重复片段的断言中明确等待最后一页回执，单独重跑该场景，两端各通过 1/1。
+
+## 直接打开旧引用时核对对话历史
+
+2026-11-30，将另一段回复的引用链接带到已确认没有消息的员工对话。修复前，Firefox 已显示空对话，原文右栏仍停在加载状态。修复后，工作台在消息历史确认后显示来源不可用，正文为空。关闭右栏后仍留在选中的对话，平台历史保持为空。[浏览器用例](../../../../tests/community/dialogue-material-sources.test.mjs) · [引用状态](../../../../packages/teloa/workbench/src/client/conversation/DialogueMaterialSources.tsx)
+
+在窄屏 Firefox 刷新含 66 段片段的有效链接，让来源清单持续返回 503，直到本人按 Enter 激活右栏的「重试」。正文在失败期间收起。重试在同一链接读回完整片段，随后撤回项目成员资格，原入口再次收起正文。[来源清单与实际读权](../../../../tests/community/dialogue-material-sources.test.mjs)
+
+在 macOS 重建工作台，顺序运行对话资料来源、资料检索片段和版本使用记录三份测试。4/4 通过，零跳过，耗时 124 秒。工作台类型检查、质量检查和 OpenSpec 严格校验通过。[检索片段](../../../../tests/community/material-search-excerpts.test.mjs) · [版本使用记录](../../../../tests/community/material-usage.test.mjs)

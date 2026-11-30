@@ -166,6 +166,7 @@ export function ConversationPane({
   const sources = useDialogueMaterialSources(
     !home && chat.place.data?.employee ? chat.id : undefined,
     chat.messages,
+    chat.historyReady,
     chat.owner.sessionId,
     chat.workRevision,
   )

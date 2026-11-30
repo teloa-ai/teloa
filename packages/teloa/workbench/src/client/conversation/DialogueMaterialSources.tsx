@@ -24,6 +24,7 @@ type SourceGroup = { first: DialogueMaterialSource; passages: DialogueMaterialSo
 export function useDialogueMaterialSources(
   conversation: string | undefined,
   messages: VisibleMessage[],
+  historyReady: boolean,
   session: string,
   revision: number,
 ) {
@@ -135,7 +136,8 @@ export function useDialogueMaterialSources(
     )
   }
   const unavailable =
-    sources.current && (!selected || details.failed || (details.current && !valid))
+    (historyReady && messages.length === 0) ||
+    (sources.current && (!selected || details.failed || (details.current && !valid)))
   const retry = () => refresh((n) => n + 1)
   const drawer = open && (
     <ContextDrawer

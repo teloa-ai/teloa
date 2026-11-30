@@ -150,6 +150,7 @@ test(
     )
     const firstMessage = (await f.json('GET', rootChat + '/messages')).messages[0]
     assert.equal((await f.api('GET', exact(firstMessage.id, explicit.id))).status, 404)
+    const empty = await f.open(staff, undefined, 'new')
     await staff.stop()
 
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
@@ -339,6 +340,24 @@ test(
     assert.deepEqual((await f.json('GET', list)).items, [])
     assert.equal((await f.json('GET', historyPath)).total, 0)
     assert.equal((await f.api('GET', exact(reply.id, explicit.id))).status, 404)
+
+    const emptyLink =
+      f.base +
+      '/#' +
+      new URLSearchParams({
+        conversation: empty.id,
+        message: reply.id,
+        materialSource: explicit.id,
+      })
+    await page.goto(emptyLink, { waitUntil: 'domcontentloaded' })
+    await page
+      .locator('[data-conversation-session="' + empty.id + '"][data-content-phase="hero"]')
+      .waitFor()
+    await excerpt.getByRole('alert').waitFor({ timeout: 8000 })
+    assert.equal(await excerpt.locator('pre').count(), 0)
+    await page.getByRole('dialog').getByRole('button', { name: '关闭' }).click()
+    await excerpt.waitFor({ state: 'hidden' })
+    assert.deepEqual((await f.json('GET', '/conversations/' + empty.id + '/messages')).messages, [])
   },
 )
 
@@ -443,6 +462,44 @@ test(
       detail.map((p) => p.text),
     )
     assert.equal(page.url(), url)
+
+    const sourceList = (target) => target.pathname === root + '/material-sources'
+    await page.route(sourceList, async (route) => {
+      const ready = await page.evaluate(
+        () => globalThis.document.documentElement.dataset.retrySourceList,
+      )
+      return ready
+        ? route.continue()
+        : route.fulfill({ status: 503, json: { error: 'unavailable' } })
+    })
+    await Promise.all([
+      page.waitForResponse((r) => sourceList(new URL(r.url())) && r.status() === 503),
+      page.reload({ waitUntil: 'domcontentloaded' }),
+    ])
+    const listUnavailable = excerpt.getByRole('alert')
+    await listUnavailable.waitFor({ timeout: 8000 })
+    assert.equal(await excerpt.locator('pre').count(), 0)
+    await excerpt.evaluate((panel) => {
+      panel.addEventListener(
+        'click',
+        (event) => {
+          if (event.isTrusted) panel.ownerDocument.documentElement.dataset.retrySourceList = 'true'
+        },
+        { capture: true, once: true },
+      )
+    })
+    await Promise.all([
+      page.waitForResponse((r) => sourceList(new URL(r.url())) && r.ok()),
+      excerpt.getByRole('button', { name: '重试', exact: true }).press('Enter'),
+    ])
+    await excerpt.locator('pre').nth(65).waitFor()
+    assert.equal(page.url(), url)
+    assert.deepEqual(
+      await excerpt.locator('pre').allTextContents(),
+      detail.map((p) => p.text),
+    )
+    await page.unroute(sourceList)
+
     const latest = await f.json('GET', '/api/projects/' + project.id)
     await f.json('POST', '/api/projects/' + project.id + '/changes', {
       requestId: randomUUID(),
