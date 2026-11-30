@@ -223,6 +223,15 @@ test(
   async (t) => {
     const f = await workbench(t, true),
       page = await f.visit(await f.device('Win32'), 'conversation=' + f.conversation.id)
+    const writes = []
+    page.on('websocket', (socket) => {
+      if (new URL(socket.url()).pathname !== '/workbench/terminal') return
+      socket.on('framesent', ({ payload }) => {
+        if (typeof payload !== 'string') return
+        const frame = JSON.parse(payload)
+        if (frame.type === 'write') writes.push(frame.text)
+      })
+    })
     const target = page.getByRole('combobox', { name: '执行环境' })
     const releaseRead = Promise.withResolvers()
     let changing = false
@@ -279,6 +288,23 @@ test(
       .getByText('container default', { exact: true })
       .first()
       .waitFor()
+    await input.press('Control+Alt+KeyP')
+    const tree = page.getByRole('tab', { name: '文件', exact: true, selected: true })
+    await tree.waitFor({ timeout: 4500 })
+    assert.ok(await tree.evaluate((tab) => tab === tab.ownerDocument.activeElement))
+    await tree.press('ArrowRight')
+    await screen.waitFor()
+    assert.equal(await screen.getAttribute('data-sidebar-terminal'), terminal.id)
+    assert.equal(writes.join(''), 'cat marker.txt\r')
+    assert.deepEqual(
+      (await f.json('GET', f.root + '/terminals')).terminals.map((t) => t.id),
+      [terminal.id],
+    )
+    await page.locator('[data-environment-panel-toggle]').click()
+    await composer.focus()
+    await composer.press('Control+Alt+KeyP')
+    await tree.waitFor()
+    assert.ok(await tree.evaluate((tab) => tab === tab.ownerDocument.activeElement))
     const options = page.locator('[data-teloa-conversation-options]')
     await options.click()
     const openMenu = page.getByRole('menu').filter({ has: page.getByRole('menuitem') })

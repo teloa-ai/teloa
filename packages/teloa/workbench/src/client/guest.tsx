@@ -446,9 +446,6 @@ function GuestWorkbench({
   useKeyboardTarget(keyboard, 'sidebar.right.toggle', () =>
     view === 'messages' && !groupRoute.open ? () => setFilesOpen((v) => !v) : undefined,
   )
-  useKeyboardTarget(keyboard, 'workspace.files', () =>
-    view === 'messages' && !groupRoute.open ? () => setFilesOpen(true) : undefined,
-  )
   const request = (kind: 'start' | 'account' | 'settings-close') => {
     if (active.current || closing.current) return
     if (kind === 'start' && !prompt.trim()) {

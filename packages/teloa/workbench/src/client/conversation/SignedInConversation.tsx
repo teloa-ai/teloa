@@ -1,7 +1,16 @@
 import { PrivateConversationModeLabel } from '../models/presets/PrivateConversationMode.tsx'
 import { ConversationPlanClock, useConversationPlans } from './ConversationPlanCard.tsx'
 import { ExecutionTeamEntry } from './agent-team/ExecutionTeamEntry.tsx'
-import { lazy, Suspense, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { ConversationOptions } from '../diagnostics/ConversationOptions.tsx'
 import type { TeloaFeedbackModel } from '../about/TeloaFeedbackClient.ts'
@@ -176,7 +185,34 @@ export default function SignedInConversation({
     chat.id,
     chat.changingPlace ? undefined : chat.place.data,
   )
-  useKeyboardTarget(useKeyboard(), 'terminal.new', () =>
+  const keyboard = useKeyboard()
+  const fileTreeButton = useRef<HTMLButtonElement | null>(null)
+  const focusTreeFor = useRef<string>()
+  const attachFileTree = useCallback(
+    (button: HTMLButtonElement | null) => {
+      fileTreeButton.current = button
+      if (button && chat.id && focusTreeFor.current === chat.id) {
+        focusTreeFor.current = undefined
+        button.focus()
+      }
+    },
+    [chat.id],
+  )
+  useKeyboardTarget(keyboard, 'workspace.files', () =>
+    !home && chat.id && chat.place.data
+      ? () => {
+          const button = fileTreeButton.current
+          if (button) {
+            button.click()
+            button.focus()
+          } else {
+            focusTreeFor.current = chat.id
+            openFiles()
+          }
+        }
+      : undefined,
+  )
+  useKeyboardTarget(keyboard, 'terminal.new', () =>
     !home && launcher.available && !launcher.busy
       ? () => {
           chooseFiles()
@@ -396,6 +432,7 @@ export default function SignedInConversation({
           <Suspense fallback={null}>
             <FilePanels
               key={chat.id}
+              fileTreeRef={attachFileTree}
               conversation={chat.id}
               place={chat.place.data}
               changingPlace={chat.changingPlace}

@@ -35,6 +35,7 @@ function fileKey(tab: Pick<FileTab, 'environment' | 'path'>) {
 }
 
 export default function FilePanels({
+  fileTreeRef,
   place,
   changingPlace,
   conversation,
@@ -62,6 +63,7 @@ export default function FilePanels({
   showFiles,
   workRevision,
 }: {
+  fileTreeRef: (button: HTMLButtonElement | null) => void
   place: ConversationPlace
   changingPlace: boolean
   conversation: string
@@ -273,6 +275,7 @@ export default function FilePanels({
           }}
         >
           <button
+            ref={fileTreeRef}
             type="button"
             role="tab"
             tabIndex={readingWork || active || terminal ? -1 : 0}
