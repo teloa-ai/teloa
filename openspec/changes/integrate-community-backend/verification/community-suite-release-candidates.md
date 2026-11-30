@@ -225,3 +225,11 @@ Ubuntu 整轮第 108 项等待分组的下一页，第 121 项等待员工资料
 | Android 浏览器录音和本地语音识别在 Ubuntu 跳过 | macOS 用 Android 15 验收模拟器的 Chrome、已准备的固定 SenseVoice 模型和合成录音补测，同一提交上 2/2 通过，耗时 42 秒。[录音](../../../../tests/community/web-voice-browser.test.mjs) · [本地识别](../../../../tests/community/web-voice.test.mjs) |
 
 在 `46f597bf` 的干净源码上，用固定版和候选版 DSH 验证同一平台、同一工作台、配对身份和原会话，3/3 通过，耗时 67 秒。SDK 3/3 通过，九个新包的类型检查通过。`e1af90a0` 的独立稀疏检出只包含新包目录，仓库工具测试 22/22 通过，对 `58982188` 的差异质量检查和 OpenSpec 严格校验均通过。[双版本用例](../../../../tests/community/engine-upgrade/compare.mjs)
+
+## 46f597bf 的 macOS 分批回归
+
+2026-11-30，从签署提交 `46f597bf` 解出源码，仅保留新的 `packages/teloa/`。在空目录冻结安装依赖，构建后分别运行 `node tests/community/run-suite.mjs --serial --shard=1/2` 和 `--shard=2/2`。第一批 253 项，通过 252、跳过 1，用时 50 分钟。第二批 250 项，通过 248、失败 1、跳过 1，用时 48 分钟。合计通过 500、失败 1、跳过 2，取消 0 项。
+
+失败项是十种语言的审批面板，原用例在该提交单独复验通过。在 `e1af90a0` 中增加各语言读取原会话和审批的断言后，macOS 和 Ubuntu 各通过 1/1；首次超时仍无确定成因。[分语言核对原审批](../../migrate-workbench-interface/evidence/conversation-task-cards.md#从十种语言的会话核对同一笔审批)。两项跳过分别为 Android Chrome 录音和准备好的 SenseVoice 模型，上节列有这两项在 `58982188` 的设备验收结果。
+
+另从 `e1af90a0` 的发行包冻结安装并构建，归档 SHA-256 为 `88ab3ff6621638885309bd698c12e9cc3a7228dbae68ff537c364e128ecf3e76`。断网示例建队通过，pnpm 与 Compose 安装 2/2 通过，两种安装报告的组件和数据库版本一致。按冷恢复脚本还原 11 个卷和 70,016 字节的已确认正文，结果不确定的操作在原目标查到唯一写入，部分还原成功回滚。之后修复的计划补办入口单独按 `141f03da` 的[交互回归](../../migrate-workbench-interface/evidence/plan-history-preview.md#在历史列表载入时核对原确认)登记。
