@@ -361,8 +361,23 @@ test(
     await page.getByRole('button', { name: '放弃草案', exact: true }).click()
     await page.getByRole('button', { name: '确认放弃', exact: true }).click()
     await page.getByText(/v2 · 放弃草案/).waitFor()
+    const later = await f.json('POST', '/conversations/' + main.id + '/messages', {
+      requestId: randomUUID(),
+      text: '再核对一次这份团队定义',
+    })
+    await until(
+      () => f.json('GET', '/conversations/' + main.id + '/messages'),
+      (v) => v.messages.some((m) => m.id === later.replyMessageId && m.body === quote),
+      'another confirmed reply with the same definition',
+    )
     await page.getByRole('link', { name: '回到创建来源' }).click()
-    await page.waitForURL('**/#conversation=' + main.id)
+    const sourceHash = '#conversation=' + main.id + '&message=' + run.replyMessageId
+    await page.waitForURL((url) => url.hash === sourceHash, { timeout: 10000 })
+    await until(
+      () => page.evaluate(() => globalThis.document.activeElement?.getAttribute('data-message-id')),
+      (id) => id === run.replyMessageId,
+      'focus on the reply that supplied the team definition',
+    )
     assert.equal((await f.json('GET', '/api/teams')).teams.length, 2)
     await other.locator('a[href="#business?team=' + applied.teamId + '"]').click()
     await other.getByRole('button', { name: '业务搭建', exact: true }).click()

@@ -92,6 +92,7 @@ test(
     const draft = await json('GET', root)
     assert.equal(draft.document, document)
     assert.equal(draft.source.messageId, assistant.id)
+    assert.equal(draft.originMessageId, assistant.id)
     assert.equal((await json('GET', path + '?team=new')).items[0].document, undefined)
     assert.equal((await target.api('GET', root)).status, 404)
     let p = await json('POST', root + '/preview', { expectedRevision: 1 })
@@ -310,6 +311,9 @@ test(
       source: { ...source, messageId: nextReply.id },
     })
     const [nextCard] = (await json('GET', nextCards)).items
+    const fromSecondReply = await json('GET', path + '/' + sameName.id)
+    assert.equal(fromSecondReply.source.messageId, nextReply.id)
+    assert.equal(fromSecondReply.originMessageId, assistant.id)
     assert.equal(nextCard.id, sameName.id)
     assert.equal(nextCard.revision, 3)
     const range = (await json('GET', cardPath)).items

@@ -20,9 +20,13 @@ const fields = `id,revision,status,adopted_team AS "teamId",preparation_id AS "p
 export async function draft(c: PoolClient, owner: TeamScope, id: string, lock = false) {
   const row = (
     await c.query<ResourceDraft>(
-      `SELECT ${fields},document,source,(SELECT e.source->>'conversationId' FROM team_resource_draft_editions e
-        WHERE e.draft_id=team_resource_drafts.id AND e.revision=1 AND e.source->>'kind'='assistant-message') AS "originConversationId" FROM team_resource_drafts
-    WHERE id::text=$1 AND workspace_id=$2 AND owner_id=$3` + (lock ? ' FOR UPDATE' : ''),
+      `SELECT ${fields},document,source,original.source_ref->>'conversationId' AS "originConversationId",
+        original.source_ref->>'messageId' AS "originMessageId"
+       FROM team_resource_drafts
+       LEFT JOIN (SELECT draft_id,source AS source_ref FROM team_resource_draft_editions
+         WHERE revision=1 AND source->>'kind'='assistant-message') original ON original.draft_id=team_resource_drafts.id
+       WHERE id::text=$1 AND workspace_id=$2 AND owner_id=$3` +
+        (lock ? ' FOR UPDATE OF team_resource_drafts' : ''),
       [id, owner.workspace.id, owner.userId],
     )
   ).rows[0]

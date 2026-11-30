@@ -26,10 +26,12 @@ export function draftOrigin(value: string | null): CreateResourceDraft['origin']
 export function originLink(draft: ResourceDraft) {
   const team = draft.targetTeamId
   switch (draft.origin) {
-    case 'conversation':
-      return draft.originConversationId
-        ? '#conversation=' + draft.originConversationId
-        : '#assistant'
+    case 'conversation': {
+      if (!draft.originConversationId) return '#assistant'
+      const source = new URLSearchParams({ conversation: draft.originConversationId })
+      if (draft.originMessageId) source.set('message', draft.originMessageId)
+      return '#' + source.toString()
+    }
     case 'market':
       return '#market?'
     case 'employees':

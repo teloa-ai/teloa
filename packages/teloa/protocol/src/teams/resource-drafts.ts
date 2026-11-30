@@ -96,6 +96,7 @@ export type ResourceDraftSummary = ResourceDraftReceipt & {
 export type ResourceDraft = ResourceDraftSummary & {
   document: string
   originConversationId: string | null
+  originMessageId: string | null
   source: Exclude<ResourceDraftSource, { kind: 'manual' }> | { kind: 'manual' }
 }
 /** The edition the owner saved from a specific reply. Later edits have their own source. */

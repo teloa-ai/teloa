@@ -26,3 +26,9 @@
 工作台现在根据解析后的格式名识别团队定义，保存时仍从原回复截取本人选中的文字并计算摘要。用直接写出的斜杠、转义斜杠和 Unicode 转义分别核对整段 JSON 与 Markdown 代码块，六份选段的位置、原文和 SHA-256 均吻合。[提取逻辑](../../../../packages/teloa/workbench/src/client/resource-drafts/excerpt.ts) · [浏览器验收](../../../../tests/community/resource-drafts-browser.test.mjs)
 
 macOS 上浏览器与平台草稿用例 3/3 通过，收紧普通文本的预筛选并重新构建后，浏览器用例再次通过。Firefox 从两份定义中选择「设备团队」，在原回复保存草稿并放弃当前编辑版；关闭 Node、重新登录后，仍能读回逐字相同的第 1 版。独立 Ubuntu arm64 使用九个新包离线安装、构建，同组用例 3/3 通过。最初尝试安装整个旧工作区时，离线仓库缺少一个旧依赖，最终复验使用社区 CI 的九包范围。
+
+## 从当前草稿回到首次选用的回复
+
+2026-11-29，在原发行构建运行 Firefox，从一条私人回复保存团队定义，放弃当前草稿后点「回到创建来源」。地址只包含对话号，等待定位原消息超时。单独读取草稿详情，也没有用于定位的原消息号。现从第一版保存的来源同时读取对话号和消息号，工作台复用现有的消息定位与键盘聚焦。已有草稿可直接读取第一版，无需迁移数据。
+
+在独立 Ubuntu arm64 测试环境构建协议、平台与工作台，通过工作台类型检查。运行 `node --test --test-concurrency=1 tests/community/resource-drafts.test.mjs tests/community/resource-drafts-browser.test.mjs tests/community/conversation-plans.test.mjs`，4/4 通过。接口用例从另一条回复保存第 3 版，核对当前版与创建版各自的消息号。再用两条正文相同的助手回复单独复跑 Firefox，放弃草稿后仍聚焦第一条，1/1 通过。[接口与版次](../../../../tests/community/resource-drafts.test.mjs) · [Firefox 返回来源](../../../../tests/community/resource-drafts-browser.test.mjs)
