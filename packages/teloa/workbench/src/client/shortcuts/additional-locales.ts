@@ -13,6 +13,15 @@ export const translations: Record<keyof typeof zh, Messages> = {
     'Aktuelle Seite neu laden',
     'Atualizar a página atual',
   ],
+  'close-page': [
+    '現在のページを閉じる',
+    '현재 페이지 닫기',
+    'Đóng trang hiện tại',
+    'Cerrar la página actual',
+    'Fermer la page actuelle',
+    'Aktuelle Seite schließen',
+    'Fechar a página atual',
+  ],
   'stop-response': [
     '生成を停止',
     '생성 중지',

@@ -312,3 +312,11 @@ Ubuntu 在较早的 `82f119d5` 整轮第 317 项等待申请下一页副本的�
 2026-11-30，独立 Ubuntu 的一次 `84ac5ba1` 回归从 macOS 同步文件后，发现 14 个 `._*.test.mjs` AppleDouble 文件被误当作套件执行。停止该次运行，移除临时检出里的这 14 个伴随文件。该日志保留为环境故障记录。
 
 在仓库测试中用二进制伴随文件复现错误。社区套件入口仍发现新加入的测试文件，同时跳过隐藏文件。分片和安装套件继续按各自范围发现测试，真实测试失败时命令仍返回失败。仓库入口用例 2/2 通过。[回归用例](../../../../scripts/tests/community-suite.test.mjs)
+
+## 4023ec56 的 macOS 整轮结果
+
+2026-11-30，macOS 从冻结的 `4023ec56` 运行完社区版全套用例，共 513 项，通过 508、失败 3、跳过 2、取消 0，约 107 分钟。两项跳过为 Android 浏览器录音和需独立准备模型的本机 SenseVoice 识别。[补测记录](release-browser-regression.md#4023ec56-的本地语音和-android-录音)
+
+- 助手任务的「执行小组」清单被配置刷新移离按压位置。`8787c231` 修复后已在两端复验。[执行小组按压时刷新](../../migrate-workbench-interface/evidence/execution-team-panel.md#在配置到达时打开原清单)
+- 计划交接用例退出时仍有浏览器拦截回调在读取已关闭的上下文。`d8baef0f` 修正用例收尾顺序，两端相关测试各 6/6 通过。[计划交接回归](../../migrate-workbench-interface/evidence/plan-handoffs.md#交接用例结束时等待拦截请求)
+- 成果版本列表和任务报告选择器缺少分页翻译。`84ac5ba1` 修复后，翻页和文案检查在两端通过。[里程碑翻页](project-milestone-delivery.md#翻页选择成果和报告版本)

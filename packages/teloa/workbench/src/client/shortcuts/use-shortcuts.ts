@@ -46,6 +46,8 @@ function useKeyboardLabels(): KeyboardLabels {
             return t('workingFile.panel')
           case 'page.refresh':
             return shortcut('refresh-page')
+          case 'page.close':
+            return shortcut('close-page')
           case 'terminal.new':
             return t('pty.new')
           case 'input.send':

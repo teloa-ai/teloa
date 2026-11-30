@@ -59,3 +59,11 @@ macOS 和独立 Ubuntu arm64 分别重建工作台并通过类型检查，串行
 工作台右栏现把同一命令交给当前获得焦点的文件树或文件预览，复用各自的刷新按钮。对话留在容器环境时，从原电脑的同名文件标签发起刷新，目录选择仍指向容器。浏览器只向原 Node 读文件，保留焦点和纯文本模式。下载读到原电脑的更新版，解除该 Node 的配对后正文收起。[两台环境、下载和撤权回归](../../../../tests/community/working-files-browser.test.mjs) · [文件操作](../../../../docs/teams/environment-files.md#刷新文件树)
 
 macOS 与独立 Ubuntu arm64 重建工作台并通过类型检查，串行联跑 `working-files-browser.test.mjs`、`workbench-shortcuts.test.mjs`、`reply-working-files-browser.test.mjs` 和 `working-office-preview.test.mjs`，两端各通过 10/10，零跳过。工作台来源和 53 行截图索引、仓库质量及 OpenSpec 严格校验通过。
+
+## 从焦点关闭右侧页签或前景弹窗
+
+2026-11-30，固定版 DSH 的 `ui-sidebar-right/src/client/shortcuts.ts` 用 `page.close` 关闭焦点对应的页签。存在前景弹窗时，该弹窗先处理关闭请求。以 `660ac66f` 构建运行 Firefox，按 Ctrl+Alt+W 后两张同名文件仍在；聚焦手动终端再次按键，也未收到关闭请求。
+
+迁回 Windows 的 Ctrl+Alt+W 和 Mac 的 Cmd+Option+W。工作台通过焦点定位页签并调用原关闭按钮。打开同名文件的两个环境之一解除配对后，关闭其文件页签，焦点返回文件树；另一份同名文件仍可打开。关闭聚焦的终端时，平台返回该终端的关闭回执；另一个终端保留原编号。用 Mac 网页键位关闭任务详情后，焦点返回工作概览中打开详情的按钮。快捷键速查弹窗用同一命令关闭后，焦点回到输入框。[同名文件](../../../../tests/community/working-files-browser.test.mjs) · [终端与前景弹窗](../../../../tests/community/workbench-shortcuts.test.mjs) · [任务详情](../../../../tests/community/conversation-overview.test.mjs)
+
+macOS 与独立 Ubuntu arm64 重建工作台并通过类型检查，串行联跑 `working-files-browser.test.mjs`、`workbench-shortcuts.test.mjs`、`conversation-overview.test.mjs` 和 `interactive-terminal-browser.test.mjs`，两端各通过 10/10。Ubuntu 首次因临时检出漏复制随包团队目录，项目准备请求返回 500，补齐同版目录后整组通过。随后在两端追加核对，主聊输入框聚焦时两个终端都保留，关闭终端的组合键未产生 Shell 输入，两端各通过 1/1。

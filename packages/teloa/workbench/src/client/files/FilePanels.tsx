@@ -112,6 +112,7 @@ export default function FilePanels({
     businessTab && place.teams.find((team) => team.id === businessTab.team)?.name
   const session = owner.sessionId
   const task = useTaskInspection(conversation, taskTab, workRevision)
+  const sidebar = useRef<HTMLElement>(null)
   const tabList = useRef<HTMLDivElement>(null)
   const fileContent = useRef<HTMLDivElement>(null)
   const taskTrigger = useRef<HTMLButtonElement | null>(null)
@@ -146,21 +147,41 @@ export default function FilePanels({
   const chosen = place.environments.find((e) => e.id === place.environmentId)
   const oldEnvironment = terminal?.environmentId ?? active?.environment
   const origin = oldEnvironment ? place.environments.find((e) => e.id === oldEnvironment) : chosen
+  function focusedRightTab() {
+    const panel = sidebar.current
+    const focused = panel?.ownerDocument.activeElement
+    const strip = tabList.current
+    if (!panel || !focused || !strip) return
+    if (strip.contains(focused)) {
+      const tab = focused.closest<HTMLButtonElement>('[role=tab]')
+      if (tab) return tab
+      if (focused.hasAttribute('data-right-tab-close'))
+        return focused.parentElement?.querySelector<HTMLButtonElement>('[role=tab]') ?? undefined
+      return
+    }
+    if (panel.querySelector(':scope > [role=tabpanel]:not([hidden])')?.contains(focused))
+      return strip.querySelector<HTMLButtonElement>('[role=tab][aria-selected=true]') ?? undefined
+  }
+  function focusFileTree() {
+    tabList.current?.querySelector<HTMLButtonElement>('[data-file-tree-tab]')?.focus()
+  }
   const keyboard = useKeyboard()
   useKeyboardTarget(keyboard, 'page.refresh', () => {
     if (readingWork || terminal || (!active && changingPlace)) return
+    if (focusedRightTab()?.getAttribute('aria-selected') !== 'true') return
     const content = fileContent.current?.querySelector(
       active ? '[data-file-preview]' : '[data-files-body]',
     )
-    if (!content) return
-    const focused = content.ownerDocument.activeElement
-    if (!focused) return
-    const tab = tabList.current?.querySelector('[role=tab][aria-selected=true]')
-    if (focused !== tab && !content.contains(focused)) return
-    const reload = content.querySelector<HTMLButtonElement>(
+    const reload = content?.querySelector<HTMLButtonElement>(
       '[data-files-reload], [data-file-preview-reload]',
     )
     if (reload) return () => reload.click()
+  })
+  useKeyboardTarget(keyboard, 'page.close', () => {
+    const button = focusedRightTab()?.parentElement?.querySelector<HTMLButtonElement>(
+      ':scope > [data-right-tab-close]',
+    )
+    if (button) return () => button.click()
   })
   function selectTerminal(tab: TerminalView) {
     showFiles()
@@ -180,7 +201,13 @@ export default function FilePanels({
       if (title) await teamRequest(path + '/' + tab.id + '/title', 'PUT', { title })
       else {
         await teamRequest(path + '/' + tab.id, 'DELETE')
-        if (terminal?.id === tab.id) setTerminal(null)
+        const focused = focusedRightTab()
+        if (
+          focused?.getAttribute('aria-selected') === 'true' &&
+          focused.nextElementSibling?.getAttribute('data-right-tab-close') === tab.id
+        )
+          focusFileTree()
+        setTerminal((current) => (current?.id === tab.id ? null : current))
       }
       refresh((n) => n + 1)
     } catch {
@@ -228,6 +255,7 @@ export default function FilePanels({
   }, [requestedFile])
   return (
     <aside
+      ref={sidebar}
       className={css.panel}
       aria-label={t('workingFile.panel')}
       data-environment-files
@@ -296,6 +324,7 @@ export default function FilePanels({
             ref={fileTreeRef}
             type="button"
             role="tab"
+            data-file-tree-tab
             tabIndex={readingWork || active || terminal ? -1 : 0}
             aria-selected={!readingWork && !active && !terminal}
             onClick={() => {
@@ -368,10 +397,14 @@ export default function FilePanels({
               </button>
               <button
                 type="button"
+                data-right-tab-close
                 aria-label={t('workingFile.closeTab', { name: tab.title })}
                 onClick={() => {
                   setTabs((all) => all.filter((f) => f !== tab))
-                  if (active === tab) setActiveKey(null)
+                  if (active === tab) {
+                    if (!readingWork) focusFileTree()
+                    setActiveKey(null)
+                  }
                 }}
               >
                 <X size={12} />
@@ -390,6 +423,7 @@ export default function FilePanels({
                 />
                 <button
                   type="button"
+                  data-right-tab-close={tab.id}
                   aria-label={t('workingFile.closeTab', { name: title })}
                   onClick={() => void editTerminal(tab)}
                 >

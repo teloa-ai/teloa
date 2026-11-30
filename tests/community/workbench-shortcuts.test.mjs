@@ -317,6 +317,33 @@ test(
       (await f.json('GET', f.root + '/terminals')).terminals.map((t) => t.id),
       [terminal.id],
     )
+    await input.press('Control+Backquote')
+    const second = screen.and(
+      page.locator('[data-sidebar-terminal]:not([data-sidebar-terminal="' + terminal.id + '"])'),
+    )
+    await second.waitFor()
+    const secondId = await second.getAttribute('data-sidebar-terminal')
+    assert.ok(secondId)
+    await composer.press('Control+Alt+KeyW')
+    assert.deepEqual(
+      (await f.json('GET', f.root + '/terminals')).terminals.map((t) => t.id).sort(),
+      [terminal.id, secondId].sort(),
+    )
+    const writesBeforeClose = writes.length
+    const [termination] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url().endsWith(f.root + '/terminals/' + secondId) &&
+          response.request().method() === 'DELETE',
+      ),
+      second.getByRole('textbox', { name: '终端输入' }).press('Control+Alt+KeyW'),
+    ])
+    assert.deepEqual(await termination.json(), { closed: true })
+    assert.equal(writes.length, writesBeforeClose)
+    assert.deepEqual(
+      (await f.json('GET', f.root + '/terminals')).terminals.map((t) => t.id),
+      [terminal.id],
+    )
     await page.locator('[data-environment-panel-toggle]').click()
     await composer.focus()
     await composer.press('Control+Alt+KeyP')
@@ -337,7 +364,9 @@ test(
     const before = (await f.json('GET', '/conversations')).conversations.length
     await page.keyboard.press('Control+Alt+KeyN')
     assert.equal((await f.json('GET', '/conversations')).conversations.length, before)
-    await page.keyboard.press('Escape')
+    await page.keyboard.press('Control+Alt+KeyW')
+    await originalDialog(page).waitFor({ state: 'hidden' })
+    assert.ok(await composer.evaluate((input) => input === input.ownerDocument.activeElement))
     await page.keyboard.down('Control')
     await page.keyboard.down('Alt')
     await page.keyboard.down('n')

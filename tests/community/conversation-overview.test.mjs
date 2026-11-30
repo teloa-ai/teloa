@@ -85,6 +85,9 @@ test(
       locale: 'zh-CN',
       viewport: { width: 1440, height: 900 },
     })
+    await context.addInitScript(() => {
+      Object.defineProperty(navigator, 'platform', { value: 'MacIntel' })
+    })
     await context.request.post(f.base + '/api/session/login', {
       data: { password: 'synthetic owner' },
     })
@@ -238,9 +241,7 @@ test(
     assert.equal(evidenceBytes.toString('utf8'), '报告引用的依据的合成摘录')
     assert.equal(sha256(evidenceBytes), cited.digest)
     assert.deepEqual((await f.json('GET', taskPanePath)).edition, { id: two.reportId, version: 2 })
-    const closeTask = taskTab.locator('..').getByRole('button')
-    await closeTask.focus()
-    await closeTask.press('Enter')
+    await taskTab.press('Meta+Alt+KeyW')
     await taskPanel.waitFor({ state: 'detached' })
     assert.equal(
       await opener.evaluate((element) => element === element.ownerDocument.activeElement),

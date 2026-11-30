@@ -30,6 +30,7 @@ export function ConversationObjectTab({
       </button>
       <button
         type="button"
+        data-right-tab-close
         aria-label={t('workingFile.closeTab', { name: title ?? initialTitle })}
         onClick={close}
       >

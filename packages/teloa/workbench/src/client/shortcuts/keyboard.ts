@@ -31,6 +31,7 @@ const actions = [
   ['sidebar.right.toggle', 'KeyB', ['primary', 'shift'], ['right sidebar', 'toggle right panel']],
   ['workspace.files', 'KeyP', common, ['workspace files', 'files']],
   ['page.refresh', 'KeyR', common, ['refresh', 'page', 'file tree']],
+  ['page.close', 'KeyW', common, ['close', 'page', 'close tab']],
   ['terminal.new', 'Backquote', ['control'], ['new terminal', 'shell']],
 ] as const
 export type WorkbenchCommand = (typeof actions)[number][0]
@@ -119,8 +120,12 @@ export class WorkbenchKeyboard {
               ? ['settings', 'shortcuts']
               : id === 'settings.open'
                 ? ['settings']
-                : [],
+                : id === 'page.close'
+                  ? ['settings', 'shortcuts', 'other']
+                  : [],
           resolve: ({ modal, target }) => {
+            if (id === 'page.close' && modal !== null)
+              return { status: 'handled', run: () => closeTopModal(root.ownerDocument) }
             if (target && target !== root.ownerDocument.body && !root.contains(target))
               return { status: 'pass' }
             if (id === 'shortcuts.open')
