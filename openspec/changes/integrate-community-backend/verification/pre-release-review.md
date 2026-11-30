@@ -210,3 +210,5 @@ R09.3 已核对旧包和入口清理。清理后的两端主要流程、三种�
 从 `7e28e29c` 干净检出的构建运行 `pnpm --filter @teloa/platform test`（8/8）和 `pnpm --filter @teloa/worker replay`（5/5），均无跳过。这一构建也通过桌面纯键盘与 Android TalkBack 办理同样五项工作。[无障碍复验](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#2026-11-30--清理旧工程后的桌面和手机操作)
 
 同一检出的两种浏览器首屏测量均通过。市场本地包导入语言联验及工作台文案键合跑 2/2，通过十种语言下的导入和 2,396 个静态键检查。[实际首屏样本](../../migrate-workbench-interface/evidence/first-screen.md#2026-11-30--清理旧工程后的首屏实测) · [语言用例](../../../../tests/community/market-installation-languages.test.mjs)
+
+清理后在重构分支执行 `pnpm check:quality --base 0a13f393`，覆盖 3,230 个变更文件，退出码为 0。七项 OpenSpec 严格检查通过。随后补录的 Ubuntu 文件预览诊断也单独通过质量与规范检查。[Ubuntu 专项结果](release-browser-regression.md#a18112c1-的独立-ubuntu-专项)
