@@ -33,7 +33,7 @@ export function ScriptApplicationGrants({
           <h5>{installed ? installed.title + ' · v' + installed.version : reference}</h5>
           {!installed && <p>{t('program.application.missing')}</p>}
           <ul>
-            {operations.map(({ key }) => {
+            {operations.map(({ key, declaration }) => {
               const grants =
                 installed &&
                 access.grants?.filter(
@@ -44,6 +44,7 @@ export function ScriptApplicationGrants({
                   <code>{reference + ' · ' + key}</code>
                   {' · '}
                   {scripts.get(reference + ':' + key)?.join(', ')}
+                  {installed && <p>{t(`program.application.${declaration ?? 'unlisted'}`)}</p>}
                   {grants &&
                     (grants.length ? (
                       <ul>

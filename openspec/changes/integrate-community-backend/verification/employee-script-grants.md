@@ -13,3 +13,11 @@
 macOS 冻结候选 `ae5df10b` 的全量回归在员工页等待「选择技能程序」时超过 12 秒。保留原构建与原浏览器设置单独重跑该文件，两项均通过，用时 48 秒。首次超时的原因尚未确定。
 
 当前员工授权用例从回环地址打开工作台，先核对登录响应和首次员工深链收到的会话状态。原有操作时限、丢回执后的读取、跨员工和跨团队断言均保留。与固定版程序许可联跑，macOS 6/6 通过（97 秒），Ubuntu arm64 6/6 通过（53 秒）。[员工授权](../../../../tests/community/employee-script-grants.test.mjs) · [固定版程序许可](../../../../tests/community/skill-program-permissions.test.mjs)
+
+## 在员工页核对脚本请求的应用操作
+
+在基线 `fccdc373`，团队采用的库存应用将 `read` 声明为读取、`adjust` 声明为写入，技能另请求了该版本未列出的 `archive`。员工授权页能显示账号记录，却无法从该页核对操作声明。Firefox 在已收到原账号记录后等待「应用声明为读取」超时。
+
+在同一团队和固定版技能上复验，三个操作分别显示读取、写入和版本未列出。另一个发布来源的同名应用显示团队尚未采用。切换员工时，等待新员工的查询结束才显示其账号授权；在表单中选择应用后，工具仍待本人选择。本次查看和选择共发出零次授权写入请求。[员工页用例](../../../../tests/community/employee-script-grants.test.mjs) · [操作说明](../../../../docs/teams/extension-preparation.md#为团队准备技能程序)
+
+本机重建工作台后运行 `node --test --test-concurrency=1 tests/community/employee-script-grants.test.mjs tests/community/skill-program-permissions.test.mjs`，6/6 通过，零跳过，用时 30 秒。

@@ -26,6 +26,7 @@ test(
           applications: [
             { application, operation: 'read' },
             { application, operation: 'adjust' },
+            { application, operation: 'archive' },
             { application: 'another/stockroom-reader', operation: 'read' },
           ],
         },
@@ -112,6 +113,11 @@ test(
     await open(first)
     await read.getByText(recorded, { exact: true }).waitFor()
     assert.match(await read.innerText(), /stock/)
+    await read.getByText('应用声明为读取', { exact: true }).waitFor()
+    await adjust.getByText('应用声明为写入', { exact: true }).waitFor()
+    const unlisted = required.getByText(application + ' · archive', { exact: true }).locator('..')
+    await unlisted.getByText('这版应用定义未列出此操作', { exact: true }).waitFor()
+    await unlisted.getByText(missing, { exact: true }).waitFor()
     await adjust.getByText(missing, { exact: true }).waitFor()
     const otherSource = page.getByRole('region', { name: 'another/stockroom-reader', exact: true })
     await otherSource.getByText('本团队尚未采用此应用', { exact: true }).waitFor()
