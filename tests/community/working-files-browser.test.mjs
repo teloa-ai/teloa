@@ -208,17 +208,30 @@ test(
       assert.notEqual(leftId, rightId)
       assert.equal(await panel.locator('[data-dockkit-pane]').count(), 2)
 
-      async function moveTab(tab, paneId) {
-        const strip = panel.locator('[data-dockkit-strip="' + paneId + '"]')
-        const from = await tab.boundingBox()
-        const to = await strip.boundingBox()
-        assert.ok(from && to)
-        const start = { x: from.x + from.width / 2, y: from.y + from.height / 2 }
+      async function dragTab(tab, target) {
+        await tab.scrollIntoViewIfNeeded()
+        const start = await tab.evaluate((item) => {
+          const tabBox = item.getBoundingClientRect()
+          const strip = item.closest('[data-dockkit-strip-tabs]').getBoundingClientRect()
+          const left = Math.max(tabBox.left, strip.left)
+          const right = Math.min(tabBox.right, strip.right)
+          const x = left + Math.min(10, (right - left) / 2)
+          const y = tabBox.top + tabBox.height / 2
+          return right > left && item.contains(item.ownerDocument.elementFromPoint(x, y))
+            ? { x, y }
+            : null
+        })
+        assert.ok(start)
         await page.mouse.move(start.x, start.y)
         await page.mouse.down()
         await page.mouse.move(start.x + 8, start.y, { steps: 3 })
-        await page.mouse.move(to.x + 5, to.y + to.height / 2, { steps: 10 })
+        await page.mouse.move(target.x, target.y, { steps: 10 })
         await page.mouse.up()
+      }
+      async function moveTab(tab, paneId) {
+        const to = await panel.locator('[data-dockkit-strip="' + paneId + '"]').boundingBox()
+        assert.ok(to)
+        await dragTab(tab, { x: to.x + 5, y: to.y + to.height / 2 })
       }
       await moveTab(leftPane.getByRole('tab', { name: 'report.md', selected: false }), rightId)
       const rightPane = panel.locator('[data-dockkit-pane="' + rightId + '"]')
@@ -235,6 +248,27 @@ test(
       await personalTab.press('Control+Alt+Enter')
       await panel.getByRole('button', { name: '全屏', exact: true }).waitFor()
       await panel.getByRole('heading', { name: '原环境的研判更新' }).waitFor()
+      assert.ok(await personalTab.evaluate((tab) => tab === tab.ownerDocument.activeElement))
+      const previewBeforeFloat = await panel
+        .getByRole('heading', { name: '原环境的研判更新' })
+        .elementHandle()
+      const chatBounds = await conversation.boundingBox()
+      assert.ok(chatBounds)
+      await dragTab(personalTab, {
+        x: chatBounds.x + chatBounds.width / 2,
+        y: chatBounds.y + chatBounds.height / 3,
+      })
+      const floated = panel.locator('[data-dockkit-float]')
+      await floated.getByRole('heading', { name: '原环境的研判更新' }).waitFor()
+      assert.ok(await previewBeforeFloat.evaluate((el) => !!el.closest('[data-dockkit-float]')))
+      await floated
+        .getByRole('button', { name: '打开方式', exact: true })
+        .press('Control+Alt+Enter')
+      await panel.getByRole('button', { name: '全屏', exact: true }).waitFor({ timeout: 2000 })
+      await floated.getByRole('button', { name: '收回到侧边栏', exact: true }).press('Enter')
+      await floated.waitFor({ state: 'detached' })
+      await personalTab.waitFor()
+      assert.ok(await previewBeforeFloat.evaluate((el) => !!el.closest('[data-dockkit-pane]')))
       assert.ok(await personalTab.evaluate((tab) => tab === tab.ownerDocument.activeElement))
       await json('DELETE', '/api/nodes/' + personal.nodeId)
       await panel.getByText('已解除配对', { exact: true }).waitFor()

@@ -79,7 +79,7 @@ function TabHost({
       (element) => element.dataset.dockkitTab === tab.id,
     )
     chip?.focus({ preventScroll: true })
-  }, [visible, tab.id, focusRequest])
+  }, [visible, floating, tab.id, focusRequest])
   // Electron emits a non-bubbling focus event on the webview element.
   useEffect(() => {
     const element = body.current as HTMLDivElement
@@ -186,6 +186,15 @@ export function TabLayout(props: LayoutProps): ReactNode {
       callbacks.onFocusTab(tabId)
     },
   }
+  const tabIntents: DockIntents = {
+    ...props.intents,
+    unfloatPane: (paneId) => {
+      const tabId = getPane(state, paneId).activeTabId
+      focusRequest.current =
+        tabId === undefined ? undefined : { tabId, origin: document.activeElement }
+      props.intents.unfloatPane(paneId)
+    },
+  }
   const root = getNode(state, state.rootId)
   if (root.kind === 'split' && (root.axis !== 'row' || root.children.length !== 2)) {
     throw new Error('DockLayout requires one pane or two horizontally split panes')
@@ -211,6 +220,7 @@ export function TabLayout(props: LayoutProps): ReactNode {
               key={tab.id}
               {...props}
               callbacks={tabCallbacks}
+              intents={tabIntents}
               tab={tab}
               pane={pane}
               column={panes.findIndex((candidate) => candidate.id === pane.id)}

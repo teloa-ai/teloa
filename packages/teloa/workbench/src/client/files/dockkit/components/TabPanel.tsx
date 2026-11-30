@@ -212,10 +212,18 @@ function useActiveChipInView(
     const chip = activeTabId === undefined ? undefined : chips.get(activeTabId)
     /* v8 ignore next -- the box and the active tab's chip are rendered with the strip. */
     if (element === null || chip === undefined) return
-    const bounds = element.getBoundingClientRect()
-    const rect = chip.getBoundingClientRect()
-    if (rect.left < bounds.left) element.scrollLeft += rect.left - bounds.left - STRIP_FADE
-    else if (rect.right > bounds.right) element.scrollLeft += rect.right - bounds.right + STRIP_FADE
+    const reveal = () => {
+      const bounds = element.getBoundingClientRect()
+      const rect = chip.getBoundingClientRect()
+      if (rect.left < bounds.left) element.scrollLeft += rect.left - bounds.left - STRIP_FADE
+      else if (rect.right > bounds.right)
+        element.scrollLeft += rect.right - bounds.right + STRIP_FADE
+    }
+    reveal()
+    const observer = new ResizeObserver(reveal)
+    observer.observe(element)
+    observer.observe(chip)
+    return () => observer.disconnect()
   }, [box, chips, tabs, activeTabId])
 }
 

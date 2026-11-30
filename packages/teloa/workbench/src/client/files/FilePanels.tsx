@@ -144,11 +144,20 @@ export default function FilePanels({
     if (!panel || !focused || !panel.contains(focused)) return
     const chip = focused.closest('[data-dockkit-tab]')
     if (chip) return dockedView(chip.querySelector('[data-workbench-dock-content]'))
-    return dockedView(focused)
+    return (
+      dockedView(focused) ??
+      dockedView(
+        focused.closest('[data-dockkit-float]')?.querySelector('[data-workbench-dock-content]'),
+      )
+    )
   }
   useKeyboardTarget(keyboard, 'pane.fullscreen.toggle', () => {
     const button = modeButton.current
-    if (button?.getClientRects().length && (focusedRightTab() || document.activeElement === button))
+    const tab = focusedRightTab()
+    if (
+      button?.getClientRects().length &&
+      ((tab && !tab.closest('[data-dockkit-float]')) || document.activeElement === button)
+    )
       return () => button.click()
   })
   useKeyboardTarget(keyboard, 'pane.split', () => {
