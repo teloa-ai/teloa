@@ -626,3 +626,5 @@ Firefox 从群输入框发送已发布的报告，分别在桌面和窄屏打开
 [Firefox 在两支团队的实测](evidence/team-extensions.md#同名应用的读取与重试)覆盖详情和连接设置的 HTTP 503、原地键盘重试、准确的团队配置及返回目录后的焦点。macOS 与独立 Ubuntu arm64 各通过 2 项专项，工作台类型检查、仓库质量检查、文档路径检查和 OpenSpec 严格校验均通过。
 
 [从团队资源进入连接设置的复验](evidence/custom-mcp-applications.md#重试读取凭据与已有连接)也覆盖了读取凭据和已有账号失败。重试后保留已填地址，平台仍等待本人确认。两端各通过 2 项。
+
+在 `b2ee6ddd` 的工作台构建上，macOS 运行 `node --test --test-concurrency=1 --test-reporter=tap tests/community/remote-mcp-inventory.test.mjs`，3/3 通过。覆盖平台主动连接的节点核对、工具分页、变更时收回对应授权，以及连接事务回滚后继续核对。

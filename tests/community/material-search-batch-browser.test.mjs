@@ -87,14 +87,18 @@ test(
     let groupsOffline = true
     const rosterStarted = Promise.withResolvers()
     const releaseRoster = Promise.withResolvers()
+    let rosterReadStarted = rosterStarted.resolve
+    let rosterResponseGate = releaseRoster.promise
     t.after(() => releaseRoster.resolve())
     await p.route(groupRule, async (route) => {
       if (groupsOffline)
         return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' })
+      const gate = rosterResponseGate,
+        started = rosterReadStarted
       const response = await route.fetch()
-      rosterStarted.resolve()
-      await releaseRoster.promise
-      return route.fulfill({ response })
+      started()
+      await gate
+      return route.fulfill({ response }).catch(() => {})
     })
     await p.goto(reader)
     const toolbar = p.getByRole('button', { name: '员工资料操作', exact: true })
@@ -141,9 +145,24 @@ test(
       groupsOffline = true
       await p.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
       await result.waitFor({ state: 'hidden' })
+      // The saved enrollment also refreshes the roster. Hold every successful read until the
+      // explicit retry so a background response cannot remove the error during the click.
+      const recoveryStarted = Promise.withResolvers()
+      const releaseRecovery = Promise.withResolvers()
+      rosterReadStarted = recoveryStarted.resolve
+      rosterResponseGate = releaseRecovery.promise
       groupsOffline = false
-      await toolbar.click()
-      await readError.getByRole('button', { name: '重试' }).click()
+      try {
+        await toolbar.click()
+        await p.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+        await recoveryStarted.promise
+        await Promise.all([
+          p.waitForRequest((r) => r.method() === 'GET' && r.url().endsWith('/retrieval-employees')),
+          readError.getByRole('button', { name: '重试' }).click(),
+        ])
+      } finally {
+        releaseRecovery.resolve()
+      }
       await result.waitFor()
       assert.equal(
         await result.getByRole('button', { name: '核对原操作结果' }).count(),
