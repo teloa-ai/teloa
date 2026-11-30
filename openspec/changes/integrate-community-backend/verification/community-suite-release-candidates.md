@@ -260,3 +260,9 @@ Ubuntu 整轮第 108 项等待分组的下一页，第 121 项等待员工资料
 2026-11-30，从签署提交 `5918b117` 解出新版包，冻结离线安装、构建并运行 `node tests/community/run-suite.mjs --serial`。504 项中通过 501，失败 1，跳过 2，取消 0，用时约 105 分钟。两项跳过是 Android Chrome 录音及本地 SenseVoice 识别。
 
 第 232 项等待批量登记的「核对原操作结果」按钮超时。同一候选单独复跑通过，另一次加入请求阶段诊断并与检索摘录并行复跑，两项均通过。整轮保留该超时结果。之后的 `9389efff` 在 macOS 和独立 Ubuntu 各通过包含该用例的 7 项资料回归。[批量登记记录](../../migrate-workbench-interface/evidence/employee-search-batch.md#2026-11-30--核对原结果入口的回归超时) · [资料目录与邻近回归](../../migrate-workbench-interface/evidence/material-library.md#快速切换视图后从阅读器返回)
+
+## 9389efff 的 macOS 整轮回归
+
+2026-11-30，从签署提交 `9389efff` 解出新版包，冻结离线安装、构建并运行 `node tests/community/run-suite.mjs --serial`。504 项中通过 501，失败 1，跳过 2，取消 0，用时约 80 分钟。跳过的是 Android Chrome 录音和需要固定模型的 SenseVoice 本地识别。这两项随后在 `7ca3ab0e` 的运行源码上各有实测。[Android 合成录音和本地转写](release-browser-regression.md#7ca3ab0e-的本地语音复验)
+
+第 67 项在核对一条回复中断的原消息时超时。同一构建单独复跑所在文件通过 8/8。随后用受控历史响应另行复现输入框在鼠标按住期间移位、松开没有触发回执核对的问题。`a8c78350` 修正该行为。资料目录第 231 项和批量登记第 232 项在本轮均通过。[输入框与回执复验](../../migrate-workbench-interface/evidence/prompt-rejection.md#首条历史消息到达时核对回执)
