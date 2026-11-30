@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { readDraft, saveDraft } from '../conversation/drafts.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { usePrepareAssistantDraft } from '../conversation/use-prepare-assistant-draft.ts'
+import { useSurfacePress } from '../use-surface-press.ts'
 import css from '../applications/CreateEntry.module.css'
 
 /** Preserve the original create entry: the user reviews the description in their personal composer before sending it. */
@@ -19,6 +20,7 @@ export function PrepareDescription({
   const { t } = useI18n()
   const [sentence, setSentence] = useState(() => readDraft(scope, key, 'resource'))
   const [prepared, setPrepared] = useState(() => !!readDraft(scope, key + '-prepared', 'resource'))
+  const press = useSurfacePress<HTMLFormElement>(scope + ':' + key)
   const { busy, problem, conflict, prepare, append, cancel, clearProblem } =
     usePrepareAssistantDraft(scope, () => {
       saveDraft(scope, key + '-prepared', 'resource', '1')
@@ -32,14 +34,18 @@ export function PrepareDescription({
     saveDraft(scope, key, 'resource', text)
     saveDraft(scope, key + '-prepared', 'resource', '')
   }
+  function submit() {
+    if (sentence.trim()) void prepare(format(sentence.trim()))
+  }
   return (
     <>
       <div className={css.sentenceGroup}>
         <form
           className={css.sentence}
+          {...press.surface}
           onSubmit={(e) => {
             e.preventDefault()
-            if (sentence.trim()) void prepare(format(sentence.trim()))
+            submit()
           }}
         >
           <label>
@@ -54,7 +60,11 @@ export function PrepareDescription({
               onChange={(e) => change(e.target.value)}
             />
           </label>
-          <button type="submit" disabled={busy || !sentence.trim()}>
+          <button
+            type="submit"
+            disabled={busy || !sentence.trim()}
+            onPointerDown={(event) => press.begin(event, submit)}
+          >
             {t('create.sentence.submit')}
           </button>
         </form>

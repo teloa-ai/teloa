@@ -436,17 +436,57 @@ test(
     const marketCreator = f.base + '/#market?type=apps&createMcp=1'
     await page.goto(marketCreator)
     assert.equal(await sentence.inputValue(), '我想为设备读数登记备注。')
+    const otherTemplates = f.base + drafts + '?resource=other-template'
+    const readOther = Promise.withResolvers()
+    const releaseOther = Promise.withResolvers()
+    await page.route(
+      otherTemplates,
+      async (route) => {
+        const response = await route.fetch()
+        readOther.resolve()
+        await releaseOther.promise
+        await route.fulfill({ response })
+      },
+      { times: 1 },
+    )
     await dialog.getByRole('button', { name: '制作可分享的应用模板' }).click()
     assert.equal(await sentence.inputValue(), '')
     await sentence.fill('制作一份给其他设备组的模板。')
-    await dialog.getByRole('button', { name: '继续', exact: true }).click()
-    await dialog.getByRole('button', { name: '追加到原草稿' }).click()
+    const continueTemplate = dialog.getByRole('button', { name: '继续', exact: true })
+    const before = await continueTemplate.boundingBox()
+    assert.ok(before)
+    const continuePoint = { x: before.x + before.width / 2, y: before.y + before.height / 2 }
+    const preparedDrafts = []
+    page.on('request', (request) => {
+      if (
+        request.method() === 'POST' &&
+        new URL(request.url()).pathname === '/conversations/assistant'
+      )
+        preparedDrafts.push(request)
+    })
+    try {
+      await readOther.promise
+      await page.mouse.move(continuePoint.x, continuePoint.y)
+      await page.mouse.down()
+      releaseOther.resolve()
+      await dialog.getByRole('button', { name: '查看其他模板（2）', exact: true }).waitFor()
+      const after = await continueTemplate.boundingBox()
+      assert.ok(after && after.y > continuePoint.y)
+    } finally {
+      releaseOther.resolve()
+      await page.mouse.up()
+    }
+    const appendTemplate = dialog.getByRole('button', { name: '追加到原草稿' })
+    await appendTemplate.waitFor()
+    assert.equal(preparedDrafts.length, 1)
+    await appendTemplate.click()
     await page.waitForURL(primaryUrl)
-    await until(
+    const preparedText = await until(
       () => composer.innerText(),
       (v) => v.includes('可复用、可分享的应用模板') && v.includes('给其他设备组的模板'),
       'share template composer',
     )
+    assert.equal(preparedText.split('制作一份给其他设备组的模板。').length, 2)
     assert.equal(
       (await json('GET', '/conversations/' + primary.id + '/messages')).messages.length,
       0,
