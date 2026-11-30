@@ -311,7 +311,7 @@ async function runDshTurn(
                   ...(turn.employeeLocalMcp ? employeeLocalMcpToolNames : []),
                   ...(turn.materials ? materialToolNames(turn.materials.canEdit) : []),
                   ...(turn.projectMilestones
-                    ? projectMilestoneToolNames(turn.projectAdjustments)
+                    ? projectMilestoneToolNames(turn.projectAdjustments, turn.projectRetrospective)
                     : []),
                   ...(turn.readSkill ? [skillToolName] : []),
                 ],
@@ -326,6 +326,7 @@ async function runDshTurn(
                 ...(turn.materials ? { materialTools: { canEdit: turn.materials.canEdit } } : {}),
                 ...(turn.projectMilestones ? { projectMilestones: true } : {}),
                 ...(turn.projectAdjustments ? { projectAdjustments: true } : {}),
+                ...(turn.projectRetrospective ? { projectRetrospective: true } : {}),
                 ...(turn.recordChanges ? { recordChanges: true } : {}),
                 ...(turn.recordEntry ? { recordEntry: true } : {}),
                 ...(turn.employeeScripts ? { employeeScripts: true } : {}),

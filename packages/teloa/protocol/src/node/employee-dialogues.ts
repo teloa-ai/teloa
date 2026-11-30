@@ -15,6 +15,7 @@ export const employeeDialogueInput = z.strictObject({
   canEdit: z.boolean(),
   projectMilestones: z.literal(true).optional(),
   projectAdjustments: z.literal(true).optional(),
+  projectRetrospective: z.literal(true).optional(),
   prompt: z
     .string()
     .min(1)

@@ -9,11 +9,12 @@ const prefix = 'teloa-milestone-'
 const listTool = 'teloa_project_milestones'
 const submitTool = 'teloa_project_submit_milestone'
 const proposeAdjustmentTool = 'teloa_project_propose_adjustment'
-export const projectMilestoneToolNames = (adjustments?: true) => [
-  listTool,
-  submitTool,
-  ...(adjustments ? [proposeAdjustmentTool] : []),
-]
+const readRetrospectiveTool = 'teloa_project_retrospective'
+const submitRetrospectiveTool = 'teloa_project_submit_retrospective'
+export const projectMilestoneToolNames = (adjustments?: true, retrospective?: true) =>
+  retrospective
+    ? [readRetrospectiveTool, submitRetrospectiveTool]
+    : [listTool, submitTool, ...(adjustments ? [proposeAdjustmentTool] : [])]
 
 export function connectProjectMilestoneTools(
   child: ChildProcess,
@@ -22,7 +23,11 @@ export function connectProjectMilestoneTools(
   return connectScopedTool(child, prefix, (raw) => projectMilestoneCall.safeParse(raw).data, call)
 }
 
-export function registerProjectMilestoneTools(ctx: Context, adjustments?: true) {
+export function registerProjectMilestoneTools(
+  ctx: Context,
+  adjustments?: true,
+  retrospective?: true,
+) {
   const request = scopedToolCaller(ctx, prefix, 'Project milestone unavailable', (value) => {
     const parsed = projectMilestoneResult.safeParse(value)
     if (parsed.success) return JSON.stringify(parsed.data)
@@ -31,6 +36,41 @@ export function registerProjectMilestoneTools(ctx: Context, adjustments?: true) 
     schema: { type: 'string' },
     render: (_args: object, text: string) => [{ type: 'text' as const, text }],
   } as const
+  if (retrospective) {
+    ctx.tools.register(
+      defineTool({
+        name: readRetrospectiveTool,
+        description: 'Read the completed project revision and latest retrospective version.',
+        parameters: {},
+        output,
+        execute: (_, runtime) => request({ kind: 'read-retrospective' }, runtime.signal),
+      }),
+    )
+    ctx.tools.register(
+      defineTool({
+        name: submitRetrospectiveTool,
+        description:
+          'Submit a retrospective for the owner to review. Use the project revision and base version from teloa_project_retrospective. Summarize what went well, what required rework, and what to do next time.',
+        parameters: {
+          expectedRevision: { type: 'integer', required: true },
+          baseVersion: { type: 'integer', required: true },
+          wentWell: { type: 'string', required: true },
+          rework: { type: 'string', required: true },
+          nextTime: { type: 'string', required: true },
+        },
+        output,
+        execute: (retrospective, runtime) =>
+          request(
+            projectMilestoneCall.parse({
+              kind: 'submit-retrospective',
+              retrospective: { ...retrospective, requestId: randomUUID() },
+            }),
+            runtime.signal,
+          ),
+      }),
+    )
+    return
+  }
   ctx.tools.register(
     defineTool({
       name: listTool,

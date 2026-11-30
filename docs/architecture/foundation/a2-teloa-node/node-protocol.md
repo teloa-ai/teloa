@@ -97,6 +97,8 @@
 
 双方再协商 `employee-project-adjustments-v1` 后，平台可给该负责人的本次项目对话授予调整申请工具。工具沿同一签名通道提交申请。平台复核原执行的授权和当前项目关系，保存所提字段、理由和影响，等待本人从「需要你」处理。[调整申请验收](../../../../openspec/changes/integrate-community-backend/verification/project-adjustment.md)
 
+协议 14 增加 `employee-project-retrospective-v1`，由已完成项目的负责人从项目对话读取当前修订并提交复盘版本。签名请求复用项目工具通道，平台按本轮授权及当前负责人关系核对。旧版连接沿用原来的 32 项能力报文，复盘能力只在协议 14 下协商。[复盘验收](../../../../openspec/changes/integrate-community-backend/verification/project-retrospective.md)
+
 ### 监听团队 Node 领取已批准的应用调用
 
 团队 Node 只开放监听地址时，双方可协商 `listener-application-input-v1`。调用获批的 HTTP 业务应用前，Node 在原控制连接上提交执行号、操作号、写入或核对用途、临时接收公钥和签名。平台按原批准的参数摘要、员工账号和当前配对检查，再把加密输入送到该 Node 监听地址下的一次性路径。OAuth 令牌按[团队应用授权](../a5-application-oauth.md#在团队-node-调用)交付。原应用已接收写入但回执丢失时，Node 按同一操作号另行领取核对输入，到原目标查询结果。[两种连接的实际调用](../../../../openspec/changes/integrate-community-backend/verification/application-oauth.md#只有平台能连入团队-node)

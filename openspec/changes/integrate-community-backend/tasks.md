@@ -42,7 +42,7 @@
 - [x] 6.3 接通助手草拟、用户核对、团队资源预览/采用/导出和部署内的个人偏好。从编辑页核对取消与重试、从接收端核对可分发定义与选中资料，凭据和实际授权留在原部署。[12 类资源分工](../../../docs/architecture/entrypoints/workbench-migration/package-ownership.md) · [资源起草、采用及独立部署接收](verification/resource-authoring.md) · [设置与员工执行](verification.md#r06-本人基本设置与员工执行) · [团队显示设置、下钻与权限](verification/team-presentations.md)。
 - [x] 6.4 接好四类平台辅助调用并按实际归属记账。对比仅有 Node 凭据、来源撤权、同一尝试重复回执以及每日简报重新投递时的可见范围、用量和原任务号。[平台辅助模型实测](verification.md#2026-11-23--r06-平台辅助模型与简报投递)
 - [x] 6.5 在项目简报接入「不做什么」的独立字段。验证两个设备编辑时的版本冲突、原保存回执、同一员工在两个项目的对话内容，以及团队 Node 实际收到的任务约束。[项目管理定稿](../../../docs/product/concepts/project-management.md#项目简报扩充) · [实际验收](../migrate-workbench-interface/evidence/project-background.md#单独记录项目不做的事项)
-- [ ] 6.6 接通项目里程碑安排、选择任务归属、本人验收、调整申请和项目复盘。验收单里程碑与多里程碑、阶段成果与项目最终成果的状态、调整申请采纳后的版本，以及复盘经验经本人确认再进入资料或记忆。[C6 项目](../../../docs/architecture/modules/c6-projects.md#直接对话和项目调整) · [安排与任务归属](verification/project-milestone-plan.md) · [阶段成果与本人验收](verification/project-milestone-delivery.md) · [项目设置调整](verification/project-adjustment.md)
+- [ ] 6.6 接通项目里程碑安排、选择任务归属、本人验收、调整申请和项目复盘。验收单里程碑与多里程碑、阶段成果与项目最终成果的状态、调整申请采纳后的版本，以及复盘经验经本人确认再进入资料或记忆。[C6 项目](../../../docs/architecture/modules/c6-projects.md#直接对话和项目调整) · [安排与任务归属](verification/project-milestone-plan.md) · [阶段成果与本人验收](verification/project-milestone-delivery.md) · [项目设置调整](verification/project-adjustment.md) · [复盘提交与核对](verification/project-retrospective.md)
 
 ## 7. R07 环境、工具、扩展与运行诊断
 

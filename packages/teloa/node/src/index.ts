@@ -93,6 +93,8 @@ import {
   employeeDialogueCapability,
   projectMilestoneCapability,
   projectAdjustmentCapability,
+  projectRetrospectiveCapability,
+  projectRetrospectiveProtocolVersion,
   handoffMaterialCapability,
   employeeHandoffCapability,
   recordEntryCapability,
@@ -281,11 +283,12 @@ export class TeloaNode {
     acceptsHttp = false,
     platformHint?: string | string[],
   ) {
+    const versions = offeredProtocolVersions(platformHint)
     const hello: Hello = {
       type: 'hello',
       nodeId: this.pairing.binding.nodeId,
       nonce: connectionNonce(),
-      versions: offeredProtocolVersions(platformHint),
+      versions,
       capabilities: [
         chatCapability,
         ...(fileOrigin
@@ -362,6 +365,9 @@ export class TeloaNode {
               fileOrigin ? employeeDialogueCapability : listenerEmployeeDialogueCapability,
               projectMilestoneCapability,
               projectAdjustmentCapability,
+              ...(versions.includes(projectRetrospectiveProtocolVersion)
+                ? [projectRetrospectiveCapability]
+                : []),
               fileOrigin ? collectionCapability : listenerCollectionCapability,
             ]
           : []),
@@ -381,6 +387,13 @@ export class TeloaNode {
             ]
           : []),
       ],
+    }
+    if (!versions.includes(projectRetrospectiveProtocolVersion)) {
+      // Earlier platforms reject a hello above 32 even before capability negotiation.
+      for (const optional of [projectAdjustmentCapability, projectMilestoneCapability]) {
+        if (hello.capabilities.length <= 32) break
+        hello.capabilities = hello.capabilities.filter((name) => name !== optional)
+      }
     }
     const deadline = setTimeout(() => socket.close(1008, 'pairing_timeout'), 10_000).unref()
     const frames = readControlFrames(socket)
@@ -1224,6 +1237,7 @@ export class TeloaNode {
       | 'materials'
       | 'projectMilestones'
       | 'projectAdjustments'
+      | 'projectRetrospective'
       | 'environmentTools'
       | 'nativeSessionId'
       | 'assistantMode'

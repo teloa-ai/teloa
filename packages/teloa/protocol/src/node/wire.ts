@@ -83,10 +83,12 @@ export const controlLimit = 64 * 1024
 export const toolActivityProtocolVersion = 5
 export const privateCapabilitiesProtocolVersion = 7
 export const savedMaterialProtocolVersion = 12
-export const protocolVersion = shellDetailProtocolVersion
+export const projectRetrospectiveProtocolVersion = 14
+export const protocolVersion = projectRetrospectiveProtocolVersion
 export const platformProtocolHeader = 'x-teloa-node-protocol'
 export const supportedProtocolVersions = [
   protocolVersion,
+  shellDetailProtocolVersion,
   savedMaterialProtocolVersion,
   manualContinuationProtocolVersion,
   continuationProtocolVersion,
@@ -131,7 +133,7 @@ const nonce = publicKeyText
 const signature = z.string().regex(/^[A-Za-z0-9_-]{86}$/u)
 const capabilities = z
   .array(z.string().regex(/^[a-z0-9-]{1,64}$/u))
-  .max(32)
+  .max(40)
   .refine((list) => new Set(list).size === list.length)
 const hello = z.strictObject({
   type: z.literal('hello'),

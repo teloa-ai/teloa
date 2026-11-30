@@ -36,6 +36,7 @@ export function apply(
     materialTools?: { canEdit: boolean }
     projectMilestones?: boolean
     projectAdjustments?: true
+    projectRetrospective?: true
     recordEntry?: boolean
     employeeScripts?: boolean
     employeeCli?: boolean
@@ -57,6 +58,7 @@ export function apply(
       config.materialTools ||
       config.projectMilestones ||
       config.projectAdjustments ||
+      config.projectRetrospective ||
       config.readSkills ||
       config.sharedReadPaths ||
       config.allowedTools.length
@@ -110,7 +112,8 @@ export function apply(
           : undefined,
       )
     if (config.readSkills) registerSkillTool(ctx)
-    if (config.projectMilestones) registerProjectMilestoneTools(ctx, config.projectAdjustments)
+    if (config.projectMilestones)
+      registerProjectMilestoneTools(ctx, config.projectAdjustments, config.projectRetrospective)
     if (config.inspectPrivateCapabilities)
       registerPrivateCapabilities(
         ctx,

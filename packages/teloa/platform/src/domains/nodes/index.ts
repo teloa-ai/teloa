@@ -28,6 +28,8 @@ import {
   employeeDialogueCapability,
   projectMilestoneCapability,
   projectAdjustmentCapability,
+  projectRetrospectiveCapability,
+  projectRetrospectiveProtocolVersion,
   questionCapability,
   questionModelCapability,
   workspaceCapability,
@@ -242,6 +244,7 @@ export class NodeGateway {
   private readonly employeeDialogues = new WeakSet<WebSocket>()
   private readonly projectMilestones = new WeakSet<WebSocket>()
   private readonly projectAdjustments = new WeakSet<WebSocket>()
+  private readonly projectRetrospectives = new WeakSet<WebSocket>()
   private readonly questions = new WeakSet<WebSocket>()
   private readonly questionModels = new WeakSet<WebSocket>()
   private readonly acceptsStops = new WeakSet<WebSocket>()
@@ -364,6 +367,10 @@ export class NodeGateway {
   supportsProjectAdjustments(nodeId: string) {
     const socket = this.socketFor(nodeId)
     return !!socket && this.projectAdjustments.has(socket)
+  }
+  supportsProjectRetrospective(nodeId: string) {
+    const socket = this.socketFor(nodeId)
+    return !!socket && this.projectRetrospectives.has(socket)
   }
   supportsQuestion(nodeId: string, model = false) {
     const socket = this.socketFor(nodeId)
@@ -695,6 +702,11 @@ export class NodeGateway {
           ...(projectMilestones && hello.capabilities.includes(projectAdjustmentCapability)
             ? [projectAdjustmentCapability]
             : []),
+          ...(version >= projectRetrospectiveProtocolVersion &&
+          projectMilestones &&
+          hello.capabilities.includes(projectRetrospectiveCapability)
+            ? [projectRetrospectiveCapability]
+            : []),
           ...(listenerWorkMaterials ? [listenerWorkMaterialsCapability] : []),
           ...(listenerTaskTools ? [listenerTaskToolsCapability] : []),
           ...(listenerHandoffFiles ? [listenerHandoffFilesCapability] : []),
@@ -854,6 +866,8 @@ export class NodeGateway {
         this.projectMilestones.add(socket)
       if (negotiated.capabilities.includes(projectAdjustmentCapability))
         this.projectAdjustments.add(socket)
+      if (negotiated.capabilities.includes(projectRetrospectiveCapability))
+        this.projectRetrospectives.add(socket)
       if (negotiated.capabilities.includes(questionCapability)) this.questions.add(socket)
       const listenerModel = negotiated.capabilities.includes(listenerModelCapability)
       const listenerContext = negotiated.capabilities.includes(listenerContextCapability)

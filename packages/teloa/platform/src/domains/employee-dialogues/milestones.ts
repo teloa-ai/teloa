@@ -16,7 +16,13 @@ import {
 } from '@teloa/protocol/node'
 import type { MilestoneDelivery } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
-import { projectMilestones, proposeAdjustment, submitProjectMilestone } from '../projects/index.ts'
+import {
+  latestProjectRetrospective,
+  projectMilestones,
+  proposeAdjustment,
+  submitProjectMilestone,
+  writeProjectRetrospective,
+} from '../projects/index.ts'
 import { authenticatedRun } from './input.ts'
 
 async function milestoneRun(
@@ -40,8 +46,13 @@ async function milestoneRun(
   )
   const { run, project } = scope
   const issued = (
-    await c.query<{ project_membership_id: string; project_adjustment_tools: boolean }>(
-      'SELECT project_membership_id,project_adjustment_tools FROM employee_dialogue_inputs WHERE execution_id=$1 AND project_milestone_tools',
+    await c.query<{
+      project_membership_id: string
+      project_milestone_tools: boolean
+      project_adjustment_tools: boolean
+      project_retrospective_tools: boolean
+    }>(
+      'SELECT project_membership_id,project_milestone_tools,project_adjustment_tools,project_retrospective_tools FROM employee_dialogue_inputs WHERE execution_id=$1 AND (project_milestone_tools OR project_retrospective_tools)',
       [id],
     )
   ).rows[0]
@@ -56,6 +67,11 @@ async function milestoneRun(
   return {
     ...scope,
     project,
+    canSubmitMilestone: issued.project_milestone_tools && project.state !== 'completed',
+    canWriteRetrospective:
+      issued.project_retrospective_tools &&
+      project.state === 'completed' &&
+      ctx.nodes.supportsProjectRetrospective(run.node),
     canProposeAdjustment:
       issued.project_adjustment_tools && ctx.nodes.supportsProjectAdjustments(run.node),
   }
@@ -77,17 +93,37 @@ async function issueMilestoneResult(
   const digest = sha256(canonicalJson(input))
   return ctx.database.transaction(async (c) => {
     signal?.throwIfAborted()
-    const { project, owner, run, canProposeAdjustment } = await milestoneRun(
-      ctx,
-      c,
-      id,
-      digest,
-      proof,
-      binding,
-      call.kind === 'list',
-    )
+    const { project, owner, run, canSubmitMilestone, canProposeAdjustment, canWriteRetrospective } =
+      await milestoneRun(
+        ctx,
+        c,
+        id,
+        digest,
+        proof,
+        binding,
+        call.kind === 'list' || call.kind === 'read-retrospective',
+      )
+    const isRetrospective =
+      call.kind === 'read-retrospective' || call.kind === 'submit-retrospective'
+    if (isRetrospective ? !canWriteRetrospective : !canSubmitMilestone)
+      throw new HttpError(403, 'project_tool_unavailable')
     let result
-    if (call.kind === 'list') {
+    if (call.kind === 'read-retrospective') {
+      result = {
+        kind: 'retrospective',
+        revision: project.revision,
+        version: await latestProjectRetrospective(c, project.id),
+      }
+    } else if (call.kind === 'submit-retrospective') {
+      const receipt = await writeProjectRetrospective(
+        c,
+        owner,
+        project.id,
+        { kind: 'employee', id: run.employee, membership: project.membership },
+        call.retrospective,
+      )
+      result = { kind: 'retrospective-submitted', receipt }
+    } else if (call.kind === 'list') {
       const plan = await projectMilestones(c, owner, project.id)
       const { rows } = await c.query<{
         id: string

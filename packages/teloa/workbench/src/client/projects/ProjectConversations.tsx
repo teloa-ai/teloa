@@ -55,9 +55,10 @@ export function ProjectConversations({
   const key = scope + ':project-chat:' + project.id
   const recovery = usePendingCommand('teloa:' + key, projectDialoguePreparation)
   const write = useWorkbenchWrite(scope, 'employee-dialogue')
-  const employees = project.members.filter((m) => m.canReceiveWork)
-  const canCreate =
-    project.state !== 'archived' && project.state !== 'completed' && employees.length > 0
+  const employees = project.members.filter(
+    (m) => m.canReceiveWork && (project.state !== 'completed' || m.id === project.leaderId),
+  )
+  const canCreate = project.state !== 'archived' && employees.length > 0
   const list = useDirectoryPages<ConversationDirectoryItem>(
     '/api/work/conversations?' +
       new URLSearchParams({

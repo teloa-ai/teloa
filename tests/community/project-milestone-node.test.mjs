@@ -12,7 +12,7 @@ import { openProjectReportTask } from './project-report-fixture.mjs'
 for (const listener of [false, true]) {
   const direction = listener ? 'platform connects to Node' : 'Node connects to platform'
   test(
-    'pinned DSH submits an exact report and proposes settings through the project lead dialogue when ' +
+    'the project lead uses fixed reports, proposes settings and submits a retrospective when ' +
       direction,
     { timeout: 100000 },
     async (t) => {
@@ -20,13 +20,21 @@ for (const listener of [false, true]) {
       const listTool = 'teloa_project_milestones'
       const submitTool = 'teloa_project_submit_milestone'
       const adjustmentTool = 'teloa_project_propose_adjustment'
+      const readRetrospective = 'teloa_project_retrospective'
+      const submitRetrospective = 'teloa_project_submit_retrospective'
+      const retrospective = {
+        wentWell: '及时同步一期成果',
+        rework: '重新核对报告版次',
+        nextTime: '先固定验收报告再送审',
+      }
       const unexpected = []
       let staff,
         project,
         task,
         otherTask,
         other,
-        plain = false
+        plain = false,
+        completed = false
       let submitArgs
       const body = '已核对项目报告第一版，阶段交付独立成文。'
       const server = createServer(async (request, response) => {
@@ -36,14 +44,35 @@ for (const listener of [false, true]) {
           const input = JSON.parse(Buffer.concat(parts).toString('utf8'))
           assert.equal(input.model, staff.model)
           const tools = input.tools.map((v) => v.function.name)
-          assert.equal(tools.includes(listTool), !plain)
-          assert.equal(tools.includes(submitTool), !plain)
-          assert.equal(tools.includes(adjustmentTool), !plain)
+          assert.equal(tools.includes(listTool), !plain && !completed)
+          assert.equal(tools.includes(submitTool), !plain && !completed)
+          assert.equal(tools.includes(adjustmentTool), !plain && !completed)
+          assert.equal(tools.includes(readRetrospective), completed && !plain)
+          assert.equal(tools.includes(submitRetrospective), completed && !plain)
           const replies = input.messages.filter((m) => m.role === 'tool')
           const last = replies.at(-1)?.content
           let action
           if (plain) action = '只办理员工直聊。'
-          else if (!replies.length) action = { tool: listTool, args: {} }
+          else if (completed) {
+            if (!replies.length) action = { tool: readRetrospective, args: {} }
+            else if (replies.length === 1) {
+              const basis = JSON.parse(last)
+              assert.equal(basis.kind, 'retrospective')
+              assert.equal(basis.version, 0)
+              action = {
+                tool: submitRetrospective,
+                args: {
+                  ...retrospective,
+                  expectedRevision: basis.revision,
+                  baseVersion: basis.version,
+                },
+              }
+            } else {
+              assert.equal(replies.length, 2)
+              assert.equal(JSON.parse(last).kind, 'retrospective-submitted')
+              action = '项目复盘已送交本人。'
+            }
+          } else if (!replies.length) action = { tool: listTool, args: {} }
           else if (replies.length === 1) {
             const snapshot = JSON.parse(last)
             assert.equal(snapshot.kind, 'milestones')
@@ -183,6 +212,28 @@ for (const listener of [false, true]) {
       )
       assert.equal(unsigned.status, 403)
       await unsigned.body?.cancel()
+      await f.json('POST', projectPath + '/milestone-deliveries/' + saved.id + '/review', {
+        requestId: randomUUID(),
+        decision: 'accept',
+        checks: [true],
+        reason: '完成项目',
+      })
+      assert.equal((await f.json('GET', projectPath)).state, 'completed')
+      completed = true
+      const reviewChat = await f.open(staff, project.id, 'new')
+      assert.equal(
+        (await f.send(reviewChat.id, '请提交项目复盘。')).reply.body,
+        '项目复盘已送交本人。',
+      )
+      const { items: versions } = await f.json('GET', projectPath + '/retrospectives')
+      assert.equal(versions.length, 1)
+      const summary = await f.json('GET', projectPath + '/retrospectives/' + versions[0].id)
+      assert.deepEqual(summary.content, retrospective)
+      assert.deepEqual(summary.author, { kind: 'employee', id: staff.employee.id })
+      assert.equal(
+        (await f.json('GET', '/workbench/attention/' + summary.id)).sourceKind,
+        'project-retrospective',
+      )
       assert.deepEqual(callbacks, [])
       if (!listener) assert.equal(submitRequests.length, 2)
       assert.ok(submitRequests.every((id) => id === submitRequests[0]))

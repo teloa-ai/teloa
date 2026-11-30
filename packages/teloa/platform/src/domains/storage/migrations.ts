@@ -1246,6 +1246,12 @@ const migrations = [
    );
    CREATE INDEX project_adjustments_by_project ON project_adjustments(project_id,created_at DESC,id DESC);`,
   'ALTER TABLE employee_dialogue_inputs ADD COLUMN project_adjustment_tools boolean NOT NULL DEFAULT false;',
+  `CREATE TABLE project_retrospectives (
+     id uuid PRIMARY KEY, project_id uuid NOT NULL REFERENCES projects, project_revision integer NOT NULL,
+     version integer NOT NULL CHECK(version>0), author jsonb NOT NULL, content jsonb NOT NULL,
+     created_at timestamptz NOT NULL DEFAULT clock_timestamp(), UNIQUE(project_id,version)
+   );`,
+  'ALTER TABLE employee_dialogue_inputs ADD COLUMN project_retrospective_tools boolean NOT NULL DEFAULT false;',
 ]
 
 export const businessSchemaVersion = migrations.length

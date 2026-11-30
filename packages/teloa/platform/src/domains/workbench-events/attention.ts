@@ -13,11 +13,11 @@ async function readAttention(ctx: Context, owner: Principal, id?: string) {
         FROM workbench_attention WHERE id=$3 AND owner_id=$1 AND workspace_id=$2
         UNION ALL SELECT id,owner_id,workspace_id,source_kind,source_id,category,title,resolved_at,NULL::timestamptz
         FROM attention_entries WHERE id=$3 AND owner_id=$1 AND workspace_id=$2
-        AND source_kind IN ('tool-approval','work-report','project-milestone','project-adjustment') AND resolved_at IS NOT NULL)`
+        AND source_kind IN ('tool-approval','work-report','project-milestone','project-adjustment','project-retrospective') AND resolved_at IS NOT NULL)`
     : 'workbench_attention'
   const { rows } = await ctx.database.pool.query<AttentionEntry>(
     `SELECT a.id,a.resolved_at AS "resolvedAt",a.source_kind AS "sourceKind",a.source_id AS "sourceId",a.category,a.title,
-          COALESCE(a.noticed_at,r.created_at,u.created_at,m.created_at,project.updated_at,md.created_at,pa.created_at,mat.created_at,source_update.created_at,intent.created_at,changes.created_at) AS "createdAt",source_chat.id AS "conversationId",h.id AS "handoffId",r.version AS "reportVersion",
+          COALESCE(a.noticed_at,r.created_at,u.created_at,m.created_at,project.updated_at,md.created_at,pa.created_at,pr.created_at,mat.created_at,source_update.created_at,intent.created_at,changes.created_at) AS "createdAt",source_chat.id AS "conversationId",h.id AS "handoffId",r.version AS "reportVersion",
           review_project.id AS "projectId",
           t.task_id AS "taskId",t.team_id AS "teamId",d.name AS "teamName",f.record_id AS "recordId",f.version_id AS "recordVersionId",f.id AS "factId"
           FROM ${source} a
@@ -25,7 +25,8 @@ async function readAttention(ctx: Context, owner: Principal, id?: string) {
           LEFT JOIN projects project ON a.source_kind='project-leader' AND project.id=a.source_id AND project.workspace_id=a.workspace_id
           LEFT JOIN project_milestone_deliveries md ON a.source_kind='project-milestone' AND md.id=a.source_id
           LEFT JOIN project_adjustments pa ON a.source_kind='project-adjustment' AND pa.id=a.source_id
-          LEFT JOIN projects review_project ON review_project.id=COALESCE(md.project_id,pa.project_id) AND review_project.workspace_id=a.workspace_id AND review_project.owner_id=a.owner_id
+          LEFT JOIN project_retrospectives pr ON a.source_kind='project-retrospective' AND pr.id=a.source_id
+          LEFT JOIN projects review_project ON review_project.id=COALESCE(md.project_id,pa.project_id,pr.project_id) AND review_project.workspace_id=a.workspace_id AND review_project.owner_id=a.owner_id
           LEFT JOIN work_handoff_material_waits mat ON a.source_kind='handoff-material' AND mat.handoff_id=a.source_id
           LEFT JOIN work_handoff_source_updates source_update ON a.source_kind='handoff-source' AND source_update.id=a.source_id
           LEFT JOIN work_handoff_intents intent ON intent.turn_id=a.source_id AND intent.workspace_id=a.workspace_id AND a.source_kind='employee-handoff'

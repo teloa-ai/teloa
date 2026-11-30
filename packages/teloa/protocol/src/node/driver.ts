@@ -25,6 +25,7 @@ export interface ChatTurn {
     signal?: AbortSignal,
   ) => Promise<import('./project-milestones.ts').ProjectMilestoneResult>
   projectAdjustments?: true
+  projectRetrospective?: true
   recordChanges?: (
     call: import('../records/record-changes.ts').RecordChangeCommand,
     signal?: AbortSignal,
@@ -81,6 +82,7 @@ export type QuestionTurn = Omit<
   | 'materials'
   | 'projectMilestones'
   | 'projectAdjustments'
+  | 'projectRetrospective'
   | 'recordChanges'
   | 'recordEntry'
   | 'employeeScripts'

@@ -41,10 +41,11 @@ async function projectMember(
       scope: string
       acceptance: string
       state: string
+      revision: number
       membership: string
       leaderId: string | null
     }>(
-      `SELECT p.id,p.title,p.goal,p.scope,p.acceptance,p.state,p.leader_id AS "leaderId",m.membership_id AS membership
+      `SELECT p.id,p.title,p.goal,p.scope,p.acceptance,p.state,p.revision,p.leader_id AS "leaderId",m.membership_id AS membership
      FROM projects p JOIN project_members m ON m.project_id=p.id
      WHERE p.id=$1 AND p.workspace_id=$2 AND p.owner_id=$3 AND m.employee_id=$4` +
         (lock ? ' FOR SHARE OF p,m' : ''),
@@ -135,7 +136,8 @@ export async function openDialogue(
     ).rows[0]?.id
   if (!id) {
     const current = await activeMember(c, owner, team, employee, project)
-    if (current.project?.state === 'completed') throw new HttpError(409, 'project_closed')
+    if (current.project?.state === 'completed' && current.project.leaderId !== employee)
+      throw new HttpError(409, 'project_closed')
     id = randomUUID()
     await c.query(
       'INSERT INTO conversations(id,owner_id,workspace_id,owner_title) VALUES($1,$2,$3,$4)',

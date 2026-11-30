@@ -10,6 +10,7 @@ import {
   reviewProjectAdjustment,
   reviewMilestoneDelivery,
   submitMilestoneDelivery,
+  submitProjectRetrospective,
 } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { candidates, directory, projectDetail, readProjectCommand } from './store.ts'
@@ -23,6 +24,11 @@ import { mountProjectRoster } from './roster.ts'
 import { confirmMilestones, projectMilestones } from './milestones.ts'
 import { decideAdjustment, projectAdjustment, projectAdjustments } from './adjustments.ts'
 import {
+  projectRetrospective,
+  projectRetrospectiveHistory,
+  writeProjectRetrospective,
+} from './retrospectives.ts'
+import {
   decideProjectMilestone,
   milestoneDelivery,
   milestoneDeliveryHistory,
@@ -30,6 +36,7 @@ import {
 } from './milestone-deliveries.ts'
 export { submitProjectMilestone } from './milestone-deliveries.ts'
 export { proposeAdjustment } from './adjustments.ts'
+export { latestProjectRetrospective, writeProjectRetrospective } from './retrospectives.ts'
 export { projectMilestones } from './milestones.ts'
 declare module 'cordis' {
   interface Context {
@@ -104,6 +111,42 @@ export const projectsPlugin = {
     const delivery = project + '/milestone-deliveries/:delivery'
     const adjustments = project + '/adjustments'
     const adjustment = adjustments + '/:adjustment'
+    const retrospectives = project + '/retrospectives'
+    ctx.http.route(ctx, 'GET', retrospectives, async ({ request, params, url }) => {
+      const owner = await requireOwner(request, url),
+        cursor = url.searchParams.get('before')
+      const before = cursor === null ? null : Number(cursor)
+      if (before !== null && (!Number.isInteger(before) || before <= 0 || before > 2147483647))
+        throw new HttpError(400, 'invalid_project_retrospective_cursor')
+      return ctx.database.transaction((c) =>
+        projectRetrospectiveHistory(c, owner, params.project!, before),
+      )
+    })
+    ctx.http.route(
+      ctx,
+      'GET',
+      retrospectives + '/:retrospective',
+      async ({ request, params, url }) => {
+        const owner = await requireOwner(request, url)
+        return ctx.database.transaction((c) =>
+          projectRetrospective(c, owner, params.project!, params.retrospective!),
+        )
+      },
+    )
+    ctx.http.route(ctx, 'POST', retrospectives, async ({ request, params, url }) => {
+      const owner = await requireOwner(request, url)
+      const input = submitProjectRetrospective.safeParse(await jsonBody(request, 192 * 1024))
+      if (!input.success) throw new HttpError(422, 'invalid_project_retrospective')
+      return ctx.database.transaction((c) =>
+        writeProjectRetrospective(
+          c,
+          owner,
+          params.project!,
+          { kind: 'owner', id: owner.userId },
+          input.data,
+        ),
+      )
+    })
     ctx.http.route(ctx, 'GET', adjustments, async ({ request, params, url }) => {
       const owner = await requireOwner(request, url)
       const before = url.searchParams.get('before')
