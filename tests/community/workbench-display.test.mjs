@@ -185,6 +185,31 @@ test(
       mobileFrame = phone.locator('[data-guest-workbench]')
     assert.equal(await desktopFrame.getAttribute('data-theme'), 'light')
     assert.equal(await mobileFrame.getAttribute('data-theme'), 'dark')
+    async function checkBrowserColor(frame) {
+      const { background, colors } = await frame.evaluate((element) => ({
+        background: element.ownerDocument.defaultView.getComputedStyle(element).backgroundColor,
+        colors: Array.from(
+          element.ownerDocument.head.querySelectorAll('meta[name="theme-color"]'),
+          (meta) => {
+            const style = element.ownerDocument.createElement('span').style
+            style.backgroundColor = meta.content
+            return style.backgroundColor
+          },
+        ),
+      }))
+      assert.deepEqual(colors, [background])
+    }
+    await checkBrowserColor(desktopFrame)
+    await checkBrowserColor(mobileFrame)
+    for (const scheme of ['light', 'dark']) {
+      await phone.emulateMedia({ colorScheme: scheme })
+      await until(
+        () => mobileFrame.getAttribute('data-theme'),
+        (value) => value === scheme,
+        'system appearance',
+      )
+      await checkBrowserColor(mobileFrame)
+    }
     const profile = main.getByRole('region', { name: '个人资料', exact: true })
     await profile.getByRole('textbox', { name: '显示名称' }).fill('验收用户')
     await profile.getByRole('button', { name: '保存' }).click()
@@ -211,6 +236,7 @@ test(
       (v) => v === 'dark',
       'confirmed lost display receipt',
     )
+    await checkBrowserColor(desktopFrame)
     assert.equal(await main.getByRole('alert').count(), 0)
     await main.getByRole('button', { name: '更多字体设置' }).click()
     await main.getByRole('button', { name: '增大字号', exact: true }).click()

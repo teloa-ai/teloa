@@ -35,3 +35,11 @@ DSH 源码取固定提交中的 `packages/client/ui-theme/src/client`、`locale/
 2026-11-28，在 Ubuntu 用 Firefox 扣住平台已处理的个人资料和显示设置响应，连续两次把工作台切回前台，并以待办数接口确认两次刷新均已发生。原实现中，第一份设置响应尚未送达，浏览器就对同一设置又发起了请求。第一次修正单跑通过，在与其他设置用例联跑时仍重现了重复读取。
 
 现在同一登录会话、同一设置只保留一个在途读取。切回前台时先让当前读取完成，再核对这段时间内的变化。另一设备保存新设置时仍会触发更新。测试核对了两项设置各只有一个在途请求，保存深色主题后原页面显示新值。Ubuntu 连续三次通过，macOS 单跑一次通过。Ubuntu 再联跑个人资料、显示设置、市场分类和 CLI 程序许可四份文件，9/9 通过，用时 188.4 秒。[工作台与真实平台用例](../../../../tests/community/workbench-display.test.mjs)
+
+## 浏览器主题色
+
+基准 `61192a3b:packages/client/ui-workbench/src/client/theme-presenter.ts` 会为浏览器写入当前背景色。2026-11-30，在新版桌面 Firefox 读到工作台背景为 `rgb(251, 250, 247)`，文档头部却没有 `theme-color`。现在独立工作台从自己的主题色板设置这项元数据。窄屏环境从系统深色切到浅色、再切回深色，桌面用户手动选深色后，页面始终只有一个工作台主题色，颜色与当前背景一致。[设置与切换用例](../../../../tests/community/workbench-display.test.mjs)
+
+同一基准中的 `packages/client/ui-workbench/src/brand/teloa-mark.svg` 共 329 字节，与当前构建的 HTML 图标入口实际指向的 SVG 逐字节相同。[图标入口](../../../../packages/teloa/workbench/index.html)
+
+`node --test tests/community/workbench-display.test.mjs` 在 Ubuntu 和显式使用 IPv4 的本机测试环境各通过 5/5，无跳过。此前本机一次启动遇到测试数据库连接重置，另一次出现外观用例超时。验证覆盖浏览器收到的元数据；各浏览器及操作系统对地址栏的绘制由客户端决定。

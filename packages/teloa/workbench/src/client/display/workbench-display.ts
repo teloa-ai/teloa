@@ -1,4 +1,4 @@
-import { useState, useEffect, type CSSProperties } from 'react'
+import { useState, useEffect, useLayoutEffect, type CSSProperties } from 'react'
 import type { DisplayPreferences, WorkbenchDisplay } from '@teloa/protocol'
 import { prototypeThemes } from '../../brand/prototype-theme.ts'
 import type { DirectoryOwner } from '../work/directory-data.ts'
@@ -24,7 +24,15 @@ export function useWorkbenchColorScheme(theme: DisplayPreferences['theme']) {
     preference.addEventListener('change', sync)
     return () => preference.removeEventListener('change', sync)
   }, [])
-  return theme === 'system' ? systemScheme : theme
+  const scheme = theme === 'system' ? systemScheme : theme
+  useLayoutEffect(() => {
+    const color = document.createElement('meta')
+    color.name = 'theme-color'
+    color.content = prototypeThemes[scheme]['--teloa-design-bg']!
+    document.head.append(color)
+    return () => color.remove()
+  }, [scheme])
+  return scheme
 }
 
 export function workbenchStyle(
