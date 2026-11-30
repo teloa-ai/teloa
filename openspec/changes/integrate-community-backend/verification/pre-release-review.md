@@ -117,6 +117,12 @@ SDK 单独检查公开声明。在临时副本中将导出类型指向一个不�
 
 A1 至 A5 的五份静态复核按各自原来登记的提交标注了 40 处源码与配置。把其中 37 个不同的 `提交:路径` 交给 `git cat-file -e`，在上述只检出新包的克隆中均可找到。现行平台 Cordis、Node 适配器和两端 WebSocket 的依赖链接指向新包清单。旧工作台取材范围按 `61192a3b` 查回原件。复查 `docs/` 的 Markdown 相对链接，指向旧包工作目录的目标已从 58 处降为零。工作台和后端两个活动变更中另有 59 处原件引用，按同一 UI 基准核对了其中 54 个不同的文件和目录。相对链接继续指向各自的截图、新版实现和测试。[历史源码的查看方法](../../../../docs/architecture/foundation/a6-rewrite-package-boundaries.md#按提交查看源码)
 
+### 2bb63756 的首发检查
+
+2026-11-30，从签署提交 `2bb63756` 的开发检出执行 `pnpm test:contract`（11 项）、`pnpm test:workflow-replay`（5 项）、`pnpm test:node-protocol`（5 项）和 `pnpm --filter @teloa/platform test`（8 项）。29 项均通过，零跳过。离线 Node 检查另建工作区，确认未安装 DSH，并清除传给测试进程的模型凭据。实测覆盖丢失配对回执、补齐单个缺口、分块交付、结果不明时向原目标核对以及平台模块装卸。`pnpm test:repo` 另通过 25 项。[离线 Node 入口](../../../../tests/community/run-node-offline.mjs) · [CI 配置](../../../../.github/workflows/ci.yml)
+
+使用固定 DSH 源码、构建输入和 `--require-current-screens` 核对 53 行，全部可定位迁入目标及两种视口的新旧图。74 个固定上游包和 66 处原宿主注册可追溯，注册的实际接入状态仍以[清册](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/index.md)为准。OpenSpec 任务记录显示后端 27/32 项、前端 7/16 项已勾选。逐页操作和独立整轮仍按[工作台任务](../../migrate-workbench-interface/tasks.md)和[社区版任务](../tasks.md)验收。
+
 将这些文档放入同一份稀疏检出后，`docs/` 和两个活动变更的 5939 处相对链接及锚点均可打开，101 个不同的显式 Git 对象引用均存在。工作台清册再次通过固定版 DSH 源码、原注册声明与两种视口样本的核对。
 
 在 `50256ed0` 上再次检查时，项目偏好验收记录新增的原编辑器链接仍指向旧工作目录。用 `git cat-file -t` 核实原件后补上了迁移基准。运行 `node --test scripts/tests/community-document-paths.test.mjs`，修正前定位到这 1 处，修正后两项均通过。CI 现在会检查 `docs/` 和活动 OpenSpec 变更中的 Markdown 链接、图片及引用定义。本轮检查了 417 篇。[项目偏好验收](../../migrate-workbench-interface/evidence/project-context-memory.md) · [回归检查](../../../../scripts/tests/community-document-paths.test.mjs)

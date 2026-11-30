@@ -287,3 +287,7 @@ Firefox 按模板推荐的技能找到一名员工，按负责范围找到第二
 macOS 的 pnpm 与 Compose 正式空安装共 2/2 通过，用时 211.2 秒、零跳过。独立 Ubuntu Compose 从空状态启动，运行报告与本机 Compose 的实际组件、数据库版本和 Worker 程序一致。PostgreSQL 为 16.15，业务库为 145，Temporal Server 为 1.32.2，Node 日志库为 5。两端断网开箱均出现三条示例记录和 1、1、0 三项看板计数，从同一份包新建的正式团队没有业务记录或来源绑定，浏览器外部请求为零。[正式安装入口](../../../../tests/community/run-suite.mjs) · [三种安装的对照](../../../../tests/community/compare-release-modes.mjs) · [断网开箱](../../../../tests/community/example/release.mjs)
 
 同一批镜像在 macOS 的独立 Compose 环境恢复 11 个卷、三套 PostgreSQL 数据库、70,016 字节确认正文、原生会话、失败输入检查点、配对的团队环境和验收报告第 1 版。未交付单独保存的密钥时受保护入口返回 503。被拒绝的待批操作零写入、零查询，已完成与曾结果不明的两条操作各有一次写入、一条目标记录和一次核对。模拟部分恢复失败后成功回滚。[冷恢复](../../../../tests/community/recovery/acceptance.mjs)
+
+## 2bb63756 的源码包复验
+
+2026-11-30，从签署提交 `2bb63756` 两次生成源码包。归档逐字节相同，SHA-256 为 `6c878eafca4324ff63d5ab81a1a4b2229d7a1fce865e06caa99b233ac6257de5`。在 macOS 空目录解包，清单指向该提交，`packages/` 只含九个社区版组件。`pnpm install --offline --frozen-lockfile` 和 `pnpm build` 均成功。包内工作台和同提交开发检出的 699 个输出文件逐一核对，路径和 SHA-256 一致。正式安装及恢复另行核对。[源码包测试](../../../../scripts/tests/community-source-package.test.mjs)
