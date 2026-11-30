@@ -139,7 +139,7 @@ export function SideThread({
     const text = draft.trim()
     if (!text || write.busy || active(history?.latest?.state)) return
     if (await write.send(path + '/questions', { text })) {
-      setDraft('')
+      setDraft((current) => (current === draft ? '' : current))
       refresh()
       input.current?.focus()
     }

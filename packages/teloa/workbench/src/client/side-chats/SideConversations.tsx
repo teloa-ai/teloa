@@ -82,6 +82,8 @@ function Picker({
     </div>
   )
 }
+type DirectoryPage = { chats: SideChatSummary[]; next: string | null }
+
 function Directory({
   path,
   access,
@@ -92,46 +94,37 @@ function Directory({
   open: (id: string) => void
 }) {
   const { t } = useI18n(),
-    [items, setItems] = useState<SideChatSummary[]>([]),
-    [next, setNext] = useState<string | null>(null),
-    [after, setAfter] = useState<string | null>(null),
-    [error, setError] = useState(false),
-    [ready, setReady] = useState(false),
-    [revision, setRevision] = useState(0)
+    [pages, setPages] = useState<DirectoryPage[]>([]),
+    [requested, setRequested] = useState(1),
+    [error, setError] = useState(false)
+  const before = pages.at(-1)?.next
   useEffect(() => {
-    setAfter(null)
-    setItems([])
-    setReady(false)
-  }, [access])
-  useEffect(() => {
+    if (error || pages.length >= requested || before === null) return
     const controller = new AbortController()
-    setError(false)
-    void teamRequest<{ chats: SideChatSummary[]; next: string | null }>(
-      path + (after ? '?before=' + after : ''),
+    void teamRequest<DirectoryPage>(
+      path + (before ? '?before=' + encodeURIComponent(before) : ''),
       'GET',
       undefined,
       controller.signal,
     ).then(
       (data) => {
         if (controller.signal.aborted) return
-        setItems((previous) =>
-          after
-            ? [...new Map([...previous, ...data.chats].map((x) => [x.id, x])).values()]
-            : data.chats,
-        )
-        setNext(data.next)
-        setReady(true)
+        setPages((previous) => [...previous, data])
       },
       () => {
         if (!controller.signal.aborted) {
-          setItems([])
+          setPages([])
           setError(true)
-          setReady(false)
         }
       },
     )
     return () => controller.abort()
-  }, [path, access, after, revision])
+  }, [path, before, pages.length, requested, error])
+  const items = [
+    ...new Map(
+      pages.flatMap((page) => page.chats.map((chat) => [chat.id, chat] as const)),
+    ).values(),
+  ]
   return (
     <div className={css.log}>
       {items
@@ -141,19 +134,23 @@ function Directory({
             {s.quote}
           </button>
         ))}
-      {ready && !items.length && <p className={css.state}>{t('side.empty')}</p>}
-      {ready && next && (
-        <button className={css.older} onClick={() => setAfter(next)}>
+      {!!pages.length && !items.length && <p className={css.state}>{t('side.empty')}</p>}
+      {before && (
+        <button
+          className={css.older}
+          disabled={pages.length < requested}
+          onClick={() => setRequested(pages.length + 1)}
+        >
           {t('side.older')}
         </button>
       )}
       {error && (
         <div className={css.state}>
           <p role="alert">{t('side.unavailable')}</p>
-          <button onClick={() => setRevision((n) => n + 1)}>{t('common.retry')}</button>
+          <button onClick={() => setError(false)}>{t('common.retry')}</button>
         </div>
       )}
-      {!error && !ready && <p role="status">{t('workingFile.loading')}</p>}
+      {!error && !pages.length && <p role="status">{t('workingFile.loading')}</p>}
     </div>
   )
 }
@@ -308,7 +305,7 @@ export function SideConversations({
           ) : thread ? (
             <SideThread key={thread} session={session} path={path + '/' + thread} access={access} />
           ) : (
-            <Directory path={path} access={access} open={setThread} />
+            <Directory key={path + ':' + access} path={path} access={access} open={setThread} />
           )}
           {returned && !allowedPick && (
             <p role="status" className={css.notice}>

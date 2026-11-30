@@ -173,6 +173,8 @@ Firefox 在原输入框位置从个人电脑切到助手容器，从两个实际
 
 非模态窗口沿用当前基线 `AssistantMiniChat.module.css` 的面板、消息和输入框样式；私人侧聊使用独立的历史和选段确认。Firefox 验证键盘选择消息和文件原文、关闭后找回及同一分享重试。跨页助手小窗仍需单独验证与原主聊共用消息号。[本批用例与结果](../integrate-community-backend/verification.md#2026-11-23--r08-从消息与文件发起私人侧聊)
 
+2026-11-30，另在 macOS 和 Ubuntu 验证多页侧聊目录的重试、撤权，以及发送期间编辑下一条问题。[复现步骤与结果](evidence/private-side-chat-history.md)
+
 ## C05 交互终端与 C06 终端选段 · 2026-11-23
 
 对话右侧沿用固定 DSH 前端的终端标签、图标和配色，使用 xterm 显示原环境的 PTY。可选择目标上已安装的 Shell、改名、调整面板宽度或接管输入。Firefox 验证了六页共用一条对话事件流、慢终端期间批准工作，以及切换环境后重新打开原终端。选中终端原文提问，关闭侧聊再从原会话找回。主聊历史没有自动收录这段选文。[迁入源码与许可证](../../../packages/teloa/workbench/src/client/terminals/) · [平台与容器实测](../integrate-community-backend/verification.md#2026-11-23--r07-工作台交互终端)
