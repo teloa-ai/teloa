@@ -30,6 +30,7 @@ const actions = [
   ['settings.open', 'Comma', common, ['settings', 'preferences']],
   ['sidebar.right.toggle', 'KeyB', ['primary', 'shift'], ['right sidebar', 'toggle right panel']],
   ['workspace.files', 'KeyP', common, ['workspace files', 'files']],
+  ['pane.fullscreen.toggle', 'Enter', common, ['fullscreen', 'panel']],
   ['page.refresh', 'KeyR', common, ['refresh', 'page', 'file tree']],
   ['page.close', 'KeyW', common, ['close', 'page', 'close tab']],
   ['terminal.new', 'Backquote', ['control'], ['new terminal', 'shell']],

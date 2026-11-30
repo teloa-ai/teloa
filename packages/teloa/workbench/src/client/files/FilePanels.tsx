@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Files, FileText, ListTree, X } from 'lucide-react'
+import { Files, FileText, ListTree, Maximize, Minimize, X } from 'lucide-react'
 import type {
   ConversationPlace,
   DialogueEmployee,
@@ -96,6 +96,9 @@ export default function FilePanels({
     [tabs, setTabs] = useState<FileTab[]>([]),
     [activeKey, setActiveKey] = useState<string | null>(null)
   const [replyFileOpenCount, setReplyFileOpenCount] = useState(0)
+  const [fullscreen, setFullscreen] = useState(false)
+  const modeButton = useRef<HTMLButtonElement>(null)
+  const modeLabel = t(fullscreen ? 'workingFile.exitFullscreen' : 'workingFile.fullscreen')
   const active = tabs.find((tab) => fileKey(tab) === activeKey)
   const changeDisplay = useCallback(
     (patch: Partial<FileDisplay>) => {
@@ -166,6 +169,11 @@ export default function FilePanels({
     tabList.current?.querySelector<HTMLButtonElement>('[data-file-tree-tab]')?.focus()
   }
   const keyboard = useKeyboard()
+  useKeyboardTarget(keyboard, 'pane.fullscreen.toggle', () => {
+    const button = modeButton.current
+    if (button?.getClientRects().length && (focusedRightTab() || document.activeElement === button))
+      return () => button.click()
+  })
   useKeyboardTarget(keyboard, 'page.refresh', () => {
     if (readingWork || terminal || (!active && changingPlace)) return
     if (focusedRightTab()?.getAttribute('aria-selected') !== 'true') return
@@ -253,13 +261,16 @@ export default function FilePanels({
     setReplyFileOpenCount((count) => count + 1)
     fileOpened()
   }, [requestedFile])
-  return (
+  const sizing = width ? { flexBasis: width } : undefined
+  return [
     <aside
+      key="surface"
       ref={sidebar}
       className={css.panel}
       aria-label={t('workingFile.panel')}
       data-environment-files
-      style={width ? { flexBasis: width } : undefined}
+      data-file-panel-fullscreen={fullscreen || undefined}
+      style={sizing}
     >
       <div
         className={css.sizer}
@@ -439,6 +450,16 @@ export default function FilePanels({
           disabled={!launcher.available || launcher.busy}
           launch={(shell) => void launcher.launch(shell)}
         />
+        <button
+          ref={modeButton}
+          type="button"
+          className={css.mode}
+          aria-label={modeLabel}
+          title={modeLabel}
+          onClick={() => setFullscreen((value) => !value)}
+        >
+          {fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
+        </button>
         <button type="button" aria-label={t('workingFile.close')} onClick={close}>
           <X size={16} />
         </button>
@@ -568,6 +589,13 @@ export default function FilePanels({
           ) : null}
         </div>
       )}
-    </aside>
-  )
+    </aside>,
+    <div
+      key="track"
+      className={css.track}
+      style={sizing}
+      data-file-panel-track
+      aria-hidden="true"
+    />,
+  ]
 }

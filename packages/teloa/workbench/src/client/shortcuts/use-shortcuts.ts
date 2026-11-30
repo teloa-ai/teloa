@@ -46,6 +46,8 @@ function useKeyboardLabels(): KeyboardLabels {
             return t('workingFile.panel')
           case 'page.refresh':
             return shortcut('refresh-page')
+          case 'pane.fullscreen.toggle':
+            return shortcut('toggle-fullscreen')
           case 'page.close':
             return shortcut('close-page')
           case 'terminal.new':

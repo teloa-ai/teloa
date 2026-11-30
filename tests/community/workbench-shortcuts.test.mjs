@@ -225,8 +225,10 @@ test(
     const f = await workbench(t, true),
       page = await f.visit(await f.device('Win32'), 'conversation=' + f.conversation.id)
     const writes = []
+    let terminalSockets = 0
     page.on('websocket', (socket) => {
       if (new URL(socket.url()).pathname !== '/workbench/terminal') return
+      terminalSockets++
       socket.on('framesent', ({ payload }) => {
         if (typeof payload !== 'string') return
         const frame = JSON.parse(payload)
@@ -281,6 +283,21 @@ test(
     assert.equal(terminal.environmentId, f.container.id)
     assert.equal(await screen.getAttribute('data-sidebar-terminal'), terminal.id)
     const input = page.getByRole('textbox', { name: '终端输入' })
+    const panel = page.getByRole('complementary', { name: '文件浏览器', exact: true })
+    const docked = await panel.boundingBox()
+    assert.ok(docked && docked.width < page.viewportSize().width)
+    const socketCount = terminalSockets
+    await input.press('Control+Alt+Enter')
+    const leaveFullscreen = panel.getByRole('button', { name: '退出全屏', exact: true })
+    await leaveFullscreen.waitFor()
+    assert.equal((await panel.boundingBox()).width, page.viewportSize().width)
+    assert.ok(await input.evaluate((element) => element === element.ownerDocument.activeElement))
+    assert.deepEqual(writes, [])
+    await leaveFullscreen.click()
+    await panel.getByRole('button', { name: '全屏', exact: true }).waitFor()
+    assert.equal((await panel.boundingBox()).width, docked.width)
+    assert.equal(terminalSockets, socketCount)
+    assert.equal(await screen.getAttribute('data-sidebar-terminal'), terminal.id)
     await input.focus()
     await input.pressSequentially('cat marker.txt')
     await input.press('Enter')

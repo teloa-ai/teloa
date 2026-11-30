@@ -22,6 +22,15 @@ export const translations: Record<keyof typeof zh, Messages> = {
     'Aktuelle Seite schließen',
     'Fechar a página atual',
   ],
+  'toggle-fullscreen': [
+    'パネルの全画面表示を切り替える',
+    '패널 전체 화면 전환',
+    'Bật hoặc tắt toàn màn hình cho bảng',
+    'Alternar pantalla completa del panel',
+    'Basculer le panneau en plein écran',
+    'Vollbild für das Panel umschalten',
+    'Alternar tela cheia do painel',
+  ],
   'stop-response': [
     '生成を停止',
     '생성 중지',

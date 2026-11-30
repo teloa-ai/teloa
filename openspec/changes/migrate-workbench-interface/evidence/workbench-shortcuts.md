@@ -67,3 +67,11 @@ macOS 与独立 Ubuntu arm64 重建工作台并通过类型检查，串行联跑
 迁回 Windows 的 Ctrl+Alt+W 和 Mac 的 Cmd+Option+W。工作台通过焦点定位页签并调用原关闭按钮。打开同名文件的两个环境之一解除配对后，关闭其文件页签，焦点返回文件树；另一份同名文件仍可打开。关闭聚焦的终端时，平台返回该终端的关闭回执；另一个终端保留原编号。用 Mac 网页键位关闭任务详情后，焦点返回工作概览中打开详情的按钮。快捷键速查弹窗用同一命令关闭后，焦点回到输入框。[同名文件](../../../../tests/community/working-files-browser.test.mjs) · [终端与前景弹窗](../../../../tests/community/workbench-shortcuts.test.mjs) · [任务详情](../../../../tests/community/conversation-overview.test.mjs)
 
 macOS 与独立 Ubuntu arm64 重建工作台并通过类型检查，串行联跑 `working-files-browser.test.mjs`、`workbench-shortcuts.test.mjs`、`conversation-overview.test.mjs` 和 `interactive-terminal-browser.test.mjs`，两端各通过 10/10。Ubuntu 首次因临时检出漏复制随包团队目录，项目准备请求返回 500，补齐同版目录后整组通过。随后在两端追加核对，主聊输入框聚焦时两个终端都保留，关闭终端的组合键未产生 Shell 输入，两端各通过 1/1。
+
+## 展开与还原右栏
+
+2026-11-30，核对固定版 DSH 的 `ui-sidebar-right/src/client/shortcuts.ts` 和 `shell/SidebarRight.tsx`。以 `6a3efd5c` 构建时，聚焦终端按 Ctrl+Alt+Enter 无法展开右栏。迁回右栏的全屏按钮及 Windows 和 Mac 的网页键位。Linux 沿用原来的默认空绑定。桌面展开时保留主聊原宽度，窄屏继续使用原有布局。[使用方法](../../../../docs/teams/environment-files.md#展开右栏)
+
+Firefox 分别在终端、文件和任务页签上切换。终端保留原编号、连接和焦点，全屏组合键没有写入 Shell，普通输入与回车仍送到原终端。两台环境打开同名文件时，在原文件上切换全屏会保留 Markdown 阅读方式。任务页签继续显示当前报告依据，退出后仍可关闭，并将焦点还给原入口。[终端](../../../../tests/community/workbench-shortcuts.test.mjs) · [文件](../../../../tests/community/working-files-browser.test.mjs) · [任务](../../../../tests/community/conversation-overview.test.mjs)
+
+macOS 与独立 Ubuntu arm64 重建工作台并通过类型检查。初次联跑 12 项时 macOS 发现展开后主聊宽度增加一个像素，其余 11 项通过，Ubuntu 通过 12 项。令保留的栏位使用相同边框宽度后，重建并串行重跑 `working-files-browser.test.mjs`、`conversation-overview.test.mjs` 和 `workbench-shortcuts.test.mjs`，两端各通过 8/8，零跳过。六标签页在终端输出停滞时仍可完成审批，项目的固定版成果和最终成果也通过前一组联验。

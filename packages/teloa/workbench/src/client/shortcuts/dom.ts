@@ -1,4 +1,4 @@
-/** Main-document keyboard adapter; local controls arbitrate before window bubbling. */
+/** Main-document keyboard adapter with terminal-specific input ordering. */
 import { foregroundModal, modalSelector } from '../conversation/primitives/useModalLayer.ts'
 import { observeComposition } from '../conversation/primitives/keyboard-composition.ts'
 import type { ShortcutContext, ShortcutFixedInput } from './types.ts'
@@ -19,7 +19,7 @@ export function visitingPlatform(navigator: Navigator): ShortcutPlatform {
 }
 
 /**
- * Install document composition tracking, modal-cache invalidation, and dispatch after local handlers.
+ * Install document composition tracking, modal-cache invalidation, and shortcut dispatch.
  * @param window - input window owned by the client plugin.
  * @param shortcuts - command registry for this window.
  * @param fixed - optional fixed-sequence consumer after local controls.
@@ -40,6 +40,7 @@ export function installKeyboard(
     fixed?.({ type: 'reset' })
   }
   let deadKey = false
+  const terminalEvents = new WeakSet<KeyboardEvent>()
   let dialogs: NodeListOf<HTMLElement> | undefined
   const blur = (): void => {
     deadKey = false
@@ -69,7 +70,7 @@ export function installKeyboard(
     attributeFilter: ['role', 'aria-modal'],
     attributeOldValue: true,
   })
-  const capture = (): void => {
+  const capture = (event: KeyboardEvent): void => {
     if (pending) reset()
     window.clearTimeout(pendingTimer)
     changedModals(observer.takeRecords())
@@ -80,8 +81,14 @@ export function installKeyboard(
       pendingTimer = undefined
       reset()
     }, 0)
+    const target = event.target
+    if (!native && target instanceof Element && target.closest('.xterm')) {
+      // xterm can translate a bound key to PTY input before that key bubbles.
+      terminalEvents.add(event)
+      dispatchKey(event, true)
+    }
   }
-  const keydown = (event: KeyboardEvent): void => {
+  const dispatchKey = (event: KeyboardEvent, beforeTerminal = false): void => {
     window.clearTimeout(pendingTimer)
     pendingTimer = undefined
     pending = false
@@ -126,6 +133,7 @@ export function installKeyboard(
     }
     const consume = (): void => {
       event.preventDefault()
+      if (beforeTerminal) event.stopPropagation()
       if (commandDeadKey) deadKey = false
     }
     fixed?.({ type: 'keydown', gesture, context, consume })
@@ -139,6 +147,9 @@ export function installKeyboard(
       context,
       consume,
     )
+  }
+  const keydown = (event: KeyboardEvent): void => {
+    if (!terminalEvents.has(event)) dispatchKey(event)
   }
   document.addEventListener('compositionstart', reset, true)
   document.addEventListener('compositionend', reset, true)

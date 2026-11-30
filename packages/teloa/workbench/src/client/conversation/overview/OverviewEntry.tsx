@@ -17,9 +17,11 @@ export function useOverviewRoom(
     const panel = root.querySelector<HTMLElement>('[data-environment-files]')
     const measure = () => {
       const available = root.clientWidth - (directory?.getBoundingClientRect().width ?? 0)
-      const width =
-        root.querySelector<HTMLElement>('[data-environment-files]')?.clientWidth ??
-        Math.min(600, Math.max(300, window.innerWidth * 0.32))
+      const track = root.querySelector<HTMLElement>('[data-file-panel-track]')
+      const dockedWidth =
+        track?.clientWidth ||
+        root.querySelector<HTMLElement>('[data-environment-files]')?.clientWidth
+      const width = dockedWidth ?? Math.min(600, Math.max(300, window.innerWidth * 0.32))
       setRoom(window.innerWidth >= 768 && available - Math.max(300, width) >= 400)
     }
     const observer = new ResizeObserver(measure)
