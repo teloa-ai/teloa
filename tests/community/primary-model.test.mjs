@@ -423,6 +423,13 @@ test(
       kind: 'server',
       name: 'Test listener',
     })
+    const publishProfile = Promise.withResolvers()
+    t.after(() => publishProfile.resolve())
+    const profile = node.workspace.profile.bind(node.workspace)
+    node.workspace.profile = async (...args) => {
+      await publishProfile.promise
+      return profile(...args)
+    }
     const ready = Promise.withResolvers()
     const listener = await listenForPlatform(node, new URL('ws://127.0.0.1:0/node/control'), {
       onReady: ready.resolve,
@@ -463,14 +470,34 @@ test(
     await json('PUT', '/api/nodes/' + pairing.binding.nodeId + '/connection', {
       endpoint: listener.endpoint.href,
     })
-    await ready.promise
     const chat = await json('POST', '/conversations/assistant')
     const root = '/conversations/' + chat.id
-    const submit = await api('POST', root + '/messages', {
+    const message = {
       requestId: randomUUID(),
       text: 'quoted detail and other material',
-    })
-    assert.equal(submit.status, 200, 'paired listener can take an account-backed private chat')
+    }
+    const readListener = async () =>
+      (await json('GET', '/api/nodes')).nodes.find((row) => row.nodeId === pairing.binding.nodeId)
+    try {
+      await until(
+        readListener,
+        (row) => row?.online && !row.profile,
+        'listener connected without profile',
+      )
+      const pending = await api('POST', root + '/messages', message)
+      assert.equal(pending.status, 409)
+      assert.equal((await pending.json()).error, 'environment_profile_pending')
+    } finally {
+      publishProfile.resolve()
+    }
+    await ready.promise
+    await until(
+      readListener,
+      (row) => row?.online && row.profile?.name === 'Test listener',
+      'listener profile registered by the platform',
+    )
+    const submit = await api('POST', root + '/messages', message)
+    assert.equal(submit.status, 200, submit.ok ? undefined : await submit.text())
     const main = await submit.json()
     const wait = (run) =>
       until(
@@ -505,6 +532,7 @@ test(
       'only sealed data was delivered',
     )
     const visible = await json('GET', root + '/messages')
+    assert.equal(visible.messages.filter((m) => m.body === message.text).length, 1)
     assert.equal(
       visible.messages.some((m) => m.body === 'Private clarification'),
       false,
