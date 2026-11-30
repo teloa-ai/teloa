@@ -4,6 +4,14 @@
 
 查询单行时，`targets` 给出实际进入工作台构建的文件，`retainedSources` 给出已按条件迁入、留作后续启用的源码。清册同时核对源码存在及其打包状态。[员工模板比较组件的独立验收](team-package-editions.md#员工模板比较界面)
 
+## 从空检出单独构建工作台
+
+2026-11-30，在 `479d17af` 的干净检出中执行 `pnpm install --offline --frozen-lockfile` 后直接运行 `pnpm build:workbench`，Vite 无法解析尚未编译的 `@teloa/protocol`。同一提交按 CI 原有顺序执行 `pnpm typecheck`、`pnpm check:workbench-sources` 则成功，因为 `pretypecheck` 已构建全部新包。[仓库脚本](../../../../package.json)
+
+修正后，根命令先构建协议包，再构建工作台。分别从只含这两个包的干净检出和含九个新包的检出构建，`dist` 的 695 个文件逐一比对 SHA-256，全部相同。另用容器构建使用的锁文件裁剪工具只保留前两个包的依赖，临时根清单仅保留待测命令。离线安装后核实依赖目录中没有 DSH 和 dsh-context，再运行同一命令，695 个文件仍逐字节相同。3,459 个构建输入中，仓库包只涉及工作台和协议。[构建输入检查](../../../../scripts/architecture/workbench.vite.mjs) · [隔离安装使用的工具](../../../../deploy/community/isolate-build.cjs)
+
+从该工作台构建核对了 74 个固定版上游包、66 处原宿主注册、53 行页面的迁入目标及前后截图。另在九包检出中，用 Firefox 向独立打包的平台完成设密、登出和重新登录。仓库入口和来源检查的 9 项测试通过。CI 现先执行独立构建和源码核对，再运行全仓类型检查。这次在本机完成复验。[登录流程](../../../../tests/community/workbench-login.test.mjs) · [CI 步骤](../../../../.github/workflows/ci.yml)
+
 ## 按页查实际验收
 
 2026-11-29，核对 `7ed997d6` 解压构建的工作台。整个 `dist` 目录与执行来源检查的构建逐文件相同。使用固定 DSH 源码及 `--require-current-screens` 复查，74 个上游包、53 行原图和迁后图均可定位，每行都有已迁目标。66 处原宿主注册中 42 处已接入，14 处部分接入，8 处仅迁入源码，宿主内部和其他版本各 1 处。各项操作的回执与条件见下列逐页记录。[三种安装的同版工作台](../../integrate-community-backend/verification/release-first-use.md#7ed997d6-的发行包与运行版本)
@@ -39,7 +47,7 @@
 ## 复查一页
 
 ```sh
-pnpm --filter @teloa/workbench... build
+pnpm build:workbench
 pnpm check:workbench-sources
 pnpm check:workbench-sources --row C05
 pnpm check:workbench-sources --slots

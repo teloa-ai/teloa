@@ -115,6 +115,15 @@ jobs:
       - name: Verify repository and release tooling with only the new packages
         run: pnpm test:repo
         if: matrix.suite == 'community' && matrix.shard == 1
+      - name: Build the workbench independently and match it to the pinned sources
+        if: matrix.suite == 'checks'
+        run: |
+          pnpm build:workbench
+          dsh_source=$(mktemp -d "$RUNNER_TEMP/teloa-dsh.XXXXXXXX")
+          git init --bare --quiet "$dsh_source"
+          dsh_commit=$(node -p "require('./config/dsh-baseline.json').commit")
+          git -C "$dsh_source" fetch --quiet --no-tags --depth=1 https://github.com/deepseek-ai/deepseek-harness.git "$dsh_commit"
+          pnpm check:workbench-sources --dsh "$dsh_source" --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens
       - run: pnpm typecheck
         if: matrix.suite == 'checks'
         env:
@@ -124,14 +133,6 @@ jobs:
       - name: Build the original packages used by the migration comparison tests
         if: matrix.suite == 'comparison' || matrix.suite == 'bindings' || matrix.suite == 'native' || matrix.suite == 'work'
         run: pnpm build:legacy
-      - name: Match the pinned workbench sources to the independent browser build
-        if: matrix.suite == 'checks'
-        run: |
-          dsh_source=$(mktemp -d "$RUNNER_TEMP/teloa-dsh.XXXXXXXX")
-          git init --bare --quiet "$dsh_source"
-          dsh_commit=$(node -p "require('./config/dsh-baseline.json').commit")
-          git -C "$dsh_source" fetch --quiet --no-tags --depth=1 https://github.com/deepseek-ai/deepseek-harness.git "$dsh_commit"
-          pnpm check:workbench-sources --dsh "$dsh_source" --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens
       - name: Verify independent platform sessions and module lifecycle
         if: matrix.suite == 'checks'
         run: pnpm test:platform
