@@ -35,3 +35,11 @@
 正式源码包解压后冻结离线安装并构建。pnpm 和 Compose 首装测试 2/2 通过，均无跳过。两套安装的实际组件、数据库及 Worker 程序一致。断网首启实测包含 3 条示例记录，正式团队有 0 条记录、0 个来源绑定，浏览器外部请求数为零。[安装版本核对](../../../../tests/community/compare-release-modes.mjs) · [断网首用](../../../../tests/community/example/release.mjs)
 
 从同一安装包再次做 Compose 冷恢复。恢复 11 个卷、70,016 字节的确认正文、原生会话和失败输入检查点。原待批准请求恢复后仍可由本人拒绝，合成目标未收到写入或查询。结果不明的请求仍为一次写入、一条目标记录，经一次只读查询核实。模拟部分恢复失败后成功回滚。[独立恢复用例](../../../../tests/community/recovery/acceptance.mjs)
+
+## 原版对照从 Git 独立检出
+
+2026-11-30，原工程、原工作台和原 Node 对照作业从固定的 `c3ae1639bf26d9a47eb8af4a0779eb501b637296` 检出并安装冻结依赖。原测试用该提交自带的脚本和包构建。在当前检出运行平台、协议、Temporal、仓库质量和社区版验收。前端原始源码及逐页截图仍按 `61192a3b` 的工作台基准核对。[CI 配置](../../../../.github/workflows/ci.yml) · [原界面来源](../../migrate-workbench-interface/evidence/source-inventory.md)
+
+当前质量检查从新版 Node 适配器追踪实际安装的 DSH 依赖，也核对间接依赖的名称、版本和安装位置。版本以项目固定清单为准。测试把适配器经别名间接使用的引擎从 `1.0.0` 换成 `1.1.0`。原检查放过了这次变化，现会报出依赖路径及预期和实际版本。[依赖规则](../../../../scripts/architecture/workspace.mjs) · [版本漂移用例](../../../../scripts/tests/check-quality.test.mjs)
+
+本机使用独立 Git 检出复现 CI 的目录布局，两边分别执行冻结离线安装。原版检出构建原工作台并通过客户端检查，核对 316 个实际安装的 DSH 包，原契约通过 875/875。当前检出的 `packages` 只含新版目录，`pnpm build`、`pnpm test:repo`（25/25）、`pnpm check:quality --base HEAD` 均通过。CI 先构建新版包再检查变更，供 ESLint 解析包公开出口。另核对了 34 段工作流 Shell 语法及七项 OpenSpec 严格校验。以上是本机复现结果，GitHub Actions 运行结果待独立复验。

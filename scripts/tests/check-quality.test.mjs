@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { selectFiles } from '../check-quality.mjs'
+import { checkRuntimeDependencies } from '../architecture/workspace.mjs'
 
 const project = fileURLToPath(new URL('../../', import.meta.url))
 const runner = join(project, 'scripts/check-quality.mjs')
@@ -157,6 +158,7 @@ test('workspace boundaries check resolved aliases, public services, load forms a
     JSON.stringify({ name, type: 'module', exports: './src/index.ts', ...extra }, null, 2) + '\n'
   const repos = 'packages/teloa/'
   const repo = fixture(t, {
+    'config/dsh-package-versions.json': JSON.stringify({ versions: {} }),
     'packages/old/package.json': manifest('@teloa/old'),
     'packages/old/src/index.ts': 'export type Old = string\n',
     [repos + 'protocol/package.json']: manifest('@teloa/protocol'),
@@ -260,4 +262,28 @@ test('workspace boundaries check resolved aliases, public services, load forms a
   assert.notEqual(indirect.status, 0)
   assert.match(indirect.stderr, /platform → transport → runtime/)
   assert.doesNotMatch(indirect.stderr, /transport → events/)
+})
+
+test('checks the installed DSH version reached through the Node adapter', (t) => {
+  const adapter = 'packages/teloa/node-dsh-adapter/'
+  const transport = adapter + 'node_modules/transport/'
+  const installed = transport + 'node_modules/runtime/package.json'
+  const repo = fixture(t, {
+    'config/dsh-package-versions.json': JSON.stringify({
+      versions: { '@deepseek-ai/dsh': '1.0.0' },
+    }),
+    [adapter + 'package.json']: JSON.stringify({
+      name: '@teloa/node-dsh-adapter',
+      dependencies: { transport: '1.0.0' },
+    }),
+    [transport + 'package.json']: JSON.stringify({
+      name: 'transport',
+      dependencies: { runtime: 'npm:@deepseek-ai/dsh@1.0.0' },
+    }),
+    [installed]: JSON.stringify({ name: '@deepseek-ai/dsh', version: '1.0.0' }),
+  })
+  assert.deepEqual(checkRuntimeDependencies(repo.root), [])
+  repo.write(installed, JSON.stringify({ name: '@deepseek-ai/dsh', version: '1.1.0' }))
+  const [mismatch] = checkRuntimeDependencies(repo.root)
+  assert.match(mismatch, /node-dsh-adapter → transport → runtime.*1\.0\.0.*1\.1\.0/u)
 })

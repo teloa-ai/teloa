@@ -60,8 +60,10 @@ function installedManifest(from, name) {
 }
 
 export function checkRuntimeDependencies(root) {
-  const packages = workspacePackages(root)
+  const checkout = realpathSync(root)
+  const packages = workspacePackages(checkout)
   const byDir = new Map(packages.map((pkg) => [pkg.dir, pkg]))
+  const engineVersions = readManifest(join(checkout, 'config/dsh-package-versions.json')).versions
   const errors = []
   for (const origin of packages.filter((p) => p.role !== 'legacy')) {
     const seen = new Set()
@@ -89,9 +91,17 @@ export function checkRuntimeDependencies(root) {
         const workspace = byDir.get(targetDir)
         // A legal Node → adapter edge starts a separate dependency tree owned by the adapter.
         if (workspace && !forbiddenLayer(origin.role, workspace.role)) continue
-        const reason = workspace ? forbiddenLayer(origin.role, workspace.role) : null
-        if (reason || (isEngine(actual.name) && origin.role !== 'node-dsh-adapter')) {
-          errors.push(next.join(' → ') + '：' + (reason ?? 'DSH 依赖只属于 Node 适配器'))
+        let reason = workspace ? forbiddenLayer(origin.role, workspace.role) : null
+        if (!reason && isEngine(actual.name)) {
+          const expected = engineVersions[actual.name]
+          if (origin.role !== 'node-dsh-adapter') reason = 'DSH 依赖只属于 Node 适配器'
+          else if (!within(targetDir, checkout)) reason = 'DSH 依赖位于当前检出之外'
+          else if (!expected || actual.version !== expected)
+            reason =
+              'DSH 依赖版本不符，预期 ' + (expected ?? '已登记版本') + '，实际 ' + actual.version
+        }
+        if (reason) {
+          errors.push(next.join(' → ') + '：' + reason)
         } else {
           visit(targetDir, actual, next)
         }

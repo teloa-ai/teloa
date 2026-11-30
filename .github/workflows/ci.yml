@@ -69,12 +69,19 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-          fetch-depth: ${{ (matrix.suite == 'checks' || matrix.suite == 'comparison') && '0' || '1' }}
-      - name: Check out only the new packages for platform and community acceptance
-        if: matrix.suite == 'community' || matrix.suite == 'checks'
+          fetch-depth: ${{ matrix.suite == 'community' && '1' || '0' }}
+      - name: Keep only community packages in the current checkout
         run: |
           git sparse-checkout set --no-cone '/*' '!/packages/*' '/packages/teloa/'
           test "$(ls -A packages)" = teloa
+      - name: Prepare the frozen original migration test checkout
+        if: matrix.suite == 'comparison' || matrix.suite == 'bindings' || matrix.suite == 'native' || matrix.suite == 'work'
+        run: |
+          revision=c3ae1639bf26d9a47eb8af4a0779eb501b637296
+          reference="$RUNNER_TEMP/teloa-migration-reference"
+          git worktree add --detach "$reference" "$revision"
+          git -C "$reference" sparse-checkout disable
+          test "$(git -C "$reference" rev-parse HEAD)" = "$revision"
       - name: Free unused hosted SDKs for PostgreSQL tests
         if: runner.environment == 'github-hosted' && runner.os == 'Linux' && matrix.suite != 'bindings'
         shell: bash
@@ -102,11 +109,17 @@ jobs:
           OPENSPEC_TELEMETRY: '0'
         run: npm exec --yes --package=@fission-ai/openspec@2.0.0 -- openspec validate --all --strict
       - run: pnpm install --frozen-lockfile
-      - name: Check changed file quality in the complete checkout
+        if: matrix.suite == 'checks' || matrix.suite == 'community' || matrix.suite == 'comparison'
+      - name: Install the original migration test dependencies
+        if: matrix.suite == 'comparison' || matrix.suite == 'bindings' || matrix.suite == 'native' || matrix.suite == 'work'
+        working-directory: ${{ runner.temp }}/teloa-migration-reference
+        run: pnpm install --frozen-lockfile
+      - name: Check changed file quality in the community checkout
         if: matrix.suite == 'comparison'
         env:
           QUALITY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          pnpm build
           if [[ "$QUALITY_BASE" =~ ^0+$ ]]; then
             pnpm check:quality --all
           else
@@ -130,8 +143,10 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=4096
       - run: pnpm build
         if: matrix.suite != 'community' && matrix.suite != 'checks'
+        working-directory: ${{ runner.temp }}/teloa-migration-reference
       - name: Build the original packages used by the migration comparison tests
         if: matrix.suite == 'comparison' || matrix.suite == 'bindings' || matrix.suite == 'native' || matrix.suite == 'work'
+        working-directory: ${{ runner.temp }}/teloa-migration-reference
         run: pnpm build:legacy
       - name: Verify independent platform sessions and module lifecycle
         if: matrix.suite == 'checks'
@@ -144,18 +159,23 @@ jobs:
         run: pnpm test:workflow-replay
       - run: pnpm check:client
         if: matrix.suite == 'comparison'
+        working-directory: ${{ runner.temp }}/teloa-migration-reference
       - run: pnpm check:dsh
         if: matrix.suite == 'comparison'
+        working-directory: ${{ runner.temp }}/teloa-migration-reference
       - run: pnpm typecheck:legacy
         if: matrix.suite == 'comparison'
+        working-directory: ${{ runner.temp }}/teloa-migration-reference
         env:
           NODE_OPTIONS: --max-old-space-size=4096
       - run: pnpm test:contract
         if: matrix.suite == 'checks'
       - run: pnpm test:contract:legacy
         if: matrix.suite == 'comparison'
+        working-directory: ${{ runner.temp }}/teloa-migration-reference
       - name: Install locked Playwright WebKit and Firefox
         if: matrix.suite == 'bindings' || matrix.suite == 'community'
+        working-directory: ${{ matrix.suite == 'bindings' && format('{0}/teloa-migration-reference', runner.temp) || github.workspace }}
         run: |
           # Keep Ubuntu signatures and suites; avoid the slow hosted Azure apt mirror.
           for source in /etc/apt/apt-mirrors.txt /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
@@ -183,6 +203,7 @@ jobs:
           JS
       - name: Run bindings shard ${{ matrix.shard }}/4
         if: matrix.suite == 'bindings'
+        working-directory: ${{ runner.temp }}/teloa-migration-reference
         timeout-minutes: 25
         run: node --test --test-shard=${{ matrix.shard }}/4 --test-concurrency=2 --test-timeout=180000 packages/client/ui-workbench/tests/*.test.ts packages/client/ui-workbench/tests/*.test.mjs
       - name: Run community contracts and workbench flows from the test directory
@@ -259,20 +280,27 @@ jobs:
           ln -sf /var/run/docker.sock "$HOME/.orbstack/run/docker.sock"
       - run: pnpm setup:dsh
         if: matrix.suite == 'comparison' || matrix.suite == 'native' || matrix.suite == 'work'
+        working-directory: ${{ runner.temp }}/teloa-migration-reference
       - run: pnpm test:repo:legacy
         if: matrix.suite == 'comparison'
+        working-directory: ${{ runner.temp }}/teloa-migration-reference
       - run: pnpm test:references
         if: matrix.suite == 'comparison'
+        working-directory: ${{ runner.temp }}/teloa-migration-reference
       - run: pnpm test:extensions
         if: matrix.suite == 'comparison'
+        working-directory: ${{ runner.temp }}/teloa-migration-reference
       - run: pnpm test:runtime-packages
         if: matrix.suite == 'comparison'
+        working-directory: ${{ runner.temp }}/teloa-migration-reference
       - run: pnpm test:native
         if: matrix.suite == 'native'
+        working-directory: ${{ runner.temp }}/teloa-migration-reference
         env:
           NODE_OPTIONS: --test-shard=${{ matrix.shard }}/4
       - run: pnpm test:work
         if: matrix.suite == 'work'
+        working-directory: ${{ runner.temp }}/teloa-migration-reference
   check:
     needs: tests
     if: always()

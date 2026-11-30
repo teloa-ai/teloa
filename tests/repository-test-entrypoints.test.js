@@ -58,7 +58,7 @@ test('CI 从新包检出检查平台与仓库，原工程的构建及 DSH 准备
   )
   assert.ok(job.strategy.matrix.include.some(({ suite }) => suite === 'comparison'))
   const sparse = job.steps.find((step) => step.run?.includes('git sparse-checkout set'))
-  assert.equal(sparse.if, "matrix.suite == 'community' || matrix.suite == 'checks'")
+  assert.equal(sparse.if, undefined)
   for (const command of [
     'pnpm check:client',
     'pnpm check:dsh',
