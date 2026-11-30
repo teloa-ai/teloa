@@ -1,5 +1,7 @@
 # 社区版发行候选的整轮回归
 
+[候选 f0eb52ef 的双系统回归、设备补验与原始失败](community-suite-f0eb52ef.md)
+
 ## Ubuntu 候选 bb0cf4d1 的整轮结果
 
 2026-11-29，在独立 Ubuntu 26.04.1 LTS arm64 上，从仅含新版工作区包的检出串行运行 `node tests/community/run-suite.mjs --serial`。492 项中通过 490 项，零失败、零取消，退出码 0，用时 76 分钟。两个条件跳过分别需要 Android Chrome 和预置 SenseVoice 语音模型，它们另在[发行包复验](community-source-package.md#2026-11-29--随包提供的运维入口)中实测。
