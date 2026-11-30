@@ -13,9 +13,16 @@
 
 ## 用 pnpm 启动
 
-从仓库源码预先构建社区版时，运行 `pnpm build`。该命令只构建 `packages/teloa/` 下的组件。检查这些包的 TypeScript 源码和 SDK 声明可运行 `pnpm typecheck`。
+准备 Node.js 24、pnpm 11.7.0 和本机 Docker。在完整的源码检出中，从仓库根目录执行以下命令，把最后的路径换成助手要使用的项目目录。
 
-准备项目所需的 Node.js、pnpm 和本机 Docker，从仓库根目录执行 `pnpm install --frozen-lockfile`。启动命令会构建平台、工作台、Worker 和固定版 DSH 的 Node 适配器。若已构建这一版本，可以加 `--no-build`。Docker 提供 PostgreSQL、Temporal 和团队容器。
+```sh
+pnpm --filter './packages/teloa/*' install --frozen-lockfile
+pnpm community:start --workspace /path/to/project
+```
+
+安装命令选中新版社区包。pnpm 也会准备根目录的开发工具；旧包可以保留在检出中，无需为它们安装依赖。若使用解压后的发行包，按包内 `INSTALL.md` 安装即可，发行包只包含新版组件。
+
+启动命令会构建平台、工作台、Worker 和 Node。Docker 提供 PostgreSQL、Temporal 和团队容器。也可以先运行 `pnpm build`，再给启动命令加 `--no-build`。检查新版 TypeScript 源码和 SDK 声明可运行 `pnpm typecheck`。
 
 启动终端会显示电脑名、系统账号、项目目录和工作台地址。首次登录时，在另一个终端运行 `pnpm community:setup-code`，把一次性初始化码填入工作台并设置密码。以后用同一个密码登录。[宿主机权限说明](../architecture/foundation/a2-teloa-node/host-trust.md)
 

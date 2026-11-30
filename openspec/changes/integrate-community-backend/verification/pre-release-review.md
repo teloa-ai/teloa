@@ -38,6 +38,14 @@
 
 恢复独立检出中的原包后，执行 CI 与原版开发启动器共用的 `pnpm build:legacy`，其实际命令为 `pnpm --filter './packages/**' --filter '!./packages/teloa/**' run build`。选择 18 个原包，14 个声明了构建命令，均执行成功。随后运行 `tests/repository-test-entrypoints.test.js` 和 `scripts/tests/community-build-output.test.mjs`，6/6 通过。原包仍在工作树，最终移除继续由 R09.3 跟踪。[CI 构建分工](../../../../.github/workflows/ci.yml)
 
+### 完整源码检出按新版包安装
+
+2026-11-30，在 macOS 从 `f0eb52ef` 新建完整检出，保留旧包源码。按[本机启动手册](../../../../docs/deployment/local-startup.md#用-pnpm-启动)选择 `./packages/teloa/*`，使用 pnpm 11.7.0 加 `--offline --frozen-lockfile` 安装。pnpm 选中 28 个项目中的 9 个。根目录有开发工具，旧包目录中均未安装 `node_modules`。根目录的 `pnpm build` 和 `pnpm typecheck` 均成功，检出保持干净。
+
+从该检出运行 `node --test tests/community/native-installation.test.mjs`，在一次性安装中通过 1/1。用例从 pnpm 启动源码，准备两个团队，停机再启动后按原 Node 编号核对私人助手、两个团队、项目文件和目录收藏。两支团队复用了已构建的 `58982188` Node 镜像，从该提交到本次检出，Node、DSH 适配器、协议、依赖锁和 Node 镜像构建文件均无变更。[真实启动用例](../../../../tests/community/native-installation.test.mjs)
+
+从同一检出执行 `pnpm release:pack`，发行包 SHA-256 为 `0f55fcb68829a3441e007827349417b24ba82d25e8214cf9ff7b265ae2e5088c`。在新的解压目录按包内手册离线冻结安装并构建。与完整检出相比，工作台的 695 个文件逐字节相同，平台和 Node 的组件清单相同。按[发行核对程序](../../../../tests/community/compare-release-modes.mjs)比较 Worker，9 个程序文件一致。工作流包里供调试的内联源码映射包含本机构建路径，因此两份 Worker 原件的完整摘要不同。
+
 ### 仓库默认类型检查
 
 在只检出九个新包的工作树里，原类型检查报告 TS6053，缺少旧工作台的 `packages/client/ui-workbench/src/assets.d.ts`。现在 `pnpm typecheck` 先执行社区版构建，再使用各新包自己的 TypeScript 配置。删除该临时检出中的编译输出后从头运行，通过。完整工作区的同一命令也通过。
