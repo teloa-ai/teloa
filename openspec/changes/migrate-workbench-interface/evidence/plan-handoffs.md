@@ -19,3 +19,9 @@
 2026-11-28 复核计划接口时，发现工作台已在员工视角隐藏手动交办，部分服务端入口却只检查登录。计划办理、来源记录的交办入口，以及资源启停和绑定现统一检查本人视角。已登录本人带上 `asEmployee` 时返回 403，未登录返回 401。
 
 在独立 PostgreSQL 中运行 `node --test --test-name-pattern='employee view cannot administer' tests/community/plan-handoffs.test.mjs`，1/1 通过。11 个入口分别核对这两种身份；随后取回计划的原配置、交接历史和交办请求记录，均与操作前一致。本人移除员工视角后可保存验收人，写入的配置由数据库读回。[计划入口](../../../../packages/teloa/platform/src/domains/plans/index.ts) · [交接入口](../../../../packages/teloa/platform/src/domains/plans/handoffs.ts) · [数据库与 HTTP 验收](../../../../tests/community/plan-handoffs.test.mjs)
+
+## 交接用例结束时等待拦截请求
+
+2026-11-30，`4023ec56` 的 macOS 整轮中，Firefox 关闭时仍在运行拦截计划详情的回调，测试报告 `Request context disposed`。测试现先释放暂停的响应，等拦截回调完成后再关闭浏览器。原回执丢失、三次发送共用同一请求号、仅登记一次交接及更换授权的断言继续执行。
+
+macOS 与独立 Ubuntu arm64 使用 `node --test --test-concurrency=1` 联跑 `plan-handoffs.test.mjs` 和 `project-milestone-delivery.test.mjs`，各通过 6/6，零失败、取消或跳过。[联验入口](../../../../tests/community/plan-handoffs.test.mjs)

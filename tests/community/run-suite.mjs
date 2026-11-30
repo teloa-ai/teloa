@@ -15,7 +15,9 @@ const { values } = parseArgs({
 if (values['release-dir'] && !values.installers) throw Error('--release-dir requires --installers')
 const here = new URL('./', import.meta.url)
 const all = readdirSync(here, { withFileTypes: true })
-  .filter((entry) => entry.isFile() && entry.name.endsWith('.test.mjs'))
+  .filter(
+    (entry) => entry.isFile() && !entry.name.startsWith('.') && entry.name.endsWith('.test.mjs'),
+  )
   .map((entry) => entry.name)
   .sort()
 // These two tests start the packaged deployment with its release images.

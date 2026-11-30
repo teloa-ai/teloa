@@ -83,6 +83,7 @@ test('the community suite discovers new files once across shards and keeps packa
       "import {test} from 'node:test'\ntest(" + JSON.stringify(name) + ',()=>{})',
     )
   }
+  await writeFile(join(directory, '._memory.test.mjs'), Buffer.from([0, 5, 22, 7, 0]))
   const env = { ...process.env }
   delete env.NODE_TEST_CONTEXT
   const names = async (...args) => {
