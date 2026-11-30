@@ -323,3 +323,9 @@ macOS 的 pnpm 首装与 Compose 宿主配对 2/2 通过，用时 300.0 秒，�
 2026-11-30，从签署提交 `cc858c08` 两次执行 `pnpm release:pack`，归档逐字节相同，SHA-256 为 `0642731da41e5513e370a5908a977bd859ac816527e9f24937736e9f4051f788`。从仓库外解出归档，使用 pnpm 11.7.0 离线冻结安装，复用 1,152 个包、下载 0 个。`pnpm build` 和 Compose 配置检查成功。工作台 698 个产品产物的路径和摘要均与开发检出一致，构建输入清单也逐字节相同。[源码包生成入口](../../../../scripts/release/community-package.mjs) · [工作台构建与视图](../../migrate-workbench-interface/evidence/source-inventory.md#独立平台上挂载-11-个视图)
 
 同一提交的开发检出运行 `pnpm test:repo`，通过 25/25，零跳过。正式镜像和全新安装结果仍见对应候选记录。
+
+## d57dc69d 的计划启停候选
+
+2026-11-30，从签署提交 `d57dc69d` 两次生成源码包。两份归档逐字节相同，SHA-256 为 `264a44eae45eae664ad176339711ae966981a0eb7fe9588c39fed88383f138a8`。对照 `cc858c08`，归档的文件集合、类型和权限均相同，内容变化只涉及计划详情源码和发行清单。
+
+在空目录解包，离线冻结安装复用 1,152 个包、下载 0 个。`pnpm build` 和 Compose 配置检查通过。工作台的 699 个产物路径和 SHA-256 均与 macOS 和 Ubuntu 跑计划专项的构建相同。[计划启停及回执](../../migrate-workbench-interface/evidence/work-directory-navigation.md#计划启停时布局或状态变化)
