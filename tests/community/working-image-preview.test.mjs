@@ -103,7 +103,7 @@ test(
         })
       ).ok(),
     )
-    await page.goto(base + '/#conversation=' + conversation.id)
+    await page.goto(base + '/#conversation=' + conversation.id, { waitUntil: 'domcontentloaded' })
     const toggle = page.getByRole('button', { name: '文件浏览器', exact: true })
     const policy = '/api/background-control'
     const changeBackground = async (action) => {
