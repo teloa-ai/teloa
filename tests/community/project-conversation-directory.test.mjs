@@ -179,8 +179,12 @@ test(
     let secondPageUnavailable = true
     let directoryDenied = false
     let holdRefresh = false
+    let holdPagingRefresh = false
+    const pagingRead = Promise.withResolvers(),
+      releasePaging = Promise.withResolvers()
     const firstPageRead = Promise.withResolvers(),
       releaseRefresh = Promise.withResolvers()
+    t.after(() => releasePaging.resolve())
     t.after(() => releaseRefresh.resolve())
     const cursors = []
     await page.route(activeList, async (route) => {
@@ -194,6 +198,10 @@ test(
       }
       target.searchParams.set('limit', '1')
       const response = await route.fetch({ url: target.href })
+      if (!cursor && holdPagingRefresh) {
+        pagingRead.resolve()
+        await releasePaging.promise
+      }
       if (!cursor && holdRefresh) {
         firstPageRead.resolve()
         await releaseRefresh.promise
@@ -205,10 +213,29 @@ test(
     await links.first().waitFor()
     const firstLink = await links.first().getAttribute('href')
     const more = panel.getByRole('button', { name: '加载更多', exact: true })
-    await Promise.all([
-      page.waitForResponse((r) => activeList(new URL(r.url())) && r.status() === 503),
-      more.click(),
-    ])
+    await more.scrollIntoViewIfNeeded()
+    const bounds = await more.boundingBox()
+    assert.ok(bounds)
+    const unavailable = page.waitForResponse(
+      (r) => activeList(new URL(r.url())) && r.status() === 503,
+    )
+    void unavailable.catch(() => {})
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+    await page.mouse.down()
+    try {
+      holdPagingRefresh = true
+      await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+      await pagingRead.promise
+      assert.ok(
+        await more.isEnabled(),
+        'the page action remains available during a directory refresh',
+      )
+      await page.mouse.up()
+    } finally {
+      holdPagingRefresh = false
+      releasePaging.resolve()
+    }
+    await unavailable
     await panel.getByRole('alert').waitFor()
     assert.equal(await links.count(), 1, 'the first confirmed conversation remains available')
     assert.equal(await links.first().getAttribute('href'), firstLink)

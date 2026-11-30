@@ -13,6 +13,7 @@ import { employeeDialoguePath } from '../conversation/EmployeeChatButton.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useLightDraft } from '../light-dialog-drafts.ts'
 import { ToolbarIconButton } from '../skills/ToolbarIconButton.tsx'
+import { useMousePress } from '../use-mouse-press.ts'
 import { usePendingCommand } from '../use-pending-command.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { type DirectoryOwner, useDirectoryPages } from '../work/directory-data.ts'
@@ -51,6 +52,7 @@ export function ProjectConversations({
 }) {
   const { t } = useI18n(),
     route = useProjectRoute()
+  const pagePress = useMousePress()
   const scope = owner.sessionId + ':' + owner.workspace.id
   const key = scope + ':project-chat:' + project.id
   const recovery = usePendingCommand('teloa:' + key, projectDialoguePreparation)
@@ -201,7 +203,8 @@ export function ProjectConversations({
       {list.page?.next && !list.error && (
         <button
           type="button"
-          disabled={!list.fresh || list.loadingMore}
+          disabled={list.loadingMore}
+          {...pagePress}
           onClick={() => void list.more()}
         >
           {t('project.overview.loadMore')}
