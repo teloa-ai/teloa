@@ -79,3 +79,9 @@ Firefox，1280 × 880，简体中文。用 Tab 和 Shift+Tab 移动实际焦点�
 从 `1f13adbb` 签署源码离线构建。macOS Firefox 纯键盘用例 1/1 通过，零跳过，用时 50.5 秒。从原消息派活，在目录找回同一个任务，通过批准、看证据和验收回执核对实际结果。[桌面键盘入口](../../../../tests/community/daily-work-keyboard.test.mjs)
 
 在专用 Android 15 模拟器上用 Chrome 和 TalkBack 复验同一构建。第一次打开原回复后，触摸探索停在 Chrome 原生提示。第二次用 TalkBack 找到「No thanks」并双击关闭，然后完成全部五项工作。用例 1/1 通过，零跳过，用时 221.0 秒。读到的任务为「Awaiting review」，审批前核对原账号、目标、参数与完整摘要，目标端接到一次写入。报告证据和第 1 版验收意见均可回读，状态为 `accepted`。读取的是 Android 无障碍焦点和文字。退出后移除本次临时转发与焦点观察程序。[五项工作与业务回执](../../../../tests/community/daily-work/flows.mjs)
+
+## 2026-11-30 · 清理旧工程后的桌面和手机操作
+
+从签署提交 `7e28e29c` 的干净检出执行 Firefox 纯键盘用例，1/1 通过，用时 57.7 秒，零跳过。沿用同一构建，在专用只读 Android 15 实例启用 TalkBack。通过触摸探索、双击、双指滚动和聚焦后的系统输入依次办理五项工作，1/1 通过，用时 247.3 秒，零跳过。Android 测试驱动为首次加载回复留出 90 秒，保持原操作与业务断言。[桌面用例](../../../../tests/community/daily-work-keyboard.test.mjs) · [五项业务断言](../../../../tests/community/daily-work/flows.mjs)
+
+派活绑定原回复，任务从目录回读为 `awaiting-review`。批准前核对应用账号、参数和摘要，目标收到一次写入。读到固定版证据后填写验收意见，平台回读同一报告第 1 版为 `accepted`。手机证据来自 Android 无障碍焦点与文字，扬声器音频未采集。退出时移除转发和焦点观察程序，恢复模拟器原设置并停止实例。[同一构建的 Android 录音](../../integrate-community-backend/verification/release-browser-regression.md#7e28e29c-的专项复验)

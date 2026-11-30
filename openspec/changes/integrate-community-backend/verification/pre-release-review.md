@@ -206,3 +206,7 @@ A1 至 A5 的五份静态复核按各自原来登记的提交标注了 40 处源
 R06.6 的阶段成果和独立版次已有两端实测，已送审里程碑的调整规则仍见[原决定事项](project-adjustment.md)。R07.3 已验独立授权、隔离调用及撤回，受管程序默认启用和账号选择仍见[程序设计](../design.md#团队技能采用的程序)，自动下载来源见[应用设计](../design.md#团队应用采用的程序)。工作台的仅选团队交办及永久清理仍各有独立待确认项。[W04](../../migrate-workbench-interface/evidence/page-acceptance/work-and-conversations.md#工作) · [T07](../../migrate-workbench-interface/evidence/page-acceptance/teams-and-business.md#团队与项目)
 
 R09.3 已核对旧包和入口清理。清理后的两端主要流程、三种同包安装及恢复均有独立记录。R09.4 继续按当前候选的完整回归、逐页状态和适用规范逐项核对。[旧工程清理](legacy-package-retirement.md#重构分支移除旧源码与入口) · [正式安装](community-source-package.md#41740bdb-的三种正式安装) · [整轮与专项回归](release-browser-regression.md)
+
+从 `7e28e29c` 干净检出的构建运行 `pnpm --filter @teloa/platform test`（8/8）和 `pnpm --filter @teloa/worker replay`（5/5），均无跳过。这一构建也通过桌面纯键盘与 Android TalkBack 办理同样五项工作。[无障碍复验](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#2026-11-30--清理旧工程后的桌面和手机操作)
+
+同一检出的两种浏览器首屏测量均通过。市场本地包导入语言联验及工作台文案键合跑 2/2，通过十种语言下的导入和 2,396 个静态键检查。[实际首屏样本](../../migrate-workbench-interface/evidence/first-screen.md#2026-11-30--清理旧工程后的首屏实测) · [语言用例](../../../../tests/community/market-installation-languages.test.mjs)

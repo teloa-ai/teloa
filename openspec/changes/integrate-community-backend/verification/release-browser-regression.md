@@ -188,3 +188,7 @@ Ubuntu 冻结检出 `62f73dc1` 整轮执行 503 项，499 项通过、2 项失�
 以清理后签署提交 `7e28e29c` 的 macOS 干净检出串行复验。项目对话、成果发布及业务记录发到原对话共 5/5，覆盖前述 299、320、333 三项。HTML、图片、Office、PDF 与表格五份文件用例共 6/6，覆盖另外五项失败。Firefox 录音与固定版 SenseVoice 对合成录音的本地识别 2/2 通过。三组均无跳过。[独立检出与产物对照](legacy-package-retirement.md#重构分支移除旧源码与入口)
 
 另建的 Android 15 验收实例可启动，但固定 Chrome 在打开空白页时退出，硬件渲染和 SwiftShader 均记录到浏览器原生崩溃。随后切回专用只读 Android 15 实例，保持 `7e28e29c` 的构建。在 Chrome 124.0.6367.219 上以合成录音和真实本地 SenseVoice 重跑，1/1 通过，用时 127.1 秒，零跳过。核对内容包括转写回原对话、保留录音时的编辑和取消后清除音频。[手机录音用例](../../../../tests/community/web-voice-browser.test.mjs)
+
+### a18112c1 的独立 Ubuntu 专项
+
+在已核对提交号和干净工作区的 Ubuntu arm64 检出，项目对话、成果发布、业务记录发到原对话共 5/5，零跳过。文件预览整组两次均是 5/6。首轮切回 PDF 页签后，等待第 1 页文字超时。加上浏览器事件与当前页签诊断，PDF 单独连跑三次均通过。保持原组与原断言重跑，PDF 通过，Office 旧格式样本的正文等待超时。两次整组的失败分别保留，目前尚未定位成因。[项目对话](../../../../tests/community/project-conversation-directory.test.mjs) · [业务记录交办](../../../../tests/community/record-conversations.test.mjs) · [PDF](../../../../tests/community/working-pdf-preview.test.mjs) · [Office](../../../../tests/community/working-office-preview.test.mjs)
