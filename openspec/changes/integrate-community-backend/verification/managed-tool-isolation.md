@@ -16,6 +16,8 @@ node --test --test-concurrency=1 --test-reporter=tap packages/teloa/tool-executo
 
 两种连接方向下，员工通过 DSH 调用已授权的 CLI 和本地 MCP，重复核对时取回原调用的回执。技能脚本在隔离容器中实际计算；应用调用进行中撤权，调用方收不到过期结果，执行器也没有再次发出调用。[CLI 两种连接方向](../../../../tests/community/executor/paired-employee-cli.test.mjs) · [MCP 清单与工作台](../../../../tests/community/executor/paired-local-mcp-catalog.test.mjs) · [技能调用与撤权](../../../../tests/community/executor/skill-program.test.mjs)
 
+2026-11-30，从 `af2611c4` 重建工作区，核对运行源码、部署、配置和锁文件与 `da4e3829` 发行镜像的输入一致。真实 Linux arm64 主机探针再次确认 UID 1000、输入只读、临时目录可写、网络关闭且退出后回收完毕。按上面的发行入口运行受管工具整组，37/37 通过，零跳过，用时约 375 秒。默认启用方式及普通脚本的账号选择仍按[待确认事项](../design.md#团队技能采用的程序)办理。
+
 ## 复用范围
 
 从同仓旧执行器审查并迁入 Docker API、普通文件归档、资源限制和断连回收。新包位于 `packages/teloa/tool-executor`。部署者所在的可信进程使用 Docker 套接字。受管程序的输入由可信进程准备，每次调用使用独立的只读输入卷和可写临时目录。结束或撤权时立即释放当次输入。代码相同的另一次调用仍有自己的文件。程序只通过标准输入输出交付内容。[容器及调用生命期](../../../../packages/teloa/tool-executor/src/containers.ts) · [容器中的启动器](../../../../packages/teloa/tool-executor/src/container/bootstrap.cjs)
