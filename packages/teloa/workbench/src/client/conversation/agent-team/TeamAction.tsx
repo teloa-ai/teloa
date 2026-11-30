@@ -10,6 +10,7 @@ import { Tag } from '../primitives/Tag.tsx'
 import { Tooltip } from '../primitives/Tooltip.tsx'
 import { useAnchoredPosition } from '../primitives/useAnchoredPosition.ts'
 import { useDismissOnOutsidePointer } from '../primitives/useDismissOnOutsidePointer.ts'
+import { useMousePress } from '../../use-mouse-press.ts'
 import type { TeamKey, TeamTranslate } from './locales.ts'
 import type { TeamMember, TeamTask, ExecutionTeamView } from './team-view.ts'
 import css from './TeamAction.module.css'
@@ -238,6 +239,7 @@ function ExecutionTeamAction({
   t,
 }: TeamActionProps) {
   const [open, setOpen] = useState(false)
+  const press = useMousePress()
   useEffect(() => {
     onInspect?.(open)
   }, [open, onInspect])
@@ -322,12 +324,14 @@ function ExecutionTeamAction({
       <button
         type="button"
         ref={triggerRef}
+        {...press}
         onMouseEnter={() => {
           if (open) cancelHoverChange()
         }}
         onPointerMove={(event) => {
+          press.onPointerMove(event)
           // Opening the file rail can move this button under a stationary pointer.
-          if (event.pointerType === 'mouse') scheduleHoverOpen()
+          if (event.pointerType === 'mouse' && event.buttons === 0) scheduleHoverOpen()
         }}
         className={css.trigger}
         aria-label={t('trigger')}

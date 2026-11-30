@@ -192,12 +192,40 @@ test(
         'completed',
       )
       assert.equal((await f.api('GET', f.root + '/executions/' + turn.id + '/team')).status, 404)
-      await page.locator('[data-execution-id="' + turn.id + '"]').click()
-      await page
-        .locator('[data-execution-detail="' + turn.id + '"]')
-        .getByRole('button', { name: '执行小组' })
-        .click()
-      await page.getByRole('dialog', { name: '执行小组' }).getByText('核对三件库存样品').waitFor()
+      const configuration = f.holdSuccessfulResponses(
+        'GET',
+        process + '/' + turn.id + '/configuration',
+      )
+      const detail = page.locator('[data-execution-detail="' + turn.id + '"]')
+      const checklist = detail.getByRole('button', { name: '执行小组' })
+      try {
+        await page.locator('[data-execution-id="' + turn.id + '"]').click()
+        await until(configuration.count, (n) => n > 0, 'the execution configuration request')
+        await checklist.scrollIntoViewIfNeeded()
+        const pressed = await checklist.boundingBox()
+        assert.ok(pressed)
+        const x = pressed.x + pressed.width / 2
+        const y = pressed.y + pressed.height / 2
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        configuration.release()
+        await detail.locator('[data-run-input]').waitFor()
+        await until(
+          () => checklist.boundingBox(),
+          (current) => current && y < current.y,
+          'the checklist trigger moved below the original press',
+        )
+        await page.mouse.up()
+        await page.mouse.move(0, 0)
+      } finally {
+        configuration.release()
+      }
+      const group = page.getByRole('dialog', { name: '执行小组' })
+      await group.getByText('核对三件库存样品').waitFor()
+      assert.equal(
+        await group.evaluate((dialog) => dialog.contains(dialog.ownerDocument.activeElement)),
+        true,
+      )
       await page.keyboard.press('Escape')
       const modelHistory = page.waitForResponse(
         (response) =>

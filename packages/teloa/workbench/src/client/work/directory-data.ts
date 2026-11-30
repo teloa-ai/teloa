@@ -80,10 +80,12 @@ export function useDirectoryPages<T extends { id: string }>(
   }>()
   const [failure, setFailure] = useState<{ selection: typeof selection; reason: string }>()
   const [loadingMore, setLoadingMore] = useState(false)
+  const [deferred, setDeferred] = useState<{ selection: typeof selection; count: number }>()
   const controller = useRef<AbortController>()
   const requestedRows = useRef(0)
   const live = data?.selection === selection ? data.page : undefined
   const fresh = !!live && data?.revision === revision
+  const error = failure?.selection === selection ? failure.reason : undefined
   useLayoutEffect(() => {
     requestedRows.current = live?.items.length ?? 0
   }, [live])
@@ -120,7 +122,7 @@ export function useDirectoryPages<T extends { id: string }>(
     })
     return () => current.abort()
   }, [selection, revision, preserveVisibleRange, cursorParameter, fail])
-  async function more() {
+  const fetchMore = useCallback(async () => {
     const current = controller.current
     if (!live?.next || !fresh || loadingMore || !current || current.signal.aborted) return
     // A refresh can replace this read before the next page reaches the screen.
@@ -146,12 +148,26 @@ export function useDirectoryPages<T extends { id: string }>(
     } finally {
       if (!current.signal.aborted) setLoadingMore(false)
     }
+  }, [cursorParameter, fail, fresh, live, loadingMore, preserveVisibleRange, selection])
+  useEffect(() => {
+    if (!deferred || (deferred.selection === selection && !fresh && !error)) return
+    setDeferred(undefined)
+    if (deferred.selection === selection && fresh && !error && live.items.length < deferred.count)
+      void fetchMore()
+  }, [deferred, error, fetchMore, fresh, live, selection])
+  async function more() {
+    if (deferred?.selection === selection) return
+    if (!fresh && preserveVisibleRange && live?.next && !error) {
+      setDeferred({ selection, count: live.items.length + 1 })
+      return
+    }
+    await fetchMore()
   }
   return {
     page: live,
     fresh,
-    error: failure?.selection === selection ? failure.reason : undefined,
+    error,
     more,
-    loadingMore,
+    loadingMore: loadingMore || deferred?.selection === selection,
   }
 }

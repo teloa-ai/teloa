@@ -296,3 +296,5 @@ Ubuntu 整轮第 108 项等待分组的下一页，第 121 项等待员工资料
 macOS 串行整轮的第 25 项在任务已提交报告后，等待「执行小组」内的已完成清单超时。同一独立构建原样重跑 `assistant-report.test.mjs` 和 `execution-team-browser.test.mjs`，4/4 通过，用时 83.3 秒。
 
 Ubuntu 在较早的 `82f119d5` 整轮第 317 项等待申请下一页副本的请求时超时。逐文件核对 `4023ec56` 的社区包和测试，并重建工作台后单独运行 `project-outputs.test.mjs`，1/1 通过，用时 23 秒。两次整轮的超时原因仍待定位，原整轮结果继续按各自候选保留。[项目成果与固定版本](../../migrate-workbench-interface/evidence/project-outputs.md)
+
+随后在 Firefox 用受控时序分别复现这两种表现。「执行小组」按钮会被迟到的执行配置推离原按压点，项目成果的「显示更多」会在按住期间被刷新禁用。两处修复重跑同一时序，macOS 与 Ubuntu 五份关联用例各通过 7 项。[执行小组](../../migrate-workbench-interface/evidence/execution-team-panel.md#在配置到达时打开原清单) · [成果翻页](../../migrate-workbench-interface/evidence/project-outputs.md#按住显示更多期间开始刷新)

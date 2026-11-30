@@ -98,11 +98,7 @@ export function ProjectOutputs({
         </ul>
       )}
       {tasks?.next && (
-        <button
-          type="button"
-          disabled={!reports.fresh || reports.loadingMore}
-          onClick={() => void reports.more()}
-        >
+        <button type="button" disabled={reports.loadingMore} onClick={() => void reports.more()}>
           {t('project.overview.loadMore')}
         </button>
       )}
@@ -133,11 +129,7 @@ export function ProjectOutputs({
         </ul>
       )}
       {published?.next && (
-        <button
-          type="button"
-          disabled={!copies.fresh || copies.loadingMore}
-          onClick={() => void copies.more()}
-        >
+        <button type="button" disabled={copies.loadingMore} onClick={() => void copies.more()}>
           {t('artifact.publication.more')}
         </button>
       )}
