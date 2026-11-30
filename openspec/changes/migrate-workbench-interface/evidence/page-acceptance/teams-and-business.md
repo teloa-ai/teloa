@@ -18,6 +18,10 @@ T02 的[项目成员面板](../project-member-roster.md)覆盖搜索、多选、
 
 项目的[工作成果](../project-outputs.md)可以打开原任务的一版报告或接收项目的一份发布副本。
 
+T02 的里程碑可归入已有任务，并从项目中的「成果版本」查看负责人提交的固定版。W03 的「需要你」打开同一份成果，按逐条标准验收，断线后能按原请求找回决定。阶段成果保留指定的任务报告版本。[里程碑安排与任务归属](../../../integrate-community-backend/verification/project-milestone-plan.md#从项目详情确认和交办) · [打开原成果和验收](../../../integrate-community-backend/verification/project-milestone-delivery.md#工作台打开原成果和验收)
+
+项目设置调整可从项目或「需要你」打开同一申请。已完成项目可回查分版复盘，本人选定段落才写入团队资料或员工记忆。[设置调整](../../../integrate-community-backend/verification/project-adjustment.md) · [复盘与采纳](../../../integrate-community-backend/verification/project-retrospective.md)
+
 ## 业务
 
 - [B01 业务台账](../../../../../docs/architecture/entrypoints/workbench-migration/business.md#b01)。来源和团队分别约束可读记录，按固定版本打开证据，明确撤回后仍可回查历史。 [手工录入、重试与两页并发更正](../../../integrate-community-backend/verification/local-business-records.md) · [台账和历史版本](../first-delivery-pages.md) · [另一团队的定义和范围](../../../../../tests/community/business-data.test.mjs) · [从员工录入的记录追到原任务](../../../integrate-community-backend/verification/employee-record-entry.md) · [审阅员工的本地台账更正](../record-change-review.md) · [单选、多选与团队选项](../record-choices.md) · [关联选择与固定版本](../record-references.md) · [从台账把原版记录带到草稿](../record-conversation-input.md) · [原桌面](../skeleton-screens/original-record-choices-desktop.png) · [新桌面](../skeleton-screens/current-record-choices-desktop.png) · [原窄屏](../skeleton-screens/original-record-choices-narrow.png) · [新窄屏](../skeleton-screens/current-record-choices-narrow.png)

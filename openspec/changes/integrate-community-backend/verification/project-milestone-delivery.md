@@ -12,7 +12,7 @@ macOS 与独立 Ubuntu arm64 均执行 `pnpm --filter @teloa/platform... build`�
 
 在 390 像素宽的 Firefox 中从「需要你」打开送审版本。界面在缺少一项验收确认时禁用通过按钮。保存通过意见后让响应断开，刷新再用原请求号核对，两项勾选和验收意见均可回读。验收后的持久地址仍能打开原成果，已办的待办从默认列表移出。
 
-在原项目的第一阶段打开「成果版本」，查看退回的第一版。它仍链接到任务报告的第一版，即使原任务已提交第二版。[工作台验证](../../../../tests/community/project-milestone-delivery.test.mjs) · [使用说明](../../../../docs/teams/projects.md#验收里程碑成果)
+在原项目的第一阶段打开「成果版本」，查看退回的第一版。它仍链接到任务报告的第一版，即使原任务已提交第二版。[工作台验证](../../../../tests/community/project-milestone-delivery.test.mjs) · [使用说明](../../../../docs/teams/projects.md#提交和验收里程碑成果)
 
 macOS 与独立 Ubuntu arm64 重建平台及工作台，各复验上述三组共 5 项，全部通过。工作台类型检查也在两端通过。
 
@@ -30,4 +30,8 @@ macOS 另以签署提交 `cc4d8424` 的平台迁移到 schema 138，登记一条
 
 macOS 与独立 Ubuntu arm64 均完成工作台构建和类型检查，并将该流程连同项目里程碑安排、报告回查串行复验，两端各通过 5/5。
 
-剩余项目流程在本变更的调整申请与复盘任务继续跟踪。
+## 8787c231 的联合复验
+
+2026-11-30，在独立 Ubuntu arm64 核对候选的工作台及测试改动并重建后，执行 `node --test --test-concurrency=1 tests/community/project-milestone-delivery.test.mjs tests/community/project-milestone-node.test.mjs tests/community/project-adjustment.test.mjs tests/community/project-retrospective.test.mjs`。6/6 通过，用时 148.5 秒，零跳过。覆盖负责人两种连接方向、项目内的固定版任务报告、本人按项验收、回执丢失后核对、项目设置调整和完成后的复盘采纳。[项目和工作台验收索引](../../migrate-workbench-interface/evidence/page-acceptance/teams-and-business.md#团队与项目)
+
+已有送审记录的里程碑怎样修改或移除，仍待确认。[调整范围与验证](project-adjustment.md)
