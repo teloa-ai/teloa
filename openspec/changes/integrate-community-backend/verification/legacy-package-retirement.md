@@ -27,3 +27,11 @@
 从空目录离线安装冻结依赖并构建，固定版 DSH 的 316 个包全部通过检查。工作台输出的 695 个文件与 `a5776e17` 发行包的构建逐文件摘要相同。四份社区测试通过 21 项。Firefox 从设置进入原硬件页，停用状态下的配对请求数为零。原通话条的目标、返回和挂断由独立界面样本核对。直接语音识别因首轮缺少录音样本而跳过，使用本机固定版 SenseVoice 和合成录音补验后 1/1 通过。[设置验收](../../../../tests/community/optional-settings.test.mjs) · [通话条](../../../../tests/community/voice-call-panel.test.mjs) · [本地转写](../../../../tests/community/web-voice.test.mjs)
 
 同一检出构建旧工作台对照程序，原硬件页浏览器用例及旧宿主仍在使用的通道回归合计 7/7 通过。现行源码清册仍可从固定基准定位 66 处原注册及 53 行的原、新两套截图，源码检查的四项测试均通过。工作区剩余 16 个旧包。[源码清册](../../migrate-workbench-interface/evidence/source-inventory.md)
+
+### 复验签署版源码包
+
+从 `b24f0165` 制作社区源码包，SHA-256 为 `bde8f0f43b19e7203ce5348bc150754afb6a1d9225efea1f767647bdcd1b53df`。解包后的 1,824 个文件均来自新版发行范围。与上一个安装包比对，仅发行清单、执行器修复和对应测试发生变化。本次复用构建输入相同的平台、Node 和 Worker 镜像，执行器镜像包含本次修复。只读且断网的 Worker 镜像重放了五份 Temporal 流程历史，5/5 通过。[历史重放](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
+
+正式源码包解压后冻结离线安装并构建。pnpm 和 Compose 首装测试 2/2 通过，均无跳过。两套安装的实际组件、数据库及 Worker 程序一致。断网首启实测包含 3 条示例记录，正式团队有 0 条记录、0 个来源绑定，浏览器外部请求数为零。[安装版本核对](../../../../tests/community/compare-release-modes.mjs) · [断网首用](../../../../tests/community/example/release.mjs)
+
+从同一安装包再次做 Compose 冷恢复。恢复 11 个卷、70,016 字节的确认正文、原生会话和失败输入检查点。原待批准请求恢复后仍可由本人拒绝，合成目标未收到写入或查询。结果不明的请求仍为一次写入、一条目标记录，经一次只读查询核实。模拟部分恢复失败后成功回滚。[独立恢复用例](../../../../tests/community/recovery/acceptance.mjs)
