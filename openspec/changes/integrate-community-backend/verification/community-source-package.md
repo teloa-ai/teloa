@@ -263,3 +263,13 @@ Firefox 按模板推荐的技能找到一名员工，按负责范围找到第二
 本机 pnpm 和本机 Compose 两个空安装用例 2/2 通过，耗时 186 秒。pnpm 重启后保留原数据库、Node 身份和两个团队环境。Compose 从工作台配对宿主并核对文件与终端。从运行部署取得的两份清单通过 `compare-release-modes.mjs`，实际组件、数据库版本和 Worker 程序一致，业务库均为 `145`。[正式安装入口](../../../../tests/community/run-suite.mjs) · [实际组合比对](../../../../tests/community/compare-release-modes.mjs)
 
 用同一批镜像冷备并还原到独立 Compose 部署。恢复 11 个卷、三套 PostgreSQL 数据库、70,016 字节的确认正文、原生会话、输入检查点、原团队环境和第 1 版已验收报告。未交付单独保存的密钥时，受保护入口返回 503。由本人拒绝的待批操作产生零次写入、零次查询。已完成及结果不确定的两笔操作分别保持一次写入、一条目标记录，各经一次只读查询核对。模拟部分恢复失败后成功回滚。[冷恢复实测](../../../../tests/community/recovery/acceptance.mjs)
+
+## 1f13adbb 的正式安装和冷恢复
+
+2026-11-30，从签署提交 `1f13adbb67779cccb5ab8b4614eb329ce57d398f` 生成源码包，SHA-256 为 `7769b1b73b9ed9c31b85bc7a42457ba99799bb46613558bf46c63950342fd314`。包内有九个社区版组件，锁文件摘要与清单一致。从空目录解压后，`pnpm install --offline --frozen-lockfile` 和 `pnpm build` 均通过。与同一提交完整源码检出相比，工作台的 699 个产物逐文件摘要一致。[打包器](../../../../scripts/release/community-package.mjs)
+
+从同一归档构建平台、Node、Worker 和执行器四个 arm64 镜像。平台镜像构建通过 DSH 依赖边界检查。四个镜像分别在只读及断网条件下核对 28 份许可证和声明，全部一致。Worker 镜像断网重放五份 Temporal 历史，5/5 通过。[发行检查步骤](../../../../.github/workflows/ci.yml) · [流程历史重放](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
+
+在 macOS 的独立测试安装中，断网开箱显示三条示例记录，看板计数为 1、1、0。用同一份包另建的正式团队有零条记录、零个来源绑定，浏览器外部请求数为零。本机 pnpm 和 Compose 空安装共 2/2 通过，零跳过，用时 146.3 秒。运行回执里的组件、数据库结构和 Worker 程序通过对照检查。PostgreSQL 为 16.15，业务库为 145，Temporal Server 为 1.32.2，Node 日志库为 5。[断网开箱](../../../../tests/community/example/release.mjs) · [正式安装](../../../../tests/community/run-suite.mjs) · [两种安装的版本核对](../../../../tests/community/compare-release-modes.mjs)
+
+同一镜像组合在独立 Compose 部署完成冷恢复，找回 11 个卷、三套 PostgreSQL 数据库、70,016 字节的确认正文、原生会话、失败输入检查点、原团队环境和验收报告第 1 版。未交付单独保管的密钥时，受保护入口返回 503。拒绝的待批操作零写入、零查询。原先已完成和结果不确定的两笔操作，各保持一条实际目标记录，只写入一次并经一次查询核对。模拟部分恢复失败后成功回滚。[冷恢复用例](../../../../tests/community/recovery/acceptance.mjs)
