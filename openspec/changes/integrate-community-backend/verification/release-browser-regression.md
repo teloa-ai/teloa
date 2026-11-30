@@ -192,3 +192,5 @@ Ubuntu 冻结检出 `62f73dc1` 整轮执行 503 项，499 项通过、2 项失�
 ### a18112c1 的独立 Ubuntu 专项
 
 在已核对提交号和干净工作区的 Ubuntu arm64 检出，项目对话、成果发布、业务记录发到原对话共 5/5，零跳过。文件预览整组两次均是 5/6。首轮切回 PDF 页签后，等待第 1 页文字超时。加上浏览器事件与当前页签诊断，PDF 单独连跑三次均通过。保持原组与原断言重跑，PDF 通过，Office 旧格式样本的正文等待超时。两次整组的失败分别保留，目前尚未定位成因。[项目对话](../../../../tests/community/project-conversation-directory.test.mjs) · [业务记录交办](../../../../tests/community/record-conversations.test.mjs) · [PDF](../../../../tests/community/working-pdf-preview.test.mjs) · [Office](../../../../tests/community/working-office-preview.test.mjs)
+
+Office 单独增加临时诊断，观察选中页签及节点文件请求状态。保持原限时和断言连跑三次，双向连接的六次用例均通过。两份诊断副本退出后已删除，独立检出恢复干净。专项通过记录与整组超时同时保留。
