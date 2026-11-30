@@ -24,10 +24,17 @@ import { sampleProgramArchive } from '../skill-program-sample.mjs'
 import { adoptSkillProgram } from '../skill-program-team.mjs'
 import { startSkillHost } from './receipt-process.mjs'
 
-test(
-  'an assigned employee uses a pinned standalone skill through DSH and its paired team Node',
-  { timeout: 120000 },
-  async (t) => {
+for (const dialer of ['platform', 'node'])
+  test(
+    'an assigned employee uses a pinned standalone skill through DSH with ' +
+      dialer +
+      ' connecting',
+    { timeout: 120000 },
+    employeeTaskWith(dialer),
+  )
+
+function employeeTaskWith(dialer) {
+  return async (t) => {
     const f = await protocolFixture(t, { pairAssistant: false })
     const archive = sampleProgramArchive(),
       digest = sha256(archive)
@@ -37,23 +44,24 @@ test(
     let employee,
       node,
       listener,
+      connection,
       stopHost,
       worker,
       basis,
       selected,
       run,
       stage = 0,
-      noTools = false,
+      phase = 'initial',
       lost = false
     const errors = []
     const list = { tool: 'teloa_skill_programs', args: {} }
-    const grant = (script, granted, previousRevision) =>
+    const grant = (script, granted, previousRevision, installationRevision = 1) =>
       f.json('POST', adopted.path + '/employees/' + employee.id + '/grants', {
         requestId: randomUUID(),
         versionId: adopted.initial.versionId,
         digest,
         script,
-        installationRevision: 1,
+        installationRevision,
         granted,
         previousRevision,
       })
@@ -66,17 +74,18 @@ test(
         const history = body.messages.filter((m) => m.role === 'tool')
         const last = history.at(-1)?.content
         assert.ok(!offered.some((name) => ['bash', 'pwsh', 'read', 'write'].includes(name)))
+        const manual = phase === 'receipt-only' || phase === 'awaiting-grant'
         const report = JSON.stringify({
           action: 'submit',
           report: {
             title: '盘点单',
-            body: noTools ? '人工复核' : '两项合计 8',
+            body: manual ? '人工复核' : '两项合计 ' + (phase === 'renewed' ? 11 : 8),
             basis,
             evidence: [],
             gaps: [],
           },
         })
-        if (noTools) {
+        if (manual) {
           assert.ok(!offered.includes(list.tool) && !offered.includes('teloa_skill_run'))
           return answer(res, body.model, report)
         }
@@ -84,6 +93,38 @@ test(
           offered.includes(list.tool) && offered.includes('teloa_skill_run'),
           JSON.stringify(offered),
         )
+        if (phase === 'renewed') {
+          switch (history.length) {
+            case 0:
+              return answer(res, body.model, run)
+            case 1:
+              assert.match(last, /Employee skill unavailable/)
+              return answer(res, body.model, list)
+            case 2: {
+              const { items, next } = JSON.parse(last)
+              assert.deepEqual(
+                items.map((item) => item.script),
+                ['total'],
+              )
+              assert.equal(next, null)
+              assert.equal(items[0].resourceId, selected.resourceId)
+              assert.deepEqual(items[0].grants, { installationRevision: 3, employeeRevision: 4 })
+              return answer(res, body.model, {
+                ...run,
+                args: { ...run.args, grants: items[0].grants, input: { first: 6, second: 5 } },
+              })
+            }
+            case 3:
+              assert.deepEqual(JSON.parse(last), {
+                key: 'box-count',
+                state: 'confirmed',
+                result: JSON.stringify({ total: 11 }),
+              })
+              return answer(res, body.model, report)
+            default:
+              throw Error('Unexpected renewal step')
+          }
+        }
         assert.equal(history.length, stage)
         let next
         switch (stage++) {
@@ -152,7 +193,10 @@ test(
               ['total'],
             )
             assert.equal(page.items[0].resourceId, selected.resourceId)
-            assert.deepEqual(page.items[0].grants, { employeeRevision: 3, installationRevision: 1 })
+            assert.deepEqual(page.items[0].grants, {
+              employeeRevision: 3,
+              installationRevision: 1,
+            })
             next = report
             break
           }
@@ -169,6 +213,7 @@ test(
       try {
         await listener?.close()
         await node?.stop()
+        await connection
         await worker?.close()
         await stopHost?.()
       } finally {
@@ -251,12 +296,16 @@ test(
       return record(permit, body, proof, signal)
     }
     const ready = Promise.withResolvers()
-    listener = await listenForPlatform(node, new URL('ws://127.0.0.1:0/node/control'), {
-      onReady: ready.resolve,
-    })
-    await f.json('PUT', '/api/nodes/' + pin.binding.nodeId + '/connection', {
-      endpoint: listener.endpoint.href,
-    })
+    if (dialer === 'platform') {
+      listener = await listenForPlatform(node, new URL('ws://127.0.0.1:0/node/control'), {
+        onReady: ready.resolve,
+      })
+      await f.json('PUT', '/api/nodes/' + pin.binding.nodeId + '/connection', {
+        endpoint: listener.endpoint.href,
+      })
+    } else {
+      connection = node.connect(f.endpoint, ready.resolve).catch(ready.reject)
+    }
     await ready.promise
     const project = await f.json('POST', '/api/projects', {
       requestId: randomUUID(),
@@ -293,8 +342,33 @@ test(
       await f.ctx.database.pool.query('SELECT result_digest FROM team_skill_invocations')
     ).rows
     assert.deepEqual(rows, [{ result_digest: sha256(JSON.stringify({ total: 8 })) }])
-    noTools = true
+    phase = 'receipt-only'
     await review(await createTask('执行器仅能查回执'))
+    await stopHost()
+    stopHost = await startSkillHost(state, directory, pin, { scripts: true })
+    for (const [previousRevision, granted] of [
+      [1, false],
+      [2, true],
+    ])
+      await f.json('POST', adopted.path + '/permissions', {
+        requestId: randomUUID(),
+        previousRevision,
+        granted,
+        versionId: adopted.initial.versionId,
+        digest,
+      })
+    phase = 'awaiting-grant'
+    await review(await createTask('整版重新启用后仍等待员工授权'))
+    await grant('total', true, 3, 3)
+    phase = 'renewed'
+    await review(await createTask('重新授权后核对数量'))
+    const confirmed = await f.ctx.database.pool.query(
+      'SELECT result_digest FROM team_skill_invocations',
+    )
+    assert.deepEqual(
+      confirmed.rows.map((row) => row.result_digest).sort(),
+      [sha256(JSON.stringify({ total: 8 })), sha256(JSON.stringify({ total: 11 }))].sort(),
+    )
     assert.deepEqual(errors, [])
-  },
-)
+  }
+}

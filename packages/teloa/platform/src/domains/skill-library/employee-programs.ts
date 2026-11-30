@@ -154,10 +154,10 @@ export async function decideEmployeeScriptGrant(
     }
     if (!artifact) throw new HttpError(409, 'skill_program_file_required')
     const current = await latest(c, artifact, id, input.script)
-    if (
-      (current?.revision ?? 0) !== input.previousRevision ||
-      (current?.granted ?? false) === input.granted
-    )
+    const alreadyDecided = input.granted
+      ? current?.granted && current.installationRevision === input.installationRevision
+      : !current?.granted
+    if ((current?.revision ?? 0) !== input.previousRevision || alreadyDecided)
       throw new HttpError(409, 'employee_script_grant_changed')
     if (input.granted) {
       if (person.retired) throw new HttpError(409, 'employee_retired')

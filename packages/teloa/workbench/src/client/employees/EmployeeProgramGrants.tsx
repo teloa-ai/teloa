@@ -176,15 +176,20 @@ function ScriptGrants({
           </p>
           {scripts.map((script) => {
             const grant = active.find((g) => g.script === script)
+            // While the program is off, a previously recorded employee grant can still be withdrawn.
+            const checked =
+              !!grant?.granted &&
+              (!fixed.permission?.granted ||
+                grant.installationRevision === fixed.permission.revision)
             return (
               <label key={script} {...mouse}>
                 <input
                   type="checkbox"
-                  checked={grant?.granted ?? false}
+                  checked={checked}
                   disabled={
                     busy ||
                     !!pending ||
-                    (!grant?.granted && !(fixed.permission?.granted && declared.includes(script)))
+                    (!checked && !(fixed.permission?.granted && declared.includes(script)))
                   }
                   onChange={(event) =>
                     void decide(

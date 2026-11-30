@@ -1,5 +1,15 @@
 # 团队 Node 从宿主查询已记录的回执
 
+## 整版程序重新启用后的员工授权
+
+2026-11-29，在 Ubuntu arm64 的隔离测试环境，先允许团队运行固定版程序，再授权一名员工。撤销并重新启用整版后，在原构建 `15d1e053` 上，Firefox 的员工设置仍显示已勾选。平台拒绝为新的整版许可登记员工授权，返回 409。执行时旧授权已失效。
+
+修复后，从员工设置重新勾选一次即可授权。回看旧请求仍能区分当初的决定与当前授权。项目任务分别由平台主动连接和 Node 主动连接，两种方向均运行了固定版 DSH、Temporal Worker 和本机 Docker 执行器。使用合成输入计算 3 加 5，丢失确认后从执行器取回 8。整版重新启用后，新的员工任务尚未获得计算工具。本人重新授权，下一项任务拒绝旧许可，读取新许可后计算 6 加 5 得到 11。每种连接方式的平台调用记录各有两个结果。
+
+运行 `node --test --test-concurrency=1 tests/community/employee-script-grants.test.mjs tests/community/executor/employee-scripts.test.mjs`，4/4 通过，零跳过。[员工设置与原回执](../../../../tests/community/employee-script-grants.test.mjs) · [按两种连接方向交办项目任务](../../../../tests/community/executor/employee-scripts.test.mjs)
+
+补验同一重新授权请求的重试以及另一张旧表单重复提交。同一请求可读回原回执，旧表单按过期修订提交得到 409。将员工设置与两种方向的宿主回执用例串行复跑，4/4 通过。[执行器回执回归](../../../../tests/community/executor/paired-skill-authority.test.mjs)
+
 2026-11-26，从正式命令启动独立进程，以 Unix 域套接字连接团队 Node。进程只持有本机已登记的执行器身份和回执库。测试分别由平台和 Node 主动建立配对连接，任务、员工、制品及员工授权均使用真实平台接口。[两种连接方向的测试](../../../../tests/community/executor/paired-skill-authority.test.mjs) · [独立进程的启动方式](../../../../tests/community/executor/receipt-process.mjs)
 
 - 计算前查询，宿主签回「尚无回执」。隔离容器算出 8 后，停止并重启查询进程，从同一份回执库读回 8。新进程得到的结果、签名和原始回执一致。

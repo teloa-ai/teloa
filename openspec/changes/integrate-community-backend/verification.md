@@ -674,6 +674,8 @@ Node 先按本次交办的授权下载选定文件并核对长度和摘要。适
 
 已配对的团队 Node 可在员工项目任务中运行获准的独立计算，执行回执丢失后也能找回原结果。[DSH 员工任务与回执恢复](verification/team-executor-receipts.md#从员工的项目任务运行脚本)
 
+在两种配对方向上，员工任务均已核对整版许可撤销、重新启用及本人重新授权后的工具与结果。[员工重新授权的实测](verification/team-executor-receipts.md#整版程序重新启用后的员工授权)
+
 ## R06 群消息中的发布副本
 
 本人和员工预览使用同一套群历史和成果读取条件。已核对分页、固定版附件、并发重试、退群再入和撤回后的读取。[平台和 Firefox 验收](../migrate-workbench-interface/evidence/group-published-artifacts.md)

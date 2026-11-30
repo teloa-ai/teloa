@@ -260,6 +260,12 @@ test(
       ),
     )
     assert.deepEqual(requests.map((r) => r.status).sort(), [200, 409])
+    const colleaguePath = path.replace(person, other)
+    const firstGrant = await f.json('POST', colleaguePath, {
+      ...grant,
+      requestId: randomUUID(),
+      installationRevision: 1,
+    })
     await f.json('POST', a.path + '/permissions', {
       ...fields,
       granted: false,
@@ -343,6 +349,38 @@ test(
       200,
     )
     assert.equal((await f.json('GET', path)).grants.find((g) => g.script === 'total').revision, 2)
+    await f.json('POST', a.path + '/permissions', {
+      ...fields,
+      previousRevision: 2,
+      requestId: randomUUID(),
+    })
+    await page.goto(
+      f.base + '/#employees?' + new URLSearchParams({ team: a.team, employee: other }),
+    )
+    await area.getByLabel('选择技能程序').selectOption(a.resource)
+    const renew = area.getByRole('checkbox', { name: 'total', exact: true, checked: false })
+    await renew.waitFor({ timeout: 6000 })
+    assert.deepEqual((await f.json('GET', colleaguePath)).grants, [firstGrant.receipt])
+    const [renewed] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.url() === f.base + colleaguePath && r.request().method() === 'POST',
+      ),
+      renew.press('Space'),
+    ])
+    assert.equal(renewed.status(), 200)
+    const latest = (await renewed.json()).receipt
+    assert.deepEqual([latest.granted, latest.revision, latest.installationRevision], [true, 2, 3])
+    const renewal = renewed.request().postDataJSON()
+    assert.deepEqual((await f.json('POST', colleaguePath, renewal)).receipt, latest)
+    assert.equal(
+      (await f.api('POST', colleaguePath, { ...renewal, requestId: randomUUID() })).status,
+      409,
+    )
+    await area.getByRole('checkbox', { name: 'total', exact: true, checked: true }).waitFor()
+    assert.deepEqual(await f.json('GET', colleaguePath + '/' + firstGrant.receipt.requestId), {
+      ...firstGrant,
+      current: latest,
+    })
     const stored = (
       await f.ctx.database.pool.query(
         'SELECT id FROM team_resource_artifacts WHERE resource_id=$1',
