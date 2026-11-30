@@ -37,7 +37,7 @@ test('原工程测试入口保留版本、组合安全、容器与数据准备�
   }
 })
 
-test('CI 在新包检出中检查仓库，原工程对照在准备 DSH 后单独运行', async () => {
+test('CI 从新包检出检查平台与仓库，原工程的构建及 DSH 准备在对照作业运行', async () => {
   const workflow = parse(await readFile(new URL('.github/workflows/ci.yml', root), 'utf8'))
   const job = workflow.jobs.tests
   const steps = job.steps.map((step) => step.run?.trim())
@@ -47,7 +47,41 @@ test('CI 在新包检出中检查仓库，原工程对照在准备 DSH 后单独
   const legacy = steps.indexOf('pnpm test:repo:legacy')
   assert.ok(current >= 0 && build > current && prepare > build && legacy > prepare)
   assert.equal(job.steps[current].if, "matrix.suite == 'community' && matrix.shard == 1")
-  assert.equal(job.steps[legacy].if, "matrix.suite == 'checks'")
+  assert.equal(job.steps[legacy].if, "matrix.suite == 'comparison'")
+  assert.equal(
+    job.steps[build].if,
+    "matrix.suite == 'comparison' || matrix.suite == 'bindings' || matrix.suite == 'native' || matrix.suite == 'work'",
+  )
+  assert.equal(
+    job.steps[prepare].if,
+    "matrix.suite == 'comparison' || matrix.suite == 'native' || matrix.suite == 'work'",
+  )
+  assert.ok(job.strategy.matrix.include.some(({ suite }) => suite === 'comparison'))
+  const sparse = job.steps.find((step) => step.run?.includes('git sparse-checkout set'))
+  assert.equal(sparse.if, "matrix.suite == 'community' || matrix.suite == 'checks'")
+  for (const command of [
+    'pnpm check:client',
+    'pnpm check:dsh',
+    'pnpm typecheck:legacy',
+    'pnpm test:contract:legacy',
+  ])
+    assert.equal(
+      job.steps.find((step) => step.run === command)?.if,
+      "matrix.suite == 'comparison'",
+      command,
+    )
+  for (const command of [
+    'pnpm test:platform',
+    'pnpm test:node-protocol',
+    'pnpm test:workflow-replay',
+    'pnpm test:contract',
+    'pnpm typecheck',
+  ])
+    assert.equal(
+      job.steps.find((step) => step.run === command)?.if,
+      "matrix.suite == 'checks'",
+      command,
+    )
   assert.ok(!steps.includes('pnpm test:prototype'))
 })
 

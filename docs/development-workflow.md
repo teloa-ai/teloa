@@ -113,7 +113,7 @@ Codex 与 Claude 共用 `.agents/skills/openspec-*`；`.claude/skills` 内对应
 
 在仓库根目录运行 `pnpm test:contract` 可用本机 WebSocket 和 HTTP 复验 Node 协议版本协商、回执重连及员工 SDK 契约。重写期间，完整检出另用 `pnpm test:contract:legacy` 复验原契约和原 SDK。
 
-社区版可运行 `pnpm test:community` 复验常规契约与工作台操作。CI 的四个社区版分片在安装依赖前只检出 `packages/teloa/` 下的新包。发行安装和恢复也使用这份检出。需要核对原界面来源时，独立的源码检查从 Git 读取指定基准。[运行入口](../tests/community/run-suite.mjs) · [CI 配置](../.github/workflows/ci.yml)
+社区版可运行 `pnpm test:community` 复验常规契约与工作台操作。CI 的新版平台检查、四个社区版分片、发行安装和恢复均从仅含 `packages/teloa/` 新包的工作区安装依赖。新版工作台从 Git 基准读取原页面来源。迁移对照作业使用完整检出运行旧工程检查和整个分支的代码质量检查。[运行入口](../tests/community/run-suite.mjs) · [CI 配置](../.github/workflows/ci.yml)
 
 格式与代码规则使用 Prettier 和 ESLint；本地执行 `pnpm check:quality` 检查工作区改动，比较已提交的分支改动时指定 `--base <ref>`。检查读取工作区内容，提交时应保持暂存内容与验证结果一致。全量审计、修复与 CI 范围见 [A6 编码质量工具](architecture/foundation/a6-code-quality-tooling.md)。这些检查不代替类型检查与行为测试。
 

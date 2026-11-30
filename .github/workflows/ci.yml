@@ -17,8 +17,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: checks
+          - name: new platform and workbench checks
             suite: checks
+          - name: repository quality and original migration comparisons
+            suite: comparison
           - name: bindings 1/4
             suite: bindings
             shard: 1
@@ -67,9 +69,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-          fetch-depth: ${{ matrix.suite == 'checks' && '0' || '1' }}
-      - name: Check out only the new packages for community acceptance
-        if: matrix.suite == 'community'
+          fetch-depth: ${{ (matrix.suite == 'checks' || matrix.suite == 'comparison') && '0' || '1' }}
+      - name: Check out only the new packages for platform and community acceptance
+        if: matrix.suite == 'community' || matrix.suite == 'checks'
         run: |
           git sparse-checkout set --no-cone '/*' '!/packages/*' '/packages/teloa/'
           test "$(ls -A packages)" = teloa
@@ -100,8 +102,8 @@ jobs:
           OPENSPEC_TELEMETRY: '0'
         run: npm exec --yes --package=@fission-ai/openspec@2.0.0 -- openspec validate --all --strict
       - run: pnpm install --frozen-lockfile
-      - name: Check changed file quality
-        if: matrix.suite == 'checks'
+      - name: Check changed file quality in the complete checkout
+        if: matrix.suite == 'comparison'
         env:
           QUALITY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
@@ -113,10 +115,14 @@ jobs:
       - name: Verify repository and release tooling with only the new packages
         run: pnpm test:repo
         if: matrix.suite == 'community' && matrix.shard == 1
+      - run: pnpm typecheck
+        if: matrix.suite == 'checks'
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
       - run: pnpm build
-        if: matrix.suite != 'community'
+        if: matrix.suite != 'community' && matrix.suite != 'checks'
       - name: Build the original packages used by the migration comparison tests
-        if: matrix.suite != 'community'
+        if: matrix.suite == 'comparison' || matrix.suite == 'bindings' || matrix.suite == 'native' || matrix.suite == 'work'
         run: pnpm build:legacy
       - name: Match the pinned workbench sources to the independent browser build
         if: matrix.suite == 'checks'
@@ -136,20 +142,17 @@ jobs:
         if: matrix.suite == 'checks'
         run: pnpm test:workflow-replay
       - run: pnpm check:client
-        if: matrix.suite == 'checks'
+        if: matrix.suite == 'comparison'
       - run: pnpm check:dsh
-        if: matrix.suite == 'checks'
-      - name: Type-check the current packages and original comparison sources
-        if: matrix.suite == 'checks'
-        run: |
-          pnpm typecheck
-          pnpm typecheck:legacy
+        if: matrix.suite == 'comparison'
+      - run: pnpm typecheck:legacy
+        if: matrix.suite == 'comparison'
         env:
           NODE_OPTIONS: --max-old-space-size=4096
       - run: pnpm test:contract
         if: matrix.suite == 'checks'
       - run: pnpm test:contract:legacy
-        if: matrix.suite == 'checks'
+        if: matrix.suite == 'comparison'
       - name: Install locked Playwright WebKit and Firefox
         if: matrix.suite == 'bindings' || matrix.suite == 'community'
         run: |
@@ -249,20 +252,20 @@ jobs:
             node "$GITHUB_WORKSPACE/tests/community/recovery/acceptance.mjs" --evidence "$TELOA_TEST_RELEASE_EVIDENCE"
           )
       - name: Configure Docker socket for isolated tests
-        if: matrix.suite != 'bindings' && matrix.suite != 'community'
+        if: matrix.suite == 'comparison' || matrix.suite == 'native' || matrix.suite == 'work'
         run: |
           mkdir -p "$HOME/.orbstack/run"
           ln -sf /var/run/docker.sock "$HOME/.orbstack/run/docker.sock"
       - run: pnpm setup:dsh
-        if: matrix.suite != 'bindings' && matrix.suite != 'community'
+        if: matrix.suite == 'comparison' || matrix.suite == 'native' || matrix.suite == 'work'
       - run: pnpm test:repo:legacy
-        if: matrix.suite == 'checks'
+        if: matrix.suite == 'comparison'
       - run: pnpm test:references
-        if: matrix.suite == 'checks'
+        if: matrix.suite == 'comparison'
       - run: pnpm test:extensions
-        if: matrix.suite == 'checks'
+        if: matrix.suite == 'comparison'
       - run: pnpm test:runtime-packages
-        if: matrix.suite == 'checks'
+        if: matrix.suite == 'comparison'
       - run: pnpm test:native
         if: matrix.suite == 'native'
         env:

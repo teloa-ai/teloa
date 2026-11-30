@@ -78,6 +78,21 @@ SDK 单独检查公开声明。在临时副本中将导出类型指向一个不�
 
 2026-11-26，本机从深度为 1 的 `619374d3` 检出执行相同的 Git 筛选，实际只有 9 个新包。`pnpm install --offline --frozen-lockfile` 复用 1,271 项依赖，`pnpm build:community-native` 成功。在该目录打出的源码包 SHA-256 为 `82833f26cd8cbb23e4e5032d559814496ea75641a8b5edba6f0ebe02f05ae2b3`。打包、构建输出、测试分片和版本比对四份测试合计 5/5 通过。工作流的 14 个任务组合及 28 段 Shell 通过本机结构与语法检查。托管 runner 的回执仍由 R09.4 验收。[分片测试](../../../../scripts/tests/community-suite.test.mjs) · [源码包测试](../../../../scripts/tests/community-source-package.test.mjs)
 
+### 新版平台检查独立于旧包构建
+
+2026-11-29，从签署提交 `50a4a9e0` 单独克隆，工作区的 `packages/` 只检出 `teloa/`。冻结锁离线安装、`pnpm build` 和 `pnpm typecheck` 均通过。以下四个正式入口共 29 项通过，零跳过。
+
+| 命令                        | 验证内容                                      | 通过 |
+| --------------------------- | --------------------------------------------- | ---: |
+| `pnpm test:contract`        | Node 协议与 SDK 契约                          |   11 |
+| `pnpm test:platform`        | 平台会话与模块生命周期                        |    8 |
+| `pnpm test:node-protocol`   | 无 DSH 和模型凭据时的配对、断线恢复与文件交付 |    5 |
+| `pnpm test:workflow-replay` | Temporal 历史重放                             |    5 |
+
+从同一检出运行 `pnpm check:workbench-sources`，指定固定 DSH 源码和迁移样本并要求迁后截图，53 行的来源、构建目标及两套截图均通过清单核对。逐页交互验收仍按 R08.3 跟踪。
+
+[CI 配置](../../../../.github/workflows/ci.yml)将这些检查放在只检出新包的作业。旧包的构建、类型与契约在完整检出的迁移对照作业运行，改动文件的质量检查也在完整检出执行。[仓库入口守卫](../../../../tests/repository-test-entrypoints.test.js)在修改前检出了新旧检查混用，修改后 5 项均通过。此次命令在本机运行，托管 CI 回执由 R09.4 跟踪。
+
 ### 仓库测试入口与两个 SDK
 
 2026-11-27，从完整开发检出运行 `node --test tests/repository-test-entrypoints.test.js`。原守卫把 `packages/teloa/` 当作一个包，读取清单时就报错。找到实际包后，又发现旧 SDK 的用例已退出 CI。现由工程已有的包清单找到 27 个包，逐个核对其中自带 `test` 脚本的 16 个包。CI 继续用 `pnpm test:sdk` 验证新 SDK，旧 SDK 的用例随旧契约执行。[入口守卫](../../../../tests/repository-test-entrypoints.test.js) · [根命令](../../../../package.json)
