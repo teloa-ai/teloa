@@ -189,3 +189,20 @@ A1 至 A5 的五份静态复核按各自原来登记的提交标注了 40 处源
 2026-11-30，在独立 Ubuntu 解出签署提交 `7ca3ab0e` 的九个新包，按冻结锁文件离线安装并执行 `pnpm build:community-native`，构建通过。随后用 `node --test --test-concurrency=1` 运行 `node-protocol-versions`、员工 SDK 和 `history-replay` 共 16/16 通过。`pnpm --filter @teloa/platform test` 8/8 通过。`node tests/community/run-node-offline.mjs` 5/5 通过，程序确认隔离检出中没有 DSH 或模型凭据。三组共 29 项，零跳过。SDK、平台或 Node 协议的检查结果各以其实际用例为准。[Node 协议](../../../../tests/community/node-protocol-versions.test.mjs) · [Temporal 重放](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
 
 同一运行源码的五项日常操作在 macOS Firefox 纯键盘与 Android TalkBack 分别通过。网页录音也在 Android Chrome 用真实本地识别补验。分支基线 `0a13f393` 到此次检查覆盖 3,192 个变更文件，`pnpm check:quality --base 0a13f393` 通过。全量回归与逐页交接仍在各自清单推进。[桌面及手机读屏](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#2026-11-30--7ca3ab0e-的桌面和手机操作) · [本地语音](release-browser-regression.md#7ca3ab0e-的本地语音复验)
+
+## 清理旧工程后的验收对照
+
+以 `15207388` 的活动变更清点。后端 28/32 项，工作台 7/16 项已勾选。六份增量规范共 39 项要求、217 个场景。这些数目对应规范段落和任务勾选。实际通过的场景以各次运行的版本和断言为准。
+
+| 增量规范       | 要求／场景 | 复验入口与证据                                                                                                                                                                                                                   |
+| -------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 业务记录       | 4／13      | [本人录入和版本冲突](local-business-records.md) · [员工整组更正](business-record-changes.md) · [来源和两类看板](../../migrate-workbench-interface/evidence/page-acceptance/teams-and-business.md#业务)                           |
+| 协作上下文     | 13／50     | [R06 各批](../tasks.md#6-r06-助手知识与协作) · [独立阶段成果](project-milestone-delivery.md) · [调整申请](project-adjustment.md) · [复盘](project-retrospective.md)                                                              |
+| 环境能力       | 5／51      | [R07 各批](../tasks.md#7-r07-环境工具扩展与运行诊断) · [应用 OAuth](application-oauth.md) · [受管工具隔离](managed-tool-isolation.md)                                                                                            |
+| 团队资源准备   | 9／25      | [R02 两个来源、独立团队与部署绑定](../tasks.md#2-r02-团队与资源准备) · [团队配置与回执](team-lifecycle-receipts.md) · [市场逐页证据](../../migrate-workbench-interface/evidence/page-acceptance/library-market-settings.md#市场) |
+| 按版交付       | 5／13      | [R04 计划、批准与按版验收](../tasks.md#4-r04-任务计划批准与按版验收) · [外部派活与结果](external-employee-work.md)                                                                                                               |
+| 工作台逐页迁移 | 3／65      | [53 行来源、构建去向和前后截图](../../migrate-workbench-interface/evidence/source-inventory.md#按页查实际验收) · [逐页实施和独立验收任务](../../migrate-workbench-interface/tasks.md)                                            |
+
+R06.6 的阶段成果和独立版次已有两端实测，已送审里程碑的调整规则仍见[原决定事项](project-adjustment.md)。R07.3 已验独立授权、隔离调用及撤回，受管程序默认启用和账号选择仍见[程序设计](../design.md#团队技能采用的程序)，自动下载来源见[应用设计](../design.md#团队应用采用的程序)。工作台的仅选团队交办及永久清理仍各有独立待确认项。[W04](../../migrate-workbench-interface/evidence/page-acceptance/work-and-conversations.md#工作) · [T07](../../migrate-workbench-interface/evidence/page-acceptance/teams-and-business.md#团队与项目)
+
+R09.3 已核对旧包和入口清理。清理后的两端主要流程、三种同包安装及恢复均有独立记录。R09.4 继续按当前候选的完整回归、逐页状态和适用规范逐项核对。[旧工程清理](legacy-package-retirement.md#重构分支移除旧源码与入口) · [正式安装](community-source-package.md#41740bdb-的三种正式安装) · [整轮与专项回归](release-browser-regression.md)
