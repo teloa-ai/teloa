@@ -29,6 +29,8 @@ pnpm --silent community:versions --project teloa-community
 
 社区版已从同一提交在 macOS 的本机 pnpm、本机 Compose 和 Ubuntu arm64 的服务器 Compose 核对版本并办理首次工作。各组合的引擎、数据库结构、代码摘要和浏览器操作见[三种安装的验收清单](../../openspec/changes/integrate-community-backend/verification/release-first-use.md#同一发行提交的三种安装)。
 
+在提交 `48a74138` 上，Ubuntu 26.04.1 LTS arm64 的本机 pnpm、本机 Compose 和服务器 Compose 均从同一源码包完成首次使用。三者使用固定版 DSH 0.2.1-rc.2、PostgreSQL 16.15、业务库修订 136 和 Temporal 1.32.2。服务器组合从另一台 Mac 的浏览器完成办理。[实测组合及镜像清单](../../openspec/changes/integrate-community-backend/verification/release-first-use.md#48a74138-的三种空安装)
+
 三种安装联验时，将本机的两份清单存为 `reports/release-native.json` 和 `reports/release-compose.json`，再从运行同一组镜像的服务器导出 `reports/server.json`。在能读取本机 Worker 镜像的验收机上运行下面的命令，`--release-dir` 指向本机 pnpm 安装实际使用的构建目录。服务器的组件、工作台、Worker 程序、数据库结构和 Temporal 服务版本须与本机 Compose 相同。宿主机可以使用各自的 Docker 和 Compose 版本。
 
 ```sh

@@ -1,0 +1,191 @@
+{
+  "sourceCommit": "48a74138106d63e7c5ffb36764318dfa1447b76e",
+  "sourceArchiveSha256": "d123ede8d5f547071d77c13edff4b68f50ae124c3232c54ed64991a2359f0496",
+  "serverOperatingSystem": "Ubuntu 26.04.1 LTS arm64",
+  "installations": {
+    "localPnpm": {
+      "mode": "native",
+      "launcher": {
+        "name": "pnpm",
+        "version": "11.7.0"
+      },
+      "components": {
+        "platform": {
+          "name": "@teloa/platform",
+          "version": "0.1.0",
+          "codeSha256": "8df0e62666283f7a4ecf15bcc0443067b50c8bd887411da37352408afdac2f7c",
+          "runtime": {
+            "node": "24.22.3",
+            "os": "linux",
+            "arch": "arm64"
+          }
+        },
+        "node": {
+          "name": "@teloa/node",
+          "version": "0.1.0",
+          "codeSha256": "30b9461c32f73f77c00daa8ea8e78e544ce5b5104640b9110533b68ad014f876",
+          "runtime": {
+            "node": "24.22.3",
+            "os": "linux",
+            "arch": "arm64"
+          }
+        },
+        "worker": {
+          "name": "@teloa/worker",
+          "version": "0.1.0",
+          "codeSha256": "d23f427b20b8a3930876f66143a103110a95e692c0d24963ebb9967b7638df7d",
+          "runtime": {
+            "node": "24.22.3",
+            "os": "linux",
+            "arch": "arm64"
+          }
+        }
+      },
+      "images": {
+        "database": "sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685",
+        "temporal": "sha256:7bf69188a6232fea14869b9cef3d94aa82a1601d99517f7e86c71f22da4e0670",
+        "schemaInstaller": "sha256:4a95866efba29d7e17ab012df5232795e8b0ad0f7d5f9d1ec4df321f7792a754"
+      }
+    },
+    "localCompose": {
+      "mode": "compose",
+      "launcher": {
+        "name": "docker compose",
+        "version": "2.40.3+ds1-0ubuntu1"
+      },
+      "components": {
+        "platform": {
+          "name": "@teloa/platform",
+          "version": "0.1.0",
+          "codeSha256": "8df0e62666283f7a4ecf15bcc0443067b50c8bd887411da37352408afdac2f7c",
+          "runtime": {
+            "node": "24.22.3",
+            "os": "linux",
+            "arch": "arm64"
+          }
+        },
+        "node": {
+          "name": "@teloa/node",
+          "version": "0.1.0",
+          "codeSha256": "30b9461c32f73f77c00daa8ea8e78e544ce5b5104640b9110533b68ad014f876",
+          "runtime": {
+            "node": "24.22.3",
+            "os": "linux",
+            "arch": "arm64"
+          }
+        },
+        "worker": {
+          "name": "@teloa/worker",
+          "version": "0.1.0",
+          "codeSha256": "bbf5a08267f2c1c3c4b7fcf27faffe22fb2b0d89d1838f5347d026552fd798bf",
+          "runtime": {
+            "node": "24.22.3",
+            "os": "linux",
+            "arch": "arm64"
+          }
+        }
+      },
+      "images": {
+        "platform": "sha256:541043e74471a8b577fc290a4d55f4ad6a7cafd76ab8de58f22861dabbf2d9c9",
+        "node": "sha256:f2242b5a98c2194c132d25141a664bce6616677b7bc67b9b654bc23113a57a1f",
+        "worker": "sha256:38d73886143ef532facca7dab06eeb202e516894b2351e50c97e55a82646a24c",
+        "database": "sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685",
+        "temporal": "sha256:7bf69188a6232fea14869b9cef3d94aa82a1601d99517f7e86c71f22da4e0670",
+        "schemaInstaller": "sha256:4a95866efba29d7e17ab012df5232795e8b0ad0f7d5f9d1ec4df321f7792a754"
+      }
+    },
+    "serverCompose": {
+      "mode": "compose",
+      "launcher": {
+        "name": "docker compose",
+        "version": "2.40.3+ds1-0ubuntu1"
+      },
+      "components": {
+        "platform": {
+          "name": "@teloa/platform",
+          "version": "0.1.0",
+          "codeSha256": "8df0e62666283f7a4ecf15bcc0443067b50c8bd887411da37352408afdac2f7c",
+          "runtime": {
+            "node": "24.22.3",
+            "os": "linux",
+            "arch": "arm64"
+          }
+        },
+        "node": {
+          "name": "@teloa/node",
+          "version": "0.1.0",
+          "codeSha256": "30b9461c32f73f77c00daa8ea8e78e544ce5b5104640b9110533b68ad014f876",
+          "runtime": {
+            "node": "24.22.3",
+            "os": "linux",
+            "arch": "arm64"
+          }
+        },
+        "worker": {
+          "name": "@teloa/worker",
+          "version": "0.1.0",
+          "codeSha256": "bbf5a08267f2c1c3c4b7fcf27faffe22fb2b0d89d1838f5347d026552fd798bf",
+          "runtime": {
+            "node": "24.22.3",
+            "os": "linux",
+            "arch": "arm64"
+          }
+        }
+      },
+      "images": {
+        "platform": "sha256:541043e74471a8b577fc290a4d55f4ad6a7cafd76ab8de58f22861dabbf2d9c9",
+        "node": "sha256:f2242b5a98c2194c132d25141a664bce6616677b7bc67b9b654bc23113a57a1f",
+        "worker": "sha256:38d73886143ef532facca7dab06eeb202e516894b2351e50c97e55a82646a24c",
+        "database": "sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685",
+        "temporal": "sha256:7bf69188a6232fea14869b9cef3d94aa82a1601d99517f7e86c71f22da4e0670",
+        "schemaInstaller": "sha256:4a95866efba29d7e17ab012df5232795e8b0ad0f7d5f9d1ec4df321f7792a754"
+      }
+    }
+  },
+  "verified": {
+    "version": "0.1.0",
+    "edition": "community",
+    "dockerEngine": "29.1.3",
+    "compose": {
+      "name": "docker compose",
+      "version": "2.40.3+ds1-0ubuntu1"
+    },
+    "temporalServer": "1.32.2",
+    "databases": {
+      "postgres": "16.15",
+      "business": 136,
+      "temporal": {
+        "current": "1.19",
+        "minimumCompatible": "1.0"
+      },
+      "visibility": {
+        "current": "1.14",
+        "minimumCompatible": "0.1"
+      },
+      "nodeJournal": 5
+    },
+    "teamPackage": {
+      "key": "security-operations",
+      "digest": "86449a29f26db026caa0ffd1fd3bdbb9ad15d42aea5d873683cbf43bfb919225",
+      "source": "teloa",
+      "version": "1.1.0"
+    },
+    "dsh": {
+      "name": "@deepseek-ai/dsh",
+      "version": "0.2.1-rc.2"
+    },
+    "firstUse": {
+      "exampleCards": ["1", "1", "0"],
+      "formalRecords": 0,
+      "formalSources": 0,
+      "formalAccounts": 0,
+      "secondLogin": true,
+      "assistantAndTeamUseDifferentEnvironments": true,
+      "voiceEditedBeforeSend": true,
+      "assistantMessages": 2,
+      "employeeMessages": 2,
+      "linkedTasks": 1,
+      "acceptedReportVersion": 1
+    }
+  }
+}
