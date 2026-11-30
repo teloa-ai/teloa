@@ -162,6 +162,8 @@ Ubuntu 冻结检出 `62f73dc1` 整轮执行 503 项，499 项通过、2 项失�
 
 2026-11-30，当前工作台在只读 Android 15 模拟器通过 Chrome 录音 1/1，零跳过，耗时约 92 秒。使用固定版 SenseVoice 和合成音频，录音期间的键入保留在原草稿，取消清除录音。另尝试用 TalkBack 执行五项日常工作。实际页面和按钮已出现，但在第一次触摸前，模拟器系统的应用无响应弹窗接管前台。系统日志记录多项 Android 应用启动或广播超时。此次读屏操作未通过，保留原结果。[Android 录音](../../../../tests/community/web-voice-browser.test.mjs) · [五项日常工作及读屏验收](../../migrate-workbench-interface/evidence/daily-work-accessibility.md)
 
+再次从原回复进入，首次被 Chrome 原生隐私说明挡住。下一次通过 TalkBack 关闭该说明后，已用双击打开「New task」并聚焦实际的任务名称输入框。Android 输入命令返回后，驱动立即读取输入框，页面此时只收到名称开头三个字符，完整名称的断言失败，未提交任务。下一次复验在输入框等待系统发出的字符到齐，再检查完整名称并继续业务操作。
+
 ## 6a3efd5c 的 macOS 整轮
 
 2026-11-30，从冻结的源码构建后运行 `node tests/community/run-suite.mjs --serial`。513 项中 509 项通过、2 项失败、2 项跳过，耗时 1 小时 36 分 53 秒。两项失败分别是市场 MCP 应用的模板提交和项目固定副本的分页。随后复现了按压期间的布局变化，两处修复后分别补验。按环境跳过的 Android Chrome 和 SenseVoice 在较新的 `67a6ae57` 上通过。[市场 MCP 应用](../../migrate-workbench-interface/evidence/custom-mcp-applications.md) · [项目分页](../../migrate-workbench-interface/evidence/project-outputs.md#报告列表刷新后分页按钮移位) · [语音补验](#67a6ae57-的本地语音与浏览器复验)
