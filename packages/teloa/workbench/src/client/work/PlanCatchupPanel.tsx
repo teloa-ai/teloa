@@ -10,6 +10,7 @@ import {
 import { contentDigest } from '../content-digest.ts'
 import { ResubmitTaskCommand } from './use-task-command.tsx'
 import { useI18n } from '../i18n/provider.tsx'
+import { useMousePress } from '../use-mouse-press.ts'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { businessLink } from '../business/route.ts'
@@ -64,6 +65,7 @@ export function PlanCatchupPanel({
     [selected, setSelected] = useState<string[]>([])
   const [period, setPeriod] = useState(() => readPlanActivityPeriod(key))
   const [periodEdited, setPeriodEdited] = useState(false)
+  const confirmPress = useMousePress()
   const [pending, setPending] = useState(() => savedBatch(key, plan.id)),
     [canResubmit, setCanResubmit] = useState(false),
     [busy, setBusy] = useState(false),
@@ -274,6 +276,7 @@ export function PlanCatchupPanel({
       {(selected.length > 0 || pending.length > 0) && (
         <button
           type="button"
+          {...confirmPress}
           disabled={busy || (!pending.length && plan.state !== 'active')}
           onClick={() => void confirm(pending.length ? 'check' : 'send')}
         >

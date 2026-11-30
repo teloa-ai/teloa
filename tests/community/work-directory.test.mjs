@@ -275,6 +275,12 @@ test(
     })
     await activity.getByRole('button', { name: /确认补|确认.*办理/ }).click()
     await activity.getByRole('alert').waitFor()
+    const historyReady = Promise.withResolvers()
+    const historyPath = (url) => url.pathname === planPath + '/activity'
+    await page.route(historyPath, async (route) => {
+      await historyReady.promise
+      await route.continue()
+    })
     await page.reload({ waitUntil: 'domcontentloaded' })
     const recover = activity.getByRole('button', { name: '核对原确认', exact: true })
     const resubmit = activity.getByRole('button', { name: '重新提交原请求' })
@@ -290,7 +296,25 @@ test(
       },
       { times: 1 },
     )
-    await recover.click()
+    // The recovery control is available before the reloaded plan history has been painted.
+    const point = await pressMouseOn(page, recover)
+    historyReady.resolve()
+    await activity.locator('li').filter({ hasText: 'first' }).waitFor()
+    assert.equal(
+      await recover.evaluate(
+        (button, { clientX, clientY }) =>
+          button.contains(button.ownerDocument.elementFromPoint(clientX, clientY)),
+        point,
+      ),
+      false,
+      'the history moved the control away from the stationary pointer',
+    )
+    const [wrongTeam] = await Promise.all([
+      page.waitForResponse((r) => new URL(r.url()).pathname === lookup),
+      page.mouse.up(),
+    ])
+    assert.equal((await wrongTeam.json()).teamId, right.id)
+    await page.unroute(historyPath)
     await activity.getByRole('alert').waitFor()
     assert.equal(await resubmit.count(), 0)
     await recover.click()
