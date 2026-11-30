@@ -277,3 +277,13 @@ Firefox 按模板推荐的技能找到一名员工，按负责范围找到第二
 将同一归档传到独立 Ubuntu arm64，确认 SHA-256 相同。在空目录解压，冻结锁离线安装并构建成功。Ubuntu 和 macOS 的 699 个工作台文件逐项核对相对路径与 SHA-256，全部一致。该次 Ubuntu 复验覆盖源码包及构建产物，正式启动由独立安装用例继续验证。
 
 同日以分支起点 `0a13f393` 运行 `pnpm check:quality --base 0a13f393`，所选 3,243 个改动文件通过检查。九个新版包的 TypeScript 检查通过。
+
+## 3d2a50ea 的三种安装与冷恢复
+
+2026-11-30，从签署提交 `3d2a50ea28e7c4c0f0ae0e66fe5ccf991b19a835` 两次制作源码包，归档逐字节相同，SHA-256 为 `ec2da974e877016128fe5d5ba0747c57c9877da47540965c3d428ffc43225a26`。确认九个新版组件、清单及锁文件，解压后离线冻结安装并构建。源码包、macOS 完整检出与独立 Ubuntu 的 699 个工作台文件逐一对照，相对路径和摘要全部相同。[源码打包](../../../../scripts/release/community-package.mjs)
+
+从同一归档构建平台、Node、Worker 和执行器镜像，分别在只读和断网条件下核对 28 份许可及声明。Worker 镜像断网重放 Temporal 历史 5/5 通过。将同一源码包和 arm64 镜像归档传到独立 Ubuntu，传输前后两份 SHA-256 相同，导入后四个镜像的 ID 均匹配。[发行检查步骤](../../../../.github/workflows/ci.yml) · [历史重放](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
+
+macOS 的 pnpm 与 Compose 正式空安装共 2/2 通过，用时 211.2 秒、零跳过。独立 Ubuntu Compose 从空状态启动，运行报告与本机 Compose 的实际组件、数据库版本和 Worker 程序一致。PostgreSQL 为 16.15，业务库为 145，Temporal Server 为 1.32.2，Node 日志库为 5。两端断网开箱均出现三条示例记录和 1、1、0 三项看板计数，从同一份包新建的正式团队没有业务记录或来源绑定，浏览器外部请求为零。[正式安装入口](../../../../tests/community/run-suite.mjs) · [三种安装的对照](../../../../tests/community/compare-release-modes.mjs) · [断网开箱](../../../../tests/community/example/release.mjs)
+
+同一批镜像在 macOS 的独立 Compose 环境恢复 11 个卷、三套 PostgreSQL 数据库、70,016 字节确认正文、原生会话、失败输入检查点、配对的团队环境和验收报告第 1 版。未交付单独保存的密钥时受保护入口返回 503。被拒绝的待批操作零写入、零查询，已完成与曾结果不明的两条操作各有一次写入、一条目标记录和一次核对。模拟部分恢复失败后成功回滚。[冷恢复](../../../../tests/community/recovery/acceptance.mjs)
