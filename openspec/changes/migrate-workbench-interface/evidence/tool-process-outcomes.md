@@ -39,6 +39,14 @@ node --test --test-concurrency=1 tests/community/{personal-environment-tools,nod
 
 macOS 和独立 Ubuntu arm64 分别重建工作台，串行运行 `personal-environment-tools.test.mjs`、`tool-activity-browser.test.mjs` 和 `capability-tool-card.test.mjs`，均通过 3/3，零跳过，用时约 55 秒和 49 秒。工作台类型检查和仓库质量检查通过。
 
+### 读取下一页时工具记录刷新
+
+`2bb63756` 在独立 Ubuntu 的引擎联验中曾等不到 Shell 输出末页。保持同一套产品单跑时，原 Node 以 200 返回末页，焦点留在详情。另在 Firefox 中按 Enter 请求真实末页，暂扣它的回执，再让同一条工具记录通过工作台订阅刷新。原构建卸载了详情，放行后仍读不到末页。
+
+工作台在同一次调用刷新时保留已打开的详情和原请求，收起输入输出正文，记录重读完成后显示原末页。测试核对刚才的详情仍在、暂时没有 Shell 正文、读回末尾后焦点仍在详情，并确认浏览器总共只发送了两次 Shell 读取。另继续验证断线提示、跨版重连、选定目录与无工具侧聊。[实际引擎及 Firefox 回归](../../../../tests/community/personal-environment-tools.test.mjs)
+
+2026-11-30，macOS 与独立 Ubuntu 重建该工作台，699 个产物的路径和摘要一致。串行复验私人环境、工具过程和能力卡三个文件，两端均通过 3/3，零跳过，用时 129.9 秒和 107.5 秒。工作台类型检查、仓库质量和 OpenSpec 严格校验通过。
+
 ## 首次导航失败时结束模拟执行
 
 在 `9936b342` 的整轮回归中，本用例超过两分钟时限后仍在等一个暂停的合成工具调用。进程等待超过十分钟，单独终止该用例后其余文件继续运行。模拟执行的清理原先排在测试 Node 关闭之后，Node 又要等待该执行结束。

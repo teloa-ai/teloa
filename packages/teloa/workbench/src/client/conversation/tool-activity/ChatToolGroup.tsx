@@ -186,7 +186,6 @@ export function ChatToolGroup({
             const shell =
               privateAssistant &&
               open &&
-              current &&
               call.parent === undefined &&
               (state === 'succeeded' || state === 'failed') &&
               privateShellName.safeParse(call.name)
@@ -194,6 +193,7 @@ export function ChatToolGroup({
               return (
                 <ShellToolDetail
                   key={execution + ':' + call.id}
+                  current={current}
                   source={{
                     conversationId: conversation,
                     messageId: message,

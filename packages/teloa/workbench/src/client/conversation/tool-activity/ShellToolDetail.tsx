@@ -12,9 +12,11 @@ import css from './ToolOutput.module.css'
 
 export function ShellToolDetail({
   source,
+  current,
   children,
 }: {
   source: Omit<ShellDetailSource, 'offset'>
+  current: boolean
   children: ReactNode
 }) {
   const { t } = useI18n()
@@ -92,16 +94,18 @@ export function ShellToolDetail({
     <>
       <div className={group.receipt} data-tool-call={source.position} tabIndex={-1}>
         {children}
-        <button
-          type="button"
-          className={css.inspectButton}
-          aria-expanded={open}
-          aria-controls={open ? id : undefined}
-          onClick={() => (open ? close() : void read(0))}
-        >
-          <IconInspectOutlineRegular size={14} aria-hidden />
-          {t('conversation.tool.inspect')}
-        </button>
+        {(current || open) && (
+          <button
+            type="button"
+            className={css.inspectButton}
+            aria-expanded={open}
+            aria-controls={open ? id : undefined}
+            onClick={() => (open ? close() : void read(0))}
+          >
+            <IconInspectOutlineRegular size={14} aria-hidden />
+            {t('conversation.tool.inspect')}
+          </button>
+        )}
       </div>
       {open && (
         <section
@@ -112,7 +116,7 @@ export function ShellToolDetail({
           tabIndex={-1}
           data-private-shell-detail
         >
-          {page && (
+          {current && page && (
             <>
               {(['input', 'output'] as const).map((part) => (
                 <div key={part} className={css.ioSection}>
@@ -126,12 +130,12 @@ export function ShellToolDetail({
               ))}
             </>
           )}
-          {pending && (
+          {(!current || pending) && (
             <div role="status" className={css.feedback}>
               {t('capabilities.tool.loading')}
             </div>
           )}
-          {error && (
+          {current && error && (
             <div className={css.feedback}>
               <span role="alert">
                 {t(

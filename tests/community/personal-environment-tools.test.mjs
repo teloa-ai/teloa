@@ -8,6 +8,7 @@ import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { appendWorkbenchChange } from '../../packages/teloa/platform/lib/domains/events/index.js'
 import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { TeloaNode } from '../../packages/teloa/node/lib/index.js'
 import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index.js'
@@ -351,7 +352,35 @@ test(
     const shellOutput = shellDetail.locator('[data-shell-part=output]')
     assert.ok((await shellOutput.textContent()).includes(project))
     assert.ok(!(await shellOutput.textContent()).includes('shell-output-end'))
-    await shellDetail.getByRole('button').press('Enter')
+    const continuation = f.holdNextResponse('POST', shellPath)
+    const refreshing = Promise.withResolvers(),
+      releaseRefresh = Promise.withResolvers()
+    const toolActivity = (url) =>
+      url.pathname === '/conversations/' + conversation.id + '/tool-activity'
+    const holdRefresh = async (route) => {
+      refreshing.resolve()
+      await releaseRefresh.promise
+      await route.continue().catch(() => {})
+    }
+    try {
+      await shellDetail.getByRole('button', { name: '继续查看' }).press('Enter')
+      assert.equal(await continuation.received, 200)
+      await page.route(toolActivity, holdRefresh)
+      await f.ctx.database.transaction((client) =>
+        appendWorkbenchChange(client, f.pairing.binding.workspaceId, {
+          kind: 'toolActivityChanged',
+          conversationId: conversation.id,
+          executionId: run.executionId,
+        }),
+      )
+      await refreshing.promise
+      await shellDetail.waitFor()
+      await shellOutput.waitFor({ state: 'hidden' })
+    } finally {
+      continuation.release()
+      releaseRefresh.resolve()
+      await page.unroute(toolActivity, holdRefresh)
+    }
     await shellOutput.filter({ hasText: 'shell-output-end' }).waitFor()
     assert.ok(
       await shellDetail.evaluate((el) => el.ownerDocument.activeElement === el),
