@@ -128,7 +128,6 @@ export default function FilePanels({
     },
     [],
   )
-  const [replyFileOpenCount, setReplyFileOpenCount] = useState(0)
   const [opened, setOpened] = useState(visible)
   const [fullscreen, setFullscreen] = useState(false)
   const [narrow, setNarrow] = useState(() => window.matchMedia(narrowPanel).matches)
@@ -261,6 +260,7 @@ export default function FilePanels({
       ...location,
       name,
       ...(exact ? { exactPath: true } : {}),
+      readRevision: 0,
       display: { viewer: null, wrap: true },
       scroll: { current: 0 },
     }
@@ -268,8 +268,10 @@ export default function FilePanels({
     setTabs((before) => {
       const prior = before.find((t) => fileKey(t) === key)
       if (!prior) return [...before, tab]
-      if (prior.exactPath === tab.exactPath) return before
-      return before.map((t) => (t === prior ? tab : t))
+      const sameReadMode = prior.exactPath === tab.exactPath
+      if (sameReadMode && !exact) return before
+      const next = sameReadMode ? { ...prior, readRevision: prior.readRevision + 1 } : tab
+      return before.map((entry) => (entry === prior ? next : entry))
     })
     setActiveKey(key)
   }
@@ -284,7 +286,6 @@ export default function FilePanels({
     if (!requestedFile) return
     const origin = place.environments.find((e) => e.id === requestedFile.environment)
     selectFile(requestedFile, origin?.profile?.name ?? requestedFile.environment, true)
-    setReplyFileOpenCount((count) => count + 1)
     fileOpened()
   }, [requestedFile])
   function environmentContent(file?: FileTab, item?: TerminalView): ReactNode {
@@ -305,7 +306,7 @@ export default function FilePanels({
     if (file)
       return (
         <WorkingFilePreview
-          key={fileKey(file) + (file.exactPath ? ':exact:' + replyFileOpenCount : ':tree')}
+          key={fileKey(file) + (file.exactPath ? ':exact:' + file.readRevision : ':tree')}
           file={file}
           onDisplayChange={updateFileDisplay}
         />

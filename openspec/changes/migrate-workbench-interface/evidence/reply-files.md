@@ -23,6 +23,10 @@ Firefox 从原回复打开修改过的 Markdown，读到最新内容。切到另
 
 用相同的合成绝对路径、主题和可用宽度单独渲染两个组件，方便复核卡片布局。两栏右侧动作在新工作台显示「打开」，目标是生成文件的原环境。[原桌面](skeleton-screens/original-working-files-1366.png) · [现桌面](skeleton-screens/current-working-files-1366.png) · [原窄屏](skeleton-screens/original-working-files-390.png) · [现窄屏](skeleton-screens/current-working-files-390.png)
 
+### 分栏中的重读范围
+
+2026-11-30，在 Firefox 将同一回复的两份工作文件分别打开在两栏。原 Node 更新两份文件后，只从原回复重新点开第一份。修复前，第二份的请求数由 1 增至 2。重读现在属于选中的文件页签。验收核对第一份显示新正文，第二份没有新增读取且保留先前版本。原环境、精确路径、当前对话环境选择、符号链接替换和断线的断言继续运行。[分栏回归](../../../../tests/community/reply-working-files-browser.test.mjs) · [页签状态](../../../../packages/teloa/workbench/src/client/files/FilePanels.tsx)
+
 ## 导航进行中验证附件读取失败与重试
 
 2026-11-28，独立 Linux 回归中，测试注入附件列表故障时向已经销毁的旧文档查询重试标记，Firefox 报出未捕获的导航异常。故障现在只属于重新加载后的文档，只影响该对话的附件目录读取。本人点原错误提示的重试按钮后，浏览器才从真实平台重新请求。修正后 macOS 的目标用例通过，Ubuntu 上同文件的两项浏览器用例均通过，同时核对了原件、下载和发布副本。[浏览器用例](../../../../tests/community/artifact-publications-browser.test.mjs)

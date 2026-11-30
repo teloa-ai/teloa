@@ -49,6 +49,7 @@ export interface FileTab {
   path: string
   title: string
   exactPath?: true
+  readRevision: number
   display: FileDisplay
   scroll: MutableRefObject<number>
 }

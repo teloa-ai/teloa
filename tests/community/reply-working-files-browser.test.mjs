@@ -111,9 +111,32 @@ test(
       ).searchParams.get('exactPath'),
       '1',
     )
+    const divider = await panel.getByRole('separator', { name: '文件浏览器' }).boundingBox()
+    assert.ok(divider)
+    const dividerY = divider.y + divider.height / 2
+    await page.mouse.move(divider.x + divider.width / 2, dividerY)
+    await page.mouse.down()
+    await page.mouse.move(540, dividerY, { steps: 8 })
+    await page.mouse.up()
+    await panel.getByRole('button', { name: '分栏', exact: true }).click()
+    await panel.getByRole('tab', { name: '新标签页', exact: true }).click()
     await card.getByRole('button', { name: outside, exact: true }).click()
     await card.getByRole('alert').waitFor()
     await card.getByRole('button', { name: '在原环境打开 ' + outside, exact: true }).click()
+    await panel.getByRole('heading', { name: '原目录之外的文件', exact: true }).waitFor()
+    await panel.getByRole('heading', { name: '本机再次保存', exact: true }).waitFor()
+    const readsOfOtherFile = () =>
+      fileReads.filter((url) => url.searchParams.get('path') === outside).length
+    const previousOtherReads = readsOfOtherFile()
+    await writeFile(outside, '# 未要求重读的文件')
+    await writeFile(path, '# 仅更新选中的回复文件')
+    await card.getByRole('button', { name: path, exact: true }).click()
+    await panel.getByRole('heading', { name: '仅更新选中的回复文件', exact: true }).waitFor()
+    assert.equal(
+      readsOfOtherFile(),
+      previousOtherReads,
+      'only the file selected from the reply is read again',
+    )
     await panel.getByRole('heading', { name: '原目录之外的文件', exact: true }).waitFor()
     await rename(path, path + '.previous')
     await symlink(outside, path)
