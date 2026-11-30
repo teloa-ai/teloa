@@ -307,12 +307,12 @@ function MilestoneReportPicker({
             </label>
             {before !== undefined && (
               <button type="button" onClick={() => move()}>
-                {t('components.previous')}
+                {t('common.previousPage')}
               </button>
             )}
             {next != null && (
               <button type="button" onClick={() => move(next)}>
-                {t('components.next')}
+                {t('common.nextPage')}
               </button>
             )}
             <button

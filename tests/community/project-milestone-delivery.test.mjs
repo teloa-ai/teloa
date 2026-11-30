@@ -179,14 +179,29 @@ test('a stage delivery pins the chosen report and only the owner can settle its 
   assert.ok((await f.json('GET', '/workbench/attention/' + revised.deliveryId)).resolvedAt)
   await item.waitFor({ state: 'hidden' })
 
+  await page.route(
+    (url) => url.pathname === firstPath && !url.search,
+    async (route) => {
+      const response = await route.fetch()
+      const { items } = await response.json()
+      await route.fulfill({ response, json: { items: [items[0]], next: items[0].version } })
+    },
+  )
   await page.goto(f.base + '/#projects?project=' + main.id)
   const milestones = page.getByRole('region', { name: '里程碑', exact: true })
   const firstStage = milestones.getByRole('listitem').filter({ hasText: '核对阶段' })
   await firstStage.getByRole('button', { name: '成果版本' }).press('Enter')
-  await page
-    .getByRole('dialog', { name: '成果版本' })
-    .getByRole('link', { name: '阶段成果 · v1', exact: true })
-    .press('Enter')
+  const stageHistory = page.getByRole('dialog', { name: '成果版本' })
+  const newer = stageHistory.getByRole('link', { name: '阶段成果修订 · v2', exact: true })
+  const older = stageHistory.getByRole('link', { name: '阶段成果 · v1', exact: true })
+  const next = stageHistory.getByRole('button', { name: '下一页', exact: true })
+  await newer.waitFor()
+  await next.press('Enter')
+  await older.waitFor()
+  await stageHistory.getByRole('button', { name: '上一页', exact: true }).press('Enter')
+  await newer.waitFor()
+  await next.press('Enter')
+  await older.press('Enter')
   const earlier = page.locator('[data-milestone-delivery="' + delivered.deliveryId + '"]')
   const originalEvidence = earlier.getByRole('link', { name: '甲项目的任务报告 · v1' })
   await originalEvidence.waitFor()
@@ -270,7 +285,30 @@ test('an owner-led project delivers an implicit final milestone and retains it a
   await submit.press('Enter')
   await history.getByRole('textbox', { name: '成果标题' }).fill('本人提交的确定版')
   await history.getByRole('textbox', { name: '成果正文' }).fill('保留任务第一版作为依据。')
+  const reportsPath = '/api/teams/' + team.id + '/assignments/' + task.taskId + '/delivery'
+  await page.route(
+    (url) => url.pathname === reportsPath && !url.search,
+    async (route) => {
+      const response = await route.fetch()
+      const delivery = await response.json()
+      const latest = delivery.versions[0]
+      await route.fulfill({
+        response,
+        json: { ...delivery, versions: [latest], nextBefore: latest.version },
+      })
+    },
+  )
   await history.getByRole('combobox', { name: '来自项目任务' }).selectOption(task.taskId)
+  const next = history.getByRole('button', { name: '下一页', exact: true })
+  await next.press('Enter')
+  await history
+    .getByRole('option', { name: '旧任务报告 · v1', includeHidden: true })
+    .waitFor({ state: 'attached' })
+  await history.getByRole('button', { name: '上一页', exact: true }).press('Enter')
+  await history
+    .getByRole('option', { name: '旧任务报告 · v2', includeHidden: true })
+    .waitFor({ state: 'attached' })
+  await next.press('Enter')
   await history.getByRole('combobox', { name: '报告版本' }).selectOption('1')
   await history.getByRole('button', { name: '引用此版本' }).press('Enter')
   await history.getByRole('listitem').getByText('旧任务报告 · v1', { exact: true }).waitFor()

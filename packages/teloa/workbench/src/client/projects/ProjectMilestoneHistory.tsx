@@ -63,12 +63,12 @@ export function ProjectMilestoneHistory({
       )}
       {before !== undefined && (
         <button type="button" onClick={() => setCursors((current) => current.slice(0, -1))}>
-          {t('components.previous')}
+          {t('common.previousPage')}
         </button>
       )}
       {next != null && (
         <button type="button" onClick={() => setCursors((current) => [...current, next])}>
-          {t('components.next')}
+          {t('common.nextPage')}
         </button>
       )}
       {before === undefined && (

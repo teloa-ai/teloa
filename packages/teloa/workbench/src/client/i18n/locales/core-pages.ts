@@ -135,6 +135,32 @@ type CorePageMessageRow =
 
 export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
   [
+    'common.previousPage',
+    '上一页',
+    '上一頁',
+    'Previous page',
+    '前のページ',
+    '이전 페이지',
+    'Trang trước',
+    'Página anterior',
+    'Page précédente',
+    'Vorherige Seite',
+    'Página anterior',
+  ],
+  [
+    'common.nextPage',
+    '下一页',
+    '下一頁',
+    'Next page',
+    '次のページ',
+    '다음 페이지',
+    'Trang sau',
+    'Página siguiente',
+    'Page suivante',
+    'Nächste Seite',
+    'Próxima página',
+  ],
+  [
     'common.loadMore',
     '加载更多',
     '載入更多',

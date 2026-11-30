@@ -35,3 +35,9 @@ macOS 与独立 Ubuntu arm64 均完成工作台构建和类型检查，并将该
 2026-11-30，在独立 Ubuntu arm64 核对候选的工作台及测试改动并重建后，执行 `node --test --test-concurrency=1 tests/community/project-milestone-delivery.test.mjs tests/community/project-milestone-node.test.mjs tests/community/project-adjustment.test.mjs tests/community/project-retrospective.test.mjs`。6/6 通过，用时 148.5 秒，零跳过。覆盖负责人两种连接方向、项目内的固定版任务报告、本人按项验收、回执丢失后核对、项目设置调整和完成后的复盘采纳。[项目和工作台验收索引](../../migrate-workbench-interface/evidence/page-acceptance/teams-and-business.md#团队与项目)
 
 已有送审记录的里程碑怎样修改或移除，仍待确认。[调整范围与验证](project-adjustment.md)
+
+## 翻页选择成果和报告版本
+
+2026-11-30，独立 Ubuntu 整轮发现成果版本列表和任务报告选择器缺少「下一页」翻译。两处的「上一页」也误用了组件版本页的「上次报告」。在原构建中，每处都能复现翻页按钮无正确名称。两处现共同使用十种语言的翻页文案。
+
+Firefox 以平台返回的真实版本构造一页一版，分别在成果列表和报告选择器使用「下一页」和「上一页」。打开旧成果会看到原版报告链接，跳到旧报告页后仍能把指定报告写入新成果。macOS、独立 Ubuntu 重新构建并通过工作台类型检查。使用 `node --test --test-concurrency=1` 联验 `project-milestone-delivery.test.mjs`、`workbench-message-keys.test.mjs`、`daily-work-keyboard.test.mjs`，两端各通过 4/4，并检查了 2,386 个静态文案键。[翻页与交付用例](../../../../tests/community/project-milestone-delivery.test.mjs)

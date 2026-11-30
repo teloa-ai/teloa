@@ -298,3 +298,11 @@ macOS 串行整轮的第 25 项在任务已提交报告后，等待「执行小�
 Ubuntu 在较早的 `82f119d5` 整轮第 317 项等待申请下一页副本的请求时超时。逐文件核对 `4023ec56` 的社区包和测试，并重建工作台后单独运行 `project-outputs.test.mjs`，1/1 通过，用时 23 秒。两次整轮的超时原因仍待定位，原整轮结果继续按各自候选保留。[项目成果与固定版本](../../migrate-workbench-interface/evidence/project-outputs.md)
 
 随后在 Firefox 用受控时序分别复现这两种表现。「执行小组」按钮会被迟到的执行配置推离原按压点，项目成果的「显示更多」会在按住期间被刷新禁用。两处修复重跑同一时序，macOS 与 Ubuntu 五份关联用例各通过 7 项。[执行小组](../../migrate-workbench-interface/evidence/execution-team-panel.md#在配置到达时打开原清单) · [成果翻页](../../migrate-workbench-interface/evidence/project-outputs.md#按住显示更多期间开始刷新)
+
+## 82f119d5 的独立 Ubuntu 整轮结果
+
+2026-11-30，独立 Ubuntu arm64 从 `82f119d5` 构建后完成社区版全套用例。共 511 项，通过 505、失败 4、跳过 2、取消 0，用时 121.6 分钟。跳过项为 Android 浏览器录音和需预先准备模型的本机 SenseVoice 识别。[设备侧语音复验](release-browser-regression.md#4023ec56-的本地语音和-android-录音)
+
+- 两项旧 Node 协议测试发现握手能力超过该版本的限额。`4104574c` 修复后，macOS 与独立 Ubuntu 均通过包含旧协议测试的 12 项联合验收。[兼容性复验](project-retrospective.md)
+- 项目成果分页超时，后续复现为按住按钮时刷新抢占。`8787c231` 修复并在两端重跑。[成果翻页](../../migrate-workbench-interface/evidence/project-outputs.md#按住显示更多期间开始刷新)
+- 工作台文案清单发现两个里程碑分页入口缺少翻译。当前分支修复后，macOS 与独立 Ubuntu 验证成果和报告的分页、日常键盘操作及工作台文案检查，各通过 4 项。[翻页选择成果和报告版本](project-milestone-delivery.md#翻页选择成果和报告版本)
