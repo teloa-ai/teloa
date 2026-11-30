@@ -1219,6 +1219,23 @@ const migrations = [
      FOREIGN KEY(project_id,milestone_id) REFERENCES project_milestones(project_id,id) ON DELETE CASCADE
    );
    CREATE INDEX project_milestone_tasks_by_milestone ON project_milestone_tasks(project_id,milestone_id);`,
+  `CREATE TABLE project_milestone_deliveries (
+     id uuid PRIMARY KEY, project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE, milestone_id uuid NOT NULL,
+     stage_id uuid, version integer NOT NULL CHECK(version>0), title text NOT NULL, body text NOT NULL,
+     criteria jsonb NOT NULL, author jsonb NOT NULL, final boolean NOT NULL,
+     status text NOT NULL CHECK(status IN ('submitted','accepted','returned')),
+     created_at timestamptz NOT NULL DEFAULT clock_timestamp(), review jsonb,
+     UNIQUE(project_id,milestone_id,version),
+     FOREIGN KEY(project_id,stage_id) REFERENCES project_milestones(project_id,id),
+     CHECK((stage_id IS NULL AND milestone_id=project_id) OR (stage_id IS NOT NULL AND milestone_id=stage_id)),
+     CHECK((status='submitted')=(review IS NULL))
+   );
+   CREATE UNIQUE INDEX one_pending_milestone_delivery ON project_milestone_deliveries(project_id,milestone_id) WHERE status='submitted';
+   CREATE TABLE project_milestone_delivery_reports (
+     delivery_id uuid NOT NULL REFERENCES project_milestone_deliveries ON DELETE CASCADE,
+     ordinal integer NOT NULL CHECK(ordinal>=0), report_id uuid NOT NULL REFERENCES work_report_versions,
+     PRIMARY KEY(delivery_id,ordinal), UNIQUE(delivery_id,report_id)
+   );`,
 ]
 
 export const businessSchemaVersion = migrations.length

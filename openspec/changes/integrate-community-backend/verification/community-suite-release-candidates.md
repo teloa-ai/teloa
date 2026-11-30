@@ -282,3 +282,7 @@ Ubuntu 整轮第 108 项等待分组的下一页，第 121 项等待员工资料
 2026-11-30，从签署提交 `25b77fe3` 提取新版包，冻结离线安装、构建并运行 `node tests/community/run-suite.mjs --serial`。504 项中 502 项通过，两个条件用例跳过，零失败、零取消，耗时 91 分 36 秒。全量通过了员工资料批量登记、监听 Node 与项目对话目录等此前复查项。
 
 整轮跳过 Android Chrome 录音和需要固定语音模型的 SenseVoice。两者此前在另一个候选用本地设备条件分别实测。[7ca3ab0e 的本地语音复验](release-browser-regression.md#7ca3ab0e-的本地语音复验)
+
+## 8cb6055f 的 Ubuntu 整轮回归
+
+2026-11-30，从签署提交 `8cb6055f` 提取新版包，在独立 Ubuntu arm64 构建并串行运行社区版常规套件。504 项中 502 项通过，零失败、零取消，退出码 0，用时 87 分 20 秒。条件跳过为 Android Chrome 录音和需预先准备固定语音模型的 SenseVoice。结果对应此提交，后续的项目里程碑实现另行验证。[本地语音实测](release-browser-regression.md#7ca3ab0e-的本地语音复验)

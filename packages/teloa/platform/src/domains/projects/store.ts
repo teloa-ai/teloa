@@ -164,14 +164,15 @@ export async function readProjectCommand(client: PoolClient, owner: TeamScope, r
   await client.query('SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))', [
     owner.workspace.id + ':project:' + requestId,
   ])
-  const { rows } = await client.query(
-    `SELECT r.request_id AS "requestId", r.digest, p.id, r.receipt->'revision' AS revision
+  const { rows } = await client.query<{ requestId: string; digest: string; receipt: object }>(
+    `SELECT r.request_id AS "requestId", r.digest, r.receipt
        FROM project_requests r JOIN projects p ON p.id=r.project_id AND p.workspace_id=r.workspace_id
        WHERE r.workspace_id=$1 AND p.owner_id=$2 AND r.request_id=$3 AND r.receipt->>'id'=p.id::text`,
     [owner.workspace.id, owner.userId, requestId],
   )
   if (!rows[0]) throw new HttpError(404, 'project_receipt_not_found')
-  return projectCommandReceipt.parse(rows[0])
+  const { receipt, ...command } = rows[0]
+  return projectCommandReceipt.parse({ ...receipt, ...command })
 }
 export async function recordChange(
   client: PoolClient,

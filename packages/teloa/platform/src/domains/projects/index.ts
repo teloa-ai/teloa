@@ -7,6 +7,8 @@ import {
   createProject,
   changeProject,
   projectDirectoryQuery,
+  reviewMilestoneDelivery,
+  submitMilestoneDelivery,
 } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { candidates, directory, projectDetail, readProjectCommand } from './store.ts'
@@ -18,6 +20,12 @@ import { memberInstructions, registerProjectBackground } from './background.ts'
 import { registerProjectRules } from './rules.ts'
 import { mountProjectRoster } from './roster.ts'
 import { confirmMilestones, projectMilestones } from './milestones.ts'
+import {
+  decideProjectMilestone,
+  milestoneDelivery,
+  milestoneDeliveryHistory,
+  submitProjectMilestone,
+} from './milestone-deliveries.ts'
 declare module 'cordis' {
   interface Context {
     projectAssignments: ProjectAssignments
@@ -85,6 +93,50 @@ export const projectsPlugin = {
       if (!input.success) throw new HttpError(422, 'invalid_project_milestones')
       return ctx.database.transaction((c) =>
         confirmMilestones(c, owner, params.project!, input.data),
+      )
+    })
+    const deliveryCollection = project + '/milestones/:milestone/deliveries'
+    const delivery = project + '/milestone-deliveries/:delivery'
+    ctx.http.route(ctx, 'GET', deliveryCollection, async ({ request, params, url }) => {
+      const owner = await requireOwner(request, url)
+      const cursor = url.searchParams.get('before')
+      const before = cursor === null ? null : Number(cursor)
+      if (
+        before !== null &&
+        (!/^\d+$/.test(cursor!) || !Number.isInteger(before) || before <= 0 || before > 2147483647)
+      )
+        throw new HttpError(400, 'invalid_milestone_cursor')
+      return ctx.database.transaction((c) =>
+        milestoneDeliveryHistory(c, owner, params.project!, params.milestone!, before),
+      )
+    })
+    ctx.http.route(ctx, 'POST', deliveryCollection, async ({ request, params, url }) => {
+      const owner = await requireOwner(request, url)
+      const input = submitMilestoneDelivery.safeParse(await jsonBody(request, 1024 * 1024))
+      if (!input.success) throw new HttpError(422, 'invalid_milestone_delivery')
+      return ctx.database.transaction((c) =>
+        submitProjectMilestone(
+          c,
+          owner,
+          params.project!,
+          params.milestone!,
+          { kind: 'owner', id: owner.userId },
+          input.data,
+        ),
+      )
+    })
+    ctx.http.route(ctx, 'GET', delivery, async ({ request, params, url }) => {
+      const owner = await requireOwner(request, url)
+      return ctx.database.transaction((c) =>
+        milestoneDelivery(c, owner, params.project!, params.delivery!),
+      )
+    })
+    ctx.http.route(ctx, 'POST', delivery + '/review', async ({ request, params, url }) => {
+      const owner = await requireOwner(request, url)
+      const input = reviewMilestoneDelivery.safeParse(await jsonBody(request, 64 * 1024))
+      if (!input.success) throw new HttpError(422, 'invalid_milestone_review')
+      return ctx.database.transaction((c) =>
+        decideProjectMilestone(c, owner, params.project!, params.delivery!, input.data),
       )
     })
     ctx.http.route(

@@ -74,8 +74,13 @@ export function confirmMilestones(
       if (project.state !== 'planning' && project.state !== 'running')
         throw new HttpError(409, 'project_closed')
       if (
-        (await client.query('SELECT 1 FROM project_milestones WHERE project_id=$1 LIMIT 1', [id]))
-          .rowCount
+        (
+          await client.query(
+            `SELECT 1 FROM project_milestones WHERE project_id=$1
+           UNION ALL SELECT 1 FROM project_milestone_deliveries WHERE project_id=$1 LIMIT 1`,
+            [id],
+          )
+        ).rowCount
       )
         throw new HttpError(409, 'project_milestones_require_adjustment')
       const stages = input.milestones.map(({ title, acceptance, taskIds }, position) => ({

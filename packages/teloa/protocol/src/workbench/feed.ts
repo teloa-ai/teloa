@@ -91,6 +91,7 @@ export type WorkbenchNotice =
   | { type: 'reset'; reason: 'access_changed' | 'subscription_expired' | 'cursor_expired' }
 
 export interface AttentionEntry {
+  projectId?: string | null
   resolvedAt?: string | null
   handoffId?: string | null
   reportVersion?: number | null
