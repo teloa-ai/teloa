@@ -77,7 +77,7 @@ jobs:
       - name: Prepare the frozen original migration test checkout
         if: matrix.suite == 'comparison' || matrix.suite == 'bindings' || matrix.suite == 'native' || matrix.suite == 'work'
         run: |
-          revision=c3ae1639bf26d9a47eb8af4a0779eb501b637296
+          revision=25a81e6e60ef40d5841d5e082ef945666433d3b4
           reference="$RUNNER_TEMP/teloa-migration-reference"
           git worktree add --detach "$reference" "$revision"
           git -C "$reference" sparse-checkout disable
