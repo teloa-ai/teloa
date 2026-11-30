@@ -63,6 +63,7 @@ export default function FilePanels({
   businessActive,
   showBusiness,
   closeBusiness,
+  restoreBusinessFocus,
   showOverview,
   showFiles,
   workRevision,
@@ -88,6 +89,7 @@ export default function FilePanels({
   businessActive: boolean
   showBusiness: (href: string) => void
   closeBusiness: () => void
+  restoreBusinessFocus: () => void
   showOverview: () => void
   showFiles: () => void
   workRevision: number
@@ -100,6 +102,7 @@ export default function FilePanels({
     [tabs, setTabs] = useState<FileTab[]>([]),
     [activeKey, setActiveKey] = useState<string | null>(null)
   const [replyFileOpenCount, setReplyFileOpenCount] = useState(0)
+  const [opened, setOpened] = useState(visible)
   const [fullscreen, setFullscreen] = useState(false)
   const [narrow, setNarrow] = useState(() => window.matchMedia(narrowPanel).matches)
   useEffect(() => {
@@ -118,9 +121,13 @@ export default function FilePanels({
   const session = owner.sessionId
   const task = useTaskInspection(conversation, taskTab, workRevision)
   const sidebar = useRef<HTMLElement>(null)
+  const treeTab = useRef<HTMLElement | null>(null)
   const taskTrigger = useRef<HTMLButtonElement | null>(null)
   const focusAfterChange = useRef<'tab' | 'return' | 'tree' | null>(null)
   const [visitedFiles, setVisitedFiles] = useState(!readingWork)
+  useEffect(() => {
+    if (visible) setOpened(true)
+  }, [visible])
   useEffect(() => {
     if (!readingWork) setVisitedFiles(true)
   }, [readingWork])
@@ -131,7 +138,7 @@ export default function FilePanels({
     [error, setError] = useState(false)
   const [width, setWidth] = useState<number>(),
     list = useBusinessRead<{ terminals: TerminalView[] }>(
-      visible && renderFiles ? path : null,
+      (visible || opened) && renderFiles ? path : null,
       revision,
       true,
     )
@@ -298,7 +305,9 @@ export default function FilePanels({
       name: treeName,
       title: (
         <span
-          ref={(element) => fileTreeRef(element?.closest<HTMLElement>('[role=tab]') ?? null)}
+          ref={(element) => {
+            treeTab.current = element?.closest<HTMLElement>('[role=tab]') ?? null
+          }}
           data-file-tree-tab
           className={css.chip}
         >
@@ -480,10 +489,16 @@ export default function FilePanels({
     (terminal && 'terminal:' + terminal.id) ||
     (activeKey && 'file:' + activeKey) ||
     'tree'
-  const dock = useFileDock(views, selection)
+  const dock = useFileDock(views, selection, visible)
+  useLayoutEffect(() => {
+    // The tab host must clear inert before a queued keyboard request can focus the tree.
+    fileTreeRef(visible && dock.layout.expanded ? treeTab.current : null)
+    restoreBusinessFocus()
+    return () => fileTreeRef(null)
+  })
   useLayoutEffect(() => {
     const request = focusAfterChange.current
-    if (!request) return
+    if (!visible || !request) return
     const trigger = taskTrigger.current
     if (request === 'return' && overviewActive) {
       if (trigger?.isConnected && trigger.getClientRects().length) {
@@ -503,8 +518,8 @@ export default function FilePanels({
       focusAfterChange.current = null
       tab.focus()
     }
-  }, [dock.layout, selection, overviewActive])
-  if (!visible) return null
+  }, [dock.layout, selection, overviewActive, visible])
+  if (!visible && !opened) return null
   const sizing = width ? { flexBasis: width } : undefined
   return [
     <aside
@@ -513,7 +528,8 @@ export default function FilePanels({
       className={css.panel}
       aria-label={t('workingFile.panel')}
       data-environment-files
-      data-file-panel-fullscreen={fullscreen || undefined}
+      data-file-panel-collapsed={!visible || undefined}
+      data-file-panel-fullscreen={(visible && fullscreen) || undefined}
       style={sizing}
     >
       <div

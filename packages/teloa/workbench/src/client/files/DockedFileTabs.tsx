@@ -22,12 +22,12 @@ export interface FileDockTab {
   retain?: boolean
 }
 
-export function useFileDock(tabs: readonly FileDockTab[], selection: string) {
+export function useFileDock(tabs: readonly FileDockTab[], selection: string, expanded: boolean) {
   const [controller] = useState(() => {
     const dock = new DockController({
       makePaneTab: (id) => ({ id, contentId: guide, title: '', kind: guide }),
     })
-    dock.setExpanded(true)
+    dock.setExpanded(expanded)
     return dock
   })
   const layout = useSyncExternalStore(controller.subscribe, controller.getSnapshot).state
@@ -35,6 +35,7 @@ export function useFileDock(tabs: readonly FileDockTab[], selection: string) {
   const content = new Map(tabs.map((tab) => [tab.id, tab]))
   // Follow host opens while leaving the other pane's selection to DockKit.
   useLayoutEffect(() => {
+    controller.setExpanded(expanded)
     const read = () => controller.getSnapshot().state
     const entries = () => Object.values(read().tabs)
     const previous = read()
@@ -157,7 +158,11 @@ export function DockedFileTabs({
           >
             {tab.kind === guide
               ? seed(pane.id)
-              : content.get(tab.contentId)?.render(pane.activeTabId === tab.id)}
+              : content
+                  .get(tab.contentId)
+                  ?.render(
+                    pane.host === 'float' || (layout.expanded && pane.activeTabId === tab.id),
+                  )}
           </div>
         )
       }}

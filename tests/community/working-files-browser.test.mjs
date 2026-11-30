@@ -265,6 +265,17 @@ test(
         .getByRole('button', { name: '打开方式', exact: true })
         .press('Control+Alt+Enter')
       await panel.getByRole('button', { name: '全屏', exact: true }).waitFor({ timeout: 2000 })
+      const floatingPreview = page.locator('[data-dockkit-float]')
+      await panel.getByRole('button', { name: '关闭文件浏览器', exact: true }).click()
+      await panel.getByRole('button', { name: '全屏', exact: true }).waitFor({ state: 'hidden' })
+      await floatingPreview
+        .getByRole('heading', { name: '原环境的研判更新' })
+        .waitFor({ timeout: 2500 })
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
+      assert.ok(
+        await previewBeforeFloat.evaluate((el) => el.isConnected && el.getClientRects().length),
+      )
+      await toggle.click()
       await floated.getByRole('button', { name: '收回到侧边栏', exact: true }).press('Enter')
       await floated.waitFor({ state: 'detached' })
       await personalTab.waitFor()

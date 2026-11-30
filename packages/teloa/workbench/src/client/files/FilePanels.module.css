@@ -175,3 +175,19 @@
     display: none;
   }
 }
+
+/* A collapsed sidebar leaves the fixed floating tabs on the conversation. */
+.panel[data-file-panel-collapsed] {
+  position: absolute;
+  inset-block: 0;
+  inset-inline: auto 0;
+  z-index: auto;
+  inline-size: 0;
+  min-width: 0;
+  border: 0;
+  overflow: clip;
+  visibility: hidden;
+}
+.panel[data-file-panel-collapsed] :global([data-dockkit-float]) {
+  visibility: visible;
+}

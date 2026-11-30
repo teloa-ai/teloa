@@ -155,13 +155,17 @@ export default function SignedInConversation({
     returnToBusiness.current = businessActive
     panels.closeBusiness()
   }
-  useLayoutEffect(() => {
-    if (returnToBusiness.current && !businessActive) {
-      returnToBusiness.current = false
-      if (businessOpener.current?.isConnected) businessOpener.current.focus()
-      else employeeTrigger.current?.focus()
-    }
-  }, [businessActive])
+  function restoreBusinessFocus() {
+    if (!returnToBusiness.current || businessActive) return
+    const opener = businessOpener.current
+    // The selected tab's body becomes interactive on the next dock layout commit.
+    const inert = opener?.isConnected && opener.closest('[inert]')
+    if (filesOpen && inert) return
+    returnToBusiness.current = false
+    if (opener?.isConnected && !inert) opener.focus()
+    else employeeTrigger.current?.focus()
+  }
+  useLayoutEffect(restoreBusinessFocus, [businessActive, filesOpen])
   function closeEmployee() {
     returnToEmployee.current = employeeActive
     panels.closeEmployee()
@@ -464,6 +468,7 @@ export default function SignedInConversation({
               businessActive={businessActive}
               showBusiness={openBusiness}
               closeBusiness={closeBusiness}
+              restoreBusinessFocus={restoreBusinessFocus}
               showFiles={chooseFiles}
               workRevision={chat.workRevision + chat.fileRevision}
               close={() => {

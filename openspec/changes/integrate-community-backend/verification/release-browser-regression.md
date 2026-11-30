@@ -157,3 +157,7 @@ Ubuntu 冻结检出 `62f73dc1` 整轮执行 503 项，499 项通过、2 项失�
 2026-11-30，在 macOS 上使用固定版 SenseVoice 和包含 `before Friday` 的合成 WAV，串行运行 `web-voice.test.mjs` 的实际本地识别用例和 `web-voice-browser.test.mjs` 的 Firefox 录音用例，2/2 通过，零跳过，耗时 44.8 秒。
 
 在只读的 TeloaCommunityAcceptance Android 15 模拟器上，用 Chrome 124.0.6367.219 和同一段合成音频运行 Android 录音用例，1/1 通过，零跳过，耗时 68.9 秒。前两次启动分别等不到目标浏览器页和调试端口。第三次在解锁专用模拟器并启动 Chrome 后，实际完成转写并验证录音回到发起的草稿、保留录音间编辑、取消后清除临时录音。[本地识别](../../../../tests/community/web-voice.test.mjs) · [Firefox 和 Android 录音](../../../../tests/community/web-voice-browser.test.mjs)
+
+## 6a3efd5c 的 macOS 整轮
+
+2026-11-30，从冻结的源码构建后运行 `node tests/community/run-suite.mjs --serial`。513 项中 509 项通过、2 项失败、2 项跳过，耗时 1 小时 36 分 53 秒。两项失败分别是市场 MCP 应用的模板提交和项目固定副本的分页。随后复现了按压期间的布局变化，两处修复后分别补验。按环境跳过的 Android Chrome 和 SenseVoice 在较新的 `67a6ae57` 上通过。[市场 MCP 应用](../../migrate-workbench-interface/evidence/custom-mcp-applications.md) · [项目分页](../../migrate-workbench-interface/evidence/project-outputs.md#报告列表刷新后分页按钮移位) · [语音补验](#67a6ae57-的本地语音与浏览器复验)
