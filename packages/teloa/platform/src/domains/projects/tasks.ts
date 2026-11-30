@@ -5,6 +5,7 @@ import type { AssignProjectTask, ProjectTaskReceipt } from '@teloa/protocol'
 import { HttpError } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { candidates, commitProjectRequest, projectRecord } from './store.ts'
+import { selectedMilestone } from './milestones.ts'
 
 export class ProjectAssignments {
   constructor(private readonly ctx: Context) {}
@@ -62,6 +63,9 @@ export class ProjectAssignments {
         if (project.revision !== work.expectedRevision) throw new HttpError(409, 'project_changed')
         if (project.state === 'archived' || project.state === 'completed')
           throw new HttpError(409, 'project_closed')
+        const milestone = work.milestoneId
+          ? await selectedMilestone(client, project.id, work.milestoneId)
+          : null
         const team = await this.requireMember(client, owner, id, work.employeeId)
         await memberInstructions(client, owner, id, work.employeeId, 'task')
         await this.ctx.teamAccess.employeeAccounts(client, owner, team, work.employeeId)
@@ -79,6 +83,11 @@ export class ProjectAssignments {
           },
           work.budget,
         )
+        if (milestone)
+          await client.query(
+            'INSERT INTO project_milestone_tasks(project_id,milestone_id,task_id) VALUES($1,$2,$3)',
+            [project.id, milestone, task.taskId],
+          )
         return { projectId: id, receipt: { taskId: task.taskId, teamId: team, projectId: id } }
       },
     )

@@ -1208,6 +1208,17 @@ const migrations = [
     )
     .join('\n'),
   `ALTER TABLE projects ADD COLUMN out_of_scope text NOT NULL DEFAULT '';`,
+  `CREATE TABLE project_milestones (
+     id uuid PRIMARY KEY, project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE,
+     position integer NOT NULL CHECK(position>=0), title text NOT NULL, acceptance text NOT NULL,
+     UNIQUE(project_id,position), UNIQUE(project_id,id)
+   );
+   CREATE TABLE project_milestone_tasks (
+     project_id uuid NOT NULL, milestone_id uuid NOT NULL,
+     task_id uuid PRIMARY KEY REFERENCES work_assignments(task_id) ON DELETE CASCADE,
+     FOREIGN KEY(project_id,milestone_id) REFERENCES project_milestones(project_id,id) ON DELETE CASCADE
+   );
+   CREATE INDEX project_milestone_tasks_by_milestone ON project_milestone_tasks(project_id,milestone_id);`,
 ]
 
 export const businessSchemaVersion = migrations.length

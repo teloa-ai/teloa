@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'node:http'
 import { z } from 'zod'
 import {
   assignProjectTask,
+  confirmProjectMilestones,
   createProject,
   changeProject,
   projectDirectoryQuery,
@@ -16,6 +17,7 @@ import { ProjectAssignments } from './tasks.ts'
 import { memberInstructions, registerProjectBackground } from './background.ts'
 import { registerProjectRules } from './rules.ts'
 import { mountProjectRoster } from './roster.ts'
+import { confirmMilestones, projectMilestones } from './milestones.ts'
 declare module 'cordis' {
   interface Context {
     projectAssignments: ProjectAssignments
@@ -72,6 +74,18 @@ export const projectsPlugin = {
     ctx.http.route(ctx, 'GET', project, async ({ request, params, url }) => {
       const owner = await requireOwner(request, url)
       return ctx.database.transaction((c) => projectDetail(c, owner, params.project!))
+    })
+    ctx.http.route(ctx, 'GET', project + '/milestones', async ({ request, params, url }) => {
+      const owner = await requireOwner(request, url)
+      return ctx.database.transaction((c) => projectMilestones(c, owner, params.project!))
+    })
+    ctx.http.route(ctx, 'POST', project + '/milestones', async ({ request, params, url }) => {
+      const owner = await requireOwner(request, url)
+      const input = confirmProjectMilestones.safeParse(await jsonBody(request, 1024 * 1024))
+      if (!input.success) throw new HttpError(422, 'invalid_project_milestones')
+      return ctx.database.transaction((c) =>
+        confirmMilestones(c, owner, params.project!, input.data),
+      )
     })
     ctx.http.route(
       ctx,

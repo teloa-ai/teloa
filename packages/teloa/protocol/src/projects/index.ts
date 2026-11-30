@@ -57,11 +57,45 @@ export const assignProjectTask = z.strictObject({
   requestId: z.uuid(),
   expectedRevision: z.int().nonnegative(),
   employeeId: z.uuid(),
+  milestoneId: z.uuid().optional(),
   title: text(160).refine(Boolean),
   goal: text(8000).refine(Boolean),
   criteria: text(4000).refine(Boolean),
   budget: assignmentBudget.optional(),
 })
+export const confirmProjectMilestones = z
+  .strictObject({
+    requestId: z.uuid(),
+    expectedRevision: z.int().nonnegative(),
+    milestones: z
+      .array(
+        z.strictObject({
+          title: text(160).refine(Boolean),
+          acceptance: text(4000).refine(Boolean),
+          taskIds: z.array(z.uuid()).max(200).default([]),
+        }),
+      )
+      .min(1)
+      .max(50),
+  })
+  .refine(({ milestones }) => {
+    const ids = milestones.flatMap((milestone) => milestone.taskIds)
+    return ids.length === new Set(ids).size
+  })
+export type ConfirmProjectMilestones = z.infer<typeof confirmProjectMilestones>
+export interface ProjectMilestonePlan {
+  projectId: string
+  revision: number
+  milestones: {
+    id: string
+    title: string
+    acceptance: string
+    implicit: boolean
+    final: boolean
+    taskIds: string[]
+  }[]
+  unassignedTaskIds: string[]
+}
 export type AssignProjectTask = z.infer<typeof assignProjectTask>
 export interface ProjectTaskReceipt {
   taskId: string
