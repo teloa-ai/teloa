@@ -2,6 +2,16 @@ import { useEffect, useState } from 'react'
 import type { PlanScheduleSummary } from '@teloa/protocol'
 import { useBusinessRead } from '../business/read.tsx'
 
+export const planScheduleStateLabels = {
+  'team-archived': 'teamWork.archived.detail',
+  'background-paused': 'background.paused',
+  paused: 'plan.schedule.pausedNoNext',
+  pending: 'work.cadence.pending',
+  invalid: 'work.cadence.invalid',
+  unverified: 'work.cadence.unverified',
+  'no-next': 'plan.schedule.activeNoNext',
+} as const
+
 /** The platform owns the forecast. Refresh when the confirmed slot has passed. */
 export function usePlanSchedule(path: string | null, revision: number) {
   const [attempt, setAttempt] = useState(0)

@@ -4,7 +4,7 @@ import { CalendarClock, ChevronRight, Clock } from 'lucide-react'
 import type { DialoguePlanCard, DialoguePlanPage } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { directoryLink } from '../work/directory-route.ts'
-import { usePlanSchedule } from '../work/use-plan-schedule.ts'
+import { planScheduleStateLabels, usePlanSchedule } from '../work/use-plan-schedule.ts'
 import { useConversationPages } from './use-conversation-pages.ts'
 import css from './ConversationPlanCard.module.css'
 
@@ -145,7 +145,12 @@ export function ConversationPlanCard({
         ...(schedule.data?.timezone ? { timeZone: schedule.data.timezone } : {}),
       }),
     })
-  else if (active) timing = t('work.cadence.unverified')
+  else if (active && schedule.data && schedule.data.state !== 'scheduled')
+    timing = t(planScheduleStateLabels[schedule.data.state])
+  else if (active)
+    timing = t(
+      schedule.error || schedule.data ? 'work.cadence.unverified' : 'plan.schedule.loading',
+    )
   return (
     <section
       className={css.card}

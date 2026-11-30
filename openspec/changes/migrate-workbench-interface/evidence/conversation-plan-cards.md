@@ -42,3 +42,11 @@
 2026-11-27，在 `cc2557e3` 的独立工作台断开私人 Node，再让两张卡所在对话的计划查询返回 503。原消息仍能读到，页面没有提示，也没有原组件提供的重试按钮。
 
 修复后，Firefox 在原对话显示计划读取失败。本人用 Enter 重试，平台返回两支团队原有的计划编号和同一个原消息编号。卡片恢复，错误提示消失；重试期间向计划、资源草稿和对话消息写入均为零。随后仍能用标题时钟打开正确团队的计划。与设置回执、工作总览、资源采用及计划时间联跑，六份测试 9/9 通过，用时 130 秒。[浏览器重试与真实回执](../../../../tests/community/conversation-plans.test.mjs)
+
+## 在原对话等候新排期生效
+
+在基线 `097fcc5d`，启用定时计划后先保持 Worker 停止。平台已返回 `pending`，同一计划在详情里提示等待调度服务，在原对话卡上却显示暂时无法核对。Firefox 等待正确提示 30 秒后超时。
+
+工作台现共用计划详情的调度状态文字。重新验证时，原消息先显示「正在等待调度服务应用配置」，没有显示下次时间。启动真实 Worker 后，保留在同一页的卡片自动显示了与平台返回值相同的下次触发时刻，同时保留计划设置的东京时区。暂停后台工作或归档团队后，原卡收起该时刻，并说明原因。[对话操作与回执](../../../../tests/community/conversation-plans.test.mjs) · [详情及失效排期验证](../../../../tests/community/plan-schedule-summary.test.mjs)
+
+本机重建工作台后运行 `node --test --test-concurrency=1 tests/community/conversation-plans.test.mjs tests/community/plan-schedule-summary.test.mjs`，3/3 通过，零跳过，用时 39 秒。

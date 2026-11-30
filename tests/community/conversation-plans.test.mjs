@@ -250,19 +250,23 @@ test(
     await page.waitForURL((url) => url.hash.includes('item=' + secondId))
     const employee = await activateTeamEmployee(f.json, first, f.endpoint)
     f.closePeers(() => employee.peer.stop())
-    const worker = await teamTurnWorker(f.ctx.database.pool.options.connectionString)
-    f.closePeers(() => worker.close())
     const root = '/api/teams/' + first.id
     await f.json('PUT', root + '/resources/' + firstId + '/enabled', {
       enabled: true,
       timezone: 'Asia/Tokyo',
     })
+    const scheduleUrl = root + '/plans/' + firstId + '/schedule'
+    assert.equal((await f.json('GET', scheduleUrl)).state, 'pending')
+    await page.goto(original)
+    await originalCard.getByText(/正在等待调度服务应用配置/).waitFor()
+    assert.equal(await originalCard.locator('time').count(), 0)
+    const worker = await teamTurnWorker(f.ctx.database.pool.options.connectionString)
+    f.closePeers(() => worker.close())
     const schedule = await until(
-      () => f.json('GET', root + '/plans/' + firstId + '/schedule'),
+      () => f.json('GET', scheduleUrl),
       (s) => s.state === 'scheduled',
       'the confirmed next occurrence',
     )
-    await page.goto(original)
     await originalCard.getByText('每天 09:30 · Asia/Tokyo', { exact: true }).waitFor()
     await originalCard.locator('time[datetime="' + schedule.nextAt + '"]').waitFor()
     const background = '/api/background-control'

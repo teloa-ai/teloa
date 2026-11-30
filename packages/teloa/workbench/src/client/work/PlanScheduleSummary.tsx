@@ -1,22 +1,12 @@
 import { ArrowUpRight } from 'lucide-react'
 import type { PlanDirectoryRow } from '@teloa/protocol'
-import { usePlanSchedule } from './use-plan-schedule.ts'
+import { planScheduleStateLabels, usePlanSchedule } from './use-plan-schedule.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { directoryLink } from './directory-route.ts'
 import { occurrenceStatusLabel } from './PlanScheduleHistory.tsx'
 import css from './TaskPage.module.css'
 import planStyles from './ContinuousPage.module.css'
 import summary from './PlanScheduleSummary.module.css'
-
-const states = {
-  'team-archived': 'teamWork.archived.detail',
-  'background-paused': 'background.paused',
-  paused: 'plan.schedule.pausedNoNext',
-  pending: 'work.cadence.pending',
-  invalid: 'work.cadence.invalid',
-  unverified: 'work.cadence.unverified',
-  'no-next': 'plan.schedule.activeNoNext',
-} as const
 
 /** The browser re-reads confirmed dates from the platform after a slot passes. */
 export function PlanScheduleSummary({
@@ -72,7 +62,7 @@ export function PlanScheduleSummary({
               </time>
             </p>
           ) : (
-            data.state !== 'scheduled' && <p>{t(states[data.state])}</p>
+            data.state !== 'scheduled' && <p>{t(planScheduleStateLabels[data.state])}</p>
           )}
           {latest ? (
             <div className={summary.facts}>
