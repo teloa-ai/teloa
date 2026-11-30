@@ -329,3 +329,9 @@ macOS 的 pnpm 首装与 Compose 宿主配对 2/2 通过，用时 300.0 秒，�
 2026-11-30，从签署提交 `d57dc69d` 两次生成源码包。两份归档逐字节相同，SHA-256 为 `264a44eae45eae664ad176339711ae966981a0eb7fe9588c39fed88383f138a8`。对照 `cc858c08`，归档的文件集合、类型和权限均相同，内容变化只涉及计划详情源码和发行清单。
 
 在空目录解包，离线冻结安装复用 1,152 个包、下载 0 个。`pnpm build` 和 Compose 配置检查通过。工作台的 699 个产物路径和 SHA-256 均与 macOS 和 Ubuntu 跑计划专项的构建相同。[计划启停及回执](../../migrate-workbench-interface/evidence/work-directory-navigation.md#计划启停时布局或状态变化)
+
+## f71fa554 的窄屏资料候选
+
+2026-11-30，从签署提交 `f71fa554` 两次生成源码包。两份归档逐字节相同，SHA-256 为 `6b75b0d5201aa8bcf0c901e8a494a4d61991a7b65c80e025891638466b4297d3`。在空目录离线冻结安装，构建正式社区版并校验 Compose 配置均通过。工作台 699 个产物的路径及摘要与两端资料专项构建一致。[窄屏资料及回执](../../migrate-workbench-interface/evidence/employee-search-batch.md#在窄屏核对原批次)
+
+同一提交的测试用完整 Git 归档已核对 3,658 个条目的 Git 对象摘要和权限。macOS 和独立 Ubuntu 均已核对归档摘要，完整回归的启动进程分别等候先前运行中的套件。结果以各自的测试回执为准。
