@@ -86,3 +86,7 @@ macOS 在解压目录运行 `pnpm community:start`，指定本次构建的 Node 
 | Node       | `f2242b5a98c2194c132d25141a664bce6616677b7bc67b9b654bc23113a57a1f` |
 | Worker     | `38d73886143ef532facca7dab06eeb202e516894b2351e50c97e55a82646a24c` |
 | 工具执行器 | `5738b4b9d660aee0bed5fb12348e24edda79d788b5810591641ed7ab9609f469` |
+
+在表中 Worker 镜像内，按 CI 的只读、断网配置分别重放后台审批、团队定时工作、每日私人记忆整理、定期采集和员工执行的历史，5/5 通过。员工执行用例覆盖额度变化和 Worker 重启。[历史重放用例](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
+
+在同一 Ubuntu 主机使用表中四个镜像运行一次性 Compose 安装，团队容器经只读通信卷读到已登记执行器的状态。另两项检查核对按路径和标准输入准备同一份应用制品，以及中断或超限后完整制品仍可使用。三项均通过，零跳过。[执行器接入](../../../../tests/community/executor/deployment.test.mjs) · [应用制品准备](../../../../tests/community/executor/application-package-preparation.test.mjs)
