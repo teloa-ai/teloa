@@ -92,6 +92,12 @@ pnpm check:workbench-sources --dsh .runtime/upstream/dsh --package @deepseek-ai/
 
 核对新版时，T01 的原项目接口对应项目页对 `/api/projects` 的查询。W04 的类型清单可定位原 `task-run-api.ts`，任务列表与交办的现行职责见平台接口分工。类型引用可以定位旧接口，具体动作仍按对应页的行为和回执验收。[新项目页](../../../../packages/teloa/workbench/src/client/projects/ProjectsPage.tsx) · [平台接口分工](../../../../docs/architecture/entrypoints/workbench-migration/platform-interfaces.md)
 
+### 从插槽追到局部辅助函数
+
+2026-11-30，原插槽的渲染函数有时调用另一层局部函数，选项也可通过辅助函数返回组件。清册现在按当前文件的词法绑定跟进函数及简单别名，并处理递归引用。测试先在原扫描器复现遗漏的正文和页头组件，再核对修正后的完整来源；同名的另一处插槽仍各自归属。[扫描实现](../../../../scripts/architecture/workbench-source-graph.mjs) · [回归用例](../../../../scripts/tests/workbench-source-graph.test.mjs)
+
+从 `61192a3b` 和固定 DSH 源码重跑，66 处注册、53 行前后截图和 74 个上游包检查均通过。仍是 1,254 个宿主文件，其中可以具体归到页面的文件从 1,121 增至 1,133。留在页面之外且没有直接类型引用的文件从 35 减至 31。新定位的路径包括业务记录带入输入框、首页能力及原调用结果解析。这些路径只说明原代码从哪里进入页面；功能状态按各行的操作证据登记。
+
 ## 工作台构建随附的第三方声明
 
 2026-11-27，以 `--dsh .runtime/upstream/dsh --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens` 运行 `pnpm check:workbench-sources`，核对了 74 个固定版上游包。随工作台分发的 DeepSeek MIT 许可逐行等于固定提交的 `LICENSE`。构建目录中实际存在 DeepSeek、DOMPurify、PDF、表格四份许可文件。发行声明中的六个本地链接均能打开。原有 641 行依赖表和收录的许可原文与改动前逐一相同，表中 `0.2.1-alpha.1` 的记录来自 10 月 8 日的扫描。[社区版工作台与 Node 的第三方声明](../../../../THIRD_PARTY_NOTICES.md#community-workbench-and-teloa-node)

@@ -102,6 +102,8 @@ function registrationImports(file, calls) {
   const checker = ts.createProgram([file.fileName], options, host).getTypeChecker()
   for (const { node, slot } of calls) {
     const modules = new Set()
+    const bindings = new Set()
+    const renderer = node.arguments[1]
     function collect(value) {
       if (!value || ts.isTypeNode(value)) return
       if (ts.isIdentifier(value)) {
@@ -111,17 +113,31 @@ function registrationImports(file, calls) {
         const declaration = symbol?.declarations?.[0]
         const imported = declaration && ts.findAncestor(declaration, ts.isImportDeclaration)
         if (imported) modules.add(imported.moduleSpecifier.text)
+        const binding = symbol?.valueDeclaration
+        if (binding && !bindings.has(binding)) {
+          let referenced
+          if (ts.isFunctionDeclaration(binding)) referenced = binding.body
+          if (ts.isVariableDeclaration(binding) && binding.initializer) {
+            const initializer = binding.initializer
+            // Follow local helpers without expanding shared context objects into each slot.
+            if (
+              value === renderer ||
+              ts.isArrowFunction(initializer) ||
+              ts.isFunctionExpression(initializer) ||
+              ts.isIdentifier(initializer)
+            )
+              referenced = initializer
+          }
+          if (referenced) {
+            bindings.add(binding)
+            collect(referenced)
+          }
+        }
       }
       ts.forEachChild(value, collect)
     }
-    const renderer = node.arguments[1]
     collect(node.arguments[0])
     collect(renderer)
-    if (renderer && ts.isIdentifier(renderer)) {
-      const binding = checker.getSymbolAtLocation(renderer)?.valueDeclaration
-      if (binding && ts.isVariableDeclaration(binding)) collect(binding.initializer)
-      else if (binding && ts.isFunctionDeclaration(binding)) collect(binding.body)
-    }
     slot.registrationImports = [...modules].sort()
   }
 }

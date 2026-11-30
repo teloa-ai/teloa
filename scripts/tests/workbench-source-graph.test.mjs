@@ -117,8 +117,12 @@ test('a slot follows the local renderer in its own scope and UI supplied by its 
       import { Notice } from './Notice.js'
       import type { Labels } from './Labels.js'
       function documents() {
-        const View = (props: Labels) => <Document {...props} />
-        ctx.slots.register({ name: 'documents', inject: () => ({ header: <Context />, Footer }) }, View)
+        function render(props: Labels) {
+          return props.next ? render(props.next) : <Document {...props} />
+        }
+        const View = (props: Labels) => render(props)
+        const header = () => <Context />
+        ctx.slots.register({ name: 'documents', inject: () => ({ header: header(), Footer }) }, View)
       }
       function alerts() {
         const View = () => <Notice />
