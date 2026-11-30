@@ -117,6 +117,8 @@ Codex 与 Claude 共用 `.agents/skills/openspec-*`；`.claude/skills` 内对应
 
 格式与代码规则使用 Prettier 和 ESLint；本地执行 `pnpm check:quality` 检查工作区改动，比较已提交的分支改动时指定 `--base <ref>`。检查读取工作区内容，提交时应保持暂存内容与验证结果一致。全量审计、修复与 CI 范围见 [A6 编码质量工具](architecture/foundation/a6-code-quality-tooling.md)。这些检查不代替类型检查与行为测试。
 
+修改构建、质量工具、工作台来源清单或发行脚本时，运行 `pnpm test:repo`。它使用社区版的仓库测试，CI 在只检出九个新包的工作区运行同一命令。迁移期间要对照原 DSH 工程时，在完整检出中准备原 profile 后运行 `pnpm test:repo:legacy`。
+
 按变更范围运行检查，命令以当前 `package.json`、README 和受影响包为准。接口修改同步契约、客户端和后端测试；纯文档与工具配置修改检查结构、规则注入、链接和差异即可，不用运行无关的产品完整测试。
 
 CI 的 checks 分组用项目固定版 CLI 对全部正式规范和活动变更执行严格校验。在仓库根目录可用以下命令复验，`<change-name>` 是实际变更名：

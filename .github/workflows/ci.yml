@@ -110,8 +110,9 @@ jobs:
           else
             pnpm check:quality --base "$QUALITY_BASE"
           fi
-      - run: pnpm test:quality
-        if: matrix.suite == 'checks'
+      - name: Verify repository and release tooling with only the new packages
+        run: pnpm test:repo
+        if: matrix.suite == 'community' && matrix.shard == 1
       - run: pnpm build
         if: matrix.suite != 'community'
       - name: Build the original packages used by the migration comparison tests
@@ -120,7 +121,6 @@ jobs:
       - name: Match the pinned workbench sources to the independent browser build
         if: matrix.suite == 'checks'
         run: |
-          node --test scripts/tests/workbench-source-graph.test.mjs scripts/tests/workbench-host-registrations.test.mjs scripts/tests/community-build-output.test.mjs scripts/tests/community-suite.test.mjs scripts/tests/community-source-package.test.mjs scripts/tests/community-release-parity.test.mjs scripts/tests/community-document-paths.test.mjs
           dsh_source=$(mktemp -d "$RUNNER_TEMP/teloa-dsh.XXXXXXXX")
           git init --bare --quiet "$dsh_source"
           dsh_commit=$(node -p "require('./config/dsh-baseline.json').commit")
@@ -255,7 +255,7 @@ jobs:
           ln -sf /var/run/docker.sock "$HOME/.orbstack/run/docker.sock"
       - run: pnpm setup:dsh
         if: matrix.suite != 'bindings' && matrix.suite != 'community'
-      - run: pnpm test:repo
+      - run: pnpm test:repo:legacy
         if: matrix.suite == 'checks'
       - run: pnpm test:references
         if: matrix.suite == 'checks'

@@ -11,12 +11,10 @@ const manifest = JSON.parse(await readFile(new URL('package.json', root), 'utf8'
 const filesOf = (command) =>
   [...command.matchAll(/"(tests\/[^"\n]+\.test\.(?:js|mjs))"/g)].map((match) => match[1])
 
-test('公开工程测试使用无遗漏、无重复的明确文件清单', async () => {
-  const repo = manifest.scripts['test:repo']
-  for (const command of [repo]) {
-    assert.ok(command.startsWith('node --test '))
-    assert.doesNotMatch(command, /\*/, '入口不能使用会混入另一组的通配符')
-  }
+test('原工程对照测试使用无遗漏、无重复的明确文件清单', async () => {
+  const repo = manifest.scripts['test:repo:legacy']
+  assert.ok(repo.startsWith('node --test '))
+  assert.doesNotMatch(repo, /\*/)
   const selected = [...filesOf(repo)]
   const expected = (await readdir(new URL('tests/', root)))
     .filter((file) => /\.test\.(?:js|mjs)$/.test(file))
@@ -25,8 +23,8 @@ test('公开工程测试使用无遗漏、无重复的明确文件清单', async
   assert.deepEqual(selected.sort(), expected.sort(), '新增根测试必须显式选择正式工程或私有原型组')
 })
 
-test('正式测试入口保留版本、组合安全、容器与数据准备守卫', () => {
-  const repo = new Set(filesOf(manifest.scripts['test:repo']))
+test('原工程测试入口保留版本、组合安全、容器与数据准备守卫', () => {
+  const repo = new Set(filesOf(manifest.scripts['test:repo:legacy']))
   for (const file of [
     'DSH版本声明',
     'DSH组合安全钉',
@@ -39,14 +37,18 @@ test('正式测试入口保留版本、组合安全、容器与数据准备守�
   }
 })
 
-test('公开 CI 执行正式工程测试', async () => {
-  const workflow = await readFile(new URL('.github/workflows/ci.yml', root), 'utf8')
-  assert.match(workflow, /run: pnpm test:repo/)
-  assert.doesNotMatch(workflow, /run: pnpm test:prototype/)
-  assert.ok(
-    workflow.indexOf('run: pnpm setup:dsh') < workflow.indexOf('run: pnpm test:repo'),
-    '组合测试前必须准备官方 profile',
-  )
+test('CI 在新包检出中检查仓库，原工程对照在准备 DSH 后单独运行', async () => {
+  const workflow = parse(await readFile(new URL('.github/workflows/ci.yml', root), 'utf8'))
+  const job = workflow.jobs.tests
+  const steps = job.steps.map((step) => step.run?.trim())
+  const current = steps.indexOf('pnpm test:repo')
+  const build = steps.indexOf('pnpm build:legacy')
+  const prepare = steps.indexOf('pnpm setup:dsh')
+  const legacy = steps.indexOf('pnpm test:repo:legacy')
+  assert.ok(current >= 0 && build > current && prepare > build && legacy > prepare)
+  assert.equal(job.steps[current].if, "matrix.suite == 'community' && matrix.shard == 1")
+  assert.equal(job.steps[legacy].if, "matrix.suite == 'checks'")
+  assert.ok(!steps.includes('pnpm test:prototype'))
 })
 
 test('正式契约与业务测试入口包含现有的模块测试', async () => {
