@@ -15,15 +15,33 @@ export async function firstTeamFromBundle({ page, base, setupCode, password, tea
   await page.getByLabel('密码', { exact: true }).fill(password)
   await page.getByRole('button', { name: '设置登录密码' }).click()
   await page.locator('header').getByRole('button', { name: '账号', exact: true }).waitFor()
-  const [reply] = await Promise.all([
+  const exampleResponse = (method) =>
     page.waitForResponse(
       (response) =>
-        response.request().method() === 'POST' && response.url() === base + '/api/team-examples',
-    ),
+        response.request().method() === method && response.url() === base + '/api/team-examples',
+    )
+  const [selectedPackage, reply] = await Promise.all([
+    exampleResponse('GET')
+      .then(async (response) => {
+        assert.equal(response.status(), 200, 'bundled example catalog')
+        const { examples } = await response.json()
+        assert.ok(examples[0]?.package, 'bundled example catalog must offer a package')
+        return examples[0].package
+      })
+      .catch((cause) => {
+        throw new Error('Could not read the bundled example catalog after clicking 看看示例', {
+          cause,
+        })
+      }),
+    exampleResponse('POST').catch((cause) => {
+      throw new Error('Could not obtain the bundled example creation receipt', { cause })
+    }),
     page.getByRole('button', { name: '看看示例', exact: true }).click(),
   ])
   const opened = await reply.json()
   assert.ok(reply.ok(), 'opening the bundled example returned ' + (opened.error ?? reply.status()))
+  assert.deepEqual(reply.request().postDataJSON().package, selectedPackage)
+  assert.deepEqual(opened.package, selectedPackage)
   await page.waitForURL((url) => {
     if (!url.hash.startsWith('#business?')) return false
     const query = new URLSearchParams(url.hash.slice(10))
