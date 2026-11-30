@@ -53,3 +53,9 @@ node --test --test-concurrency=1 --test-reporter=tap packages/teloa/tool-executo
 执行 `pnpm --filter @teloa/tool-executor... build` 及上节测试命令，10/10 通过，其中包括两项 Firefox 团队许可操作。
 
 部署端另用实际命令从私有目录取得公钥，登记到正在运行的平台，再读回同一团队、环境和修订号。两个同时更换公钥的请求只有一个生效。撤销登记、再次启用、撤销 Node 配对分别核对，原请求无法恢复旧权限。以另一个团队、私人助手或非默认团队环境代入均被拒绝。这个检查使用 PostgreSQL 与单独的平台进程。[部署操作](../../../../docs/deployment/team-skill-executor.md) · [登记与撤销实测](../../../../tests/community/skill-host-registration.test.mjs)
+
+## Docker 创建回执未到时撤权
+
+2026-11-30，使用真实 Docker 创建普通工具的隔离容器，在创建成功后延迟或丢弃回执，同时撤权并关闭执行器。修复前两项测试均在关闭时报 `executor/unavailable`。修复后，关闭通知触发的再次关闭共用同一次清理。两种情况下都只创建一次工具容器，工具未启动，也没有向调用方发送消息。准备容器、工具容器和输入卷各删除一次，事后按本次执行器标签查询均为空。[回收实现](../../../../packages/teloa/tool-executor/src/containers.ts) · [撤权回归](../../../../packages/teloa/tool-executor/tests/isolation.test.mjs)
+
+macOS 的 Docker Desktop 与独立 Ubuntu Docker 各通过 3/3 隔离用例。macOS 上执行器和社区工具相关测试首次运行 36/37 通过，部署用例因缺少默认测试镜像未能启动。随后显式传入从签署提交构建的平台、Node 和 Worker 镜像，单独重建含修复的执行器镜像，部署用例复验 1/1 通过。执行器类型检查及 `pnpm community:check-tool-isolation` 也通过。[部署用例](../../../../tests/community/executor/deployment.test.mjs)

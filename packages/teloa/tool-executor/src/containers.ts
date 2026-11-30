@@ -239,20 +239,7 @@ export function createContainerExecutor(options: ContainerExecutorOptions) {
       const close = (): Promise<void> => {
         if (cleanup) return cleanup
         closed = true
-        clearTimeout(idle)
-        clearInterval(checkTimer)
-        cancel.removeEventListener('abort', onAbort)
-        control.abort()
-        socket?.destroy()
-        readyReject(unavailable())
-        if (!notified) {
-          notified = true
-          try {
-            ports.closed()
-          } catch {
-            // A failing observer must not interrupt container cleanup.
-          }
-        }
+        // A close observer may immediately dispose the driver and re-enter this function.
         cleanup = Promise.allSettled([staging, creating])
           .then(async () => {
             const removed = creating ? await remove(name) : false
@@ -268,6 +255,20 @@ export function createContainerExecutor(options: ContainerExecutorOptions) {
             cleanup = undefined
             throw new ExecutorError('executor/cleanup-unverified')
           })
+        clearTimeout(idle)
+        clearInterval(checkTimer)
+        cancel.removeEventListener('abort', onAbort)
+        control.abort()
+        socket?.destroy()
+        readyReject(unavailable())
+        if (!notified) {
+          notified = true
+          try {
+            ports.closed()
+          } catch {
+            // A failing observer must not interrupt container cleanup.
+          }
+        }
         return cleanup
       }
       const onAbort = () => {
