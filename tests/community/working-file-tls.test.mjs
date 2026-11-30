@@ -10,6 +10,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { TeloaNode, listenForPlatform } from '../../packages/teloa/node/lib/index.js'
+import { terminalWindow } from '../../packages/teloa/protocol/lib/index.js'
 import { controlPath } from '../../packages/teloa/protocol/lib/node/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { until } from './compose-project.mjs'
@@ -63,7 +64,19 @@ if (!certs) {
   for (const direction of ['connect', 'listen'])
     test('verified HTTPS file read with Node ' + direction, { timeout: 30000 }, async (t) => {
       let stage = 'starting the platform and database'
-      t.after(() => t.diagnostic('TLS check ended while ' + stage))
+      let terminal
+      t.after(() => {
+        t.diagnostic('TLS check ended while ' + stage)
+        if (terminal) {
+          const acknowledged = terminal.events.filter((frame) => frame.type === 'ack').length
+          t.diagnostic(
+            'Terminal input acknowledgements: ' +
+              acknowledged +
+              ', output bytes: ' +
+              terminal.bytes(),
+          )
+        }
+      })
       const f = await protocolFixture(t)
       stage = 'pairing the Node over WSS'
       const { dir, api, json, ctx, journal, pairing, closePeers } = f
@@ -149,21 +162,49 @@ if (!certs) {
       stage = 'opening the terminal over WSS'
       const client = await terminalClient(f, parent),
         tab = await client.open(pairing.binding.environmentId)
-      const liveTerminal = await client.attach(tab.id, {
+      const marker = 'verified-terminal-' + direction
+      // Printable blocks let us compare the stream across PTYs with different newline handling.
+      const transcript = Array.from(
+        { length: 1024 },
+        (_, line) => line + ' ' + '0123456789abcdef'.repeat(6),
+      )
+        .concat(marker)
+        .join('|')
+      assert.equal(await realpath(tab.directory), await realpath(dir))
+      await writeFile(join(dir, 'terminal-output.txt'), transcript)
+      terminal = await client.attach(tab.id, {
         base: 'https://127.0.0.1:' + server.address().port,
       })
       try {
-        await liveTerminal.message('ready')
-        stage = 'waiting for the terminal output'
-        liveTerminal.credit(65536)
-        liveTerminal.write("printf 'verified-%s\\n' terminal\r")
-        await until(
-          () => liveTerminal.output(),
-          (s) => s.includes('verified-terminal'),
-          'WSS human terminal with Node ' + direction,
+        assert.equal((await terminal.message('ready')).writable, true)
+        terminal.credit(terminalWindow)
+        terminal.write('cat terminal-output.txt\r')
+        stage = 'confirming the terminal input'
+        await terminal.message('ack', (frame) => frame.sequence === 1)
+        stage = 'consuming the first terminal window'
+        const consumed = await until(
+          () => terminal.bytes(),
+          (n) => n >= terminalWindow,
+          stage,
+        )
+        assert.equal(consumed, terminalWindow)
+        assert.ok(!terminal.output().includes(marker))
+        stage = 'receiving the remaining terminal output'
+        terminal.ws.on('message', (data, binary) => {
+          if (binary) terminal.credit(data.length)
+        })
+        terminal.credit(consumed)
+        const received = await until(
+          () => terminal.output(),
+          (output) => output.includes(marker),
+          stage,
+        )
+        assert.ok(
+          received.includes(transcript),
+          'the numbered blocks must arrive intact and in order',
         )
       } finally {
-        liveTerminal.close()
+        terminal.close()
         await client.request('DELETE', '/' + tab.id)
       }
       stage = 'closing the fixture after all checks passed'

@@ -205,3 +205,11 @@ Ubuntu 在项目资料修复后重新编译工作台，最终用例 1/1 通过�
 Ubuntu 整轮第 108 项等待分组的下一页，第 121 项等待员工资料权限复查。第 108 项在 Firefox 内将跨设备改名放在按下和松开之间，复现了点击丢失。第 121 项用两次重叠读取复现了资料名重新出现，第二次读取已获准返回。两项的条件、改动和原操作分别见[对话目录](../../migrate-workbench-interface/evidence/dialogue-folders.md#在按下加载更多期间收到刷新)与[员工资料](../../migrate-workbench-interface/evidence/employee-profile-activity.md)。
 
 修复后，macOS 与 Ubuntu 分别构建工作台并运行 `node --test --test-concurrency=1 tests/community/dialogue-folders.test.mjs tests/community/employee-activity.test.mjs`。macOS 5/5 通过（40.0 秒），Ubuntu 在 `cab2eb9c` 的独立源码目录完成社区组件构建，5/5 通过（38.4 秒）。两端均无跳过或取消。Ubuntu 依赖沿用同一锁文件的已安装副本。
+
+## WSS 终端在首个接收窗口之后继续输出
+
+2026-11-29，以签署提交 `29db0f25` 的平台和 Node 重验两个连接方向。原来的短回显在 macOS 两个方向均通过。此前整轮超时没有留下输入确认或累计字节数，原因仍未确定。
+
+当前用例通过 WSS 让本人终端读取临时目录里的合成文件。1024 个编号块及末尾标记合计约 103 KB。测试先确认本连接持有输入权，收到序号 1 的输入回执，并读满 65,536 字节。归还已消耗的额度后，两种连接方向均收到余下的编号块。用例按顺序比对完整内容。超时时可从阶段、输入确认数和收到的字节数定位，无需记录终端正文。[两种连接方向](../../../../tests/community/working-file-tls.test.mjs)
+
+在 macOS 的临时副本中只移除第一次归还额度，平台主动连接的用例在「接收剩余终端输出」阶段失败，输入已确认一次，实际收到 65,536 字节。使用完整用例执行 `node --test --test-concurrency=1 tests/community/working-file-tls.test.mjs tests/community/interactive-terminals.test.mjs`，macOS 4/4 通过（27 秒），独立 Ubuntu 从当前提交冻结依赖、构建平台和 Node 后也为 4/4 通过（22 秒）。两端均无跳过或取消，TLS 用例原有时限保持不变。

@@ -406,7 +406,7 @@ Firefox 在原对话中选段、关闭、刷新、再次打开，模拟平台已
 
 2026-11-26 补测了慢按键回执和断线时的待发输入，详见[终端输入顺序和重连](verification/terminal-input-flow.md)。
 
-`pnpm test:interactive-terminals` 通过五项测试。在两个已配对环境中实际启动 PTY，验证起始目录、系统账号、输入权转移及解除配对后断开。模拟键盘回执丢失、更换对话环境再重连，原环境的文件只写入一行。退出登录后打开的终端失去输入权。分别用 WS 和受信的测试证书建立 WSS，覆盖平台主动和 Node 主动两种方向。[终端与回压用例](../../../tests/community/interactive-terminals.test.mjs) · [TLS 用例](../../../tests/community/working-file-tls.test.mjs)
+`pnpm test:interactive-terminals` 通过五项测试。在两个已配对环境中实际启动 PTY，验证起始目录、系统账号、输入权转移及解除配对后断开。模拟键盘回执丢失、更换对话环境再重连，原环境的文件只写入一行。退出登录后打开的终端失去输入权。分别用 WS 和受信的测试证书建立 WSS，覆盖平台主动和 Node 主动两种方向。[终端与回压用例](../../../tests/community/interactive-terminals.test.mjs) · [TLS 用例](../../../tests/community/working-file-tls.test.mjs) · [跨接收窗口的两端回归](verification/community-suite-release-candidates.md#wss-终端在首个接收窗口之后继续输出)
 
 六个 Firefox 标签页共用一条对话 SSE。一个终端持续生成 32 MiB 输出，浏览器暂停返还额度后，待显示的输出受 64 KiB 窗口限制。此时另一页能发消息、看到回复并批准工作。恢复终端后可以继续输入。本次暂停期间平台测试进程的 RSS 没有增加。用户选定的终端原文可发起私人侧聊，关闭再打开仍在原对话，其他输出没有进入聊天记录。[浏览器用例](../../../tests/community/interactive-terminal-browser.test.mjs) · [操作说明](../../../docs/teams/environment-terminals.md)
 
