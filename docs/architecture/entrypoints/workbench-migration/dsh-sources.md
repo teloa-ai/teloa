@@ -41,4 +41,6 @@
 - `dsh-client-connection`、`dsh-client-store`、`dsh-api-remotes`、`dsh-api-session-controller`、`dsh-api-job-controller`、`dsh-api-workspace-controller` 及旧 Cordis 宿主是要替换的连接/状态来源。迁入自有包之后，浏览器的请求、构建导入和运行环境均不得依赖旧包、DSH 宿主或 DSH 协议。Node 的 `@teloa/node-dsh-adapter` 消化引擎差异。[A6 依赖边界](../../foundation/a6-rewrite-package-boundaries.md)
 - 实施清单按页记录「原仓库/包/精确版本/文件与许可 → Teloa 目的文件 → 生效补丁/取舍 → 页面验收行」。同一公共组件可供多页引用。最后清点所有实际可达文件及条件入口。原有 UI 每项均定位到迁入文件（含共享组件）及验收行，服务后置的另标启用条件。被新接口替换的旧宿主代码记录替换位置，保留上游署名和分发声明。[社区版工作台与 Node 的第三方声明](../../../../THIRD_PARTY_NOTICES.md#community-workbench-and-teloa-node)
 
+逐文件核对已登记的 DSH 来源与新工作台去向，见[迁入文件对照](../../../../openspec/changes/migrate-workbench-interface/evidence/source-inventory.md#固定版-dsh-迁入文件的去向)。
+
 独立工作台随包分发原 UI 的 [MIT 许可](../../../../packages/teloa/workbench/public/licenses/deepseek-harness.txt)。HTML 静态阅读器随包提供 [DOMPurify 许可](../../../../packages/teloa/workbench/public/assets/dompurify-3.4.16-license.txt)。PDF 和表格阅读器的许可随各自的构建资产分发。[PDF 许可收集](../../../../scripts/architecture/workbench-pdf.mjs) · [表格许可收集](../../../../scripts/architecture/workbench-spreadsheet.mjs)

@@ -27,6 +27,7 @@ const { values } = parseArgs({
   },
 })
 const targetRows = json('config/workbench-migration-targets.json')
+const sourceDestinations = json('config/workbench-dsh-sources.json')
 const requireCurrent = values['require-current-screens']
 if (requireCurrent) assert.ok(values.samples, '--require-current-screens requires --samples')
 const samples = values.samples
@@ -193,13 +194,47 @@ function inspectUpstream(directory) {
     ...closure,
   }
 }
+const distributionLicense = text('packages/teloa/workbench/public/licenses/deepseek-harness.txt')
+assert.equal(
+  text('packages/teloa/workbench/dist/licenses/deepseek-harness.txt'),
+  distributionLicense,
+  'The built workbench must ship the upstream license',
+)
 if (upstream)
   assert.equal(
     upstream.text('LICENSE').trim(),
-    text('packages/teloa/workbench/public/licenses/deepseek-harness.txt').trim(),
+    distributionLicense.trim(),
     'Upstream copyright or license changed',
   )
 const components = new Map(upstreamRoots.map((dir) => [dir, inspectUpstream(dir)]))
+const migratedSources = []
+const migratedTargets = new Set()
+for (const { pages, packageDirectory, files, sourceOnly = false } of sourceDestinations) {
+  const component = components.get(packageDirectory)
+  assert.ok(component, 'Unknown upstream migration package: ' + packageDirectory)
+  const packageSources = (component.migratedSources ??= [])
+  for (const page of pages) assert.ok(targetRows[page], 'Unknown migration page: ' + page)
+  for (const [source, destination] of files) {
+    const upstreamFile = packageDirectory + '/' + source
+    const target = newClient + destination
+    if (upstream)
+      assert.ok(upstream.files.has(upstreamFile), 'Missing fixed version source: ' + upstreamFile)
+    assert.ok(existsSync(resolve(root, target)), 'Missing migration destination: ' + target)
+    assert.ok(!migratedTargets.has(target), 'Duplicate migration destination: ' + target)
+    assert.equal(inputs.has(target), !sourceOnly, 'Unexpected workbench build status: ' + target)
+    migratedTargets.add(target)
+    const mapped = {
+      upstream: component.name,
+      version: component.version,
+      source: upstreamFile,
+      target,
+      sourceOnly,
+      pages,
+    }
+    packageSources.push(mapped)
+    migratedSources.push(mapped)
+  }
+}
 const rows = []
 for (const chapter of chapters) {
   for (const line of text(decisions + chapter + '.md').split('\n')) {
@@ -251,6 +286,7 @@ for (const chapter of chapters) {
       registeredSources,
       targets,
       retainedSources,
+      migratedSources: migratedSources.filter((mapping) => mapping.pages.includes(id)),
       ...samples?.get(id),
       families: familyNames,
       outsideHostClosure: primaries.filter((p) => !hostSources.has(p)),
@@ -284,6 +320,8 @@ const overview = {
   dsh: pinned.commit,
   upstreamSourceChecked: Boolean(upstream),
   upstreamPackages: components.size,
+  migratedDshFiles: migratedSources.length,
+  migratedDshSourceOnlyFiles: migratedSources.filter((mapping) => mapping.sourceOnly).length,
   pageFamilyPackages: pageSources.size,
   views: viewNames,
   contextExtension: JSON.parse(snapshot.text('packages/bundle/package.json')).dependencies[

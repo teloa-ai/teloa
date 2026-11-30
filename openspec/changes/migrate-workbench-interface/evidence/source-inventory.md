@@ -4,6 +4,14 @@
 
 查询单行时，`targets` 给出实际进入工作台构建的文件，`retainedSources` 给出已按条件迁入、留作后续启用的源码。清册同时核对源码存在及其打包状态。[员工模板比较组件的独立验收](team-package-editions.md#员工模板比较界面)
 
+## 固定版 DSH 迁入文件的去向
+
+用 `pnpm check:workbench-sources --dsh .runtime/upstream/dsh --row C05` 可查文件预览和终端的原文件、固定包版本、当前目的路径及构建状态。`--package @deepseek-ai/dsh-client-ui-sidebar-documentpreview` 按上游包查看同样的文件对照。共享文件的 `pages` 列出适用的验收行。
+
+2026-11-30，从固定版 DSH 核对 [66 个文件的去向](../../../../config/workbench-dsh-sources.json)。其中 54 个已进入现行构建，包含附件与工具过程、审批、执行小组、终端、只读文件预览、预设和快捷键的源码、样式或词条。另外 12 个是留存的文件差异审阅和完整轨迹面板文件。工具同时核对源码包版本、适用的原补丁，以及实际构建随附的上游 MIT 许可。全量来源检查覆盖 74 个上游包、66 处宿主注册和 53 行前后截图。页面可操作状态继续按各行验收记录核对。
+
+分别在临时样本中去掉附件样式的构建输入、改动产物中的 MIT 许可，以及把原附件组件改指不存在的路径，检查均拒绝对应样本。恢复后，逐页和按包查询通过。[检查入口](../../../../scripts/architecture/workbench-source-inventory.mjs)
+
 ## 从空检出单独构建工作台
 
 2026-11-30，在 `479d17af` 的干净检出中执行 `pnpm install --offline --frozen-lockfile` 后直接运行 `pnpm build:workbench`，Vite 无法解析尚未编译的 `@teloa/protocol`。同一提交按 CI 原有顺序执行 `pnpm typecheck`、`pnpm check:workbench-sources` 则成功，因为 `pretypecheck` 已构建全部新包。[仓库脚本](../../../../package.json)

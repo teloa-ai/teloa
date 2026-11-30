@@ -1,0 +1,150 @@
+[
+  {
+    "pages": ["C02"],
+    "packageDirectory": "packages/client/ui-attachment",
+    "files": [
+      ["src/client/ComposerAttachments.tsx", "conversation/attachments/ComposerAttachments.tsx"],
+      [
+        "src/client/ComposerAttachments.module.css",
+        "conversation/attachments/ComposerAttachments.module.css"
+      ],
+      ["src/FileCard.tsx", "conversation/attachments/FileCard.tsx"],
+      ["src/FileCard.module.css", "conversation/attachments/FileCard.module.css"],
+      ["src/DropOverlay.tsx", "conversation/attachments/DropOverlay.tsx"],
+      ["src/DropOverlay.module.css", "conversation/attachments/DropOverlay.module.css"]
+    ]
+  },
+  {
+    "pages": ["W03", "C03"],
+    "packageDirectory": "packages/client/ui-approval",
+    "files": [
+      ["src/client/ApprovalPanel.tsx", "conversation/approval/ApprovalPanel.tsx"],
+      ["src/client/ApprovalPanel.module.css", "conversation/approval/ApprovalPanel.module.css"]
+    ]
+  },
+  {
+    "pages": ["C03"],
+    "packageDirectory": "packages/client/ui-chat",
+    "files": [
+      ["src/client/chat/ChatGroupSeat.tsx", "conversation/tool-activity/ChatToolGroup.tsx"],
+      [
+        "src/client/chat/ChatGroupSeat.module.css",
+        "conversation/tool-activity/ChatGroupSeat.module.css"
+      ],
+      ["src/client/chat/use-process-scroll.ts", "conversation/tool-activity/use-process-scroll.ts"],
+      ["src/client/chat/use-scroll-follow.ts", "conversation/tool-activity/use-scroll-follow.ts"]
+    ]
+  },
+  {
+    "pages": ["C03", "W05"],
+    "packageDirectory": "packages/experimental/client-ui-agent-team",
+    "files": [
+      ["src/client/TeamAction.tsx", "conversation/agent-team/TeamAction.tsx"],
+      ["src/client/TeamAction.module.css", "conversation/agent-team/TeamAction.module.css"],
+      ["src/client/locales.ts", "i18n/locales/execution-team.ts"]
+    ]
+  },
+  {
+    "pages": ["C05"],
+    "packageDirectory": "packages/client/ui-sidebar-documentpreview",
+    "files": [
+      ["src/client/code/CodeBody.tsx", "files/CodeBody.tsx"],
+      ["src/client/code/CodeBody.module.css", "files/CodeBody.module.css"],
+      ["src/client/excel/excel.tsx", "files/excel/ExcelBody.tsx"],
+      ["src/client/excel/ExcelBody.module.css", "files/excel/ExcelBody.module.css"],
+      ["src/client/excel/convert.ts", "files/excel/convert.ts"],
+      ["src/client/excel/worker.ts", "files/excel/worker.ts"],
+      ["src/client/html/HtmlBody.tsx", "files/html/HtmlBody.tsx"],
+      ["src/client/html/HtmlBody.module.css", "files/html/HtmlBody.module.css"],
+      ["src/client/html/basic-document.ts", "files/html/basic-document.ts"],
+      ["src/client/image/ImageBody.tsx", "files/image/ImageBody.tsx"],
+      ["src/client/image/ImageBody.module.css", "files/image/ImageBody.module.css"],
+      ["src/client/office/OfficeBody.tsx", "files/office/OfficeBody.tsx"],
+      ["src/client/office/OfficeBody.module.css", "files/office/OfficeBody.module.css"],
+      ["src/client/office/FontNotice.tsx", "files/office/FontNotice.tsx"],
+      ["src/client/office/FontNotice.module.css", "files/office/FontNotice.module.css"],
+      ["src/client/pdf/pdf.tsx", "files/pdf/PdfBody.tsx"],
+      ["src/client/pdf/PdfBody.module.css", "files/pdf/PdfBody.module.css"],
+      ["src/client/pdf/text.ts", "files/pdf/text.ts"]
+    ]
+  },
+  {
+    "pages": ["C05"],
+    "packageDirectory": "packages/client/ui-sidebar-terminal",
+    "files": [
+      ["src/client/LazyTerminalBody.tsx", "terminals/TerminalBody.tsx"],
+      ["src/client/TerminalGuide.tsx", "terminals/TerminalGuide.tsx"],
+      ["src/client/TerminalTitle.tsx", "terminals/TerminalTitle.tsx"],
+      ["src/client/TerminalTitle.module.css", "terminals/TerminalTitle.module.css"],
+      ["src/client/terminal-theme.ts", "terminals/terminal-theme.ts"],
+      ["src/client/terminal-cursor.ts", "terminals/terminal-cursor.ts"]
+    ]
+  },
+  {
+    "pages": ["S02"],
+    "packageDirectory": "packages/client/ui-shortcuts",
+    "files": [
+      ["src/client/Reference.tsx", "shortcuts/Reference.tsx"],
+      ["src/client/Reference.module.css", "shortcuts/Reference.module.css"],
+      ["src/client/locales.ts", "shortcuts/locales.ts"]
+    ]
+  },
+  {
+    "pages": ["C04", "S03"],
+    "packageDirectory": "packages/client/ui-agent-preset",
+    "files": [
+      ["src/client/AgentPresetSeat.tsx", "models/presets/AgentPresetSeat.tsx"],
+      ["src/client/AgentPresetSeat.module.css", "models/presets/AgentPresetSeat.module.css"],
+      ["src/client/AgentPresetLabel.tsx", "models/presets/AgentPresetLabel.tsx"],
+      ["src/client/AgentPresetLabel.module.css", "models/presets/AgentPresetLabel.module.css"],
+      ["src/client/AgentPresetSection.tsx", "models/presets/AgentPresetSection.tsx"],
+      ["src/client/AgentPresetSection.module.css", "models/presets/AgentPresetSection.module.css"],
+      ["src/client/PresetGuideDialog.tsx", "models/presets/PresetGuideDialog.tsx"],
+      ["src/client/PresetGuideDialog.module.css", "models/presets/PresetGuideDialog.module.css"],
+      ["src/client/guide-locales.ts", "models/presets/guide-locales.ts"],
+      ["src/client/locales.ts", "models/presets/locales.ts"]
+    ]
+  },
+  {
+    "pages": ["C05", "S10"],
+    "packageDirectory": "packages/client/ui-deliverables",
+    "files": [
+      ["src/client/ChangedFiles.tsx", "files/change-review/ChangedFiles.tsx"],
+      ["src/client/ChangedFiles.module.css", "files/change-review/ChangedFiles.module.css"],
+      ["src/client/FileDiff.tsx", "files/change-review/FileDiff.tsx"],
+      ["src/client/FileDiff.module.css", "files/change-review/FileDiff.module.css"],
+      ["src/client/ReviewTab.tsx", "files/change-review/ReviewTab.tsx"],
+      ["src/client/ReviewTab.module.css", "files/change-review/ReviewTab.module.css"],
+      ["src/client/locales.ts", "files/change-review/locales.ts"]
+    ],
+    "sourceOnly": true
+  },
+  {
+    "pages": ["S10"],
+    "packageDirectory": "packages/client/ui-trajectory",
+    "files": [
+      ["src/client/TrajectoryView.tsx", "conversation/trajectory/TrajectoryView.tsx"],
+      ["src/client/TrajectoryTimeline.tsx", "conversation/trajectory/TrajectoryTimeline.tsx"],
+      [
+        "src/client/TrajectoryTimeline.module.css",
+        "conversation/trajectory/TrajectoryTimeline.module.css"
+      ],
+      ["src/client/locales.ts", "conversation/trajectory/locales.ts"]
+    ],
+    "sourceOnly": true
+  },
+  {
+    "pages": ["C03"],
+    "packageDirectory": "packages/client/ui-primitives",
+    "files": [
+      ["src/TextShimmer.tsx", "conversation/primitives/TextShimmer.tsx"],
+      ["src/TextShimmer.module.css", "conversation/primitives/TextShimmer.module.css"]
+    ]
+  },
+  {
+    "pages": ["C05", "S10"],
+    "packageDirectory": "packages/client/ui-primitives",
+    "sourceOnly": true,
+    "files": [["src/code-highlighting.ts", "files/change-review/code-highlighting.ts"]]
+  }
+]
