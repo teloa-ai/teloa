@@ -178,6 +178,10 @@ test(
       target.searchParams.get('state') === 'active'
     let secondPageUnavailable = true
     let directoryDenied = false
+    let holdRefresh = false
+    const firstPageRead = Promise.withResolvers(),
+      releaseRefresh = Promise.withResolvers()
+    t.after(() => releaseRefresh.resolve())
     const cursors = []
     await page.route(activeList, async (route) => {
       if (directoryDenied) return route.fulfill({ status: 403, json: { error: 'forbidden' } })
@@ -189,7 +193,12 @@ test(
           return route.fulfill({ status: 503, json: { error: 'unavailable' } })
       }
       target.searchParams.set('limit', '1')
-      return route.fulfill({ response: await route.fetch({ url: target.href }) })
+      const response = await route.fetch({ url: target.href })
+      if (!cursor && holdRefresh) {
+        firstPageRead.resolve()
+        await releaseRefresh.promise
+      }
+      return route.fulfill({ response }).catch(() => {})
     })
     await page.goto(url, { waitUntil: 'domcontentloaded' })
     const links = panel.getByRole('link')
@@ -204,8 +213,15 @@ test(
     assert.equal(await links.count(), 1, 'the first confirmed conversation remains available')
     assert.equal(await links.first().getAttribute('href'), firstLink)
 
+    holdRefresh = true
     secondPageUnavailable = false
-    await panel.getByRole('button', { name: '重试', exact: true }).press('Enter')
+    try {
+      await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+      await firstPageRead.promise
+      await panel.getByRole('button', { name: '重试', exact: true }).press('Enter')
+    } finally {
+      releaseRefresh.resolve()
+    }
     await links.nth(1).waitFor()
     assert.equal(cursors[1], cursors[0], 'retry uses the failed page cursor')
     assert.deepEqual(

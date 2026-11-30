@@ -140,7 +140,7 @@ export function useDirectoryPages<T extends { id: string }>(
       }
     } catch (e) {
       if (!current.signal.aborted) {
-        requestedRows.current = live.items.length
+        // A refresh during retry must still cover the page the user requested.
         fail(e as Error)
       }
     } finally {
