@@ -22,6 +22,7 @@ import { useComposerCommands } from './commands/use-composer-commands.tsx'
 import { DraftEditor } from './DraftEditor.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { shortcutLabels } from '../shortcuts/labels.ts'
+import { useMousePress } from '../use-mouse-press.ts'
 import css from './InputBar.module.css'
 
 interface Props {
@@ -52,6 +53,7 @@ export function Composer(props: Props) {
   )
   const [target, setTarget] = useState<HTMLElement | null>(null),
     [dismissed, setDismissed] = useState('')
+  const primaryPress = useMousePress()
   useEffect(() => editor.registerRootListener((root) => setTarget(root)), [editor])
   const commands = useComposerCommands({
     editor: target,
@@ -184,6 +186,7 @@ export function Composer(props: Props) {
                 stop ? shortcutLabels(locale)('stop-response') : t('conversationStatus.sendMessage')
               }
               disabled={stop ? stop.requested || stop.busy : !props.enabled || empty}
+              {...primaryPress}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => (stop ? stop.invoke() : props.submit(props.text))}
             >

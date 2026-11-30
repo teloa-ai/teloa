@@ -5,12 +5,15 @@ import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
+import { pressMouseOn } from './pointer-fixture.mjs'
 
 test(
   'checking an uncertain text submission preserves edits and never sends another message',
   { timeout: 100000 },
   async (t) => {
-    const f = await pairedEnvironments(t)
+    const reply = Promise.withResolvers()
+    t.after(() => reply.resolve())
+    const f = await pairedEnvironments(t, () => reply.promise)
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
     const browser = await firefox.launch()
@@ -39,6 +42,8 @@ test(
     const check = review.getByRole('button', { name: '核对发送回执', exact: true })
     const keep = review.getByRole('button', { name: '保留当前草稿', exact: true })
     await editor.waitFor()
+    const layout = page.locator('[data-conversation-content]')
+    await layout.and(page.locator('[data-content-phase="hero"]')).waitFor()
     const submissions = []
     const endpoint = f.base + f.root + '/messages'
     let delivery = 'accepted'
@@ -69,14 +74,46 @@ test(
       // The browser reports the failed HTTP request before React presents the unknown receipt.
       await check.waitFor()
     }
-    await lose('整理本周的读书笔记', 'received-no-reply')
+    const firstMessage = '整理本周的读书笔记'
+    const releaseHistory = Promise.withResolvers()
+    t.after(() => releaseHistory.resolve())
+    const historyRead = (url) =>
+      url.pathname === f.root + '/messages' && url.searchParams.has('after')
+    await page.route(historyRead, async (route) => {
+      const response = await route.fetch()
+      assert.ok(response.ok())
+      const { messages } = await response.json()
+      if (messages.some((message) => message.role === 'user' && message.body === firstMessage))
+        await releaseHistory.promise
+      await route.fulfill({ response })
+    })
+    await lose(firstMessage, 'received-no-reply')
     await editor.fill('这段新文字尚未发送')
     const receiptUrl = f.base + f.root + '/message-requests/' + submissions[0].requestId
-    const originalReceipt = page.waitForResponse(
-      (response) => response.url() === receiptUrl && response.status() === 200,
-    )
-    await send.click()
-    await originalReceipt
+    const pressed = await pressMouseOn(page, send)
+    await Promise.all([
+      page.waitForResponse(
+        (response) => response.url() === receiptUrl && response.status() === 200,
+      ),
+      (async () => {
+        try {
+          releaseHistory.resolve()
+          await layout.and(page.locator('[data-content-phase="active"]')).waitFor()
+          await page.waitForFunction(
+            ({ x, y }) => {
+              const { document } = globalThis
+              const button = document.querySelector('button[aria-label="发送消息"]')
+              return button && !button.contains(document.elementFromPoint(x, y))
+            },
+            { x: pressed.clientX, y: pressed.clientY },
+          )
+        } finally {
+          await page.mouse.up()
+        }
+      })(),
+    ])
+    reply.resolve()
+    await page.unroute(historyRead)
     await review.waitFor({ state: 'hidden' })
     assert.equal(await editor.innerText(), '这段新文字尚未发送')
     assert.equal(submissions.length, 1)
