@@ -14,6 +14,12 @@ macOS 上串行运行 `dsh-continuation`、`dsh-working-directory`、`market-ins
 
 仓库根命令已撤下仅用于该原型的 `test:community-extension-host`。团队应用、MCP、技能的验收与同一平台上的 DSH 版本对照各自保留入口。[团队工具复验](verification/managed-tool-isolation.md) · [引擎版本对照](verification/dsh-engine-upgrade.md)
 
+### 2026-11-30 · 团队插件暂缓的导入验收
+
+以 `92f76605` 的产品实现，在 A5 和[团队资源准备规范](specs/team-resource-provisioning/spec.md)记录已实施的导入拦截。macOS 使用 `node --test --test-concurrency=1` 串行复验 `team-extensions`、`team-application-skill-directory`、`team-market`、`dsh-working-directory`、`resource-drafts` 和 `team-export`，共 11/11 通过。覆盖本人访问暂缓接口、直接选中插件或选中缺少必需插件的资源、草稿采用拒绝、去除依赖后导入、团队应用和技能入口，以及 Node 使用固定版 DSH 读取所选工作目录。
+
+`node --test scripts/tests/community-source-package.test.mjs scripts/tests/community-document-paths.test.mjs` 共 4/4 通过，源码发行包未携带团队插件宿主。`openspec validate --all --strict` 7/7 通过。这次复验记录限于上述范围，完整社区版另见[候选版本回归](verification/community-suite-release-candidates.md)。
+
 ## 本轮范围
 
 2026-11-22，以当前工作区 `47f474d2` 为起点，核对已有工程骨架、前端逐页清单与新编制的[后端总计划](../../../docs/architecture/foundation/a7-refactor-plan/index.md)。验证对象是规划文档、依赖关系、来源引用和 OpenSpec 结构。产品运行证据由对应实施批次补入。
