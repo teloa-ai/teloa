@@ -50,3 +50,11 @@
 工作台现共用计划详情的调度状态文字。重新验证时，原消息先显示「正在等待调度服务应用配置」，没有显示下次时间。启动真实 Worker 后，保留在同一页的卡片自动显示了与平台返回值相同的下次触发时刻，同时保留计划设置的东京时区。暂停后台工作或归档团队后，原卡收起该时刻，并说明原因。[对话操作与回执](../../../../tests/community/conversation-plans.test.mjs) · [详情及失效排期验证](../../../../tests/community/plan-schedule-summary.test.mjs)
 
 本机重建工作台后运行 `node --test --test-concurrency=1 tests/community/conversation-plans.test.mjs tests/community/plan-schedule-summary.test.mjs`，3/3 通过，零跳过，用时 39 秒。
+
+## 按住时钟期间团队被归档
+
+2026-11-30，用两支团队的同名计划打开原对话。在按下时钟并准备打开列表后，通过真实团队接口归档第一支团队，等时钟上只剩一项计划，再在原控件松开鼠标。`6255e60a` 的工作台直接跳到了第二支团队的计划，第二支团队从未被选中。
+
+时钟现在在按下时记住是打开列表还是进入某个具体计划。团队状态同步到页面后，若松开时对应的操作已变，本次保持在原对话。Firefox 分别在鼠标和空格按住期间通过另一请求归档团队，两次均保留原地址，键盘焦点仍在时钟。随后明确按 Enter 才打开剩余的正式计划，页面核对了原计划号。团队归档的历史卡仍显示暂停接活，继续核对 Temporal 排期及离线工作概览。[对话回归](../../../../tests/community/conversation-plans.test.mjs)
+
+macOS 和独立 Ubuntu 用摘要相同的工作台源码和浏览器用例重建，串行运行 `conversation-plans`、`plan-schedule-summary` 和 `conversation-overview`，各 4/4 通过，用时均约 88 秒。工作台类型检查、`pnpm check:quality` 和 OpenSpec 严格校验通过。

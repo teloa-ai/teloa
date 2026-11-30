@@ -47,6 +47,7 @@ export function ConversationPlanClock({ plans }: { plans: DialoguePlanCard[] }) 
   const { t, number } = useI18n(),
     [open, setOpen] = useState(false),
     anchor = useRef<HTMLDivElement>(null)
+  const pressed = useRef<{ target: string; pointer: boolean }>()
   useEffect(() => {
     if (!open) return
     const dismiss = (event: PointerEvent) => {
@@ -56,6 +57,8 @@ export function ConversationPlanClock({ plans }: { plans: DialoguePlanCard[] }) 
     return () => document.removeEventListener('pointerdown', dismiss)
   }, [open])
   if (!plans.length) return null
+  const direct = plans.length === 1 ? plans[0] : undefined
+  const target = direct ? direct.teamId + '/' + direct.id : 'list'
   const describe = (plan: DialoguePlanCard) => {
     const active = plan.state === 'active'
     const details = [planTriggerLabel(plan, t), t(active ? 'status.enabled' : 'status.paused')]
@@ -83,9 +86,27 @@ export function ConversationPlanClock({ plans }: { plans: DialoguePlanCard[] }) 
         title={plans.map((p) => p.title + ' · ' + describe(p)).join('\n')}
         aria-label={label}
         {...(plans.length > 1 ? { 'aria-expanded': open, 'aria-haspopup': 'dialog' as const } : {})}
+        onPointerDown={(event) => {
+          if (event.isPrimary && event.button === 0) pressed.current = { target, pointer: true }
+        }}
+        onPointerCancel={() => {
+          pressed.current = undefined
+        }}
+        onKeyDown={(event) => {
+          if (!event.repeat && (event.key === ' ' || event.key === 'Enter'))
+            pressed.current = { target, pointer: false }
+        }}
+        onBlur={() => {
+          if (pressed.current?.pointer === false) pressed.current = undefined
+        }}
         onClick={(event) => {
           event.stopPropagation()
-          if (plans.length === 1) openPlan(plans[0]!)
+          const action = pressed.current
+          const pointerClick = event.detail > 0
+          pressed.current = undefined
+          // A live list update must not turn a held press into navigation to an unchosen plan.
+          if (action?.pointer === pointerClick && action.target !== target) return
+          if (direct) openPlan(direct)
           else setOpen((v) => !v)
         }}
       >

@@ -11,6 +11,7 @@ import { teamTurnWorker } from './background/team-turn-worker.mjs'
 import { conversationPlansSchema } from '../../packages/teloa/platform/lib/domains/storage/conversation-plans.js'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { until } from './compose-project.mjs'
+import { pressMouseOn } from './pointer-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { schedulePackage } from './schedule-package-fixture.mjs'
 
@@ -292,14 +293,41 @@ test(
     assert.doesNotMatch(await scheduledPlan.innerText(), /后台工作已暂停/)
     assert.doesNotMatch(await clock.getAttribute('title'), /后台工作已暂停/)
     await page.keyboard.press('Escape')
-    await f.json('POST', root + '/lifecycle', {
-      requestId: randomUUID(),
-      action: 'archive',
-      expectedRevision: 0,
-    })
-    await originalCard.getByText(/团队已归档/).waitFor()
+    const changeFirstTeam = (action, expectedRevision) =>
+      f.json('POST', root + '/lifecycle', { requestId: randomUUID(), action, expectedRevision })
+    const singleClock = page.getByRole('button', { name: '查看持续计划（1）' })
+    const listClock = page.getByRole('button', { name: '查看持续计划（2）' })
+    const pressed = await pressMouseOn(page, clock)
+    try {
+      await changeFirstTeam('archive', 0)
+      await originalCard.getByText(/团队已归档/).waitFor()
+      await singleClock.waitFor()
+      assert.equal(
+        await clock.evaluate(
+          (button, { x, y }) => button.contains(button.ownerDocument.elementFromPoint(x, y)),
+          { x: pressed.clientX, y: pressed.clientY },
+        ),
+        true,
+        'the pointer still reaches the clock after the list changes',
+      )
+    } finally {
+      await page.mouse.up()
+    }
+    assert.equal(await page.evaluate(() => globalThis.location.href), original)
     assert.equal(await originalCard.locator('time').count(), 0)
-    await clock.click()
+
+    await changeFirstTeam('restore', 1)
+    await listClock.focus()
+    await page.keyboard.down('Space')
+    try {
+      await changeFirstTeam('archive', 2)
+      await singleClock.waitFor()
+    } finally {
+      await page.keyboard.up('Space')
+    }
+    assert.equal(await page.evaluate(() => globalThis.location.href), original)
+    assert.equal(await singleClock.evaluate((el) => el === el.ownerDocument.activeElement), true)
+    await page.keyboard.press('Enter')
     await page.waitForURL((url) => url.hash.includes('item=' + secondId))
     await page.goto(f.base + '/#conversation=' + other.id)
     await page.locator('[data-conversation-session="' + other.id + '"]').waitFor()
