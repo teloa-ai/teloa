@@ -28,6 +28,7 @@ const blank = (): AssistantMiniChatSnapshot => ({
   waiting: false,
   hasMore: false,
   loadingOlder: false,
+  olderFailed: false,
   agentFailed: false,
   draft: '',
   sending: false,
@@ -207,7 +208,7 @@ export class QuickChat implements AssistantMiniChatPort {
       if (!signal.aborted) this.identifying = false
     }
   }
-  private error(cause: unknown) {
+  private error(cause: unknown, read: 'current' | 'older' = 'current') {
     if (cause instanceof TeamRequestError && [401, 403, 404].includes(cause.status)) {
       this.view?.controller.abort()
       this.view = null
@@ -220,7 +221,8 @@ export class QuickChat implements AssistantMiniChatPort {
       })
       this.feed?.watch([])
       if (cause.status === 401) this.sessionLost()
-    } else this.update({ phase: cause instanceof TypeError ? 'offline' : 'unavailable' })
+    } else if (read === 'older') this.update({ olderFailed: true })
+    else this.update({ phase: cause instanceof TypeError ? 'offline' : 'unavailable' })
   }
   private loadView(id: string) {
     this.view = {
@@ -250,6 +252,7 @@ export class QuickChat implements AssistantMiniChatPort {
       messages: [],
       hasMore: false,
       loadingOlder: false,
+      olderFailed: false,
       environment: undefined,
       block: undefined,
     })
@@ -329,13 +332,13 @@ export class QuickChat implements AssistantMiniChatPort {
     const view = this.view
     if (!view || this.value.loadingOlder || !view.history.hasEarlier) return
     const signal = view.controller.signal
-    this.update({ loadingOlder: true })
+    this.update({ loadingOlder: true, olderFailed: false })
     try {
       await view.history.earlier(signal)
       if (!signal.aborted)
         this.update({ messages: view.history.messages(), hasMore: view.history.hasEarlier })
     } catch (error) {
-      if (!signal.aborted) this.error(error)
+      if (!signal.aborted) this.error(error, 'older')
     } finally {
       if (!signal.aborted) this.update({ loadingOlder: false })
     }

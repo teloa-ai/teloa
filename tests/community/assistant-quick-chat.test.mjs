@@ -239,14 +239,42 @@ test(
       const quick = page.locator('[data-assistant-mini-chat]')
       await quick.getByText('original-historical-102', { exact: true }).waitFor()
       assert.equal(await quick.getByText('original-historical-1', { exact: true }).count(), 0)
-      await quick.getByRole('button', { name: 'Load earlier messages' }).click()
+      const draft = 'Only for this signed-in session'
+      await quick.getByRole('textbox').fill(draft)
+      const cursors = []
+      let refuseEarlier = false
+      await page.route(
+        (url) =>
+          url.pathname === f.root + '/messages' &&
+          url.searchParams.has('before') &&
+          url.searchParams.get('before') !== 'latest',
+        (route) => {
+          cursors.push(new URL(route.request().url()).searchParams.get('before'))
+          if (refuseEarlier)
+            return route.fulfill({ status: 403, json: { error: 'fixture_history_forbidden' } })
+          return cursors.length === 1
+            ? route.fulfill({ status: 503, json: { error: 'fixture_history_unavailable' } })
+            : route.continue()
+        },
+      )
+      await quick.getByRole('button', { name: 'Load earlier messages' }).press('Enter')
+      await quick.getByRole('alert').waitFor()
+      assert.equal(
+        await quick.getByText('original-historical-102', { exact: true }).count(),
+        1,
+        'a temporary error on the earlier page keeps confirmed messages visible',
+      )
+      assert.equal(await quick.getByRole('textbox').inputValue(), draft)
+      await quick.getByRole('button', { name: 'Retry', exact: true }).press('Enter')
       await quick.getByText('original-historical-1', { exact: true }).waitFor()
+      assert.equal(cursors.length, 2)
+      assert.equal(cursors[1], cursors[0], 'retry reads the same earlier page')
+      assert.equal(await quick.getByRole('alert').count(), 0)
       assert.equal(
         await quick.getByText('Only in the other conversation', { exact: true }).count(),
         0,
       )
       assert.equal(new URL(page.url()).hash, '#conversation=' + other.id)
-      await quick.getByRole('textbox').fill('Only for this signed-in session')
       await page.route('**' + f.root + '/messages', async (route) => {
         if (route.request().method() === 'POST') {
           const place = await f.json('GET', f.root + '/context')
@@ -260,8 +288,21 @@ test(
       })
       await quick.getByRole('textbox').press('Enter')
       await quick.getByText(/conversation settings changed/i).waitFor()
-      assert.equal(await quick.getByRole('textbox').inputValue(), 'Only for this signed-in session')
+      assert.equal(await quick.getByRole('textbox').inputValue(), draft)
       assert.equal(f.turns.length, 0)
+      await quick.getByRole('button', { name: 'Close quick chat', exact: true }).click()
+      await page
+        .locator('[data-assistant-companion]')
+        .getByRole('button', { name: 'Continue conversation', exact: true })
+        .click()
+      await quick.getByText('original-historical-102', { exact: true }).waitFor()
+      refuseEarlier = true
+      await quick.getByRole('button', { name: 'Load earlier messages' }).press('Enter')
+      await quick
+        .getByRole('alert')
+        .filter({ hasText: 'Could not load the conversation.' })
+        .waitFor()
+      assert.equal(await quick.locator('[data-message-id]').count(), 0)
       await full.locator('[data-composer-input]').fill('Draft of the other conversation')
       assert.equal((await context.request.post(f.base + '/api/session/logout')).status(), 200)
       await page.locator('header').getByRole('button', { name: 'Log in', exact: true }).waitFor()

@@ -128,6 +128,11 @@ export function AssistantMiniChat({
       case 'ready':
         return (
           <>
+            {snapshot.olderFailed && (
+              <p className={css.state} role="alert">
+                {t('business.records.readError')}
+              </p>
+            )}
             {snapshot.hasMore && (
               <button
                 type="button"
@@ -138,7 +143,9 @@ export function AssistantMiniChat({
                   void chat.loadOlder()
                 }}
               >
-                {text(snapshot.loadingOlder ? 'loadingOlder' : 'older')}
+                {text(
+                  snapshot.loadingOlder ? 'loadingOlder' : snapshot.olderFailed ? 'retry' : 'older',
+                )}
               </button>
             )}
             {snapshot.messages.length ? (

@@ -15,6 +15,7 @@ export interface AssistantMiniChatSnapshot {
   waiting: boolean
   hasMore: boolean
   loadingOlder: boolean
+  olderFailed: boolean
   block?: string | undefined
   agentFailed: boolean
   draft: string
