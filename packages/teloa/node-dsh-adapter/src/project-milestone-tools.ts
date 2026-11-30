@@ -8,7 +8,12 @@ import { connectScopedTool, scopedToolCaller } from './scoped-tool-bridge.ts'
 const prefix = 'teloa-milestone-'
 const listTool = 'teloa_project_milestones'
 const submitTool = 'teloa_project_submit_milestone'
-export const projectMilestoneToolNames = [listTool, submitTool]
+const proposeAdjustmentTool = 'teloa_project_propose_adjustment'
+export const projectMilestoneToolNames = (adjustments?: true) => [
+  listTool,
+  submitTool,
+  ...(adjustments ? [proposeAdjustmentTool] : []),
+]
 
 export function connectProjectMilestoneTools(
   child: ChildProcess,
@@ -17,7 +22,7 @@ export function connectProjectMilestoneTools(
   return connectScopedTool(child, prefix, (raw) => projectMilestoneCall.safeParse(raw).data, call)
 }
 
-export function registerProjectMilestoneTools(ctx: Context) {
+export function registerProjectMilestoneTools(ctx: Context, adjustments?: true) {
   const request = scopedToolCaller(ctx, prefix, 'Project milestone unavailable', (value) => {
     const parsed = projectMilestoneResult.safeParse(value)
     if (parsed.success) return JSON.stringify(parsed.data)
@@ -72,4 +77,42 @@ export function registerProjectMilestoneTools(ctx: Context) {
         ),
     }),
   )
+  if (adjustments) {
+    ctx.tools.register(
+      defineTool({
+        name: proposeAdjustmentTool,
+        description:
+          'Propose project settings for the owner to review. Read the current project revision with teloa_project_milestones. Include only changed fields and describe affected tasks and budget. An empty dueDate clears it. Member changes specify the entire intended employeeIds list. The proposal does not apply the changes.',
+        parameters: {
+          expectedRevision: { type: 'integer', required: true },
+          goal: { type: 'string' },
+          scope: { type: 'string' },
+          outOfScope: { type: 'string' },
+          dueDate: { type: 'string' },
+          employeeIds: { type: 'array', items: { type: 'string' } },
+          reason: { type: 'string', required: true },
+          taskIds: { type: 'array', required: true, items: { type: 'string' } },
+          budget: { type: 'string', required: true },
+        },
+        output,
+        execute: ({ expectedRevision, reason, taskIds, budget, dueDate, ...settings }, runtime) =>
+          request(
+            projectMilestoneCall.parse({
+              kind: 'propose-adjustment',
+              adjustment: {
+                requestId: randomUUID(),
+                expectedRevision,
+                reason,
+                impact: { taskIds, budget },
+                settings: {
+                  ...settings,
+                  ...(dueDate === undefined ? {} : { dueDate: dueDate.trim() || null }),
+                },
+              },
+            }),
+            runtime.signal,
+          ),
+      }),
+    )
+  }
 }

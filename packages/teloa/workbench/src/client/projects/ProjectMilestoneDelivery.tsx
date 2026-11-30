@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import {
+  milestoneDeliveryReceipt,
   reviewMilestoneDelivery,
   type MilestoneDelivery,
   type ReviewMilestoneDelivery,
@@ -8,7 +9,7 @@ import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { directoryLink } from '../work/directory-route.ts'
-import { useMilestoneCommand } from './milestone-command.ts'
+import { useProjectCommand } from './project-command.ts'
 import css from './ProjectWorkspace.module.css'
 
 export function ProjectMilestoneDelivery({
@@ -59,7 +60,8 @@ function DeliveryReview({
   const [checks, setChecks] = useState(() => delivery.criteria.map(() => false))
   const [reason, setReason] = useState('')
   const [settled, setSettled] = useState(false)
-  const { book, pending, busy, error, missing, check, send } = useMilestoneCommand({
+  const { book, pending, busy, error, missing, check, send } = useProjectCommand({
+    receiptSchema: milestoneDeliveryReceipt,
     key: 'teloa:milestone-review:' + scope + ':' + delivery.projectId + ':' + delivery.id,
     schema: reviewMilestoneDelivery,
     path: path + '/review',

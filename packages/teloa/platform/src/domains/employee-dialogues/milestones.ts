@@ -16,7 +16,7 @@ import {
 } from '@teloa/protocol/node'
 import type { MilestoneDelivery } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
-import { projectMilestones, submitProjectMilestone } from '../projects/index.ts'
+import { projectMilestones, proposeAdjustment, submitProjectMilestone } from '../projects/index.ts'
 import { authenticatedRun } from './input.ts'
 
 async function milestoneRun(
@@ -40,8 +40,8 @@ async function milestoneRun(
   )
   const { run, project } = scope
   const issued = (
-    await c.query<{ project_membership_id: string }>(
-      'SELECT project_membership_id FROM employee_dialogue_inputs WHERE execution_id=$1 AND project_milestone_tools',
+    await c.query<{ project_membership_id: string; project_adjustment_tools: boolean }>(
+      'SELECT project_membership_id,project_adjustment_tools FROM employee_dialogue_inputs WHERE execution_id=$1 AND project_milestone_tools',
       [id],
     )
   ).rows[0]
@@ -53,7 +53,12 @@ async function milestoneRun(
     !ctx.nodes.supportsProjectMilestones(run.node)
   )
     throw new HttpError(403, 'milestone_leader_required')
-  return { ...scope, project }
+  return {
+    ...scope,
+    project,
+    canProposeAdjustment:
+      issued.project_adjustment_tools && ctx.nodes.supportsProjectAdjustments(run.node),
+  }
 }
 
 async function issueMilestoneResult(
@@ -72,7 +77,7 @@ async function issueMilestoneResult(
   const digest = sha256(canonicalJson(input))
   return ctx.database.transaction(async (c) => {
     signal?.throwIfAborted()
-    const { project, owner, run } = await milestoneRun(
+    const { project, owner, run, canProposeAdjustment } = await milestoneRun(
       ctx,
       c,
       id,
@@ -111,6 +116,16 @@ async function issueMilestoneResult(
           }
         }),
       }
+    } else if (call.kind === 'propose-adjustment') {
+      if (!canProposeAdjustment) throw new HttpError(403, 'project_adjustment_unavailable')
+      const receipt = await proposeAdjustment(
+        c,
+        owner,
+        project.id,
+        { id: run.employee, membership: project.membership },
+        call.adjustment,
+      )
+      result = { kind: 'adjustment-proposed', receipt }
     } else {
       const receipt = await submitProjectMilestone(
         c,

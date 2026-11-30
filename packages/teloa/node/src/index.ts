@@ -92,6 +92,7 @@ import {
   listenerHandoffFilesCapability,
   employeeDialogueCapability,
   projectMilestoneCapability,
+  projectAdjustmentCapability,
   handoffMaterialCapability,
   employeeHandoffCapability,
   recordEntryCapability,
@@ -360,6 +361,7 @@ export class TeloaNode {
               fileOrigin ? mcpDiscoveryCapability : listenerMcpInventoryCapability,
               fileOrigin ? employeeDialogueCapability : listenerEmployeeDialogueCapability,
               projectMilestoneCapability,
+              projectAdjustmentCapability,
               fileOrigin ? collectionCapability : listenerCollectionCapability,
             ]
           : []),
@@ -1221,6 +1223,7 @@ export class TeloaNode {
       | 'model'
       | 'materials'
       | 'projectMilestones'
+      | 'projectAdjustments'
       | 'environmentTools'
       | 'nativeSessionId'
       | 'assistantMode'

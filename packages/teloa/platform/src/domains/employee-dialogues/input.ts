@@ -153,6 +153,8 @@ export function issueEmployeeInput(
       project.leaderId === run.employee &&
       project.state !== 'completed' &&
       ctx.nodes.supportsProjectMilestones(run.node)
+    const canProposeAdjustment =
+      canSubmitMilestone && ctx.nodes.supportsProjectAdjustments(run.node)
     const current = {
       employee: run.role,
       project: projectContext,
@@ -169,6 +171,7 @@ export function issueEmployeeInput(
         run.model,
         materialAccess.digest,
         ...(canSubmitMilestone ? ['project-milestones'] : []),
+        ...(canProposeAdjustment ? ['project-adjustments'] : []),
         ...(project ? [await projectShareDigest(c, project.id)] : []),
       ]),
     )
@@ -186,10 +189,17 @@ export function issueEmployeeInput(
       )
     ).rows.reverse()
     const saved = await c.query(
-      `INSERT INTO employee_dialogue_inputs(execution_id,context_digest,material_edit,project_membership_id,project_milestone_tools)
-       VALUES($1,$2,$3,$4,$5) ON CONFLICT(execution_id) DO UPDATE SET context_digest=excluded.context_digest
+      `INSERT INTO employee_dialogue_inputs(execution_id,context_digest,material_edit,project_membership_id,project_milestone_tools,project_adjustment_tools)
+       VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(execution_id) DO UPDATE SET context_digest=excluded.context_digest
        WHERE employee_dialogue_inputs.context_digest=excluded.context_digest RETURNING execution_id`,
-      [id, sourceKey, materialAccess.canEdit, project?.membership ?? null, canSubmitMilestone],
+      [
+        id,
+        sourceKey,
+        materialAccess.canEdit,
+        project?.membership ?? null,
+        canSubmitMilestone,
+        canProposeAdjustment,
+      ],
     )
     if (!saved.rowCount) throw new HttpError(409, 'employee_dialogue_context_changed')
     const prompt =
@@ -232,6 +242,7 @@ export function issueEmployeeInput(
           prompt,
           canEdit: materialAccess.canEdit,
           ...(canSubmitMilestone ? { projectMilestones: true } : {}),
+          ...(canProposeAdjustment ? { projectAdjustments: true } : {}),
         }),
     )
     return { sealed, proof: requestProof(key, run.token, 'RESPONSE', path, sha256(sealed)) }

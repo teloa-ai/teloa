@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import {
+  milestoneDeliveryReceipt,
   submitMilestoneDelivery,
   type MilestoneDeliveryHistory,
   type ProjectDetail,
@@ -9,7 +10,7 @@ import {
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useDirectoryPages } from '../work/directory-data.ts'
-import { useMilestoneCommand } from './milestone-command.ts'
+import { useProjectCommand } from './project-command.ts'
 import css from './ProjectWorkspace.module.css'
 
 type SelectedReport = { taskId: string; version: number; title: string }
@@ -50,7 +51,8 @@ export function ProjectMilestoneSubmission({
     !project.leaderId &&
     project.state !== 'archived' &&
     project.state !== 'completed'
-  const { book, pending, busy, error, missing, check, send } = useMilestoneCommand({
+  const { book, pending, busy, error, missing, check, send } = useProjectCommand({
+    receiptSchema: milestoneDeliveryReceipt,
     key: 'teloa:milestone-submit:' + scope + ':' + project.id + ':' + stage,
     schema: submitMilestoneDelivery,
     path,

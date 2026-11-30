@@ -388,6 +388,7 @@ export {
   type SubmitProjectAdjustment,
   type ReviewProjectAdjustment,
   type ProjectAdjustment,
+  type ProjectAdjustmentDetail,
   type ProjectAdjustmentReceipt,
   type ProjectAdjustmentSettings,
   type ConfirmProjectMilestones,

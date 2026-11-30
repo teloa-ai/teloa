@@ -29,6 +29,7 @@ import {
   submitProjectMilestone,
 } from './milestone-deliveries.ts'
 export { submitProjectMilestone } from './milestone-deliveries.ts'
+export { proposeAdjustment } from './adjustments.ts'
 export { projectMilestones } from './milestones.ts'
 declare module 'cordis' {
   interface Context {

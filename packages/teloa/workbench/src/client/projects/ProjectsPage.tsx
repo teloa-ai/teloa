@@ -20,6 +20,7 @@ import { setWorkbenchHash } from '../route-query.ts'
 import { MemoryPanel } from '../memory/MemoryPanel.tsx'
 import { ProjectMaterials } from './ProjectMaterials.tsx'
 import { ProjectMilestones } from './ProjectMilestones.tsx'
+import { ProjectAdjustments } from './ProjectAdjustment.tsx'
 import { ProjectMilestoneDelivery } from './ProjectMilestoneDelivery.tsx'
 import { ProjectBackgroundPanel } from './ProjectBackgroundPanel.tsx'
 import { ProjectPersonalPreferences } from './ProjectPersonalPreferences.tsx'
@@ -248,6 +249,7 @@ export default function ProjectsPage({
                   revision={revision}
                   refresh={refresh}
                 />
+                <ProjectAdjustments project={project.id} revision={revision} refresh={refresh} />
                 {route.milestoneDelivery && (
                   <ContextDrawer
                     title={t('project.milestones.deliveries')}

@@ -1,18 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import {
-  canonicalJson,
-  milestoneDeliveryReceipt,
-  projectCommandReceipt,
-  type MilestoneDeliveryReceipt,
-} from '@teloa/protocol'
+import { canonicalJson, projectCommandReceipt } from '@teloa/protocol'
 import { contentDigest } from '../content-digest.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
 import { usePendingCommand } from '../use-pending-command.ts'
 
-export function useMilestoneCommand<T extends { requestId: string }>({
+export function useProjectCommand<T extends { requestId: string }, Receipt>({
   key,
   schema,
+  receiptSchema,
   path,
   operation,
   matches,
@@ -21,10 +17,11 @@ export function useMilestoneCommand<T extends { requestId: string }>({
 }: {
   key: string
   schema: { parse(value: unknown): T }
+  receiptSchema: { parse(value: unknown): Receipt }
   path: string
   operation: (input: Omit<T, 'requestId'>) => object
-  matches: (saved: MilestoneDeliveryReceipt, input: T) => boolean
-  onSaved: (saved: MilestoneDeliveryReceipt) => void
+  matches: (saved: Receipt, input: T) => boolean
+  onSaved: (saved: Receipt) => void
   refresh: () => void
 }) {
   const { t } = useI18n()
@@ -60,14 +57,12 @@ export function useMilestoneCommand<T extends { requestId: string }>({
         const digest = contentDigest(new TextEncoder().encode(canonicalJson(operation(fields))))
         if (receipt.requestId !== requestId || receipt.digest !== digest)
           throw Error(t('error.conflict'))
-        saved = milestoneDeliveryReceipt.parse({
-          id: receipt.id,
-          revision: receipt.revision,
-          deliveryId: receipt.deliveryId,
-          version: receipt.version,
-        })
+        const values = { ...receipt, requestId: undefined, digest: undefined }
+        saved = receiptSchema.parse(
+          Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)),
+        )
       } else {
-        saved = milestoneDeliveryReceipt.parse(await teamRequest(path, 'POST', command))
+        saved = receiptSchema.parse(await teamRequest(path, 'POST', command))
       }
       if (!matches(saved, command)) throw Error(t('error.conflict'))
       if (live.current) {

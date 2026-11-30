@@ -95,6 +95,8 @@
 
 项目对话可协商 `employee-project-milestones-v1`。平台仅向当前项目负责人已派发的执行提供里程碑工具。提交时按原执行核对配对、成员关系、当前负责人、项目修订和任务报告读权，保存固定版成果。Node 主动连接时用已有的签名 HTTP 请求。平台主动连接时用 `dialogueMilestoneRequest` 协商同一签名请求，参数通过 HTTP 分块交付，上限 256 KiB。两种方向均按原请求号保存，回执由该执行的临时公钥加密。[阶段成果验收](../../../../openspec/changes/integrate-community-backend/verification/project-milestone-delivery.md#负责人从项目对话提交)
 
+双方再协商 `employee-project-adjustments-v1` 后，平台可给该负责人的本次项目对话授予调整申请工具。工具沿同一签名通道提交申请。平台复核原执行的授权和当前项目关系，保存所提字段、理由和影响，等待本人从「需要你」处理。[调整申请验收](../../../../openspec/changes/integrate-community-backend/verification/project-adjustment.md)
+
 ### 监听团队 Node 领取已批准的应用调用
 
 团队 Node 只开放监听地址时，双方可协商 `listener-application-input-v1`。调用获批的 HTTP 业务应用前，Node 在原控制连接上提交执行号、操作号、写入或核对用途、临时接收公钥和签名。平台按原批准的参数摘要、员工账号和当前配对检查，再把加密输入送到该 Node 监听地址下的一次性路径。OAuth 令牌按[团队应用授权](../a5-application-oauth.md#在团队-node-调用)交付。原应用已接收写入但回执丢失时，Node 按同一操作号另行领取核对输入，到原目标查询结果。[两种连接的实际调用](../../../../openspec/changes/integrate-community-backend/verification/application-oauth.md#只有平台能连入团队-node)

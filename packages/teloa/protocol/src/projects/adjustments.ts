@@ -58,6 +58,12 @@ export interface ProjectAdjustment {
   } | null
 }
 
+export interface ProjectAdjustmentDetail extends ProjectAdjustment {
+  currentRevision: number
+  members: { id: string; name: string }[]
+  tasks: { id: string; teamId: string; title: string }[]
+}
+
 export const projectAdjustmentReceipt = z.strictObject({
   id: z.uuid(),
   adjustmentId: z.uuid(),

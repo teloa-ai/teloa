@@ -310,7 +310,9 @@ async function runDshTurn(
                   ...(turn.employeeCli ? employeeCliToolNames : []),
                   ...(turn.employeeLocalMcp ? employeeLocalMcpToolNames : []),
                   ...(turn.materials ? materialToolNames(turn.materials.canEdit) : []),
-                  ...(turn.projectMilestones ? projectMilestoneToolNames : []),
+                  ...(turn.projectMilestones
+                    ? projectMilestoneToolNames(turn.projectAdjustments)
+                    : []),
                   ...(turn.readSkill ? [skillToolName] : []),
                 ],
                 ...(scopedFileReads ? { sharedReadPaths: scopedFileReads } : {}),
@@ -323,6 +325,7 @@ async function runDshTurn(
                 ...(turn.onModelAttempt || sumAttempts ? { modelAttempts: true } : {}),
                 ...(turn.materials ? { materialTools: { canEdit: turn.materials.canEdit } } : {}),
                 ...(turn.projectMilestones ? { projectMilestones: true } : {}),
+                ...(turn.projectAdjustments ? { projectAdjustments: true } : {}),
                 ...(turn.recordChanges ? { recordChanges: true } : {}),
                 ...(turn.recordEntry ? { recordEntry: true } : {}),
                 ...(turn.employeeScripts ? { employeeScripts: true } : {}),

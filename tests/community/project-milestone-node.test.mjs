@@ -12,12 +12,14 @@ import { openProjectReportTask } from './project-report-fixture.mjs'
 for (const listener of [false, true]) {
   const direction = listener ? 'platform connects to Node' : 'Node connects to platform'
   test(
-    'pinned DSH submits an exact report through the project lead dialogue when ' + direction,
+    'pinned DSH submits an exact report and proposes settings through the project lead dialogue when ' +
+      direction,
     { timeout: 100000 },
     async (t) => {
       const f = await employeeDialogueFixture(t)
       const listTool = 'teloa_project_milestones'
       const submitTool = 'teloa_project_submit_milestone'
+      const adjustmentTool = 'teloa_project_propose_adjustment'
       const unexpected = []
       let staff,
         project,
@@ -36,6 +38,7 @@ for (const listener of [false, true]) {
           const tools = input.tools.map((v) => v.function.name)
           assert.equal(tools.includes(listTool), !plain)
           assert.equal(tools.includes(submitTool), !plain)
+          assert.equal(tools.includes(adjustmentTool), !plain)
           const replies = input.messages.filter((m) => m.role === 'tool')
           const last = replies.at(-1)?.content
           let action
@@ -64,9 +67,22 @@ for (const listener of [false, true]) {
               tool: submitTool,
               args: { ...submitArgs, reports: [{ taskId: task.taskId, version: 1 }] },
             }
+          } else if (replies.length === 3) {
+            const delivery = JSON.parse(last)
+            assert.equal(delivery.kind, 'submitted')
+            action = {
+              tool: adjustmentTool,
+              args: {
+                expectedRevision: delivery.receipt.revision,
+                scope: '核对新增范围',
+                reason: '纳入同项目任务',
+                taskIds: [task.taskId],
+                budget: '沿用额度',
+              },
+            }
           } else {
-            assert.equal(replies.length, 3)
-            assert.match(last, /"kind":"submitted"/)
+            assert.equal(replies.length, 4)
+            assert.equal(JSON.parse(last).kind, 'adjustment-proposed')
             action = '已提交给本人验收。'
           }
           answer(response, input.model, action, {
@@ -149,6 +165,14 @@ for (const listener of [false, true]) {
         [report.reportId],
       )
       assert.ok((await f.json('GET', '/workbench/attention/' + saved.id)).projectId === project.id)
+      const projectPath = '/api/projects/' + project.id
+      const { items: adjustments } = await f.json('GET', projectPath + '/adjustments')
+      assert.equal(adjustments.length, 1)
+      const proposal = await f.json('GET', projectPath + '/adjustments/' + adjustments[0].id)
+      assert.deepEqual(proposal.settings, { scope: '核对新增范围' })
+      assert.deepEqual(proposal.impact, { taskIds: [task.taskId], budget: '沿用额度' })
+      assert.equal(proposal.authorId, staff.employee.id)
+      assert.equal((await f.json('GET', projectPath)).scope, '')
       const unsigned = await fetch(
         f.base + '/node/employee-dialogues/' + r.executionId + '/milestones',
         {

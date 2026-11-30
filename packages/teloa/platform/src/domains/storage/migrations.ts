@@ -1245,6 +1245,7 @@ const migrations = [
      CHECK((status='proposed')=(review IS NULL))
    );
    CREATE INDEX project_adjustments_by_project ON project_adjustments(project_id,created_at DESC,id DESC);`,
+  'ALTER TABLE employee_dialogue_inputs ADD COLUMN project_adjustment_tools boolean NOT NULL DEFAULT false;',
 ]
 
 export const businessSchemaVersion = migrations.length

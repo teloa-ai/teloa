@@ -26,7 +26,9 @@ export async function employeeTurn(
   command: ExecutionCommand,
   action: Extract<ExecutionCommand['action'], { kind: 'employeeDialogue' }>,
   signal: AbortSignal,
-): Promise<Pick<ChatTurn, 'text' | 'model' | 'materials' | 'projectMilestones'>> {
+): Promise<
+  Pick<ChatTurn, 'text' | 'model' | 'materials' | 'projectMilestones' | 'projectAdjustments'>
+> {
   if (!channel || !pairing.binding.teamId) throw new Error('Employee dialogue not negotiated')
   const keys = await scopedKey()
   const sealed = await requestPrivateInput(
@@ -54,9 +56,12 @@ export async function employeeTurn(
   return {
     text: input.prompt,
     model: localModel(input.model),
+    ...(input.projectAdjustments ? { projectAdjustments: true as const } : {}),
     ...(input.projectMilestones
       ? {
           projectMilestones: async (call: ProjectMilestoneCall, requestSignal?: AbortSignal) => {
+            if (call.kind === 'propose-adjustment' && !input.projectAdjustments)
+              throw new Error('Project adjustment unavailable')
             const body = canonicalJson(
               signedProjectMilestoneCall.parse({ key: keys.publicKey, call }),
             )

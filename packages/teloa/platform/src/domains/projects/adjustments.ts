@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import type {
   ProjectAdjustment,
+  ProjectAdjustmentDetail,
   ProjectAdjustmentReceipt,
   ProjectAdjustmentSettings,
   ProjectFields,
@@ -42,9 +43,33 @@ export async function projectAdjustment(
   owner: TeamScope,
   projectId: string,
   id: string,
-) {
+): Promise<ProjectAdjustmentDetail> {
   const project = await projectRecord(client, owner, projectId)
-  return readAdjustment(client, project.id, id)
+  const adjustment = await readAdjustment(client, project.id, id)
+  const members = await client.query<ProjectAdjustmentDetail['members'][number]>(
+    `SELECT e.id,e.name FROM team_employees e JOIN visible_teams t ON t.id=e.team_id
+     WHERE t.workspace_id=$1 AND e.id=ANY($2::uuid[])`,
+    [
+      owner.workspace.id,
+      [
+        adjustment.authorId,
+        ...(adjustment.previous.employeeIds ?? []),
+        ...(adjustment.settings.employeeIds ?? []),
+      ],
+    ],
+  )
+  const tasks = await client.query<ProjectAdjustmentDetail['tasks'][number]>(
+    `SELECT t.id,t.team_id AS "teamId",t.title FROM work_tasks t JOIN work_assignments a ON a.task_id=t.id AND a.team_id=t.team_id
+     JOIN work_briefs b ON b.id=a.brief_id AND b.team_id=a.team_id
+     WHERE b.project_id=$1 AND t.id=ANY($2::uuid[])`,
+    [project.id, adjustment.impact.taskIds],
+  )
+  return {
+    ...adjustment,
+    currentRevision: project.revision,
+    members: members.rows,
+    tasks: tasks.rows,
+  }
 }
 
 async function readAdjustment(client: PoolClient, project: string, id: string, write = false) {
