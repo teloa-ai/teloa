@@ -6,7 +6,12 @@ import { firefox } from 'playwright'
 import { TeloaNode, listenForPlatform } from '../../packages/teloa/node/lib/index.js'
 import { localOffice } from '../../packages/teloa/node-dsh-adapter/lib/office.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
-import { controlPath, parseFileInfo, sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
+import {
+  controlPath,
+  officeReadTimeoutMs,
+  parseFileInfo,
+  sha256,
+} from '../../packages/teloa/protocol/lib/node/index.js'
 import { until } from './compose-project.mjs'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
@@ -62,9 +67,29 @@ test(
     await page.goto(base + '/#conversation=' + conversation.id)
     await page.getByRole('button', { name: '文件浏览器', exact: true }).click()
     const panel = page.getByRole('complementary', { name: '文件浏览器' })
-    const open = async (name) => {
+    const convert = async (name, activate, status = 200) => {
+      // The Node has its own conversion deadline. Check the response before timing browser rendering.
+      const [response] = await Promise.all([
+        page.waitForResponse(
+          (candidate) => {
+            const address = new URL(candidate.url())
+            return (
+              address.origin === new URL(base).origin &&
+              address.pathname === '/api/environments/' + personal.id + '/file' &&
+              address.searchParams.get('path')?.endsWith('/' + name) &&
+              address.searchParams.has('officePdfSource') &&
+              !address.searchParams.has('officeFontsFor')
+            )
+          },
+          { timeout: officeReadTimeoutMs + 12_000 },
+        ),
+        activate(),
+      ])
+      assert.equal(response.status(), status)
+    }
+    const open = async (name, status) => {
       await panel.getByRole('tab', { name: '文件', exact: true }).click()
-      await panel.getByRole('button', { name, exact: true }).click()
+      await convert(name, () => panel.getByRole('button', { name, exact: true }).click(), status)
     }
     const office = panel.locator('[data-office-preview]'),
       first = office.locator('[data-pdf-page="1"]')
@@ -150,10 +175,12 @@ test(
         .waitFor()
       assert.match(await words.textContent(), /中文文档/u)
     }
-    await open('draft.docx')
+    await open('draft.docx', 422)
     await panel.getByRole('alert').waitFor()
     await writeFile(damaged, wordSample('Recovered draft'))
-    await panel.getByRole('button', { name: '重试', exact: true }).click()
+    await convert('draft.docx', () =>
+      panel.getByRole('button', { name: '重试', exact: true }).click(),
+    )
     await first.locator('[data-pdf-text]').getByText('Recovered draft', { exact: true }).waitFor()
     await json('DELETE', '/api/nodes/' + personal.nodeId)
     await panel

@@ -14,3 +14,9 @@ Firefox 实测能读取 Word 和 PowerPoint 正文、查看缺失字体、用 Es
 平台只转发带配对签名的分块。文件版本、转出 PDF 的摘要、该 PDF 缺失字体的清单分别核对。旧 Node 仍支持原文件下载。平台主动连接时也能从监听 Node 读取同一 PDF，超过转换输入上限时返回 413。两种方向均不需要启动 Agent。[工作文件契约](../../integrate-community-backend/specs/environment-capability-binding/spec.md#scenario-预览所选环境中的-office-文件)
 
 2026-11-25，Office、PDF、Excel、HTML 及分块读文件联验 9/9 通过，耗时 1 分 23 秒。另用仓库的 `deploy/community/Node.Dockerfile` 构建正式 Node 镜像，在禁用网络的 Linux arm64 容器里直接调用镜像自带的适配器。DOC 和 PPT 分别生成 10,911 和 13,846 字节的 PDF。此处验证的是镜像里的转换能力，完整安装回归另行记录。[正式安装记录](../../integrate-community-backend/verification/release-versions.md)
+
+## 分步核对转换和渲染
+
+2026-11-30，Ubuntu 整组诊断捕获 `draft.docx` 修复后的浏览器重试。所选 Node 用 11.4 秒完成并返回 200，浏览器随后启动 PDF Worker。原来一个 14 秒的正文等待同时包含了转换和渲染，失败时已经找到隐藏的文字层，采集诊断时正文已经可见。
+
+验收现先核对所选 Node、文件名以及转换结果，再沿用 14 秒等待可见正文。场景分别要求正常转换返回 200、损坏文件返回 422；还保留原文件下载的固定版、旧格式文字、字体提示和解除配对断言。业务上的转换期限沿用现有协议。[转换期限](../../../../packages/teloa/protocol/src/node/working-files.ts) · [浏览器用例](../../../../tests/community/working-office-preview.test.mjs)

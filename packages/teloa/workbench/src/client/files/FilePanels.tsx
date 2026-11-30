@@ -1,4 +1,13 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { Files, FileText, ListTree, Maximize, Minimize, X } from 'lucide-react'
 import type {
   ConversationPlace,
@@ -8,7 +17,7 @@ import type {
 } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { FilesBody } from './FilesBody.tsx'
-import { WorkingFilePreview, type FileTab } from './WorkingFilePreview.tsx'
+import { WorkingFilePreview, type FileDisplay, type FileTab } from './WorkingFilePreview.tsx'
 import css from './FilePanels.module.css'
 import { TerminalGuide } from '../terminals/TerminalGuide.tsx'
 import { TerminalTitle } from '../terminals/TerminalTitle.tsx'
@@ -101,6 +110,24 @@ export default function FilePanels({
   const { t } = useI18n(),
     [tabs, setTabs] = useState<FileTab[]>([]),
     [activeKey, setActiveKey] = useState<string | null>(null)
+  const updateFileDisplay = useCallback(
+    (environment: string, path: string, patch: Partial<FileDisplay>) => {
+      setTabs((all) => {
+        const file = all.find((entry) => entry.environment === environment && entry.path === path)
+        if (
+          !file ||
+          (Object.keys(patch) as (keyof FileDisplay)[]).every(
+            (property) => file.display[property] === patch[property],
+          )
+        )
+          return all
+        return all.map((entry) =>
+          entry === file ? { ...entry, display: { ...entry.display, ...patch } } : entry,
+        )
+      })
+    },
+    [],
+  )
   const [replyFileOpenCount, setReplyFileOpenCount] = useState(0)
   const [opened, setOpened] = useState(visible)
   const [fullscreen, setFullscreen] = useState(false)
@@ -280,15 +307,7 @@ export default function FilePanels({
         <WorkingFilePreview
           key={fileKey(file) + (file.exactPath ? ':exact:' + replyFileOpenCount : ':tree')}
           file={file}
-          changeDisplay={(patch) =>
-            setTabs((all) =>
-              all.map((entry) =>
-                fileKey(entry) === fileKey(file)
-                  ? { ...entry, display: { ...entry.display, ...patch } }
-                  : entry,
-              ),
-            )
-          }
+          onDisplayChange={updateFileDisplay}
         />
       )
     if (!place.directory) return <p role="status">{t('place.profilePending')}</p>

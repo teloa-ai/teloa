@@ -85,6 +85,16 @@ test(
         })
       ).ok(),
     )
+    await page.addInitScript(() => {
+      const NativeIntersectionObserver = globalThis.IntersectionObserver
+      globalThis.pdfObservationCount = 0
+      globalThis.IntersectionObserver = class extends NativeIntersectionObserver {
+        observe(target) {
+          if (target.closest('[data-pdf-page]')) globalThis.pdfObservationCount++
+          super.observe(target)
+        }
+      }
+    })
     await page.goto(base + '/#conversation=' + conversation.id)
     await page.getByRole('button', { name: '文件浏览器', exact: true }).click()
     const panel = page.getByRole('complementary', { name: '文件浏览器' })
@@ -101,6 +111,16 @@ test(
       first = reader.locator('[data-pdf-page="1"]')
     const title = first.locator('[data-pdf-text]').getByText('Release review', { exact: true })
     await title.waitFor()
+    // A placeholder can switch to its canvas once. An idle page should not start observing each frame.
+    const newObservations = await page.evaluate(async () => {
+      const start = globalThis.pdfObservationCount
+      for (let frame = 0; frame < 24; frame++) await new Promise(globalThis.requestAnimationFrame)
+      return globalThis.pdfObservationCount - start
+    })
+    assert.ok(
+      newObservations < 8,
+      'a settled preview attached ' + newObservations + ' page observers in 24 frames',
+    )
     assert.equal(await reader.getAttribute('data-document-zoom-mode'), 'fit-width')
     assert.equal(await reader.locator('[data-pdf-page]').count(), 2)
     assert.equal(

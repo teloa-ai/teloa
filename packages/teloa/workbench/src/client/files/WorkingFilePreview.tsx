@@ -1,4 +1,12 @@
-import { lazy, Suspense, useEffect, useMemo, useState, type MutableRefObject } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type MutableRefObject,
+} from 'react'
 import { Download, RefreshCw } from 'lucide-react'
 import { Menu } from '../conversation/primitives/Menu.tsx'
 import {
@@ -46,11 +54,16 @@ export interface FileTab {
 }
 export function WorkingFilePreview({
   file,
-  changeDisplay,
+  onDisplayChange,
 }: {
   file: FileTab
-  changeDisplay: (display: Partial<FileDisplay>) => void
+  onDisplayChange: (environment: string, path: string, display: Partial<FileDisplay>) => void
 }) {
+  const { environment, path } = file
+  const changeDisplay = useCallback(
+    (display: Partial<FileDisplay>) => onDisplayChange(environment, path, display),
+    [environment, path, onDisplayChange],
+  )
   const { t } = useI18n(),
     [revision, setRevision] = useState(0),
     [menuOpen, setMenuOpen] = useState(false)
