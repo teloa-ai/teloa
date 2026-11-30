@@ -9,6 +9,7 @@ import { teamRequest, TeamRequestError } from './teams-client.ts'
 import { businessLink } from './business/route.ts'
 import { useI18n } from './i18n/provider.tsx'
 import { Button } from './conversation/primitives/Button.tsx'
+import { useMousePress } from './use-mouse-press.ts'
 
 export function OpenExample() {
   const { t } = useI18n(),
@@ -16,6 +17,7 @@ export function OpenExample() {
     [error, setError] = useState('')
   const pending = useRef<{ requestId: string; package: ExamplePackageRef }>()
   const active = useRef<AbortController>()
+  const press = useMousePress()
   useEffect(() => () => active.current?.abort(), [])
   async function open() {
     if (active.current) return
@@ -76,7 +78,7 @@ export function OpenExample() {
   }
   return (
     <div>
-      <Button variant="ghost" size="sm" disabled={busy} onClick={() => void open()}>
+      <Button variant="ghost" size="sm" {...press} disabled={busy} onClick={() => void open()}>
         {t('example.open')}
       </Button>
       {error && <p role="alert">{error}</p>}

@@ -12,6 +12,7 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { protocolFixture } from './protocol-fixture.mjs'
 import { collectAlerts } from './collection/alert-source.mjs'
 import { openWorkbenchPage } from './open-workbench-page.mjs'
+import { pressMouseOn } from './pointer-fixture.mjs'
 
 test(
   'a fresh offline owner opens removable fictitious records and creates an empty independent team from the identical release',
@@ -78,8 +79,14 @@ test(
     const page = await context.newPage(),
       outbound = []
     page.setDefaultTimeout(10000)
-    await page.route('**/*', (route) => {
+    const primary = Promise.withResolvers()
+    const binding = Promise.withResolvers()
+    await page.route('**/*', async (route) => {
       const url = new URL(route.request().url())
+      if (url.origin === base) {
+        if (url.pathname === '/conversations/assistant') await primary.promise
+        if (/^\/conversations\/[^/]+\/context$/.test(url.pathname)) await binding.promise
+      }
       if (url.origin === base || ['data:', 'blob:'].includes(url.protocol)) return route.continue()
       outbound.push(url.origin)
       return route.abort()
@@ -100,10 +107,27 @@ test(
       )
     const openExample = page.getByRole('button', { name: '看看示例', exact: true })
     await openExample.waitFor({ timeout: 30000 })
+    const drag = await pressMouseOn(page, openExample)
+    await page.mouse.move(drag.right + 40, drag.bottom + 40)
+    await page.mouse.up()
+    assert.equal(await count('teams'), 1)
+    const press = await pressMouseOn(page, openExample)
+    primary.resolve()
+    // Loading the assistant environment shifts the button after the user has pressed it.
+    await page.locator('[data-conversation-binding]').waitFor()
+    assert.equal(
+      await openExample.evaluate(
+        (button, { clientX, clientY }) =>
+          button.contains(button.ownerDocument.elementFromPoint(clientX, clientY)),
+        press,
+      ),
+      false,
+      'the button has moved away from the stationary pointer',
+    )
     const [catalogue, creation] = await Promise.all([
       exampleReply('GET'),
       exampleReply('POST'),
-      openExample.click(),
+      page.mouse.up().finally(() => binding.resolve()),
     ])
     assert.equal(catalogue.status(), 200)
     assert.deepEqual((await catalogue.json()).examples[0].package, ref)
