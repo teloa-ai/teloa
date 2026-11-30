@@ -693,7 +693,7 @@
   .directoryOpen .columns > .main {
     visibility: hidden;
   }
-  .columns:has(> [data-environment-files]) > .main {
+  .columns:has(> [data-environment-files]:not([data-file-panel-collapsed])) > .main {
     display: none;
   }
   .button {
