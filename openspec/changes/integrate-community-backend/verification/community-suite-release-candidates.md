@@ -320,3 +320,9 @@ Ubuntu 在较早的 `82f119d5` 整轮第 317 项等待申请下一页副本的�
 - 助手任务的「执行小组」清单被配置刷新移离按压位置。`8787c231` 修复后已在两端复验。[执行小组按压时刷新](../../migrate-workbench-interface/evidence/execution-team-panel.md#在配置到达时打开原清单)
 - 计划交接用例退出时仍有浏览器拦截回调在读取已关闭的上下文。`d8baef0f` 修正用例收尾顺序，两端相关测试各 6/6 通过。[计划交接回归](../../migrate-workbench-interface/evidence/plan-handoffs.md#交接用例结束时等待拦截请求)
 - 成果版本列表和任务报告选择器缺少分页翻译。`84ac5ba1` 修复后，翻页和文案检查在两端通过。[里程碑翻页](project-milestone-delivery.md#翻页选择成果和报告版本)
+
+## d8baef0f 的独立 Ubuntu 整轮结果
+
+2026-11-30，在独立 Ubuntu arm64 核对签署提交 `d8baef0f` 的 2,187 个源文件及构建输入，使用冻结检出执行 `node tests/community/run-suite.mjs --serial`。TAP 完成 513 项，511 通过、零失败、零取消、2 项跳过，耗时约 85 分 25 秒。跳过的是 Android Chrome 录音和需预先准备固定模型的本机 SenseVoice。[设备侧语音实测](release-browser-regression.md#4023ec56-的本地语音和-android-录音)
+
+本机 SSH 包装脚本在 TAP 完整输出后试图写入 zsh 的只读变量 `status`，外层退出码为 1。上面的通过数来自测试运行器的终态。后续工作台修正分别核对实际提交。
