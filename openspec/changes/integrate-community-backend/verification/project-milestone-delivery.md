@@ -22,4 +22,12 @@ macOS 与独立 Ubuntu arm64 重建平台及工作台，各复验上述三组共
 
 macOS 与独立 Ubuntu arm64 重建平台、Node 和 DSH 适配包，串行运行 `project-milestone-node`、`listening-employee-dialogue`、`employee-dialogues` 和 `project-milestone-delivery`。两端各通过 9/9，含一个 Firefox 子用例，零失败、取消和跳过。
 
-待验收范围包括本人负责项目的工作台提交入口、调整申请与复盘。
+macOS 另以签署提交 `cc4d8424` 的平台迁移到 schema 138，登记一条已存项目，再以本轮平台升到 140。项目标题、范围、排除项和修订均保持原值。重入迁移后仍为 140，已有对话对新工具权限使用默认值 `false`。
+
+## 本人负责项目时提交成果
+
+从原项目的「成果版本」进入提交表单。同一项任务已有两版报告，显式选择第一版并提交修订成果。提交后丢失响应，刷新后从原里程碑核对原请求，重新打开已保存的第二版阶段成果。它仍引用任务报告第一版。用原接口验收该版后项目完成。[本人提交回归](../../../../tests/community/project-milestone-delivery.test.mjs)
+
+macOS 与独立 Ubuntu arm64 均完成工作台构建和类型检查，并将该流程连同项目里程碑安排、报告回查串行复验，两端各通过 5/5。
+
+剩余项目流程在本变更的调整申请与复盘任务继续跟踪。

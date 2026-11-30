@@ -207,17 +207,32 @@ test('a stage delivery pins the chosen report and only the owner can settle its 
 
 test('an owner-led project delivers an implicit final milestone and retains it after return', async (t) => {
   const f = await protocolFixture(t, { pairAssistant: false })
+  f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+  await f.ctx.lifecycle.flush()
+  const team = await recordTeam(f.json, '留存原报告的团队')
+  const { employee, peer } = await activateTeamEmployee(f.json, team, f.endpoint)
+  f.closePeers(() => peer.stop())
+  const fields = {
+    title: '本人负责的项目',
+    goal: '统一验收',
+    acceptance: '确认成果正文',
+    employeeIds: [employee.id],
+  }
   const project = await f.json('POST', '/api/projects', {
     requestId: randomUUID(),
-    fields: {
-      title: '本人负责的项目',
-      goal: '统一验收',
-      acceptance: '确认成果正文',
-      employeeIds: [],
-    },
+    fields,
+  })
+  const task = await openProjectReportTask(f.json, project, team, '旧任务报告')
+  const original = await task.submit(0, '保留的第一版')
+  await task.command(reviewReport(original, 'return'))
+  await task.submit(1, '第二版')
+  const handedBack = await f.json('POST', projectPath(project) + '/changes', {
+    requestId: randomUUID(),
+    expectedRevision: 0,
+    change: { kind: 'settings', fields: { ...fields, employeeIds: [] } },
   })
   const path = stagePath(project, project.id)
-  const first = await f.json('POST', path, submission(0))
+  const first = await f.json('POST', path, submission(handedBack.revision))
   const content = await f.json('GET', deliveryPath(project, first))
   assert.equal(content.author.kind, 'owner')
   assert.equal(content.final, true)
@@ -233,8 +248,48 @@ test('an owner-led project delivers an implicit final milestone and retains it a
     milestones: [{ title: '替换已送审的范围', acceptance: '重新安排' }],
   }
   assert.equal((await f.api('POST', projectPath(project) + '/milestones', plan)).status, 409)
-  const second = await f.json('POST', path, submission(returned.revision, { baseVersion: 1 }))
-  assert.equal(second.version, 2)
-  await f.json('POST', deliveryPath(project, second) + '/review', review('accept', [true]))
+  const browser = await firefox.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } })
+  page.setDefaultTimeout(12000)
+  assert.ok(
+    (
+      await page.request.post(f.base + '/api/session/login', {
+        data: { password: 'synthetic owner' },
+      })
+    ).ok(),
+  )
+  await page.goto(f.base + '/#projects?project=' + project.id)
+  const milestones = page.getByRole('region', { name: '里程碑', exact: true })
+  const versions = milestones.getByRole('button', { name: '成果版本', exact: true })
+  await versions.waitFor()
+  assert.equal(await milestones.getByRole('button', { name: '安排里程碑' }).count(), 0)
+  await versions.press('Enter')
+  const history = page.getByRole('dialog', { name: '成果版本' })
+  const submit = history.getByRole('button', { name: '提交阶段成果', exact: true })
+  await submit.press('Enter')
+  await history.getByRole('textbox', { name: '成果标题' }).fill('本人提交的确定版')
+  await history.getByRole('textbox', { name: '成果正文' }).fill('保留任务第一版作为依据。')
+  await history.getByRole('combobox', { name: '来自项目任务' }).selectOption(task.taskId)
+  await history.getByRole('combobox', { name: '报告版本' }).selectOption('1')
+  await history.getByRole('button', { name: '引用此版本' }).press('Enter')
+  await history.getByRole('listitem').getByText('旧任务报告 · v1', { exact: true }).waitFor()
+  const lost = f.dropNextResponse('POST', path)
+  await submit.press('Enter')
+  assert.equal(await lost, 200)
+  await page.reload()
+  await versions.press('Enter')
+  await history.getByRole('button', { name: '核对上次结果' }).press('Enter')
+  const saved = (await f.json('GET', path)).items[0]
+  assert.equal(saved.version, 2)
+  await page.waitForURL((url) => url.hash.includes('delivery=' + saved.id))
+  const secondPath = deliveryPath(project, { deliveryId: saved.id })
+  const second = await f.json('GET', secondPath)
+  assert.equal(second.title, '本人提交的确定版')
+  assert.deepEqual(
+    second.reports.map((ref) => ref.reportId),
+    [original.reportId],
+  )
+  await f.json('POST', secondPath + '/review', review('accept', [true]))
   assert.equal((await f.json('GET', projectPath(project))).state, 'completed')
 })

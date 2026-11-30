@@ -244,6 +244,7 @@ export default function ProjectsPage({
                   key={'milestones:' + scope + ':' + project.id}
                   project={project}
                   scope={scope}
+                  owner={owner.userId}
                   revision={revision}
                   refresh={refresh}
                 />

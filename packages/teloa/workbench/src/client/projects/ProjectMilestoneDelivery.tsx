@@ -1,19 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import {
-  canonicalJson,
-  milestoneDeliveryReceipt,
-  projectCommandReceipt,
   reviewMilestoneDelivery,
   type MilestoneDelivery,
   type ReviewMilestoneDelivery,
 } from '@teloa/protocol'
 import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
-import { contentDigest } from '../content-digest.ts'
 import { useI18n } from '../i18n/provider.tsx'
-import { teamRequest, TeamRequestError } from '../teams-client.ts'
-import { usePendingCommand } from '../use-pending-command.ts'
 import { directoryLink } from '../work/directory-route.ts'
+import { useMilestoneCommand } from './milestone-command.ts'
 import css from './ProjectWorkspace.module.css'
 
 export function ProjectMilestoneDelivery({
@@ -61,108 +56,35 @@ function DeliveryReview({
   refresh: () => void
 }) {
   const { t, number } = useI18n()
-  const book = usePendingCommand(
-    'teloa:milestone-review:' + scope + ':' + delivery.projectId + ':' + delivery.id,
-    reviewMilestoneDelivery,
-  )
   const [checks, setChecks] = useState(() => delivery.criteria.map(() => false))
   const [reason, setReason] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [missing, setMissing] = useState(false)
   const [settled, setSettled] = useState(false)
-  const lock = useRef(false)
-  const live = useRef(true)
-  useEffect(() => {
-    live.current = true
-    return () => {
-      live.current = false
-    }
-  }, [])
-  const pending = book.pending && book.pending !== 'damaged' ? book.pending : null
-
-  async function perform(
-    action: 'save' | 'check' | 'resend',
-    decision?: ReviewMilestoneDelivery['decision'],
-  ) {
-    if (
-      lock.current ||
-      book.pending === 'damaged' ||
-      (action === 'save' && (pending || settled || delivery.status !== 'submitted')) ||
-      (action === 'resend' && (!pending || !missing || delivery.status !== 'submitted'))
-    )
-      return
-    const command =
-      pending ??
-      reviewMilestoneDelivery.safeParse({
-        requestId: crypto.randomUUID(),
-        decision,
-        checks,
-        reason,
-      }).data
-    if (!command || (!pending && !book.remember(command))) return
-    lock.current = true
-    setBusy(true)
-    setError('')
-    setMissing(false)
-    try {
-      let saved
-      if (action === 'check') {
-        const { requestId, ...input } = command
-        const receipt = projectCommandReceipt.parse(
-          await teamRequest('/api/projects/requests/' + requestId),
-        )
-        const digest = contentDigest(
-          new TextEncoder().encode(
-            canonicalJson({
-              kind: 'review-milestone',
-              projectId: delivery.projectId,
-              id: delivery.id,
-              ...input,
-            }),
-          ),
-        )
-        if (receipt.requestId !== requestId || receipt.digest !== digest)
-          throw Error(t('error.conflict'))
-        saved = milestoneDeliveryReceipt.parse({
-          id: receipt.id,
-          revision: receipt.revision,
-          deliveryId: receipt.deliveryId,
-          version: receipt.version,
-        })
-      } else {
-        saved = milestoneDeliveryReceipt.parse(await teamRequest(path + '/review', 'POST', command))
-      }
-      if (
-        saved.id !== delivery.projectId ||
-        saved.deliveryId !== delivery.id ||
-        saved.version !== delivery.version
-      )
-        throw Error(t('error.conflict'))
-      if (live.current) {
-        setSettled(true)
-        book.remember(null)
-        refresh()
-      }
-    } catch (cause) {
-      if (!live.current) return
-      if (action === 'check' && cause instanceof TeamRequestError && cause.status === 404) {
-        setMissing(true)
-        setError(t('project.task.receiptMissing'))
-      } else if (
-        action !== 'check' &&
-        cause instanceof TeamRequestError &&
-        [400, 403, 404, 409, 413, 422].includes(cause.status) &&
-        cause.message !== 'project_request_changed'
-      ) {
-        book.remember(null)
-        setError(cause.status === 409 ? t('error.conflict') : cause.message)
-        refresh()
-      } else setError(action === 'check' ? (cause as Error).message : t('business.records.unknown'))
-    } finally {
-      lock.current = false
-      if (live.current) setBusy(false)
-    }
+  const { book, pending, busy, error, missing, check, send } = useMilestoneCommand({
+    key: 'teloa:milestone-review:' + scope + ':' + delivery.projectId + ':' + delivery.id,
+    schema: reviewMilestoneDelivery,
+    path: path + '/review',
+    operation: (input) => ({
+      kind: 'review-milestone',
+      projectId: delivery.projectId,
+      id: delivery.id,
+      ...input,
+    }),
+    matches: (saved) =>
+      saved.id === delivery.projectId &&
+      saved.deliveryId === delivery.id &&
+      saved.version === delivery.version,
+    onSaved: () => setSettled(true),
+    refresh,
+  })
+  function save(decision: ReviewMilestoneDelivery['decision']) {
+    if (settled || delivery.status !== 'submitted') return
+    const input = reviewMilestoneDelivery.safeParse({
+      requestId: crypto.randomUUID(),
+      decision,
+      checks,
+      reason,
+    })
+    if (input.success) void send(input.data)
   }
 
   return (
@@ -198,11 +120,11 @@ function DeliveryReview({
       )}
       {pending && (
         <div className={css.notice}>
-          <button type="button" disabled={busy} onClick={() => void perform('check')}>
+          <button type="button" disabled={busy} onClick={() => void check()}>
             {t('project.context.check')}
           </button>
           {missing && delivery.status === 'submitted' && (
-            <button type="button" disabled={busy} onClick={() => void perform('resend')}>
+            <button type="button" disabled={busy} onClick={() => void send()}>
               {t('project.task.resend')}
             </button>
           )}
@@ -260,15 +182,11 @@ function DeliveryReview({
             <button
               type="button"
               disabled={!reason.trim() || !checks.every(Boolean)}
-              onClick={() => void perform('save', 'accept')}
+              onClick={() => save('accept')}
             >
               {t('delivery.accept')}
             </button>
-            <button
-              type="button"
-              disabled={!reason.trim()}
-              onClick={() => void perform('save', 'return')}
-            >
+            <button type="button" disabled={!reason.trim()} onClick={() => save('return')}>
               {t('task.detail.operation.changes')}
             </button>
           </div>

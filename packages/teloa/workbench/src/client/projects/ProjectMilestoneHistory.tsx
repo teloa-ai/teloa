@@ -1,20 +1,25 @@
 import { useState } from 'react'
-import type { MilestoneDeliveryHistory } from '@teloa/protocol'
+import type { MilestoneDeliveryHistory, ProjectDetail } from '@teloa/protocol'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { projectMilestoneLink } from './route.ts'
+import { ProjectMilestoneSubmission } from './ProjectMilestoneSubmission.tsx'
 import css from './ProjectWorkspace.module.css'
 
 export function ProjectMilestoneHistory({
   project,
   stage,
+  owner,
+  scope,
   revision,
   refresh,
   close,
 }: {
-  project: string
+  project: ProjectDetail
   stage: string
+  owner: string
+  scope: string
   revision: number
   refresh: () => void
   close: () => void
@@ -22,7 +27,7 @@ export function ProjectMilestoneHistory({
   const { t, number } = useI18n()
   const [cursors, setCursors] = useState<number[]>([])
   const before = cursors.at(-1)
-  const path = '/api/projects/' + project + '/milestones/' + stage + '/deliveries'
+  const path = '/api/projects/' + project.id + '/milestones/' + stage + '/deliveries'
   const read = useBusinessRead<MilestoneDeliveryHistory>(
     before === undefined ? path : path + '?before=' + before,
     revision,
@@ -42,7 +47,7 @@ export function ProjectMilestoneHistory({
                 <div>
                   <a
                     className={css.itemOpen}
-                    href={projectMilestoneLink(project, item.id, location.hash)}
+                    href={projectMilestoneLink(project.id, item.id, location.hash)}
                     onClick={close}
                   >
                     {item.title} · v{number(item.version)}
@@ -65,6 +70,22 @@ export function ProjectMilestoneHistory({
         <button type="button" onClick={() => setCursors((current) => [...current, next])}>
           {t('components.next')}
         </button>
+      )}
+      {before === undefined && (
+        <ProjectMilestoneSubmission
+          project={project}
+          stage={stage}
+          owner={owner}
+          scope={scope}
+          path={path}
+          history={history}
+          revision={revision}
+          refresh={refresh}
+          onSaved={(id) => {
+            close()
+            location.hash = projectMilestoneLink(project.id, id, location.hash)
+          }}
+        />
       )}
     </ContextDrawer>
   )

@@ -28,11 +28,13 @@ const newStage = () => ({
 export function ProjectMilestones({
   project,
   scope,
+  owner,
   revision,
   refresh,
 }: {
   project: ProjectDetail
   scope: string
+  owner: string
   revision: number
   refresh: () => void
 }) {
@@ -229,8 +231,10 @@ export function ProjectMilestones({
       {history && (
         <ProjectMilestoneHistory
           key={history}
-          project={project.id}
+          project={project}
           stage={history}
+          owner={owner}
+          scope={scope}
           revision={revision}
           refresh={refresh}
           close={() => setHistory(null)}
