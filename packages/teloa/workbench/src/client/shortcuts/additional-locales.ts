@@ -4,6 +4,15 @@ export const shortcutLanguages = ['ja', 'ko', 'vi', 'es', 'fr', 'de', 'pt'] as c
 type Messages = readonly [string, string, string, string, string, string, string]
 
 export const translations: Record<keyof typeof zh, Messages> = {
+  'refresh-page': [
+    '現在のページを更新',
+    '현재 페이지 새로 고침',
+    'Làm mới trang hiện tại',
+    'Actualizar la página actual',
+    'Actualiser la page actuelle',
+    'Aktuelle Seite neu laden',
+    'Atualizar a página atual',
+  ],
   'stop-response': [
     '生成を停止',
     '생성 중지',

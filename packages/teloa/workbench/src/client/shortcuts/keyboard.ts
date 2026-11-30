@@ -30,6 +30,7 @@ const actions = [
   ['settings.open', 'Comma', common, ['settings', 'preferences']],
   ['sidebar.right.toggle', 'KeyB', ['primary', 'shift'], ['right sidebar', 'toggle right panel']],
   ['workspace.files', 'KeyP', common, ['workspace files', 'files']],
+  ['page.refresh', 'KeyR', common, ['refresh', 'page', 'file tree']],
   ['terminal.new', 'Backquote', ['control'], ['new terminal', 'shell']],
 ] as const
 export type WorkbenchCommand = (typeof actions)[number][0]
@@ -101,8 +102,8 @@ export class WorkbenchKeyboard {
       const [id, code, modifiers, aliases] = row
       const binding: ShortcutBinding = { code, modifiers }
       const defaults: ShortcutCommand['defaults'] = {
-        'web:macos': binding,
         'web:windows': binding,
+        ...(id === 'page.refresh' ? {} : { 'web:macos': binding }),
         ...(id === 'shortcuts.open' ? { 'web:linux': binding } : {}),
       }
       remove.push(

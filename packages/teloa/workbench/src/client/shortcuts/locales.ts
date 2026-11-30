@@ -2,6 +2,7 @@
 export const zh = {
   'toggle-navigation': '切换主导航',
   'toggle-files': '切换文件侧栏',
+  'refresh-page': '刷新当前页面',
   'new-line': '换行',
   'stop-response': '停止生成',
   'accept-suggestion': '将下一条建议放入草稿',
@@ -72,6 +73,7 @@ export const zh = {
 export const en: Record<keyof typeof zh, string> = {
   'toggle-navigation': 'Toggle main navigation',
   'toggle-files': 'Toggle file sidebar',
+  'refresh-page': 'Refresh current page',
   'new-line': 'New line',
   'stop-response': 'Stop generating',
   'accept-suggestion': 'Accept next-step suggestion into draft',
@@ -146,6 +148,7 @@ export const en: Record<keyof typeof zh, string> = {
 export const traditional: Partial<Record<keyof typeof zh, string>> = {
   'toggle-navigation': '切換主導覽',
   'toggle-files': '切換檔案側欄',
+  'refresh-page': '重新整理目前頁面',
   'new-line': '換行',
   'stop-response': '停止生成',
   'accept-suggestion': '將下一則建議放入草稿',

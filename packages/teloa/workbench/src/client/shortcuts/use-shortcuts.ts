@@ -44,6 +44,8 @@ function useKeyboardLabels(): KeyboardLabels {
             return shortcut('toggle-files')
           case 'workspace.files':
             return t('workingFile.panel')
+          case 'page.refresh':
+            return shortcut('refresh-page')
           case 'terminal.new':
             return t('pty.new')
           case 'input.send':

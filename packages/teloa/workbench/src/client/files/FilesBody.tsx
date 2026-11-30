@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { DirectoryEntry, EnvironmentDirectory } from '@teloa/protocol'
 import {
   IconFolderCloseRegular,
@@ -10,6 +10,7 @@ import {
 import { PathLabel } from './PathLabel.tsx'
 import { FileTypeIcon } from '../conversation/primitives/FileTypeIcon.tsx'
 import { useI18n } from '../i18n/provider.tsx'
+import { useKeyboard, useKeyboardTarget } from '../shortcuts/use-shortcuts.ts'
 import { TeamRequestError, teamRequest } from '../teams-client.ts'
 import { useDirectoryRefresh, type DirectoryReader } from './use-directory-refresh.ts'
 import css from './FilesBody.module.css'
@@ -178,11 +179,13 @@ function Entry({ item, tree }: { item: DirectoryEntry; tree: TreeProps }) {
   )
 }
 export function FilesBody({
+  tab,
   environment,
   directory,
   visible,
   onOpen,
 }: {
+  tab: RefObject<HTMLButtonElement>
   environment: string
   directory: string
   visible: boolean
@@ -190,8 +193,17 @@ export function FilesBody({
 }) {
   const { t } = useI18n(),
     { observe, automatic, setAutomatic, refresh } = useDirectoryRefresh(visible)
+  const root = useRef<HTMLDivElement>(null)
+  const keyboard = useKeyboard()
+  useKeyboardTarget(keyboard, 'page.refresh', () => {
+    if (!visible || !root.current) return
+    const focused = root.current.ownerDocument.activeElement
+    if (focused && (tab.current === focused || root.current.contains(focused)))
+      return () => void refresh()
+  })
   return (
     <div
+      ref={root}
       className={css.root}
       data-files-body
       data-files-state="tree"

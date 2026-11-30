@@ -107,6 +107,14 @@ export default function FilePanels({
     [activeKey],
   )
   const readingWork = overviewActive || taskActive || employeeActive || businessActive
+  const treeTab = useRef<HTMLButtonElement | null>(null)
+  const setTreeTab = useCallback(
+    (button: HTMLButtonElement | null) => {
+      treeTab.current = button
+      fileTreeRef(button)
+    },
+    [fileTreeRef],
+  )
   const businessTitle =
     businessTab && place.teams.find((team) => team.id === businessTab.team)?.name
   const session = owner.sessionId
@@ -275,7 +283,7 @@ export default function FilePanels({
           }}
         >
           <button
-            ref={fileTreeRef}
+            ref={setTreeTab}
             type="button"
             role="tab"
             tabIndex={readingWork || active || terminal ? -1 : 0}
@@ -484,6 +492,7 @@ export default function FilePanels({
             <div hidden={!!active || !!terminal || changingPlace} className={css.tree}>
               <FilesBody
                 key={chosen.id + ':' + place.directory}
+                tab={treeTab}
                 environment={chosen.id}
                 directory={place.directory}
                 visible={!readingWork && !active && !terminal && !changingPlace}

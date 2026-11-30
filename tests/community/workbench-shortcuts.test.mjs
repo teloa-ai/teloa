@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { launchLoopbackFirefox } from './loopback-browser.mjs'
@@ -291,6 +292,22 @@ test(
     await input.press('Control+Alt+KeyP')
     const tree = page.getByRole('tab', { name: '文件', exact: true, selected: true })
     await tree.waitFor({ timeout: 4500 })
+    assert.ok(await tree.evaluate((tab) => tab === tab.ownerDocument.activeElement))
+    const fileTree = page.locator('[data-files-body]')
+    await fileTree.getByRole('button', { name: 'marker.txt', exact: true }).waitFor()
+    await fileTree.locator('[data-files-auto-refresh]').click()
+    await writeFile(join(f.container.directory, 'from-the-selected-node.txt'), 'synthetic data')
+    const directoryRequests = []
+    page.on('request', (request) => {
+      const url = new URL(request.url())
+      if (url.pathname.endsWith('/directories')) directoryRequests.push(url.pathname)
+    })
+    await composer.press('Control+Alt+KeyR')
+    await tree.press('Control+Alt+KeyR')
+    await fileTree
+      .getByRole('button', { name: 'from-the-selected-node.txt', exact: true })
+      .waitFor()
+    assert.deepEqual(directoryRequests, ['/api/environments/' + f.container.id + '/directories'])
     assert.ok(await tree.evaluate((tab) => tab === tab.ownerDocument.activeElement))
     await tree.press('ArrowRight')
     await screen.waitFor()

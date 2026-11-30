@@ -43,3 +43,11 @@
 修正后，快捷键选中「文件」并将焦点放到该页签。按右方向键可再次连到原终端。通过平台查询仍只有原来的终端编号，通过终端 WebSocket 核对，送往 Shell 的文字只有先前手动输入的命令及回车。关闭整个右栏后，在对话输入框再次按快捷键，也能打开并聚焦文件页签。[键盘操作与终端回执](../../../../tests/community/workbench-shortcuts.test.mjs)
 
 macOS 串行运行快捷键、六标签页与终端、文件树及对话概览四个测试文件，10/10 通过。Ubuntu 使用同一份工作台构建，首次运行缺少测试直接引用的终端输入队列源码及其协议包链接，补齐验收目录后重跑快捷键和交互终端两个文件，7/7 通过。
+
+## 用快捷键刷新当前文件树
+
+2026-11-30，固定版 DSH 的 `ui-sidebar-right/src/client/shortcuts.ts` 把 `page.refresh` 交给当前获得焦点的右栏页面，Windows 网页默认键位为 Ctrl+Alt+R。在 `d8baef0f` 中，文件树暂停自动刷新后按此键，所选 Node 上新建的文件未出现在列表。
+
+新版命令与原手动刷新按钮共用目录读取。焦点在当前「文件」页签或树内时，重新读取同一个环境中已展开的目录并保留焦点。Firefox 中切到另一台配对 Node、暂停自动刷新、加入文件，再分别在输入框和文件页签按组合键。整个操作只发出一次目录请求，目标是所选 Node。文件出现后，用方向键回到原终端，终端编号与此前输入均可核对。[浏览器回归](../../../../tests/community/workbench-shortcuts.test.mjs) · [使用方法](../../../../docs/teams/environment-files.md#刷新文件树)
+
+macOS 和独立 Ubuntu arm64 分别重建工作台并通过类型检查，串行联跑 `workbench-shortcuts.test.mjs` 和 `working-files-browser.test.mjs`，各通过 7/7，零跳过。两端的浏览器用例均采用 Windows 网页键位，现有回归同时检查了十种界面语言。[文件树回归](../../../../tests/community/working-files-browser.test.mjs)
