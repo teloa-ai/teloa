@@ -15,6 +15,7 @@ import { protocolFixture } from './protocol-fixture.mjs'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { teamTurnWorker } from './background/team-turn-worker.mjs'
 import { until } from './compose-project.mjs'
+import { pressMouseOn } from './pointer-fixture.mjs'
 import { openTeamPage } from './team-directory-actions.mjs'
 import { answer } from './model-response.mjs'
 
@@ -188,29 +189,42 @@ test(
     const grantSection = page.locator('[data-record-entry-grant="' + type.id + '"]')
     await page.route('**' + grantPath, async (route) => {
       grantRequests.push(route.request().postDataJSON())
+      if (grantRequests.length > 1) return route.continue()
       const response = await route.fetch()
       assert.equal(response.status(), 200)
-      if (grantRequests.length === 1)
-        return route.fulfill({
-          status: 503,
-          contentType: 'application/json',
-          body: JSON.stringify({ error: 'receipt_unavailable' }),
-        })
-      return route.fulfill({ response })
+      return route.fulfill({ status: 503, json: { error: 'receipt_unavailable' } })
     })
     await toggle.check()
     await grantSection.getByText('receipt_unavailable', { exact: true }).waitFor()
-    await page.reload()
-    const approved = page.waitForResponse(
-      (r) => r.request().method() === 'PUT' && new URL(r.url()).pathname === grantPath,
-    )
-    await grantSection.getByRole('button', { name: '重试原操作' }).click()
-    assert.equal((await approved).status(), 200)
+    const grantList = grantPath.slice(0, grantPath.lastIndexOf('/'))
+    const resumeRead = Promise.withResolvers()
+    await page.route('**' + grantList, async (route) => {
+      await resumeRead.promise
+      return route.continue()
+    })
+    try {
+      await Promise.all([
+        page.waitForRequest((r) => r.method() === 'GET' && new URL(r.url()).pathname === grantList),
+        page.reload(),
+      ])
+      const retry = grantSection.getByRole('button', { name: '重试原操作' })
+      await pressMouseOn(page, retry)
+      resumeRead.resolve()
+      await toggle.waitFor()
+      const [approved] = await Promise.all([
+        page.waitForResponse(
+          (r) => r.request().method() === 'PUT' && new URL(r.url()).pathname === grantPath,
+        ),
+        page.mouse.up(),
+      ])
+      assert.equal(approved.status(), 200)
+    } finally {
+      resumeRead.resolve()
+      await page.unroute('**' + grantList)
+    }
+    assert.equal(grantRequests.length, 2)
     assert.deepEqual(grantRequests[1], grantRequests[0])
-    assert.equal(
-      (await f.json('GET', grantPath.slice(0, grantPath.lastIndexOf('/')))).grants[0].revision,
-      1,
-    )
+    assert.equal((await f.json('GET', grantList)).grants[0].revision, 1)
     assert.deepEqual(
       (await f.json('GET', root + '/employees/' + employee.id + '/record-grants')).grants,
       [],
