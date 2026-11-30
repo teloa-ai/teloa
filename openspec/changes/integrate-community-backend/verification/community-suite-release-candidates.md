@@ -334,3 +334,10 @@ Ubuntu 在较早的 `82f119d5` 整轮第 317 项等待申请下一页副本的�
 - 跨标签审批、员工档案焦点和窄屏记录操作各失败一项，修正后在后续构建分别复验。[审批及档案](release-browser-regression.md#1f13adbb-的-ubuntu-浏览器复验) · [窄屏记录](../../migrate-workbench-interface/evidence/record-conversation-input.md#窄屏记录正文的可操作区域)
 - HTML 和 Office 用例等待撤销配对提示时，各匹配到隐藏文件树和当前页签中的两条同名提示。在 `3d2a50ea` 上观测到平台返回原电脑已撤销、文件页签已移除预览并显示状态。已把五类文件用例的提示断言限定到对应的可见文件页签，继续核对预览已移除。
 - 另三项在图片设置滚动位置、切回 PDF 后重新渲染，以及工作簿绘制保存的数值时失败。使用 `3d2a50ea` 的可用高度修复与上述页签定位，HTML、图片、Office、PDF 和表格五份测试在 macOS 与独立 Ubuntu 各通过 6/6，零跳过。[HTML](../../../../tests/community/working-html-preview.test.mjs) · [图片](../../../../tests/community/working-image-preview.test.mjs) · [Office](../../../../tests/community/working-office-preview.test.mjs) · [PDF](../../../../tests/community/working-pdf-preview.test.mjs) · [工作簿](../../../../tests/community/working-spreadsheet.test.mjs)
+
+## 3d2a50ea 的两端整轮结果
+
+2026-11-30，macOS 和独立 Ubuntu arm64 从冻结的 `3d2a50ea` 串行运行社区版套件，各发现 513 项。macOS 通过 507、失败 5、跳过 1，耗时约 174 分钟。Ubuntu 通过 505、失败 6、跳过 2，耗时约 153 分钟。两端均无取消。macOS 跳过 Android 录音，Ubuntu 另跳过需要预先准备的 SenseVoice 模型识别。
+
+- 两端失败的 HTML、图片、Office、PDF 和表格验收均在撤销配对后匹配了文件树和文件页签两条提示。该冻结候选尚未包含 `6e416843` 的限定方式。本节保留原测试失败。[撤权后的页签断言](../../../../tests/community/working-html-preview.test.mjs)
+- Ubuntu 的项目对话目录在等待点击「加载更多」对应的第二页请求时超时。后续 `b3fe1312` 加入了按住按钮时刷新的受控回归。[项目目录复现与两端测试](../../migrate-workbench-interface/evidence/project-conversations.md#按住加载更多时刷新目录)

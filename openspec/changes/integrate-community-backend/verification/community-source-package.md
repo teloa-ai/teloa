@@ -317,3 +317,9 @@ macOS 运行该源码包的正式安装用例，pnpm 首装和 Compose 宿主配
 macOS 的 pnpm 首装与 Compose 宿主配对 2/2 通过，用时 300.0 秒，零跳过。独立 Ubuntu 核对源码归档和平台镜像归档的 SHA-256，导入后的镜像 ID 与本机一致。冻结离线安装并构建后，699 个工作台产物逐文件比对与 macOS 相同。Ubuntu Compose 的断网首用也得到 3 条示例、0 条正式记录、0 个绑定以及零浏览器外部请求。三份安装版本报告的组件、数据库和 Worker 程序一致。[三种安装的核对入口](../../../../tests/community/compare-release-modes.mjs)
 
 同一批镜像的 Compose 冷恢复也通过。还原后找回 11 个卷、三套 PostgreSQL 数据库、70,016 字节的已确认正文、原生会话、失败输入检查点、团队环境和已验收报告第 1 版。缺少单独保管的主密钥时受保护入口返回 503。本人拒绝待批操作仅保存决定，目标收到零次写入、零次查询。两笔已执行操作仍各有一条记录及一次写入，均经一次查询核对。模拟部分还原失败后成功回滚。[冷恢复用例](../../../../tests/community/recovery/acceptance.mjs)
+
+## cc858c08 的源码包构建
+
+2026-11-30，从签署提交 `cc858c08` 两次执行 `pnpm release:pack`，归档逐字节相同，SHA-256 为 `0642731da41e5513e370a5908a977bd859ac816527e9f24937736e9f4051f788`。从仓库外解出归档，使用 pnpm 11.7.0 离线冻结安装，复用 1,152 个包、下载 0 个。`pnpm build` 和 Compose 配置检查成功。工作台 698 个产品产物的路径和摘要均与开发检出一致，构建输入清单也逐字节相同。[源码包生成入口](../../../../scripts/release/community-package.mjs) · [工作台构建与视图](../../migrate-workbench-interface/evidence/source-inventory.md#独立平台上挂载-11-个视图)
+
+同一提交的开发检出运行 `pnpm test:repo`，通过 25/25，零跳过。正式镜像和全新安装结果仍见对应候选记录。
