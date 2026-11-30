@@ -55,3 +55,9 @@ Firefox，1280 × 880，简体中文。用 Tab 和 Shift+Tab 移动实际焦点�
 以只读方式启动此前通过验收的专用 Android 15 实例，Chrome 124 和 TalkBack 15 均可用。前两次停在 Android 通知许可及 Chrome 广告隐私提示。最后一轮先关闭系统提示，在 Android 无障碍服务明确聚焦 Chrome 的「Got it」后双击关闭浏览器提示。随后用 TalkBack 触摸探索、双击、双指滚动及聚焦输入依次完成五项操作。实测 1/1 通过，用时 145.3 秒。
 
 新任务的原消息号与平台回读一致，从目录返回同一任务时读到「Awaiting review」。审批前实际核对调用账号、目标、参数与完整摘要，批准后目标只接收一次写入。报告中读到固定证据正文，填写验收说明后回读同一报告的第 1 版为 `accepted`。此次核对 Android 无障碍焦点与真实业务回执，未录制扬声器音频。结束后移除临时转发和焦点观察程序，停止只读模拟器。[业务断言](../../../../tests/community/daily-work/flows.mjs) · [同候选的 Android 录音](../../integrate-community-backend/verification/release-browser-regression.md#7ca3ab0e-的本地语音复验)
+
+## 2026-11-30 · 4023ec56 的无障碍复验
+
+在独立检出的生产构建上，默认 Firefox 已创建任务，平台也已返回「待验收」，工作台详情未在 7.5 秒内显示该状态，本次用例失败。同一构建用回环直连 Firefox 复验，保持原来的操作限时和业务断言，五项键盘操作通过，用时 56.4 秒。随后默认 Firefox 原样重跑也通过，用时 70.5 秒。原失败没有抓到浏览器的读取响应，暂无法确定延迟原因。
+
+专用 Android 15 模拟器的 TalkBack 已运行。首次浏览器介绍媒体控件，第二次显示增强广告隐私提示，两个原试次都停在从对话派活之前。第三次浏览器调试连接中断，尚未打开工作台。该候选的 Android 录音已独立通过，五项工作仍待在可用的模拟器上复验。[语音实测](../../integrate-community-backend/verification/release-browser-regression.md#4023ec56-的本地语音和-android-录音)

@@ -100,6 +100,8 @@ pnpm check:workbench-sources --dsh .runtime/upstream/dsh --package @deepseek-ai/
 
 在 `8903c7b0` 的工作台上重新运行同一检查。53 行都有实际构建目标和新旧截图，74 个固定上游包可核对。66 处原注册中，42 处已接入、14 处部分接入、8 处仅迁源码，另有原宿主内部和其他版本各一处。余下 31 个未归到页面且没有直接类型引用的文件中，10 个属于原壳、启动和语言装配，另有对话会话与草稿 7 个、输入引用 3 个、项目与任务接口 3 个、成果与回执辅助 5 个、市场 1 个、台账与办理流程 2 个。清查按各文件在原宿主的实际引用定位，仍需按对应入口核对功能。`pnpm test:repo` 共 25 项通过。[原宿主注册](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/index.md) · [逐页验收任务](../tasks.md)
 
+2026-11-30，在签署提交 `4023ec56` 运行本节的来源与截图校验，53 行均有迁入目标和两种视口的前后图，固定的 74 个上游包、66 处原注册均可追溯。单独运行 `--slots`，得到 42 处已接入、14 处部分接入、8 处仅迁源码、原宿主内部及其他版本各一处。11 处仍需实施或复验，14 处带产品决策，5 处带开放条件，分类可以重叠。`pnpm test:repo` 25 项通过。真实操作和启用条件见[逐页验收任务](../tasks.md)。
+
 ## 工作台构建随附的第三方声明
 
 2026-11-27，以 `--dsh .runtime/upstream/dsh --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens` 运行 `pnpm check:workbench-sources`，核对了 74 个固定版上游包。随工作台分发的 DeepSeek MIT 许可逐行等于固定提交的 `LICENSE`。构建目录中实际存在 DeepSeek、DOMPurify、PDF、表格四份许可文件。发行声明中的六个本地链接均能打开。原有 641 行依赖表和收录的许可原文与改动前逐一相同，表中 `0.2.1-alpha.1` 的记录来自 10 月 8 日的扫描。[社区版工作台与 Node 的第三方声明](../../../../THIRD_PARTY_NOTICES.md#community-workbench-and-teloa-node)
