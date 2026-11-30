@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import type { EmployeeActivityItem, EmployeeActivitySection } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { useDirectoryPages } from '../work/directory-data.ts'
@@ -25,9 +25,11 @@ export function EmployeeActivity({
   action?: ReactNode
 }) {
   const { t, number, dateTime } = useI18n()
-  const { page, more, loadingMore, error } = useDirectoryPages<EmployeeActivityItem>(
+  const container = useRef<HTMLElement>(null)
+  const { page, more, loadingMore, error, fresh } = useDirectoryPages<EmployeeActivityItem>(
     activityPath(path, section),
     revision,
+    { preserveVisibleRange: true },
   )
   function entry(row: EmployeeActivityItem) {
     switch (row.kind) {
@@ -88,7 +90,7 @@ export function EmployeeActivity({
     coworkers: 'employeeProfile.noCoworkers',
   } as const
   return (
-    <section aria-label={t(headings[section])}>
+    <section ref={container} aria-label={t(headings[section])} tabIndex={-1}>
       <header>
         <h3>{t(headings[section])}</h3>
         {action}
@@ -97,7 +99,13 @@ export function EmployeeActivity({
       {error && (
         <p role="alert">
           {t('business.home.directory.failed')}{' '}
-          <button type="button" onClick={refresh}>
+          <button
+            type="button"
+            onClick={() => {
+              container.current?.focus({ preventScroll: true })
+              refresh()
+            }}
+          >
             {t('common.retry')}
           </button>
         </p>
@@ -116,7 +124,7 @@ export function EmployeeActivity({
               )
             })}
             {page.next && (
-              <button type="button" disabled={loadingMore} onClick={() => void more()}>
+              <button type="button" disabled={!fresh || loadingMore} onClick={() => void more()}>
                 {t('common.loadMore')}
               </button>
             )}

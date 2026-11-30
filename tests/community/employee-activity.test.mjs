@@ -347,3 +347,75 @@ test(
     assert.deepEqual(errors, [])
   },
 )
+
+test('employee activity retries the requested page and keeps its original rows through a refresh', async (t) => {
+  const f = await protocolFixture(t, { pairAssistant: false })
+  f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+  await f.ctx.lifecycle.flush()
+  const team = await recordTeam(f.json, '合成分页团队')
+  const person = team.employees[0]
+  const groups = []
+  for (let index = 1; index <= 21; ++index) {
+    groups.push(
+      await f.json('POST', '/api/groups', {
+        requestId: randomUUID(),
+        name: `合成协作群 ${String(index).padStart(2, '0')}`,
+        employeeIds: [person.id],
+        coordinatorId: person.id,
+      }),
+    )
+  }
+  const browser = await firefox.launch()
+  t.after(() => browser.close())
+  const context = await browser.newContext({
+    locale: 'zh-CN',
+    viewport: { width: 390, height: 844 },
+  })
+  assert.ok(
+    (
+      await context.request.post(f.base + '/api/session/login', {
+        data: { password: 'synthetic owner' },
+      })
+    ).ok(),
+  )
+  const page = await context.newPage()
+  page.setDefaultTimeout(12000)
+  const activity = `/api/teams/${team.id}/employees/${person.id}/profile/activity`
+  const secondPage = (url) =>
+    url.pathname === activity &&
+    url.searchParams.get('section') === 'groups' &&
+    url.searchParams.has('cursor')
+  let reject = true
+  await page.route(secondPage, async (route) => {
+    if (reject) await route.fulfill({ status: 503, json: { error: 'temporary_read_error' } })
+    else await route.continue()
+  })
+  await page.goto(
+    f.base +
+      '/#employees?' +
+      new URLSearchParams({ team: team.id, employee: person.id, profile: 'collaboration' }),
+  )
+  const section = page.getByRole('region', { name: '所在协作群', exact: true })
+  const last = section.getByRole('link', { name: /合成协作群 21/ })
+  await section.getByRole('button', { name: '加载更多', exact: true }).press('Enter')
+  const retry = section.getByRole('alert').getByRole('button', { name: '重试', exact: true })
+  await retry.waitFor()
+  assert.equal(await section.getByRole('link').count(), 20)
+  assert.equal(await last.count(), 0)
+  reject = false
+  await retry.press('Enter')
+  await last.waitFor()
+  assert.ok(await section.evaluate((el) => el.ownerDocument.activeElement === el))
+  assert.equal(await section.getByRole('link').count(), 21)
+  assert.ok((await last.getAttribute('href')).includes(groups[20].id))
+
+  await last.focus()
+  const refreshed = page.waitForResponse(
+    (response) => secondPage(new URL(response.url())) && response.ok(),
+  )
+  await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+  await refreshed
+  assert.ok(await last.evaluate((el) => el.ownerDocument.activeElement === el))
+  await last.press('Enter')
+  await page.waitForURL((url) => url.hash.includes(groups[20].id))
+})
