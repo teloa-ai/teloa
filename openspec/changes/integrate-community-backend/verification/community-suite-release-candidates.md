@@ -326,3 +326,11 @@ Ubuntu 在较早的 `82f119d5` 整轮第 317 项等待申请下一页副本的�
 2026-11-30，在独立 Ubuntu arm64 核对签署提交 `d8baef0f` 的 2,187 个源文件及构建输入，使用冻结检出执行 `node tests/community/run-suite.mjs --serial`。TAP 完成 513 项，511 通过、零失败、零取消、2 项跳过，耗时约 85 分 25 秒。跳过的是 Android Chrome 录音和需预先准备固定模型的本机 SenseVoice。[设备侧语音实测](release-browser-regression.md#4023ec56-的本地语音和-android-录音)
 
 本机 SSH 包装脚本在 TAP 完整输出后试图写入 zsh 的只读变量 `status`，外层退出码为 1。上面的通过数来自测试运行器的终态。后续工作台修正分别核对实际提交。
+
+## 431c815b 的独立 Ubuntu 整轮结果
+
+2026-11-30，从 `431c815b` 的冻结检出运行社区版串行回归。513 项中 503 项通过、8 项失败、2 项跳过，零取消，用时 1 小时 40 分 48 秒。两项跳过需要 Android Chrome 或本地 SenseVoice。[设备语音补验](release-browser-regression.md#1f13adbb-的本地语音复验)
+
+- 跨标签审批、员工档案焦点和窄屏记录操作各失败一项，修正后在后续构建分别复验。[审批及档案](release-browser-regression.md#1f13adbb-的-ubuntu-浏览器复验) · [窄屏记录](../../migrate-workbench-interface/evidence/record-conversation-input.md#窄屏记录正文的可操作区域)
+- HTML 和 Office 用例等待撤销配对提示时，各匹配到隐藏文件树和当前页签中的两条同名提示。在 `3d2a50ea` 上观测到平台返回原电脑已撤销、文件页签已移除预览并显示状态。已把五类文件用例的提示断言限定到对应的可见文件页签，继续核对预览已移除。
+- 另三项在图片设置滚动位置、切回 PDF 后重新渲染，以及工作簿绘制保存的数值时失败。使用 `3d2a50ea` 的可用高度修复与上述页签定位，HTML、图片、Office、PDF 和表格五份测试在 macOS 与独立 Ubuntu 各通过 6/6，零跳过。[HTML](../../../../tests/community/working-html-preview.test.mjs) · [图片](../../../../tests/community/working-image-preview.test.mjs) · [Office](../../../../tests/community/working-office-preview.test.mjs) · [PDF](../../../../tests/community/working-pdf-preview.test.mjs) · [工作簿](../../../../tests/community/working-spreadsheet.test.mjs)

@@ -176,7 +176,11 @@ test(
     await panel.getByRole('tab', { name: 'report.pdf', exact: true }).click()
     await title.waitFor()
     await json('DELETE', '/api/nodes/' + personal.nodeId)
-    await panel.getByText('已解除配对', { exact: true }).waitFor()
+    await panel
+      .getByRole('tabpanel', { name: 'report.pdf', exact: true })
+      .getByRole('status')
+      .filter({ hasText: /^已解除配对$/ })
+      .waitFor()
     assert.equal(await reader.count(), 0)
     assert.ok(closed.length >= 3)
     assert.equal(turns.length, 0)

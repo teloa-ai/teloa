@@ -156,7 +156,11 @@ test(
     await panel.getByRole('button', { name: '重试', exact: true }).click()
     await first.locator('[data-pdf-text]').getByText('Recovered draft', { exact: true }).waitFor()
     await json('DELETE', '/api/nodes/' + personal.nodeId)
-    await panel.getByText('已解除配对', { exact: true }).waitFor()
+    await panel
+      .getByRole('tabpanel', { name: 'draft.docx', exact: true })
+      .getByRole('status')
+      .filter({ hasText: /^已解除配对$/ })
+      .waitFor()
     assert.equal(await office.count(), 0)
     assert.deepEqual([...origins], [new URL(base).origin])
     assert.deepEqual(errors, [])

@@ -238,7 +238,11 @@ test(
     await panel.getByRole('tab', { name: 'landscape.png', exact: true }).click()
     await photo.waitFor()
     await json('DELETE', '/api/nodes/' + personal.nodeId)
-    await panel.getByText('已解除配对', { exact: true }).waitFor()
+    await panel
+      .getByRole('tabpanel', { name: 'landscape.png', exact: true })
+      .getByRole('status')
+      .filter({ hasText: /^已解除配对$/ })
+      .waitFor()
     assert.equal(await photo.count(), 0)
     await page.waitForFunction(() =>
       globalThis.workingImageUrls.created.every((url) =>

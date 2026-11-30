@@ -204,7 +204,11 @@ test(
     await panel.getByRole('tab', { name: 'summary.xlsx', exact: true }).click()
     await viewer.waitFor()
     await json('DELETE', '/api/nodes/' + personal.nodeId)
-    await panel.getByText('已解除配对', { exact: true }).waitFor()
+    await panel
+      .getByRole('tabpanel', { name: 'summary.xlsx', exact: true })
+      .getByRole('status')
+      .filter({ hasText: /^已解除配对$/ })
+      .waitFor()
     assert.equal(await viewer.count(), 0)
     assert.ok(workers.length >= 6)
     assert.ok(scriptRequests.some((url) => new URL(url).origin === new URL(base).origin))

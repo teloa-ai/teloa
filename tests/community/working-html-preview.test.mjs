@@ -116,7 +116,11 @@ test(
     await page.getByRole('menuitem', { name: 'HTML', exact: true }).click()
     await heading.waitFor()
     await json('DELETE', '/api/nodes/' + personal.nodeId)
-    await panel.getByText('已解除配对', { exact: true }).waitFor()
+    await panel
+      .getByRole('tabpanel', { name: 'report.html', exact: true })
+      .getByRole('status')
+      .filter({ hasText: /^已解除配对$/ })
+      .waitFor()
     assert.equal(await iframe.count(), 0)
     assert.deepEqual(external, [])
     assert.deepEqual(related, [])
