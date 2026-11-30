@@ -399,61 +399,73 @@ test(
     const rejected = await f.api('POST', path, { decision: 'approved', digest: '0'.repeat(64) })
     assert.equal(rejected.status, 409)
     assert.equal((await f.json('GET', '/api/approvals/' + item.approvalId)).approval, 'pending')
+    const pendingWork = await f.json('GET', root + '/work')
+    assert.deepEqual(
+      pendingWork.work.map(({ approvalId, approval, digest }) => ({
+        approvalId,
+        approval,
+        digest,
+      })),
+      [{ approvalId: item.approvalId, approval: 'pending', digest: item.digest }],
+    )
     const held = Promise.withResolvers(),
       release = Promise.withResolvers()
-    t.after(() => release.resolve())
     await second.route(
       f.base + root + '/work',
       async (route) => {
-        const response = await route.fetch()
-        assert.equal((await response.json()).work[0].approval, 'pending')
         held.resolve()
         await release.promise
         await route.fulfill({
-          response,
-          headers: { ...response.headers(), 'x-test-revision': 'earlier' },
+          json: pendingWork,
+          headers: { 'x-test-revision': 'earlier' },
         })
       },
       { times: 1 },
     )
-    const otherChat = await f.json('POST', '/conversations')
-    const otherWork = await f.json('POST', '/conversations/' + otherChat.id + '/work', {
-      ...input,
-      requestId: randomUUID(),
-      title: '核对另一项工作',
-      parameters: { reference: 'Only in the other conversation.' },
-    })
-    await held.promise
-    const decided = first.waitForResponse(
-      (r) => r.request().method() === 'POST' && r.url() === f.base + path,
-    )
-    await pane.getByRole('button', { name: '允许一次', exact: true }).click()
-    const receipt = await decided
-    assert.equal(receipt.status(), 200)
-    assert.deepEqual(receipt.request().postDataJSON(), {
-      decision: 'approved',
-      digest: item.digest,
-    })
-    const confirmed = await receipt.json()
-    assert.deepEqual(
-      [confirmed.approvalId, confirmed.approval, confirmed.digest],
-      [item.approvalId, 'approved', item.digest],
-    )
-    await remote.getByText('已批准', { exact: true }).waitFor()
-    await remote.getByText('尚未发出执行许可', { exact: true }).waitFor()
-    assert.equal(await remote.getByText('已核验', { exact: true }).count(), 0)
-    const earlier = second.waitForResponse(
-      (r) => r.url() === f.base + root + '/work' && r.headers()['x-test-revision'] === 'earlier',
-    )
-    release.resolve()
-    await (await earlier).finished()
-    await second.evaluate(
-      () =>
-        new Promise((done) =>
-          globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(done)),
-        ),
-    )
-    assert.equal(await remote.getByText('已批准', { exact: true }).count(), 1)
+    let otherWork
+    try {
+      const otherChat = await f.json('POST', '/conversations')
+      otherWork = await f.json('POST', '/conversations/' + otherChat.id + '/work', {
+        ...input,
+        requestId: randomUUID(),
+        title: '核对另一项工作',
+        parameters: { reference: 'Only in the other conversation.' },
+      })
+      await held.promise
+      const decided = first.waitForResponse(
+        (r) => r.request().method() === 'POST' && r.url() === f.base + path,
+      )
+      await pane.getByRole('button', { name: '允许一次', exact: true }).click()
+      const receipt = await decided
+      assert.equal(receipt.status(), 200)
+      assert.deepEqual(receipt.request().postDataJSON(), {
+        decision: 'approved',
+        digest: item.digest,
+      })
+      const confirmed = await receipt.json()
+      assert.deepEqual(
+        [confirmed.approvalId, confirmed.approval, confirmed.digest],
+        [item.approvalId, 'approved', item.digest],
+      )
+      await remote.getByText('已批准', { exact: true }).waitFor()
+      await remote.getByText('尚未发出执行许可', { exact: true }).waitFor()
+      assert.equal(await remote.getByText('已核验', { exact: true }).count(), 0)
+      const earlier = second.waitForResponse(
+        (r) => r.url() === f.base + root + '/work' && r.headers()['x-test-revision'] === 'earlier',
+      )
+      release.resolve()
+      await (await earlier).finished()
+      await second.evaluate(
+        () =>
+          new Promise((done) =>
+            globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(done)),
+          ),
+      )
+      assert.equal(await remote.getByText('已批准', { exact: true }).count(), 1)
+    } finally {
+      release.resolve()
+      await second.unrouteAll({ behavior: 'wait' })
+    }
     const placement = f.holdSuccessfulResponses('GET', root + '/context')
     const premature = []
     let cardsAfterPlacement

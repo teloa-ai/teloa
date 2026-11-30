@@ -137,3 +137,9 @@ macOS 使用相同构建和用例再次单跑，1/1 通过，用时 57.2 秒。�
 从签署提交 `4023ec56` 提取九个社区版包，在 macOS 构建后串行运行 `approval-history-browser`、`conversation-work-controls`、`conversation-task-cards`、`personal-environment-tools` 和 `tool-activity-browser` 五份用例，9/9 通过，耗时 569 秒。核对超过 64 KiB 的原参数与同一批准号，关掉事件流后找回异设备的决定，续办已确认的原任务，以及 Node 离线时只读原调用所属的历史。固定版 DSH 用例仍核对所选环境内的工具和侧聊的工具边界。[原审批路径](../../../../tests/community/conversation-task-cards.test.mjs) · [工具过程与实际记录](tool-process-outcomes.md)
 
 在独立 Ubuntu 核对这版社区包与测试的 2,161 个 Git 文件，发现复验工作区的计划卡源码和两份测试文件版本不同。同步三处后，逐文件摘要均与签署候选一致。重建工作台后重跑同样五份用例，9/9 通过，耗时 186 秒。再核对主聊从原回执打开计划，以及阶段与最终成果的固定版验收，追加用例 3/3 通过，耗时 80 秒。[计划卡](../../../../tests/community/conversation-plans.test.mjs) · [里程碑验收](../../../../tests/community/project-milestone-delivery.test.mjs)
+
+## 跨页验证延迟送达的待批响应
+
+2026-11-30，`431c815b` 的独立 Ubuntu 整轮第 75 项在 Playwright 转发第二标签页的工作列表请求时连接重置。同一冻结构建原样单跑通过。
+
+更新后的用例先从真实平台取得待批回应并核对批准号和摘要，暂扣浏览器对原会话发出的读取。本人在第一页批准，第二页读取决定后，再收到此前留存的待批回应。无论用例是否完成，都会放行并等待拦截结束。macOS 和独立 Ubuntu 串行执行原任务卡和审批历史，两端各通过 5/5。仍核对旧响应没有覆盖已批准状态、超过 64 KiB 的原参数，以及另一会话的申请在两个入口均无法提交决定。[两标签页用例](../../../../tests/community/conversation-task-cards.test.mjs)
