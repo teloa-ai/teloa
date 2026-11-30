@@ -295,3 +295,5 @@ macOS 的 pnpm 与 Compose 正式空安装共 2/2 通过，用时 211.2 秒、�
 独立 Ubuntu arm64 核对源码包摘要后，从空目录离线安装并构建。与 macOS 打包构建逐一比较，699 个工作台产物的路径和摘要完全一致。四个发行镜像在只读、断网模式下逐镜像核对了 28 份许可与声明，Worker 镜像的 Temporal 历史重放 5/5 通过。镜像归档转交独立 Ubuntu 时核对了 SHA-256，导入后的四个镜像 ID 均与本机相同。[发行检查步骤](../../../../.github/workflows/ci.yml)
 
 两端从空 Compose 卷实跑断网开箱，均通过。示例三条记录，看板为 1、1、0，从同一包新建的正式团队为零记录、零来源绑定。浏览器均无外部请求。用 macOS pnpm、本机 Compose 和独立 Ubuntu Compose 的安装回执运行 `compare-release-modes.mjs`，三套实际组件、数据库结构与 Worker 程序均匹配。[断网开箱用例](../../../../tests/community/example/release.mjs) · [安装回执对照](../../../../tests/community/compare-release-modes.mjs)
+
+macOS 运行该源码包的正式安装用例，pnpm 首装和 Compose 宿主配对 2/2 通过，用时 238.7 秒，零跳过。配对测试核对宿主身份、明确选用本机及撤销后的入口。随后使用同一批镜像冷恢复，恢复 11 个卷、三套数据库和 70,016 字节已确认正文，保留原生会话、失败输入检查点和验收报告版本。未提供单独保管的密钥时返回 503。拒绝待办产生零次目标写入和查询，两条已执行事项各保留唯一目标记录；模拟部分恢复失败后成功回滚。[安装用例](../../../../tests/community/run-suite.mjs) · [冷恢复](../../../../tests/community/recovery/acceptance.mjs)

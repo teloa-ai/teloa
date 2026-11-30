@@ -73,3 +73,7 @@ TELOA_DSH_CANDIDATE_ADAPTER="$candidate_adapter" node --test tests/community/eng
 2026-11-30，离线构建签署提交 `1f13adbb`，用本机缓存准备候选适配器。固定版 `0.2.1-rc.2` 与候选版 `0.2.1-rc.3` 依次接入平台 `0.1.0`，两次实际访问的工作台摘要均为 `f959e5eb09bbbe887a024e229b9f984436f2062b7a0c4624df0f2950e07f1e34`。候选引擎接续了原生会话和固定版留下的失败输入，私人执行环境用例核对原文件、选定目录和无工具侧聊。[两版引擎的实际对照](../../../../tests/community/engine-upgrade/compare.mjs) · [私人执行环境](../../../../tests/community/personal-environment-tools.test.mjs)
 
 串行联跑两版对照、私人执行环境和 Node 协议兼容三份测试，含子用例共 11/11 通过，零跳过，用时 51.0 秒。协议回退会保留尚未收到确认的原工具回执，资料版本事件要等原回执确认后才移除。候选依赖安装报出 peer 依赖提示。[协议兼容用例](../../../../tests/community/node-protocol-versions.test.mjs)
+
+## 2bb63756 的独立对照
+
+2026-11-30，在 macOS 和独立 Ubuntu arm64 用 `2bb63756` 平台、工作台、实际 Node 和候选适配器运行同样三份测试。`0.2.1-rc.2` 与 `0.2.1-rc.3` 在两端都通过引擎切换与失败输入接续，读取到平台 `0.1.0` 及同一工作台摘要 `1b27c8e26c154e2bbe656244e901063eef346c04fcdef35f7b8a7b5e9edfd2f2`。macOS 11/11 通过，Ubuntu 10/11 通过，零跳过。Ubuntu 唯一失败发生在跨版切换前的私人 Shell 下一页。单跑有 200 回执且能读到最后一页。另行控制工具记录刷新时序复现了同一超时，详情见[原工具行的浏览器核对](../../migrate-workbench-interface/evidence/tool-process-outcomes.md)。

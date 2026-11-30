@@ -49,3 +49,9 @@
 继续运行旧执行器的 Compose 用例时发现，以上两个提交的根部署定义已经改为社区版，旧测试期望其中仍有 `app` 和 `executor`。CI 对照改用切换根部署方式前的 `a83410e448c72bc15bbb52bead8c027de728adc4`，同时保留当时的旧代码、部署文件与测试命令。该提交的旧仓库检查入口为 `pnpm test:repo`。独立检出执行冻结离线安装和旧执行器构建，用真实 Docker 执行 Compose 用例 1/1 通过，核对只读控制卷、Docker 套接字归属和重启后的身份。另一个旧 CLI 实例迁移用例在本机找不到 CI 准备的 Docker 套接字路径，待在 Ubuntu 复验。[原版对照作业](../../../../.github/workflows/ci.yml)
 
 同一 `a83410e4` 的原版检出完成新版和原版构建、客户端产物核对、原版 TypeScript 检查和独立 DSH 配置准备。原版引擎清点核对 320 个实际安装实例，原契约 875/875，原仓库检查 152/152。在独立 Ubuntu 从该提交解出原版源码并按 CI 配置套接字后，旧 CLI 的真实 PostgreSQL 实例迁移用例 1/1 通过。该用例核对原版备份和迁移约束，社区版安装范围沿用 [A7 重构边界](../../../../docs/architecture/foundation/a7-reconstruction-boundary.md)。
+
+## 仅保留九个新包的清理演练
+
+2026-11-30，从 `b06d6581` 创建独立检出，试删 `packages/` 下 15 个旧目录和 5,335 个跟踪文件，工作区只登记 `packages/teloa/*`。离线重算锁文件，导入项从 26 减至 10，依赖条目从 1,570 减至 1,438。保留的导入项、依赖完整性及 peer 上下文逐项相同，提取的发行锁与 `2bb63756` 源码包中的发行锁一致。[发行锁提取](../../../../scripts/release/community-lock.mjs)
+
+在该检出运行 `pnpm install --offline --frozen-lockfile`、`pnpm build` 和 `pnpm test:repo`，均通过，仓库测试 25/25。原工作台基线的源码清查仍通过 Git 读取。正式重构分支的旧目录、专属命令和测试随 R09.3 的清理交付处理。[工程边界](../../../../docs/architecture/foundation/a7-reconstruction-boundary.md#完成验收时检查什么) · [正式清理任务](../tasks.md#9-r09-正式社区版交付)
