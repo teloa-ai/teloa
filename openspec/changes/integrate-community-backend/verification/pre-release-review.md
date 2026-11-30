@@ -177,3 +177,9 @@ A1 至 A5 的五份静态复核按各自原来登记的提交标注了 40 处源
 同轮对 `2a3a0aa1` 的现行文档做只读检查。范围为 AGENTS.md、docs 以及 OpenSpec 规范和活动变更，共 438 份 Markdown。7,353 处带本地路径的引用均能找到目标，1,699 处指向 Markdown 章节的引用均能定位标题或显式锚点。历史归档未计入。
 
 签署上述修复后，从实际分支起点运行 `pnpm check:quality --base 0a13f393`，覆盖 3,178 个变更文件，退出码为 0。构建输出、发行文档路径、组件比对、源码包、测试分片、宿主注册及工作台源码追踪的七份测试文件共 13 项，全部通过。
+
+## 7ca3ab0e 的独立契约与读屏复验
+
+2026-11-30，在独立 Ubuntu 解出签署提交 `7ca3ab0e` 的九个新包，按冻结锁文件离线安装并执行 `pnpm build:community-native`，构建通过。随后用 `node --test --test-concurrency=1` 运行 `node-protocol-versions`、员工 SDK 和 `history-replay` 共 16/16 通过。`pnpm --filter @teloa/platform test` 8/8 通过。`node tests/community/run-node-offline.mjs` 5/5 通过，程序确认隔离检出中没有 DSH 或模型凭据。三组共 29 项，零跳过。SDK、平台或 Node 协议的检查结果各以其实际用例为准。[Node 协议](../../../../tests/community/node-protocol-versions.test.mjs) · [Temporal 重放](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
+
+同一运行源码的五项日常操作在 macOS Firefox 纯键盘与 Android TalkBack 分别通过。网页录音也在 Android Chrome 用真实本地识别补验。分支基线 `0a13f393` 到此次检查覆盖 3,192 个变更文件，`pnpm check:quality --base 0a13f393` 通过。全量回归与逐页交接仍在各自清单推进。[桌面及手机读屏](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#2026-11-30--7ca3ab0e-的桌面和手机操作) · [本地语音](release-browser-regression.md#7ca3ab0e-的本地语音复验)

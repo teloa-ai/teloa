@@ -47,3 +47,11 @@ Firefox，1280 × 880，简体中文。用 Tab 和 Shift+Tab 移动实际焦点�
 同日 macOS 候选 `5918b117` 的整轮回归已通过纯键盘的五项操作用例。[桌面键盘验收](../../../../tests/community/daily-work-keyboard.test.mjs)
 
 另从此前用过的专用模拟器取得已通过验收的 Chrome `124.0.6367.219` 和 TalkBack `15.0.0.639625893` 版本信息。在独立 Android 15 模拟器重装该 Chrome 版本后，仍在打开本地探针页面前记录到原生段错误。备选 Android 11 镜像可连接系统 Chrome 91 的调试端口，但缺少 TalkBack，且无法创建探针页。两项均作为测试环境诊断留存。
+
+## 2026-11-30 · 7ca3ab0e 的桌面和手机操作
+
+使用 `7ca3ab0e` 的运行源码，构建后的 Firefox 纯键盘用例 1/1 通过，用时 39.9 秒。验证派活、查进度、看证据、审批和验收五项操作，测试跟踪到的指针按下事件为零。[桌面键盘用例](../../../../tests/community/daily-work-keyboard.test.mjs)
+
+以只读方式启动此前通过验收的专用 Android 15 实例，Chrome 124 和 TalkBack 15 均可用。前两次停在 Android 通知许可及 Chrome 广告隐私提示。最后一轮先关闭系统提示，在 Android 无障碍服务明确聚焦 Chrome 的「Got it」后双击关闭浏览器提示。随后用 TalkBack 触摸探索、双击、双指滚动及聚焦输入依次完成五项操作。实测 1/1 通过，用时 145.3 秒。
+
+新任务的原消息号与平台回读一致，从目录返回同一任务时读到「Awaiting review」。审批前实际核对调用账号、目标、参数与完整摘要，批准后目标只接收一次写入。报告中读到固定证据正文，填写验收说明后回读同一报告的第 1 版为 `accepted`。此次核对 Android 无障碍焦点与真实业务回执，未录制扬声器音频。结束后移除临时转发和焦点观察程序，停止只读模拟器。[业务断言](../../../../tests/community/daily-work/flows.mjs) · [同候选的 Android 录音](../../integrate-community-backend/verification/release-browser-regression.md#7ca3ab0e-的本地语音复验)

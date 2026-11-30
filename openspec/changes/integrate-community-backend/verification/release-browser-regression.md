@@ -142,4 +142,6 @@ Ubuntu 冻结检出 `62f73dc1` 整轮执行 503 项，499 项通过、2 项失�
 
 ## 7ca3ab0e 的本地语音复验
 
-2026-11-30，以 `7ca3ab0e` 的运行源码在 macOS 使用固定版 SenseVoice 和合成 WAV 运行 `node --test tests/community/web-voice.test.mjs`，3/3 通过，用时 9.2 秒。用例涵盖两种节点连接方向、未准备模型时拒绝识别，以及用已准备模型实际转写。Firefox 采用包含 `before Friday` 的合成录音复验发起录音的草稿、录音中键入和取消，1/1 通过，用时 22.6 秒。第一次误用了包含 `on Friday` 的旧录音，转写与录音相符但未通过用例的 `before Friday` 断言。Android Chrome 录音和手机读屏在这个候选上仍待复验。[Firefox 与 Android 浏览器用例](../../../../tests/community/web-voice-browser.test.mjs)
+2026-11-30，以 `7ca3ab0e` 的运行源码在 macOS 使用固定版 SenseVoice 和合成 WAV 运行 `node --test tests/community/web-voice.test.mjs`，3/3 通过，用时 9.2 秒。用例涵盖两种节点连接方向、未准备模型时拒绝识别，以及用已准备模型实际转写。Firefox 采用包含 `before Friday` 的合成录音复验发起录音的草稿、录音中键入和取消，1/1 通过，用时 22.6 秒。第一次误用了包含 `on Friday` 的旧录音，转写与录音相符但未通过用例的 `before Friday` 断言。[Firefox 与 Android 浏览器用例](../../../../tests/community/web-voice-browser.test.mjs)
+
+同日以只读方式启动此前通过验收的专用 Android 15 实例，原 Chrome 124.0.6367.219 能连接调试端口。单独运行 `web-voice-browser` 的 Android Chrome 用例，用同一段合成音频和真实本地转写程序，1/1 通过，零跳过，用时 24.5 秒。检验了模型未就绪时保留草稿、录音中键入、取消和同一输入框收到转写。Android 读屏的结果另见[五项工作实测](../../migrate-workbench-interface/evidence/daily-work-accessibility.md)。
