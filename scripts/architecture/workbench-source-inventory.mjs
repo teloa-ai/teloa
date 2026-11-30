@@ -184,6 +184,7 @@ function inspectUpstream(directory) {
   assert.ok(entry, 'Missing browser source entry for ' + name)
   const closure = engineGraph.follow([entry])
   assert.deepEqual(closure.unresolved, [], 'Inspect unresolved upstream imports for ' + name)
+  assert.deepEqual(closure.unresolvedTypeImports, [], 'Inspect unresolved local types for ' + name)
   return {
     ...ref,
     entry,
@@ -222,6 +223,7 @@ for (const chapter of chapters) {
     ].sort()
     const sources = graph.follow([...primaries, ...registeredSources])
     assert.deepEqual(sources.unresolved, [], 'Inspect unresolved row imports for ' + id)
+    assert.deepEqual(sources.unresolvedTypeImports, [], 'Inspect unresolved local types for ' + id)
     const sourceSet = new Set(sources.files)
     const entries = targetRows[id]
     const targets = entries
@@ -263,6 +265,10 @@ assert.deepEqual(rows.map((r) => r.id).sort(), Object.keys(targetRows).sort())
 assert.equal(rows.length, 53)
 const pageSourcesSeen = new Set(rows.flatMap((row) => row.files))
 const outsidePageSources = host.files.filter((path) => !pageSourcesSeen.has(path)).sort()
+const pageTypeSources = new Set(rows.flatMap((row) => row.typeSources))
+const outsidePageSourcesWithoutTypeReferences = outsidePageSources.filter(
+  (path) => !pageTypeSources.has(path),
+)
 assert.deepEqual(
   outsidePageSources.filter((path) => path.endsWith('.tsx')),
   [],
@@ -287,6 +293,7 @@ const overview = {
   hostFiles: host.files.length,
   hostFilesInPages: host.files.length - outsidePageSources.length,
   hostFilesOutsidePages: outsidePageSources.length,
+  hostFilesOutsidePagesWithoutTypeReferences: outsidePageSourcesWithoutTypeReferences.length,
   registrations: registrations.length,
   registrationStates: Object.fromEntries(
     hostRegistrationStates.map((state) => [
@@ -324,7 +331,14 @@ if (selectedPackage) {
 } else if (values.json) {
   console.log(
     JSON.stringify(
-      { ...overview, rows, host, outsidePageSources, upstream: [...components.values()] },
+      {
+        ...overview,
+        rows,
+        host,
+        outsidePageSources,
+        outsidePageSourcesWithoutTypeReferences,
+        upstream: [...components.values()],
+      },
       null,
       2,
     ),

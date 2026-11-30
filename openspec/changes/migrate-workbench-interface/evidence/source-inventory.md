@@ -84,6 +84,14 @@ pnpm check:workbench-sources --dsh .runtime/upstream/dsh --package @deepseek-ai/
 
 源码图与宿主注册的四项测试通过，覆盖两个同名局部渲染函数、通过选项传入的组件、对象属性简写和原样式追踪。
 
+## 从原页面查用过的本地接口
+
+旧项目有些页面由宿主传入接口对象。例如 T01 的 `ProjectOverviewPage.tsx` 通过 `import type` 引用 `project-api.ts`。此前逐页清单略过了相对路径的类型引用。现在每行的 `typeSources` 列出该页原有运行时源码直接引用的本地类型文件，涵盖类型导入、类型重导出和 `import(...).Type`。路径按基准提交的文件树解析。运行时代码、样式及素材的清单继续按实际导入核对。[来源分析](../../../../scripts/architecture/workbench-source-graph.mjs) · [类型与运行时代码的回归样本](../../../../scripts/tests/workbench-source-graph.test.mjs)
+
+2026-11-30，使用固定版 DSH、两种视口的截图和实际构建输入核对全部 53 行及 74 个上游包，各行本地类型引用均成功解析。53 行合计引用 253 个不同的本地类型文件。原宿主单独装配的 133 个文件中，98 个能从具体页面查到类型引用，余下 35 个可从完整 JSON 的 `outsidePageSourcesWithoutTypeReferences` 定位。逐行比对修正前后的运行时文件、运行时包、未解析的运行时导入和插槽声明，53 行全部一致。
+
+核对新版时，T01 的原项目接口对应项目页对 `/api/projects` 的查询。W04 的类型清单可定位原 `task-run-api.ts`，任务列表与交办的现行职责见平台接口分工。类型引用可以定位旧接口，具体动作仍按对应页的行为和回执验收。[新项目页](../../../../packages/teloa/workbench/src/client/projects/ProjectsPage.tsx) · [平台接口分工](../../../../docs/architecture/entrypoints/workbench-migration/platform-interfaces.md)
+
 ## 工作台构建随附的第三方声明
 
 2026-11-27，以 `--dsh .runtime/upstream/dsh --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens` 运行 `pnpm check:workbench-sources`，核对了 74 个固定版上游包。随工作台分发的 DeepSeek MIT 许可逐行等于固定提交的 `LICENSE`。构建目录中实际存在 DeepSeek、DOMPurify、PDF、表格四份许可文件。发行声明中的六个本地链接均能打开。原有 641 行依赖表和收录的许可原文与改动前逐一相同，表中 `0.2.1-alpha.1` 的记录来自 10 月 8 日的扫描。[社区版工作台与 Node 的第三方声明](../../../../THIRD_PARTY_NOTICES.md#community-workbench-and-teloa-node)

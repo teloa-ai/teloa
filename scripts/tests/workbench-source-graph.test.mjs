@@ -84,6 +84,29 @@ test('the UI inventory distinguishes executable sources, types, conditional slot
   assert.equal(notice.component, '(inline)')
 })
 
+test('a page identifies its local interface sources without following their runtime imports', () => {
+  const files = new Map(
+    Object.entries({
+      'ui/Page.tsx': `import type { ProjectApi } from './project-api.js'
+      export type { Owner } from './account.js'
+      type Result = import('./results.js').Result
+      type External = import('host-contract').View
+      type Missing = import('./absent.js').Item
+      export const Page = () => <main />`,
+      'ui/project-api.ts': "import 'original-transport'",
+      'ui/account.d.ts': 'export interface Owner {}',
+      'ui/results.ts': "export type Result = 'ready'",
+    }),
+  )
+  const page = sourceGraph({ files, text: (path) => files.get(path) }).follow(['ui/Page.tsx'])
+  assert.deepEqual(page.files, ['ui/Page.tsx'])
+  assert.deepEqual(page.typeSources, ['ui/account.d.ts', 'ui/project-api.ts', 'ui/results.ts'])
+  assert.deepEqual(page.typeImports, ['host-contract'])
+  assert.deepEqual(page.unresolvedTypeImports, ['ui/Page.tsx → ./absent.js'])
+  assert.deepEqual(page.packages, [])
+  assert.deepEqual(page.unresolved, [])
+})
+
 test('a slot follows the local renderer in its own scope and UI supplied by its options', () => {
   const files = new Map(
     Object.entries({

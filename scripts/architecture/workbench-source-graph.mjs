@@ -152,6 +152,12 @@ function sourceEdges(path, body) {
         imports.set(node.importClause.name.text, node.moduleSpecifier.text)
       for (const spec of node.importClause?.namedBindings?.elements ?? [])
         if (!spec.isTypeOnly) imports.set(spec.name.text, node.moduleSpecifier.text)
+    } else if (
+      ts.isImportTypeNode(node) &&
+      ts.isLiteralTypeNode(node.argument) &&
+      ts.isStringLiteralLike(node.argument.literal)
+    ) {
+      edges.push({ kind: 'type', name: node.argument.literal.text })
     } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
       const arg = node.arguments[0]
       if (arg)
@@ -217,14 +223,30 @@ function resolveSource(files, from, name) {
 
 export function sourceGraph(snapshot) {
   const parsed = new Map()
+  const typeHost = { fileExists: (name) => snapshot.files.has(name), readFile: snapshot.text }
   function scan(path) {
-    if (!parsed.has(path)) parsed.set(path, sourceEdges(path, snapshot.text(path)))
+    if (!parsed.has(path)) {
+      const source = sourceEdges(path, snapshot.text(path))
+      for (const edge of source.edges) {
+        if (edge.kind === 'type' && edge.name.startsWith('.')) {
+          edge.typeSource = ts.resolveModuleName(
+            edge.name,
+            path,
+            { moduleResolution: ts.ModuleResolutionKind.Bundler },
+            typeHost,
+          ).resolvedModule?.resolvedFileName
+        }
+      }
+      parsed.set(path, source)
+    }
     return parsed.get(path)
   }
   function follow(roots) {
     const paths = new Set(),
       packages = new Set(),
       types = new Set(),
+      typeSources = new Set(),
+      unresolvedTypeImports = new Set(),
       unresolved = new Set(),
       slots = []
     const queue = [...roots]
@@ -248,9 +270,11 @@ export function sourceGraph(snapshot) {
             ),
           ].sort(),
         })
-      for (const { kind, name } of scanned.edges) {
+      for (const { kind, name, typeSource } of scanned.edges) {
         if (kind === 'type') {
           if (!name.startsWith('.')) types.add(name)
+          else if (typeSource) typeSources.add(typeSource)
+          else unresolvedTypeImports.add(path + ' → ' + name)
           continue
         }
         if (kind === 'computed') {
@@ -267,6 +291,8 @@ export function sourceGraph(snapshot) {
       files: [...paths].sort(),
       packages: [...packages].sort(),
       typeImports: [...types].sort(),
+      typeSources: [...typeSources].sort(),
+      unresolvedTypeImports: [...unresolvedTypeImports].sort(),
       unresolved: [...unresolved].sort(),
       slots,
     }
