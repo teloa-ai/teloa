@@ -29,6 +29,10 @@ test('the shipped languages describe the private Creator workflow in the origina
     presetCopy('en')('guideCordisExplanation'),
     /confirm installation and activation separately/,
   )
+  assert.match(
+    presetCopy('en')('guideCordisExplanation'),
+    /^Only your private assistant can use Creator mode\.$/m,
+  )
   for (const language of ['zh-TW', 'zh-HK']) {
     assert.equal(
       presetCopy(language)('guideCordisUsage'),
@@ -142,6 +146,10 @@ test(
       .getByRole('button', { name: /模式说明/ })
       .click()
     assert.match(await reader.innerText(), /私人助手主聊/)
+    assert.equal(
+      await reader.getByText('创造模式仅供你的私人助手使用。', { exact: true }).count(),
+      1,
+    )
     assert.match(
       await reader.getByRole('tabpanel', { name: '模式说明' }).innerText(),
       /分别确认安装和启用/,

@@ -9,7 +9,7 @@ interface CreatorGuide {
   headings: readonly [string, string, string]
   drafts: string
   review: string
-  employeeAccess: string
+  creatorAccess: string
   exampleLabel: string
   examples: readonly [Example, Example, Example]
 }
@@ -24,7 +24,7 @@ const guides: Record<MainLocale, CreatorGuide> = {
     drafts: '可以起草工具、界面方案或预设。请说明要解决的问题、所需文件和怎样检验结果。',
     review:
       '助手可以起草扩展和验证步骤。你审阅草稿、核对目标环境和所需权限后，分别确认安装和启用。',
-    employeeAccess: '创造模式仅供你的私人助手使用。团队员工可以使用已授权给自己的扩展。',
+    creatorAccess: '创造模式仅供你的私人助手使用。',
     exampleLabel: '示例任务',
     examples: [
       ['设计界面', '起草一个项目笔记页面，给我看页面草图，并列出接入侧栏需要哪些条件。'],
@@ -41,7 +41,7 @@ const guides: Record<MainLocale, CreatorGuide> = {
     drafts: '可以起草工具、介面方案或預設。請說明要解決的問題、所需檔案與驗證方式。',
     review:
       '助手可以起草擴充功能和驗證步驟。你審閱草稿、核對執行環境及所需權限後，分別確認安裝和啟用。',
-    employeeAccess: '只有你的私人助手能使用創造模式。團隊員工可以使用已授權給自己的擴充功能。',
+    creatorAccess: '只有你的私人助手能使用創造模式。',
     exampleLabel: '範例任務',
     examples: [
       ['設計介面', '起草一個專案筆記頁面，展示草圖，並列出接入側邊欄需要的條件。'],
@@ -60,8 +60,7 @@ const guides: Record<MainLocale, CreatorGuide> = {
       'Ask for a tool, a design for a view, or a preset draft. Describe the problem, the files it needs and how to check the result.',
     review:
       'Your assistant can draft the extension and its checks. Review the draft, target environment and permissions, then confirm installation and activation separately.',
-    employeeAccess:
-      'Only your private assistant can use Creator mode. Team employees use the extensions you authorize for them.',
+    creatorAccess: 'Only your private assistant can use Creator mode.',
     exampleLabel: 'Example task',
     examples: [
       [
@@ -89,8 +88,7 @@ const guides: Record<MainLocale, CreatorGuide> = {
       'ツール、画面設計、プリセットの下書きを依頼できます。目的、必要なファイル、結果の確認方法を伝えます。',
     review:
       'アシスタントが拡張機能と検証手順の下書きを作成します。下書き、対象環境、必要な権限を確認してから、インストールと有効化をそれぞれ承認します。',
-    employeeAccess:
-      'クリエイターモードを使えるのは個人アシスタントだけです。チームの従業員は自分に許可された拡張機能を使えます。',
+    creatorAccess: 'クリエイターモードを使えるのは個人アシスタントだけです。',
     exampleLabel: 'タスクの例',
     examples: [
       [
@@ -118,8 +116,7 @@ const guides: Record<MainLocale, CreatorGuide> = {
       '도구, 화면 설계, 프리셋의 초안을 요청할 수 있습니다. 목적과 필요한 파일, 결과를 확인하는 방법을 설명하세요.',
     review:
       '어시스턴트가 확장 기능과 검증 절차의 초안을 작성합니다. 초안, 대상 환경, 필요한 권한을 검토하고 설치와 활성화를 각각 확인하세요.',
-    employeeAccess:
-      '크리에이터 모드는 개인 어시스턴트만 사용할 수 있습니다. 팀 직원은 자신에게 허가된 확장 기능을 사용합니다.',
+    creatorAccess: '크리에이터 모드는 개인 어시스턴트만 사용할 수 있습니다.',
     exampleLabel: '작업 예시',
     examples: [
       [
@@ -147,8 +144,7 @@ const guides: Record<MainLocale, CreatorGuide> = {
       'Bạn có thể yêu cầu bản nháp công cụ, thiết kế giao diện hoặc cấu hình. Hãy nêu mục tiêu, tệp cần đọc và cách kiểm tra kết quả.',
     review:
       'Trợ lý có thể soạn tiện ích và các bước kiểm tra. Hãy xem bản nháp, môi trường đích và các quyền cần thiết, rồi xác nhận riêng việc cài đặt và kích hoạt.',
-    employeeAccess:
-      'Chỉ trợ lý riêng của bạn được dùng chế độ sáng tạo. Nhân viên trong nhóm dùng những tiện ích bạn đã cấp quyền cho họ.',
+    creatorAccess: 'Chỉ trợ lý riêng của bạn được dùng chế độ sáng tạo.',
     exampleLabel: 'Tác vụ mẫu',
     examples: [
       [
@@ -177,8 +173,7 @@ const guides: Record<MainLocale, CreatorGuide> = {
       'Pide un borrador de herramienta, de interfaz o de perfil. Indica el objetivo, los archivos necesarios y cómo comprobar el resultado.',
     review:
       'Tu asistente puede preparar un borrador y los pasos de verificación. Revisa el borrador, el entorno y los permisos. Confirma por separado la instalación y la activación.',
-    employeeAccess:
-      'Solo tu asistente privado puede usar el modo creador. Los empleados del equipo usan las extensiones que les autorizas.',
+    creatorAccess: 'Solo tu asistente privado puede usar el modo creador.',
     exampleLabel: 'Ejemplo de tarea',
     examples: [
       [
@@ -207,8 +202,7 @@ const guides: Record<MainLocale, CreatorGuide> = {
       'Demandez une ébauche d’outil, de vue ou de profil. Précisez l’objectif, les fichiers nécessaires et la manière de vérifier le résultat.',
     review:
       'Votre assistant peut préparer une ébauche et les étapes de vérification. Examinez le contenu, l’environnement cible et les permissions, puis confirmez séparément l’installation et l’activation.',
-    employeeAccess:
-      'Seul votre assistant privé peut utiliser le mode création. Les employés de l’équipe utilisent les extensions que vous leur avez autorisées.',
+    creatorAccess: 'Seul votre assistant privé peut utiliser le mode création.',
     exampleLabel: 'Exemple de tâche',
     examples: [
       [
@@ -236,8 +230,7 @@ const guides: Record<MainLocale, CreatorGuide> = {
       'Bitte um den Entwurf eines Werkzeugs, einer Ansicht oder eines Profils. Beschreibe das Ziel, die benötigten Dateien und die Prüfschritte.',
     review:
       'Der Assistent kann die Erweiterung und ihre Prüfschritte entwerfen. Prüfe den Entwurf, die Zielumgebung und die Berechtigungen. Bestätige Installation und Aktivierung einzeln.',
-    employeeAccess:
-      'Nur dein privater Assistent kann den Erstellungsmodus nutzen. Teammitglieder verwenden die Erweiterungen, für die du sie berechtigt hast.',
+    creatorAccess: 'Nur dein privater Assistent kann den Erstellungsmodus nutzen.',
     exampleLabel: 'Beispielaufgabe',
     examples: [
       [
@@ -266,8 +259,7 @@ const guides: Record<MainLocale, CreatorGuide> = {
       'Peça um rascunho de ferramenta, página ou perfil. Descreva o objetivo, os arquivos necessários e como verificar o resultado.',
     review:
       'O assistente pode elaborar a extensão e os passos de verificação. Revise o rascunho, o ambiente de destino e as permissões. Confirme a instalação e a ativação separadamente.',
-    employeeAccess:
-      'Só o seu assistente particular pode usar o modo de criação. Os funcionários da equipe usam as extensões que você autorizar para eles.',
+    creatorAccess: 'Só o seu assistente particular pode usar o modo de criação.',
     exampleLabel: 'Exemplo de tarefa',
     examples: [
       [
@@ -298,7 +290,7 @@ export function privateCreatorGuide(locale: MainLocale) {
       '### ' + guide.headings[0],
       guide.drafts,
       '### ' + guide.headings[1],
-      guide.employeeAccess,
+      guide.creatorAccess,
       '### ' + guide.headings[2],
       guide.review,
     ].join('\n\n'),

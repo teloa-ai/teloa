@@ -10,7 +10,7 @@
 
 ## 保留什么
 
-创造模式仅限本人的私人 Teloa 助手。助手可以起草扩展，安装和启用分别由本人确认。员工使用已经授权的扩展。面向用户沿用“平台扩展”这一产品术语；技术文档中的 Plugin 指底层插件机制。运行模式按[产品边界](../../product-concepts-and-boundaries.md) 5.4 收进高级设置，不要求普通用户理解引擎内部结构。
+创造模式仅限本人的私人 Teloa 助手。助手可以起草扩展，安装和启用分别由本人确认。业务团队采用 DSH 插件的交付范围见 [A5](a5-extension-isolation.md#本轮交付范围)。面向用户沿用“平台扩展”这一产品术语；技术文档中的 Plugin 指底层插件机制。运行模式按[产品边界](../../product-concepts-and-boundaries.md) 5.4 收进高级设置，不要求普通用户理解引擎内部结构。
 
 Teloa 管理安装归属、产品权限、兼容声明与状态。平台原生扩展按平台级信任要求接入上游 Cordis 宿主。依赖 DSH 插件 API 的扩展由 Node 侧适配送往对应执行或隔离环境，在该环境内复用 DSH Plugin Manager 与配套 Cordis 的生命周期。AI 生成的代码与社区代码适用相同的安装、运行和员工工具授权规则。[平台宿主](a1-platform-host.md) · [A5-D06–D08](a5-extension-isolation.md)
 

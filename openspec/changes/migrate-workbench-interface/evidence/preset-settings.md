@@ -32,3 +32,9 @@
 ## 固定引擎的原生会话
 
 以本机临时目录、回环模型服务和固定版 `0.2.1-rc.2` 启动两个独立的 DSH 进程。普通会话能通过 `headless --session-id` 续接。将同一合成会话标为 `cordis` 后，原入口在模型请求前拒绝续接。另用原版创造模式声明、预设注册服务及 `agents.create/resume` 进行两轮真实执行，第二轮保留相同原生会话编号和第一轮的助手回复。两次模型请求均只提供试验授权的两项只读检查工具。这项适配试验使用合成数据。工作台到正式 Node 的验收另行登记。[上游无界面入口](https://github.com/deepseek-ai/deepseek-harness/blob/687f282e8625c6b8d11ff58211a90524be2e4317/packages/bundle/headless/src/index.ts) · [上游创造模式声明](https://github.com/deepseek-ai/deepseek-harness/blob/687f282e8625c6b8d11ff58211a90524be2e4317/packages/bundle/web-app/presets/cordis.patch.yml)
+
+## 创造模式说明中的使用者
+
+2026-11-30，在完整设置页核对「谁可以使用」段落。原指南在十种语言中都承诺团队员工可以使用获授权的 DSH 扩展，与[本轮团队插件范围](../../../../docs/architecture/foundation/a5-extension-isolation.md#本轮交付范围)冲突。修订后的指南只说明私人助手能使用创造模式，保留本人分别确认安装和启用的步骤以及三个示例。[修订后的设置页](skeleton-screens/private-creator-guide-scope.png)
+
+运行 `node --test --test-concurrency=1 tests/community/{private-preset-settings,private-conversation-mode,assistant-creator-driver}.test.mjs`，5/5 通过。覆盖十种语言、Firefox 正式设置页、真实 DSH 私人会话的续接和员工模式限制。另从正式设置页独立复验并截图，1/1 通过。
