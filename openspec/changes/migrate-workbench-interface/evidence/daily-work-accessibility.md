@@ -63,3 +63,13 @@ Firefox，1280 × 880，简体中文。用 Tab 和 Shift+Tab 移动实际焦点�
 专用 Android 15 模拟器的 TalkBack 已运行。首次浏览器介绍媒体控件，第二次显示增强广告隐私提示，两个原试次都停在从对话派活之前。第三次浏览器调试连接中断，尚未打开工作台。该候选的 Android 录音已独立通过，五项工作仍待在可用的模拟器上复验。[语音实测](../../integrate-community-backend/verification/release-browser-regression.md#4023ec56-的本地语音和-android-录音)
 
 后续在只读模拟器改用已核对的 Chrome 调试地址，一次接通浏览器并打开原对话。验收等待原回复的派活入口时超时，结束时浏览器已显示两条消息与对应按钮，尚无触摸输入或派活回执。两次重新启动又分别遇到 Chrome 活动尚未注册，以及已启动的 Chrome 未提供调试端口。记录目前仅能证明这几次的启动和操作进度。
+
+## 2026-11-30 · 8787c231 的手机读屏复验
+
+以只读方式启动专用 Android 15 模拟器，在 Chrome 124 启用 TalkBack 15。通过触摸探索、双击、双指滚动和聚焦后的系统按键，完成交办、查进度、批准一次、读报告证据和验收。界面同时使用英文控件和中文业务数据。Android 无障碍服务核实焦点及对应文字。五项操作及业务断言通过，共 1 项用例，用时 150.2 秒。[五项操作与回执断言](../../../../tests/community/daily-work/flows.mjs)
+
+平台回读的新任务绑定原回复，任务目录回到同一项并读到「Awaiting review」。批准前核对账号、目标、参数与摘要，合成工单目标只接到一次写入。在报告中读到固定版证据正文，签收后从平台读回同一报告第 1 版及验收意见，状态为 `accepted`。
+
+同候选的前两次试跑在 Android 批量注入键盘输入时，任务目标字段出现字符截断或空格错位。通过的一轮改用系统按键逐字符输入，并等待每次输入在原控件显示。触摸操作及业务断言沿用原流程。此次核对读屏焦点和文字，未采集扬声器音频。结束后移除转发和焦点观察程序，停止只读模拟器。需要人工复验时可运行 `pnpm test:daily-work:mobile`。[手机复验入口](../../../../tests/community/daily-work/mobile-session.mjs)
+
+同一候选也在 macOS 与独立 Ubuntu arm64 各执行 `node --test --test-concurrency=1 tests/community/daily-work-keyboard.test.mjs`。两端各通过 1/1，分别用时 21.4 秒和 24.6 秒。Firefox 只用键盘完成对应五项操作，保留同一组业务回执断言。[桌面键盘入口](../../../../tests/community/daily-work-keyboard.test.mjs)
