@@ -155,7 +155,51 @@ test(
     await page.getByRole('heading', { name: app.resource.title, exact: true }).waitFor()
     assert.equal(await page.getByLabel('应用连接', { exact: true }).count(), 0)
     await page.getByRole('link', { name: '设置连接 · MCP', exact: true }).click()
+    const accountsPath = '/api/teams/' + a.id + '/accounts'
+    const savedAccount = await json('POST', '/api/accounts', {
+      kind: 'connection',
+      teamId: a.id,
+      name: '甲组已有连接',
+      settings: { url: address, secret: { mode: 'platform', credentialId: secret.id } },
+    })
+    const temporarilyUnavailable = async (path, error) => {
+      const url = f.base + path
+      const fail = (route) => route.fulfill({ status: 503, json: { error } })
+      await page.route(url, fail)
+      return () => page.unroute(url, fail)
+    }
+    const restoreVault = await temporarilyUnavailable(
+      '/api/credentials',
+      'fixture_vault_unavailable',
+    )
+    const restoreAccounts = await temporarilyUnavailable(
+      accountsPath,
+      'fixture_accounts_unavailable',
+    )
     await configure()
+    const addressInput = dialog.getByLabel('连接地址', { exact: true })
+    await addressInput.fill(address)
+    const retry = dialog.getByRole('button', { name: '重试', exact: true })
+    await dialog.getByRole('alert').filter({ hasText: 'fixture_vault_unavailable' }).waitFor()
+    await retry.focus({ timeout: 5000 })
+    await restoreVault()
+    await retry.press('Enter')
+    await dialog
+      .getByRole('option', { name: '甲组目录凭据', exact: true })
+      .waitFor({ state: 'attached' })
+    assert.equal(await addressInput.inputValue(), address)
+    const method = dialog.getByLabel('配置团队连接', { exact: true })
+    await method.selectOption('existing')
+    await dialog.getByRole('alert').filter({ hasText: 'fixture_accounts_unavailable' }).waitFor()
+    await retry.focus({ timeout: 5000 })
+    await restoreAccounts()
+    await retry.press('Enter')
+    const accountSelect = dialog.getByLabel('选择已有连接', { exact: true })
+    await accountSelect.selectOption({ label: '甲组已有连接 · ' + address })
+    assert.equal(await accountSelect.inputValue(), savedAccount.id)
+    await method.selectOption('new')
+    assert.equal(await addressInput.inputValue(), address)
+    assert.equal((await json('GET', config)).current, null)
     assert.equal(await dialog.getByRole('option', { name: '乙组目录凭据' }).count(), 0)
     await dialog
       .getByLabel('连接地址', { exact: true })

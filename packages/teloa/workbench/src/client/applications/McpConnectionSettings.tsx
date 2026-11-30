@@ -53,7 +53,8 @@ export function McpConnectionSettings({
   const [invalid, setInvalid] = useState(false)
   const write = useWorkbenchWrite(owner.sessionId + ':' + team + ':' + app, 'mcp-connection')
   const view = state.data
-  if (!view) return <RequestStatus error={state.error} retry={() => setReload((n) => n + 1)} />
+  const retryRead = () => setReload((n) => n + 1)
+  if (!view) return <RequestStatus error={state.error} retry={retryRead} />
   const available =
     accounts.data?.accounts.filter(
       (a): a is Account =>
@@ -296,11 +297,13 @@ export function McpConnectionSettings({
           {t('market.application.auth.oauth2')}
         </a>
       )}
-      {accounts.error && which === 'existing' && <RequestStatus error={accounts.error} />}
+      {accounts.error && which === 'existing' && (
+        <RequestStatus error={accounts.error} retry={retryRead} />
+      )}
       {vault.error &&
         which === 'new' &&
         view.authentication === 'bearer' &&
-        source === 'platform' && <RequestStatus error={vault.error} />}
+        source === 'platform' && <RequestStatus error={vault.error} retry={retryRead} />}
       {invalid && <p role="alert">{t('mcp.setup.invalidUrl')}</p>}
       <div className={buttons.actions}>
         <button
