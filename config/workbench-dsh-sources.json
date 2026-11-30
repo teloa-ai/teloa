@@ -146,5 +146,40 @@
     "packageDirectory": "packages/client/ui-primitives",
     "sourceOnly": true,
     "files": [["src/code-highlighting.ts", "files/change-review/code-highlighting.ts"]]
+  },
+  {
+    "pages": ["C03", "C05", "S02"],
+    "packageDirectory": "packages/client/ui-dockkit",
+    "files": [
+      ["src/components/DockSurface.tsx", "files/dockkit/components/DockSurface.tsx"],
+      ["src/components/FloatLayer.tsx", "files/dockkit/components/FloatLayer.tsx"],
+      ["src/components/PaneTree.tsx", "files/dockkit/components/PaneTree.tsx"],
+      ["src/components/TabLayout.tsx", "files/dockkit/components/TabLayout.tsx"],
+      ["src/components/TabMenu.tsx", "files/dockkit/components/TabMenu.tsx"],
+      ["src/components/TabPanel.tsx", "files/dockkit/components/TabPanel.tsx"],
+      ["src/components/TabTitle.tsx", "files/dockkit/components/TabTitle.tsx"],
+      ["src/components/dockkit.module.css", "files/dockkit/components/dockkit.module.css"],
+      ["src/components/measure.ts", "files/dockkit/components/measure.ts"],
+      ["src/components/pointer.ts", "files/dockkit/components/pointer.ts"],
+      ["src/engine/constraints.ts", "files/dockkit/engine/constraints.ts"],
+      ["src/engine/controller.ts", "files/dockkit/engine/controller.ts"],
+      ["src/engine/geometry.ts", "files/dockkit/engine/geometry.ts"],
+      ["src/engine/initial.ts", "files/dockkit/engine/initial.ts"],
+      ["src/engine/operations.ts", "files/dockkit/engine/operations.ts"],
+      ["src/engine/planner.ts", "files/dockkit/engine/planner.ts"],
+      ["src/engine/sequence.ts", "files/dockkit/engine/sequence.ts"],
+      ["src/engine/tree.ts", "files/dockkit/engine/tree.ts"],
+      ["src/index.ts", "files/dockkit/index.ts"]
+    ]
+  },
+  {
+    "pages": ["C03", "C05", "S02"],
+    "packageDirectory": "packages/client/ui-dockkit",
+    "files": [
+      ["src/components/render.ts", "files/dockkit/components/render.ts"],
+      ["src/contract/adapter.ts", "files/dockkit/contract/adapter.ts"],
+      ["src/contract/types.ts", "files/dockkit/contract/types.ts"]
+    ],
+    "sourceOnly": true
   }
 ]

@@ -83,3 +83,9 @@ macOS 与独立 Ubuntu arm64 重建工作台并通过类型检查。初次联跑
 工作台在原有窄屏布局下恢复该按钮和同一快捷键。退出后，焦点回到「文件浏览器」。重新打开时，用本次对话保留的页签重新读取原 Node。收起时卸载文件、终端和预览界面。测试保留容器中的同名文件，先用按钮退出并重新打开，再用 Ctrl+Alt+Enter 退出。两次退出都核对入口焦点，整个流程发送消息数为零。[实际用例](../../../../tests/community/working-files-browser.test.mjs)
 
 2026-11-30，macOS 和独立 Ubuntu arm64 重建工作台并通过类型检查，串行执行 `working-files-browser`、`workbench-shortcuts`、`conversation-overview` 和 `interactive-terminal-browser`。两端各通过 10/10，零跳过，并复验桌面右栏、六标签页与终端及批准回执。
+
+## 用原分栏查看两个环境的文件
+
+2026-11-30，从固定的 `ui-dockkit` 迁入分栏、拖动和焦点。工作台的 React 适配层按已有的对话与环境管理页签和终端。向右分栏沿用 Windows 的 Ctrl+反斜杠与 Mac 的 Cmd+反斜杠。工作台既有的方向键选择仍会立即打开所选页签。[源码清册](source-inventory.md#固定版-dsh-迁入文件的去向)
+
+Firefox 在桌面打开两个 Node 的同名文件。先全屏，再用快捷键分栏，把第二个文件拖到右栏，核对两栏各自的正文。拖回原栏并关闭空栏，右栏回到单栏。后续退出全屏、解除配对、关闭原文件和窄屏退出继续使用原路径。macOS 与独立 Ubuntu arm64 重建后串行运行同一组四份测试，两端各通过 10/10，零跳过。工作台类型检查和 53 行来源索引通过。[两个环境的浏览器回归](../../../../tests/community/working-files-browser.test.mjs) · [使用说明](../../../../docs/teams/environment-files.md#并排查看两页)

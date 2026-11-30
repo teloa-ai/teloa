@@ -24,32 +24,22 @@
   width: 5px;
   cursor: col-resize;
   touch-action: none;
-  z-index: 1;
+  z-index: 20;
 }
 .sizer:focus-visible {
   outline: 2px solid var(--teloa-focus);
   outline-offset: -2px;
 }
 .strip,
-.tabs,
-.tab,
+.chip,
+.guide,
 .fileHeader {
   display: flex;
   align-items: center;
   gap: 4px;
 }
-.strip {
-  min-height: 38px;
-  justify-content: space-between;
-  padding: 0 6px;
-  border-block-end: 1px solid var(--teloa-border);
-}
-.tabs {
-  min-width: 0;
-  overflow-x: auto;
-}
-.tab {
-  flex: none;
+.guide {
+  padding: 12px;
 }
 .panel button,
 .panel a {

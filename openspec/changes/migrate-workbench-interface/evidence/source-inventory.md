@@ -12,6 +12,8 @@
 
 分别在临时样本中去掉附件样式的构建输入、改动产物中的 MIT 许可，以及把原附件组件改指不存在的路径，检查均拒绝对应样本。恢复后，逐页和按包查询通过。[检查入口](../../../../scripts/architecture/workbench-source-inventory.mjs)
 
+右栏分栏迁入固定版 `ui-dockkit` 的布局、拖动、焦点、样式和类型，共 22 个文件。构建输入包括其中 19 个文件，其余 3 个是类型。图标、菜单和提示复用工作台已有组件。右栏的文件路径与 Node 标识保留在 Teloa 的页签适配层。[DockKit 目的文件](../../../../config/workbench-dsh-sources.json) · [MIT 许可](../../../../packages/teloa/workbench/src/client/files/LICENSE)
+
 ## 从空检出单独构建工作台
 
 2026-11-30，在 `479d17af` 的干净检出中执行 `pnpm install --offline --frozen-lockfile` 后直接运行 `pnpm build:workbench`，Vite 无法解析尚未编译的 `@teloa/protocol`。同一提交按 CI 原有顺序执行 `pnpm typecheck`、`pnpm check:workbench-sources` 则成功，因为 `pretypecheck` 已构建全部新包。[仓库脚本](../../../../package.json)

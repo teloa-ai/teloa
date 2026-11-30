@@ -195,6 +195,43 @@ test(
       await panel.getByRole('button', { name: '退出全屏', exact: true }).waitFor()
       assert.equal((await conversation.boundingBox()).width, chatWidth)
       await panel.getByRole('heading', { name: '原环境的研判更新' }).waitFor()
+      await personalTab.press('Control+Backslash')
+      const leftPane = panel.locator('[data-dockkit-pane]').filter({
+        has: page.getByRole('heading', { name: '原环境的研判更新' }),
+      })
+      const guidePane = panel.locator('[data-dockkit-pane]').filter({
+        has: page.getByRole('tab', { name: '新标签页', exact: true, selected: true }),
+      })
+      await guidePane.waitFor()
+      const leftId = await leftPane.getAttribute('data-dockkit-pane')
+      const rightId = await guidePane.getAttribute('data-dockkit-pane')
+      assert.notEqual(leftId, rightId)
+      assert.equal(await panel.locator('[data-dockkit-pane]').count(), 2)
+
+      async function moveTab(tab, paneId) {
+        const strip = panel.locator('[data-dockkit-strip="' + paneId + '"]')
+        const from = await tab.boundingBox()
+        const to = await strip.boundingBox()
+        assert.ok(from && to)
+        const start = { x: from.x + from.width / 2, y: from.y + from.height / 2 }
+        await page.mouse.move(start.x, start.y)
+        await page.mouse.down()
+        await page.mouse.move(start.x + 8, start.y, { steps: 3 })
+        await page.mouse.move(to.x + 5, to.y + to.height / 2, { steps: 10 })
+        await page.mouse.up()
+      }
+      await moveTab(leftPane.getByRole('tab', { name: 'report.md', selected: false }), rightId)
+      const rightPane = panel.locator('[data-dockkit-pane="' + rightId + '"]')
+      await rightPane.getByRole('heading', { name: '容器中的研判' }).waitFor()
+      await leftPane.getByRole('heading', { name: '原环境的研判更新' }).waitFor()
+      await moveTab(rightPane.getByRole('tab', { name: 'report.md', selected: true }), leftId)
+      await rightPane
+        .getByRole('tab', { name: 'report.md', exact: true })
+        .waitFor({ state: 'detached' })
+      await rightPane.getByRole('button', { name: '关闭 新标签页', exact: true }).click()
+      await panel.locator('[data-dockkit-split]').waitFor({ state: 'detached' })
+      assert.equal(await panel.locator('[data-dockkit-pane]').count(), 1)
+      await panel.getByRole('tab', { name: 'report.md', selected: false }).click()
       await personalTab.press('Control+Alt+Enter')
       await panel.getByRole('button', { name: '全屏', exact: true }).waitFor()
       await panel.getByRole('heading', { name: '原环境的研判更新' }).waitFor()

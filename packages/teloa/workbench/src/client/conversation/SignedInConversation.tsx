@@ -192,10 +192,10 @@ export default function SignedInConversation({
     chat.changingPlace ? undefined : chat.place.data,
   )
   const keyboard = useKeyboard()
-  const fileTreeButton = useRef<HTMLButtonElement | null>(null)
+  const fileTreeButton = useRef<HTMLElement | null>(null)
   const focusTreeFor = useRef<string>()
   const attachFileTree = useCallback(
-    (button: HTMLButtonElement | null) => {
+    (button: HTMLElement | null) => {
       fileTreeButton.current = button
       if (button && chat.id && focusTreeFor.current === chat.id) {
         focusTreeFor.current = undefined

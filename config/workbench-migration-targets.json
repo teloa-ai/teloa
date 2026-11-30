@@ -109,7 +109,7 @@
     "conversation/inspection/SidebarRightTabTitle.tsx",
     "conversation/inspection/TaskInspection.tsx",
     "conversation/inspection/EmployeeInspection.tsx",
-    "files/ConversationObjectTab.tsx",
+    "files/DockedFileTabs.tsx",
     "business/BusinessPage.tsx"
   ],
   "C04": [
@@ -122,6 +122,7 @@
   ],
   "C05": [
     "files/FilePanels.tsx",
+    "files/dockkit/components/TabLayout.tsx",
     "files/WorkingFilePreview.tsx",
     { "sourceOnly": "files/open-in-app/OpenTargetButton.tsx" },
     "files/CodeBody.tsx",

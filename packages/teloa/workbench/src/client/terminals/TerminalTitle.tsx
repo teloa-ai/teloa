@@ -5,19 +5,35 @@ import css from './TerminalTitle.module.css'
 
 export function TerminalTitle({
   title,
-  active,
-  open,
   rename,
 }: {
   title: string
-  active: boolean
-  open: () => void
   rename: (next: string) => void
 }) {
   const { t } = useI18n(),
     [editing, edit] = useState(false),
     input = useRef<HTMLInputElement>(null),
+    titleRef = useRef<HTMLSpanElement>(null),
     cancelled = useRef(false)
+  useLayoutEffect(() => {
+    const tab = titleRef.current?.closest('[role=tab]')
+    if (!tab) return
+    const renameTitle = () => {
+      cancelled.current = false
+      edit(true)
+    }
+    const key = (event: Event) => {
+      if ((event as KeyboardEvent).key !== 'F2') return
+      event.preventDefault()
+      renameTitle()
+    }
+    tab.addEventListener('keydown', key)
+    tab.addEventListener('dblclick', renameTitle)
+    return () => {
+      tab.removeEventListener('keydown', key)
+      tab.removeEventListener('dblclick', renameTitle)
+    }
+  }, [editing])
   useLayoutEffect(() => {
     if (editing) {
       input.current?.focus()
@@ -28,6 +44,7 @@ export function TerminalTitle({
     return (
       <input
         ref={input}
+        onPointerDown={(event) => event.stopPropagation()}
         className={css.name}
         defaultValue={title}
         maxLength={120}
@@ -46,27 +63,10 @@ export function TerminalTitle({
         }}
       />
     )
-  function start() {
-    cancelled.current = false
-    edit(true)
-  }
   return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      tabIndex={active ? 0 : -1}
-      onClick={open}
-      onDoubleClick={start}
-      onKeyDown={(event) => {
-        if (event.key === 'F2') {
-          event.preventDefault()
-          start()
-        }
-      }}
-    >
+    <span ref={titleRef} className={css.label}>
       <TerminalIcon />
       <span className={css.title}>{title}</span>
-    </button>
+    </span>
   )
 }
