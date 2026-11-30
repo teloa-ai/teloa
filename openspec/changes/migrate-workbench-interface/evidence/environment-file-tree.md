@@ -52,3 +52,5 @@ macOS 和 Ubuntu 均完成平台构建。运行 `conversation-environments`、`n
 macOS 重建工作台，串行运行 `working-files-browser`、`reply-working-files-browser`、`working-file-reads`、`working-pdf-preview` 四份社区测试。8/8 通过，零取消、零跳过，用时约 82 秒。已打开文件的原 Node、固定下载版本和访问撤销也一并核对。
 
 独立 Ubuntu 从签署提交 `2fd28a78` 解出新版目录，冻结离线安装、重建并串行运行相同四份测试，8/8 通过，零取消、零跳过，用时约 98 秒。
+
+2026-11-30，从签署提交 `1f13adbb` 解出并离线构建，在 macOS 以实际配对的合成目录重新截取 C05 的[桌面](skeleton-screens/current-environment-tree-desktop.png)和[窄屏](skeleton-screens/current-environment-tree-narrow.png)文件树。串行运行 `working-files-browser`、`project-milestone-delivery` 和 `project-milestone-node`，6/6 通过，零跳过，用时 85.2 秒。核对了收起右栏后的浮动预览、Node 访问撤销，以及两种 Node 连接方向提交固定成果和指定报告版次。[阶段成果](../../integrate-community-backend/verification/project-milestone-delivery.md)
