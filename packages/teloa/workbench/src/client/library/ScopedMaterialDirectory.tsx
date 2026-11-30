@@ -17,32 +17,39 @@ type PendingRow = Pick<FixedMaterialRef, 'documentId' | 'version'> & { height: n
 function ExcerptLink({ row, edition }: { row: Hit | PendingRow; edition: string }) {
   const { t } = useI18n()
   const mouse = useMousePress()
-  const press = useRef<{ href: string; height: number } | null>(null)
+  const selected = useRef<{ href: string; height: number } | null>(null)
   const hit = 'excerpt' in row && row.excerpt ? row : null
   const href = hit?.range
     ? edition + '&passage=' + hit.range.start + '-' + hit.range.end + '&digest=' + hit.digest
     : undefined
-  if (!href && !press.current) return hit ? <p>{hit.excerpt}</p> : null
+  const retained = 'height' in row ? selected.current : null
+  if (!href && !retained) return hit ? <p>{hit.excerpt}</p> : null
+  function remember(link: HTMLAnchorElement) {
+    if (href) selected.current = { href, height: link.getBoundingClientRect().height }
+  }
   return (
     <p>
       <a
         className={css.passageLink}
-        href={href ?? press.current?.href}
-        style={hit ? undefined : { minHeight: press.current?.height }}
+        href={href ?? retained?.href}
+        style={retained ? { minHeight: retained.height } : undefined}
         tabIndex={hit ? undefined : -1}
         aria-label={hit ? t('retrieval.trial.excerpt', { title: hit.title }) : undefined}
         {...mouse}
+        onFocus={(event) => remember(event.currentTarget)}
+        onBlur={() => {
+          selected.current = null
+        }}
         onPointerDown={(event) => {
           mouse.onPointerDown(event)
-          press.current = href
-            ? { href, height: event.currentTarget.getBoundingClientRect().height }
-            : null
+          remember(event.currentTarget)
         }}
-        onClick={() => {
-          press.current = null
+        onClick={(event) => {
+          if (!href && !selected.current) event.preventDefault()
+          selected.current = null
         }}
         onPointerCancel={() => {
-          press.current = null
+          selected.current = null
         }}
       >
         {hit?.excerpt ?? t('library.loading')}

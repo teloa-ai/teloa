@@ -114,11 +114,43 @@ test(
     const search = page.getByRole('searchbox', { name: '搜索资料' })
     await search.fill(term)
     const link = page.locator('a[href*="' + second.documentId + '"][href*="passage="]')
-    await link.focus()
-    await page.keyboard.press('Enter')
     const panel = page.locator('[data-retrieval-excerpt]')
-    await panel.locator('pre').waitFor()
-    assert.equal(await panel.locator('pre').textContent(), excerpt)
+    async function openDuringRecheck(activate) {
+      const hold = Promise.withResolvers()
+      const searchPath = (url) => url.pathname === root + '/search'
+      const held = []
+      try {
+        await activate(async () => {
+          await page.route(searchPath, (route) => {
+            const done = hold.promise.then(() => route.continue())
+            held.push(done)
+            return done
+          })
+          const requested = page.waitForRequest((req) => searchPath(new URL(req.url())))
+          await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+          await requested
+          await page.locator('[data-material-recheck="pending"]').waitFor({ state: 'attached' })
+          assert.equal(await page.getByText(/乙组应在交接前/).count(), 0)
+        })
+        await panel.locator('pre').waitFor()
+        assert.equal(await panel.locator('pre').textContent(), excerpt)
+      } finally {
+        hold.resolve()
+        await Promise.all(held)
+        await page.unroute(searchPath)
+      }
+    }
+    await openDuringRecheck(async (recheck) => {
+      await link.focus()
+      const href = await link.getAttribute('href')
+      await recheck()
+      assert.equal(
+        await page.evaluate(() => globalThis.document.activeElement?.getAttribute('href')),
+        href,
+        'keyboard focus stays on the selected excerpt while its list is checked again',
+      )
+      await page.keyboard.press('Enter')
+    })
     await panel.getByText('第 ' + expected.firstLine + '–' + expected.lastLine + ' 行').waitFor()
     assert.equal(await panel.getByRole('link', { name: title }).count(), 1)
     const deepLink = page.url()
@@ -148,30 +180,7 @@ test(
       .getByRole('button', { name: '关闭' })
       .click()
     assert.equal(await search.inputValue(), term)
-    const hold = Promise.withResolvers()
-    const searchPath = (url) => url.pathname === root + '/search'
-    const held = []
-    try {
-      await clickDuringUpdate(page, link, async () => {
-        await page.route(searchPath, (route) => {
-          const done = hold.promise.then(() => route.continue())
-          held.push(done)
-          return done
-        })
-        const requested = page.waitForRequest((req) => searchPath(new URL(req.url())))
-        await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
-        await requested
-        await page.locator('[data-material-recheck="pending"]').waitFor({ state: 'attached' })
-        assert.equal(await page.getByText(/乙组应在交接前/).count(), 0)
-      })
-      await panel.locator('pre').waitFor()
-      assert.equal(await panel.locator('pre').textContent(), excerpt)
-    } finally {
-      hold.resolve()
-      await Promise.all(held)
-      await page.unroute(searchPath)
-    }
-    await panel.locator('pre').waitFor()
+    await openDuringRecheck((recheck) => clickDuringUpdate(page, link, recheck))
     const excerptPath = (location) => location.pathname === url
     await page.route(excerptPath, (route) =>
       route.fulfill({
