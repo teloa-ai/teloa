@@ -52,8 +52,24 @@ export function EmployeeMaterialRegistration({
     if (!employee && first) setChosen({ key: selectionKey, id: first.id })
   }, [employee, selectionKey, first])
   const group = employee ? groups.rows?.find((row) => row.id === employee) : first
-  const employeeId = group?.id,
-    teamId = group?.teamId
+  const [confirmed, setConfirmed] = useState<{ key: string; id: string; teamId: string }>()
+  const visibleEmployeeId = group?.id,
+    visibleTeamId = group?.teamId
+  useEffect(() => {
+    if (groups.fresh && !groups.error)
+      setConfirmed(
+        visibleEmployeeId && visibleTeamId
+          ? { key: selectionKey, id: visibleEmployeeId, teamId: visibleTeamId }
+          : undefined,
+      )
+  }, [groups.fresh, groups.error, selectionKey, visibleEmployeeId, visibleTeamId])
+  // Keep the live request during a roster read error without using the last roster to grant access.
+  const retained =
+    groups.error && confirmed?.key === selectionKey && confirmed.id === employee
+      ? confirmed
+      : undefined
+  const employeeId = visibleEmployeeId ?? retained?.id,
+    teamId = visibleTeamId ?? retained?.teamId
   const registration = useMemo(
     () => (teamId && employeeId ? createScopedRegistration(scope, teamId, employeeId) : null),
     [scope, teamId, employeeId],
@@ -62,8 +78,14 @@ export function EmployeeMaterialRegistration({
     registration?.batch.subscribe ?? noSubscription,
     registration?.batch.getSnapshot ?? noBatch,
   )
-  const documents = useMaterialPages<TeamLibraryMaterial>(registration?.path ?? null, revision)
+  const documents = useMaterialPages<TeamLibraryMaterial>(
+    group ? (registration?.path ?? null) : null,
+    revision,
+  )
   useEffect(() => () => registration?.batch.cancel(), [registration])
+  useEffect(() => {
+    if (!group) registration?.batch.cancel()
+  }, [group, registration])
   const items = documents.rows
   const titles = useMemo(
     () => new Map((items ?? []).map((row) => [editionKey(row), row.title])),

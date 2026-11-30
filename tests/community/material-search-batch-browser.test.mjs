@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
+import { until } from './compose-project.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
 test(
@@ -116,18 +117,44 @@ test(
     await p.getByText('登记在检索甲组的检索范围内，员工按各自已有的阅读授权搜索。').waitFor()
     const rule = '**/search-enrollment'
     let dropped = ''
+    const dropReply = Promise.withResolvers()
+    t.after(() => dropReply.resolve())
     await p.route(
       rule,
       async (route) => {
         const res = await route.fetch()
         assert.ok(res.ok())
         dropped = new URL(route.request().url()).pathname.split('/').at(-2)
+        await dropReply.promise
         await route.abort('failed')
       },
       { times: 1 },
     )
-    await all.click()
     const result = p.locator('[data-retrieval-batch]')
+    try {
+      await Promise.all([
+        p.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/search-enrollment')),
+        all.click(),
+      ])
+      await until(() => dropped, Boolean, 'platform accepted the held enrollment', 14000)
+      await result.waitFor()
+      groupsOffline = true
+      await p.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+      await result.waitFor({ state: 'hidden' })
+      groupsOffline = false
+      await toolbar.click()
+      await readError.getByRole('button', { name: '重试' }).click()
+      await result.waitFor()
+      assert.equal(
+        await result.getByRole('button', { name: '核对原操作结果' }).count(),
+        0,
+        'a transient roster failure must not recover a batch that still has a live request',
+      )
+      await result.getByText('已停止后续加入，等待在途回执').waitFor()
+      assert.equal(writes.length, 1)
+    } finally {
+      dropReply.resolve()
+    }
     await result.getByRole('button', { name: '核对原操作结果' }).waitFor()
     assert.equal(writes.length, 1)
     assert.ok((await allowed(a)).find((r) => r.documentId === dropped).searchable)
