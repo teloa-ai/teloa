@@ -276,3 +276,9 @@ Ubuntu 整轮第 108 项等待分组的下一页，第 121 项等待员工资料
 | 232 · 员工资料批量登记等待名单重试     | 明确安排后台刷新与手动重试的顺序后，macOS、Ubuntu 的资料专项各 7/7 通过。[测试时序](../../migrate-workbench-interface/evidence/employee-search-batch.md#后台重读与本人重试的顺序)                                                             |
 | 286 · 提交监听 Node 的私人主聊返回 409 | 在受控复验中暂扣环境资料时返回 `environment_profile_pending`。等原环境资料登记后用原请求提交，只产生一条消息。两端模型专项各 5/5 通过。原整轮日志没有记录 409 的错误码。[监听就绪复验](listener-private-inputs.md#监听连接就绪与环境资料登记) |
 | 297 · 项目对话目录重试后少了第二页     | 两端复现后台刷新期间重试只取第一页。`8cb6055f` 保留原请求范围，修复后七个相关用例在两端均通过。[项目对话分页](../../migrate-workbench-interface/evidence/project-conversations.md#第二页重试期间刷新第一页)                                   |
+
+## 25b77fe3 的 macOS 整轮回归
+
+2026-11-30，从签署提交 `25b77fe3` 提取新版包，冻结离线安装、构建并运行 `node tests/community/run-suite.mjs --serial`。504 项中 502 项通过，两个条件用例跳过，零失败、零取消，耗时 91 分 36 秒。全量通过了员工资料批量登记、监听 Node 与项目对话目录等此前复查项。
+
+整轮跳过 Android Chrome 录音和需要固定语音模型的 SenseVoice。两者此前在另一个候选用本地设备条件分别实测。[7ca3ab0e 的本地语音复验](release-browser-regression.md#7ca3ab0e-的本地语音复验)
