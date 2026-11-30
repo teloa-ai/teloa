@@ -414,18 +414,20 @@ test(
     }
     await inspectShell.press('Enter')
     const card = page.getByRole('region', { name: '结果中的 Teloa 能力' })
+    const summary = page.locator('[data-chat-group-key]').filter({ has: card })
     const skill = card.getByText('sample-inspection · Read the synthetic stock card.', {
       exact: true,
     })
-    const retry = page
-      .locator('[data-chat-group-key]')
-      .filter({ has: card })
-      .getByRole('button', { name: '重试', exact: true })
+    const retry = summary.getByRole('button', { name: '重试', exact: true })
     await retry.waitFor()
     assert.equal(await skill.count(), 0)
     misdirected = false
     await retry.press('Enter')
     await skill.waitFor()
+    assert.ok(
+      await summary.evaluate((el) => el.contains(el.ownerDocument.activeElement)),
+      'keyboard focus stays in the original capability summary after retrying',
+    )
     await card.getByRole('button', { name: '查看原生工具轨迹' }).press('Enter')
     const callRow = `[data-chat-group-key="${run.executionId}:${call.group}"] [data-tool-call="${call.id}"]`
     await page.locator(callRow + ':focus').waitFor()
@@ -438,6 +440,7 @@ test(
     await inspect.press('Enter')
     assert.equal(await inspect.getAttribute('aria-expanded'), 'false')
     await output.waitFor({ state: 'hidden' })
+    await page.setViewportSize({ width: 390, height: 844 })
     misdirected = true
     await inspect.press('Enter')
     await output.getByRole('alert').waitFor()
@@ -445,13 +448,16 @@ test(
     misdirected = false
     await output.getByRole('button', { name: '重试', exact: true }).press('Enter')
     await body.waitFor()
+    assert.ok(
+      await output.evaluate((el) => el.ownerDocument.activeElement === el),
+      'keyboard focus stays on the selected capability output after retrying',
+    )
     assert.deepEqual(JSON.parse(await body.textContent()), catalog)
     await card.getByRole('button', { name: '打开对应工作会话' }).press('Enter')
     assert.equal(
       await page.locator('[data-message-id]:focus').getAttribute('data-message-id'),
       source.id,
     )
-    await page.setViewportSize({ width: 390, height: 844 })
     const [narrowReceipt] = await Promise.all([
       page.waitForResponse(
         (response) => response.url() === f.base + observationPath && response.ok(),

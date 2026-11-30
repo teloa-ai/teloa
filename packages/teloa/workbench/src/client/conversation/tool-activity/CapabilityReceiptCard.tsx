@@ -49,8 +49,15 @@ export function RecordedCapabilityOutput({
   const { t } = useI18n()
   const read = useCapabilityReceipt(source, current)
   const label = t('conversation.tool.output')
+  const detail = useRef<HTMLElement>(null)
   return (
-    <section id={id} className={css.ioCard} aria-label={`${label} · ${source.call.name}`}>
+    <section
+      ref={detail}
+      id={id}
+      className={css.ioCard}
+      aria-label={`${label} · ${source.call.name}`}
+      tabIndex={-1}
+    >
       {read.data ? (
         <div className={css.ioSection}>
           <span className={css.ioLabel}>{label}</span>
@@ -61,7 +68,13 @@ export function RecordedCapabilityOutput({
       ) : read.error ? (
         <div className={css.feedback}>
           <span role="alert">{t('business.records.readError')}</span>
-          <button type="button" onClick={read.retry}>
+          <button
+            type="button"
+            onClick={() => {
+              detail.current?.focus({ preventScroll: true })
+              read.retry()
+            }}
+          >
             {t('common.retry')}
           </button>
         </div>
@@ -103,7 +116,7 @@ export function CapabilityReceiptCard({
         ? { state: 'pending' as const }
         : { state: call.state === 'failed' ? ('failed' as const) : ('unreadable' as const) }
   return (
-    <div ref={root}>
+    <div ref={root} tabIndex={-1}>
       <CapabilitiesToolCard
         observation={observation}
         openFailed={openFailed}
@@ -111,7 +124,13 @@ export function CapabilityReceiptCard({
         {...(current && { onInspect: inspect })}
       />
       {read.error && (
-        <button type="button" onClick={read.retry}>
+        <button
+          type="button"
+          onClick={() => {
+            root.current?.focus({ preventScroll: true })
+            read.retry()
+          }}
+        >
           {t('common.retry')}
         </button>
       )}
