@@ -151,3 +151,9 @@ Ubuntu 冻结检出 `62f73dc1` 整轮执行 503 项，499 项通过、2 项失�
 2026-11-30，在 macOS 用固定版 SenseVoice 和同一段合成 WAV 运行 `web-voice.test.mjs`，三项全部通过，耗时 37.0 秒。双向 Node 均可接收本次合成录音，未准备模型时显示相应状态，已准备的固定模型在本地识别出预期内容。
 
 在只读的专用 Android 15 模拟器运行 `web-voice-browser.test.mjs` 的 Android Chrome 用例，1/1 通过，耗时 68.7 秒。核对了录音回到发起的编辑框、保留实时编辑和取消后清除临时录音。[本地识别](../../../../tests/community/web-voice.test.mjs) · [Android 录音](../../../../tests/community/web-voice-browser.test.mjs)
+
+## 67a6ae57 的本地语音与浏览器复验
+
+2026-11-30，在 macOS 上使用固定版 SenseVoice 和包含 `before Friday` 的合成 WAV，串行运行 `web-voice.test.mjs` 的实际本地识别用例和 `web-voice-browser.test.mjs` 的 Firefox 录音用例，2/2 通过，零跳过，耗时 44.8 秒。
+
+在只读的 TeloaCommunityAcceptance Android 15 模拟器上，用 Chrome 124.0.6367.219 和同一段合成音频运行 Android 录音用例，1/1 通过，零跳过，耗时 68.9 秒。前两次启动分别等不到目标浏览器页和调试端口。第三次在解锁专用模拟器并启动 Chrome 后，实际完成转写并验证录音回到发起的草稿、保留录音间编辑、取消后清除临时录音。[本地识别](../../../../tests/community/web-voice.test.mjs) · [Firefox 和 Android 录音](../../../../tests/community/web-voice-browser.test.mjs)
