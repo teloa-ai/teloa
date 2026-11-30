@@ -247,7 +247,7 @@ export function McpConnectionView({
             )}
           </>
         ) : (
-          <RequestStatus error={read.error} />
+          <RequestStatus error={read.error} retry={() => setRevision((n) => n + 1)} />
         )}
       </section>
     </ContextDrawer>

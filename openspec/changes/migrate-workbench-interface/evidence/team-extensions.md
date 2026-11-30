@@ -20,6 +20,12 @@ Firefox 在「市场 → 应用 → 已安装」打开技能安装清单。设�
 
 macOS 重建工作台，串行验收本地技能导入、市场目录导航及团队应用与技能目录，共 5/5 通过，用时 109.5 秒。独立 Ubuntu arm64 重建工作台，复验本地技能和团队目录，3/3 通过，用时 81.4 秒。[两队采用同一固定版](../../../../tests/community/team-application-skill-directory.test.mjs) · [本地技能的导入与目录返回](../../../../tests/community/local-skills.test.mjs)
 
+### 同名应用的读取与重试
+
+2026-11-30，分别为甲、乙两队的「远程备注」绑定不同合成连接。在 Firefox 中从乙的目录条目打开，依次模拟应用详情和连接设置各一次 HTTP 503。修复前详情显示错误，键盘找不到重试按钮。修复后可以在原抽屉用键盘重试两次，只看到乙的连接地址。刷新并返回目录后，原筛选及乙条目的焦点仍然保留。[浏览器回归](../../../../tests/community/team-application-skill-directory.test.mjs)
+
+macOS 与独立 Ubuntu arm64 分别重建工作台，串行运行 `node --test --test-concurrency=1 --test-reporter=tap tests/community/team-application-skill-directory.test.mjs tests/community/custom-mcp-applications.test.mjs`，均通过 2/2。第二个用例同时复验了连接变更预览、受影响的授权及过期预览的拒绝。
+
 ### 一版技能的使用位置
 
 基准 `61192a3b` 的 `RealSkillInstallations.tsx` 列出原生安装的行业引用计数和记录编号。新版沿用原组件的列表与样式，从固定版详情按团队显示已绑定文件的使用位置。点击团队名打开该团队的资源。平台的 `GET /api/skill-library/{id}/uses` 在一次数据库读取中取得总数和当前页。尚未绑定的声明与同名的另一版本单独核对。

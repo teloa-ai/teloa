@@ -53,7 +53,7 @@ export function McpConnectionSettings({
   const [invalid, setInvalid] = useState(false)
   const write = useWorkbenchWrite(owner.sessionId + ':' + team + ':' + app, 'mcp-connection')
   const view = state.data
-  if (!view) return <RequestStatus error={state.error} />
+  if (!view) return <RequestStatus error={state.error} retry={() => setReload((n) => n + 1)} />
   const available =
     accounts.data?.accounts.filter(
       (a): a is Account =>

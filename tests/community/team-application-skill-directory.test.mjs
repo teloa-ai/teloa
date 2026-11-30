@@ -271,11 +271,52 @@ test(
     }
     await expectRowFocus(chosenApp)
     await appSearch.fill('远程备注')
+    const remoteLinks = applications.getByRole('link', { name: /^远程备注/ })
+    const connectionPaths = await Promise.all(
+      [a, b].map(async (team, index) => {
+        const link = remoteLinks.filter({ hasText: team.name })
+        const selection = new URLSearchParams((await link.getAttribute('href')).split('?')[1])
+        const path = '/api/teams/' + team.id + '/applications/' + selection.get('mcpApplication')
+        const config = await f.json('GET', path + '/mcp-connection')
+        const settings = {
+          url: `https://notes-${index + 1}.example.invalid/mcp`,
+          secret: { mode: 'none' },
+        }
+        const account = await f.json('POST', path + '/mcp-connection', {
+          requestId: randomUUID(),
+          expectedDigest: config.digest,
+          target: { kind: 'new', name: `备注连接 ${index + 1}`, settings },
+        })
+        assert.ok(account.connectionId)
+        return path
+      }),
+    )
+    const failOnce = (path) =>
+      page.route(
+        f.base + path,
+        (route) => route.fulfill({ status: 503, json: { error: 'fixture_read_unavailable' } }),
+        { times: 1 },
+      )
+    const selectedPath = connectionPaths[1]
+    await failOnce(selectedPath + '/mcp-tools')
     const remoteApp = applications.getByRole('link', { name: /远程备注.*设备组乙/ })
     await remoteApp.press('Enter')
     await page.waitForURL(/mcpApplication=/)
+    const detail = page.getByRole('dialog')
+    await detail.getByRole('alert').filter({ hasText: 'fixture_read_unavailable' }).waitFor()
+    await detail
+      .getByRole('button', { name: '重试', exact: true })
+      .press('Enter', { timeout: 5000 })
     const connection = page.getByRole('dialog', { name: '远程备注', exact: true })
     await connection.waitFor()
+    await failOnce(selectedPath + '/mcp-connection')
+    await connection.getByRole('button', { name: '设置连接', exact: true }).press('Enter')
+    await connection.getByRole('alert').filter({ hasText: 'fixture_read_unavailable' }).waitFor()
+    await connection
+      .getByRole('button', { name: '重试', exact: true })
+      .press('Enter', { timeout: 5000 })
+    await connection.getByText(/备注连接 2.*notes-2\.example\.invalid/).waitFor()
+    assert.equal(await connection.getByText(/notes-1\.example\.invalid/).count(), 0)
     await page.reload({ waitUntil: 'domcontentloaded' })
     await connection.getByRole('link', { name: '返回', exact: true }).press('Enter')
     await connection.waitFor({ state: 'hidden' })
