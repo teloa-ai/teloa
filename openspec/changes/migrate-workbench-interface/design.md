@@ -184,6 +184,12 @@
 
 2026-11-28，核对基准 `61192a3b` 的 `project-tools.ts` 和新版项目创建接口。原助手支持按对话指令创建项目。新版由本人选择项目成员，成员可读取明确放入项目的资料。已请项目负责人确认，点名项目和成员的一条指令直接生效、在原对话核对后生效，还是交给项目页确认。建议在原对话列出项目与成员，待本人确认后从回执打开该项目。此项待确认，仅涉及从私人助手创建项目。[项目成员](../../../docs/architecture/modules/c6-projects.md#成员参与团队和负责人) · [原项目工具的两处回执](evidence/conversation-object-receipts.md#两处显示怎样验收)
 
+### 员工档案的工作日志
+
+2026-11-30，核对 `61192a3b` 的 `RoleDailyLogPanel`。原页签按日期读取员工的 `system-digest` 小结，显示处于该次小结中的执行、审批、群消息和成果依据。新版已实现按员工查询任务、协作群及成果版本。[记忆归属](../../../docs/architecture/core/b4-context/memory-sources.md)已确定验收报告的提炼规则和本人私人对话的每日整理范围，员工日志的定时读取尚未确认。
+
+已请项目负责人选择首版的日志来源。建议保留原页签和日期列表，使用同一员工已有的任务、验收与成果记录，无须额外调用模型，也不纳入群聊正文。其他选项是恢复每员工定时小结，或保留原界面来源并暂缓开放。待确认期间，现有员工档案的工作、协作和能力按已定契约继续验收。[T06 工作日志迁移范围](../../../docs/architecture/entrypoints/workbench-migration/teams-and-projects.md#t06)
+
 ## 从团队移出普通技能
 
 2026-11-29，复核 M03、M04 的原安装记录。基准 `61192a3b:packages/backend/tests/skill-uninstall.test.ts` 核对了删除原生技能文件和安装记录，以及由选用状态、团队引用或历史引起的阻止条件。新版允许两支团队使用同一固定版，团队使用记录各有编号。[产品用词](../../../docs/product/concepts/resources-and-versions.md) · [两团队的同版技能](evidence/team-extensions.md#同一版技能从哪个团队打开)
