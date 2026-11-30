@@ -36,6 +36,8 @@ TELOA_DSH_CANDIDATE_ADAPTER="$candidate_adapter" node --test tests/community/eng
 
 测试准备脚本把适配器的同一份编译产物和协议包复制到独立临时工作区，仅在该工作区安装候选依赖。[准备候选包](../../../../tests/community/engine-upgrade/prepare.mjs) · [两版对照](../../../../tests/community/engine-upgrade/compare.mjs)
 
+2026-11-30，在 `8cb6055f` 运行源码上用离线缓存另行准备 `0.2.1-rc.3`，串行运行 `engine-upgrade/compare.mjs` 和 `personal-environment-tools.test.mjs`。macOS 通过 3/3，零跳过，用时约 69 秒。发行引擎 `0.2.1-rc.2` 与候选引擎 `0.2.1-rc.3` 连接同一平台 `0.1.0`，工作台摘要均为 `169a864e79a86c60050ee01f521d967dd06d4ae510bc478d5a50f9d2e8faa081`。继续核对原配对、原生会话接续以及选定目录内的文件操作和无工具侧聊。候选单独安装时出现 peer 依赖提示。[引擎对照](../../../../tests/community/engine-upgrade/compare.mjs) · [工作台用例](../../../../tests/community/personal-environment-tools.test.mjs)
+
 ## 已开始生成时停止
 
 补齐 C02 停止入口后，固定新平台重新对照两版 DSH。这次工作台 HTML 和 JavaScript 入口的组合摘要均为 `08b836054e178f0151adea3f4298cd9e693933bfaa10cd081bf3d524fc81399b`。每版各开一段独立对话，在模型仍保持响应连接时请求停止。原生驱动退出，模型连接关闭，平台收回临时输出并记录原执行已取消。此前的握手、已批准和已撤回工具调用、原生会话接续、平台历史、SSE 测项也同时重跑通过。[对话停止验收](../../migrate-workbench-interface/evidence/conversation-stop.md)

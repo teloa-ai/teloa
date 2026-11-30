@@ -241,3 +241,13 @@ Firefox 按模板推荐的技能找到一名员工，按负责范围找到第二
 和 Ubuntu 干净检出 `2a3a0aa1` 的构建结果按相对路径和 SHA-256 逐文件核对。两个提交之间只改了工程检查及其用例和验收记录。工作台 695 个文件、平台 688 个、Node 78 个、DSH 适配器 50 个、协议 298 个、HTTP 数据源 2 个、工具执行器 62 个，合计 1,873 个文件全部相同。SDK 清单中的 7 个发行文件也完全相同。Worker 整体摘要因内联源码映射不同，按现有发行比对规则移除该映射，9 个 Worker 程序逐项相同。[Worker 比对规则](../../../../tests/community/compare-release-modes.mjs)
 
 从 Mac 解包目录启动编译所得程序，测试脚手架单独放置。安全运营的七个场景文件与应用依赖锁、对话分组、员工名册三个工作台文件一起串行运行。首次 20 项通过，工单用例等待报告超时。单跑时 Worker 报告连接 Temporal 端口被拒绝。验收机上的容器可达，Mac 到其回环发布端口缺少转发。给本轮临时 Temporal 服务单独转发该端口后，恢复原验收脚本，10 个文件共 21 项通过、无跳过，用时 169 秒。核对范围包括断网示例、按来源派活、报告退回和补证、本人审批以及断线后向原工单目标回查。[安全运营场景](../verification.md#r05-首个可用里程碑复核--2026-11-22) · [工单回查](../../../../tests/community/work-actions.test.mjs)
+
+## 8cb6055f 的源码包、断网开箱和两种安装
+
+2026-11-30，从签署提交 `8cb6055f893f84e343045aad22576b3dbf4c5207` 重复运行 `pnpm release:pack --output <文件>`。两份归档逐字节相同，SHA-256 为 `dca73e8bbaf94e489604b767683ee45c3fc27011504ccd8926ea56502388f0aa`。`packages/` 内只有九个新职责包。从仓库外的空目录解压后，`pnpm install --offline --frozen-lockfile` 和 `pnpm build` 成功。仓库检查 `pnpm test:repo` 通过 25/25。[打包器](../../../../scripts/release/community-package.mjs)
+
+从同一解包目录用社区版 Compose 构建平台、Node 和 Worker 镜像，并用发行 Dockerfile 构建执行器镜像。四个镜像各在断网、只读条件下核对 28 份许可和声明文件，全部与源码包一致。用新 Worker 镜像断网重放 Temporal 历史，5/5 通过，零跳过。[构建和许可检查](../../../../.github/workflows/ci.yml) · [历史重放](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
+
+本机 Docker Desktop 的独立测试项目用正式 Compose 入口断网首启。浏览器读到 3 条虚构示例记录，从同一份安全运营包另建正式团队后，记录数和来源绑定数均为零，浏览器外部请求数为零。随后从同一解包目录运行 `node tests/community/run-suite.mjs --installers --release-dir <解压目录>`，本机 pnpm 和本机 Compose 两项通过 2/2，零跳过，用时约 149 秒。运行 `compare-release-modes.mjs` 核对两次安装的实际回执，平台、工作台、Node 与 Worker 组件、Worker 程序及数据库版本一致。PostgreSQL 为 `16.15`，业务库结构为 `136`，Temporal 为 `1.32.2`，Node 日志库结构为 `5`。这些结果来自本机临时安装。[断网用例](../../../../tests/community/example/release.mjs) · [安装入口](../../../../tests/community/run-suite.mjs) · [实际组合比较](../../../../tests/community/compare-release-modes.mjs)
+
+用同一批镜像执行 Compose 冷恢复，恢复了 11 个卷、三套 PostgreSQL 数据库、70,016 字节的确认正文、私人助手的原生会话与失败输入检查点，以及已配对团队环境。未交付单独保存的密钥时，受保护入口返回 503。模拟某个卷只恢复了一部分时，恢复过程成功回滚。完整恢复后，待批准请求可由本人拒绝，合成目标收到零次写入和查询。结果不确定的请求只写入一次，经一次只读核对取回原结果。[冷恢复用例](../../../../tests/community/recovery/acceptance.mjs)

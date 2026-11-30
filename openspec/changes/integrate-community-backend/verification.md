@@ -719,3 +719,7 @@ Node 先按本次交办的授权下载选定文件并核对长度和摘要。适
 ## R03 核对业务记录派活请求
 
 平台从本工作空间、本团队的派活请求表读取原任务号，核对时与派活共用相同的请求锁及参数摘要。[未送达、丢回执与员工范围的实测](../migrate-workbench-interface/evidence/plan-history-preview.md#核对原确认时只读取补办回执)
+
+## R09 `8cb6055f` 的源码包开箱与冷恢复
+
+[固定源码包的本机验收](verification/community-source-package.md#8cb6055f-的源码包断网开箱和两种安装)记录重复打包、四个发行镜像、断网开箱、两种本机安装、组件版本核对及冷恢复。该提交的[两版 DSH 对照](verification/dsh-engine-upgrade.md#复验)另行通过。
