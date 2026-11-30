@@ -31,4 +31,4 @@ Firefox 在两个团队使用同名员工。测试覆盖用键盘切换页签，
 
 2026-11-30，在 390 像素宽的 Firefox 中，用一名员工实际参与的 21 个合成协作群验收分页。第二页返回 HTTP 503 时，第一页的 20 个群仍可见。修复前，按 Enter 重试后一直只能看到前 20 个群。修复后，平台按原团队、员工和列表读取第二页，焦点停在当前列表。随后聚焦第 21 个群并触发后台刷新，浏览器读取同一范围，保留原链接和键盘焦点，从该链接进入平台保存的群编号。[窄屏 Firefox 回归](../../../../tests/community/employee-activity.test.mjs)
 
-工作台重建后，串行运行 `employee-activity`、`employee-profiles` 和 `team-group-directory`。Ubuntu 5/5 通过。macOS 首轮 4/5 通过，员工编辑用例在打开档案时超时，单独重跑通过，原因尚未复现。最终测试文件的分页用例在 macOS 和 Ubuntu 各 1/1 通过，无跳过或取消。[员工编辑用例](../../../../tests/community/employee-profiles.test.mjs)
+工作台重建后，串行运行 `employee-activity`、`employee-profiles` 和 `team-group-directory`。Ubuntu 5/5 通过。macOS 首轮 4/5 通过，员工编辑用例在打开档案时超时，单独重跑通过。后续复现并修复了[名册载入时丢失点击的路径](employee-profiles.md#名册载入时打开员工档案)。最终测试文件的分页用例在 macOS 和 Ubuntu 各 1/1 通过，无跳过或取消。

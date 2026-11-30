@@ -9,6 +9,7 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
 import { teamTurnWorker } from './background/team-turn-worker.mjs'
 import { until } from './compose-project.mjs'
+import { pressMouseOn } from './pointer-fixture.mjs'
 
 const pathFor = (who) => '/api/teams/' + who.team.id + '/employees/' + who.employee.id + '/profile'
 const fields = ({ name, duties, scope, avatarKey }) => ({ name, duties, scope, avatarKey })
@@ -272,8 +273,38 @@ test(
       await page.getByRole('button', { name: '编辑资料', exact: true }).click()
       await editor.waitFor()
     }
-    await page.goto(route(a))
-    await page.getByRole('button', { name: '打开员工档案' }).click()
+    const roster = (url) =>
+      url.pathname === '/api/work/team-directory' &&
+      url.searchParams.get('view') === 'employees' &&
+      url.searchParams.get('team') === a.team.id &&
+      url.searchParams.has('sort')
+    const releaseRoster = Promise.withResolvers()
+    await page.route(roster, async (request) => {
+      await releaseRoster.promise
+      await request.continue().catch(() => {})
+    })
+    const openProfile = page.getByRole('button', { name: '打开员工档案' })
+    try {
+      await page.goto(route(a))
+      const { clientX, clientY } = await pressMouseOn(page, openProfile)
+      releaseRoster.resolve()
+      await page.locator(`[data-roster-id="${a.employee.id}"]`).waitFor()
+      await until(
+        () =>
+          openProfile.evaluate(
+            (element, { clientX, clientY }) =>
+              !element.contains(element.ownerDocument.elementFromPoint(clientX, clientY)),
+            { clientX, clientY },
+          ),
+        Boolean,
+        'loading the team roster moves the pressed profile button',
+      )
+    } finally {
+      releaseRoster.resolve()
+      await page.mouse.up()
+      await page.unroute(roster)
+    }
+    await page.waitForURL(route(a) + '&profile=work')
     await details.waitFor()
     await edit()
     await editor.getByLabel('员工名称').fill('待核对的草稿')

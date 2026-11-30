@@ -20,6 +20,7 @@ import { useBusinessNavigate } from '../business/route.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { RoleProfileDrawer } from './RoleProfileDrawer.tsx'
 import { EmployeeProfileEditor } from './EmployeeProfileEditor.tsx'
+import { useMousePress } from '../use-mouse-press.ts'
 import css from '../TeamPage.module.css'
 
 export function EmployeeProfilePanel({
@@ -51,6 +52,7 @@ export function EmployeeProfilePanel({
   const [chatTab, setChatTab] = useState<Tab>('work')
   const current = inConversation ? chatTab : tabs.find((value) => value === route.get('profile'))
   const open = !!current
+  const openProfilePress = useMousePress()
   const deviceMenu = useRef<HTMLDetailsElement>(null)
   const [mail, setMail] = useState(false),
     [editing, setEditing] = useState(false),
@@ -111,7 +113,7 @@ export function EmployeeProfilePanel({
   return (
     <>
       {!inConversation && (
-        <button type="button" onClick={() => choose('work')}>
+        <button type="button" {...openProfilePress} onClick={() => choose('work')}>
           {t('group.grant.openProfile')}
         </button>
       )}

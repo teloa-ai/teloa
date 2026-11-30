@@ -28,6 +28,12 @@
 
 T04 的名册筛选见[员工名册验收](team-directory.md#按员工状态筛选)。档案内的[工作、协作和能力](employee-profile-activity.md)已接入实际记录。从名册起草、去市场挑选及打开新员工见[招募入口验收](employee-hiring.md)。
 
+## 名册载入时打开员工档案
+
+2026-11-30，在同名员工的团队页延迟名册请求。Firefox 先对「打开员工档案」按下鼠标，再收到正常的名册响应，名册把按钮移离指针。修复前，原地松手后没有出现员工档案地址。现在沿用工作台的按压处理，原地松手打开同一团队、同一员工的工作页签。其后的草稿编辑继续核对原员工、档案版次和另一位员工的状态。[浏览器回归](../../../../tests/community/employee-profiles.test.mjs)
+
+重建工作台后，串行运行 `employee-profiles`、`employee-activity` 和 `employee-computer-browser`。macOS 与独立 Ubuntu arm64 各 5/5 通过，无失败、取消或跳过。工作台类型、OpenSpec 严格校验及文档路径检查均通过。
+
 ## 从对话标题打开档案
 
 基准 `61192a3b` 的 `WorkbenchFrame.tsx` 把员工身份按钮接到当前员工的详情。2026-11-27，在 `cd875c82` 上从新工作台名册进入单聊，Firefox 可见更新后的头像和姓名，但标题没有按钮。恢复原入口后，名册与对话共用员工详情。在对话内切换档案标签会保留会话地址。档案复制出来的链接仍指向名册里的这位员工。[会话外壳](../../../../packages/teloa/workbench/src/client/conversation/SignedInConversation.tsx) · [员工详情](../../../../packages/teloa/workbench/src/client/employees/EmployeeDetail.tsx)
