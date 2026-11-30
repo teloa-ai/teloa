@@ -19,6 +19,7 @@ import { projectLink, useProjectRoute } from './route.ts'
 import { setWorkbenchHash } from '../route-query.ts'
 import { MemoryPanel } from '../memory/MemoryPanel.tsx'
 import { ProjectMaterials } from './ProjectMaterials.tsx'
+import { ProjectMilestones } from './ProjectMilestones.tsx'
 import { ProjectBackgroundPanel } from './ProjectBackgroundPanel.tsx'
 import { ProjectPersonalPreferences } from './ProjectPersonalPreferences.tsx'
 import { ProjectAttention, ProjectTasks } from './ProjectTasks.tsx'
@@ -233,6 +234,13 @@ export default function ProjectsPage({
                 />
                 <ProjectMaterials
                   key={'materials:' + project.id}
+                  project={project}
+                  scope={scope}
+                  revision={revision}
+                  refresh={refresh}
+                />
+                <ProjectMilestones
+                  key={'milestones:' + scope + ':' + project.id}
                   project={project}
                   scope={scope}
                   revision={revision}

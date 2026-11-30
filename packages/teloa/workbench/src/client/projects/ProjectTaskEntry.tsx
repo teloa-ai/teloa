@@ -4,6 +4,7 @@ import {
   assignProjectTask,
   type AssignProjectTask,
   type ProjectDetail,
+  type ProjectMilestonePlan,
   type ProjectTaskReceipt,
 } from '@teloa/protocol'
 import { ProjectAssignmentDialog } from './ProjectAssignmentDialog.tsx'
@@ -14,9 +15,13 @@ import { useRequiredFieldFeedback } from '../use-required-field-feedback.ts'
 import { useMousePress } from '../use-mouse-press.ts'
 import feedbackCss from '../form-feedback.module.css'
 import { usePendingCommand } from '../use-pending-command.ts'
+import { useBusinessRead } from '../business/read.tsx'
 import css from '../work/TaskPage.module.css'
 
-type Draft = Pick<AssignProjectTask, 'title' | 'goal' | 'criteria' | 'employeeId'> & {
+type Draft = Pick<
+  AssignProjectTask,
+  'title' | 'goal' | 'criteria' | 'employeeId' | 'milestoneId'
+> & {
   titleEdited: boolean
   expectedRevision: number | null
 }
@@ -75,6 +80,14 @@ export function ProjectTaskEntry({
   const available =
     project.state !== 'completed' && project.state !== 'archived' && members.length > 0
   const prior = pending && pending !== 'damaged' ? pending : null
+  const milestoneRead = useBusinessRead<ProjectMilestonePlan>(
+    open ? '/api/projects/' + project.id + '/milestones' : null,
+    project.revision,
+  )
+  const stages =
+    milestoneRead.data?.projectId === project.id && milestoneRead.data.revision === project.revision
+      ? milestoneRead.data.milestones.filter((stage) => !stage.implicit)
+      : []
   const fields = prior ?? draft
   const titleInput = useRef<HTMLInputElement>(null)
   const goalInput = useRef<HTMLTextAreaElement>(null),
@@ -95,7 +108,11 @@ export function ProjectTaskEntry({
     )
   }
   const chosen = members.some((m) => m.id === draft.employeeId)
-  const current = draft.expectedRevision === project.revision && chosen && available
+  const current =
+    draft.expectedRevision === project.revision &&
+    chosen &&
+    available &&
+    (!draft.milestoneId || stages.some((stage) => stage.id === draft.milestoneId))
   const path = '/api/projects/' + encodeURIComponent(project.id) + '/tasks'
   async function start() {
     setError('')
@@ -151,6 +168,7 @@ export function ProjectTaskEntry({
         title: draft.title,
         goal: draft.goal,
         criteria: draft.criteria,
+        milestoneId: draft.milestoneId || undefined,
       }).data
     if (!command || (!prior && !remember(command))) return
     locked.current = true
@@ -332,6 +350,29 @@ export function ProjectTaskEntry({
                 />
                 {feedbackMessage('criteria')}
               </label>
+              {(stages.length > 0 || fields.milestoneId) && (
+                <label>
+                  {t('project.milestones.title')}
+                  <select
+                    value={fields.milestoneId ?? ''}
+                    disabled={blocked}
+                    onChange={(e) => edit({ ...draft, milestoneId: e.target.value || undefined })}
+                  >
+                    <option value="">{t('project.milestones.unassigned')}</option>
+                    {fields.milestoneId &&
+                      !stages.some((stage) => stage.id === fields.milestoneId) && (
+                        <option value={fields.milestoneId} disabled>
+                          {fields.milestoneId}
+                        </option>
+                      )}
+                    {stages.map((stage) => (
+                      <option key={stage.id} value={stage.id}>
+                        {stage.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {completed && !prior ? (
                 <details className={css.createOptions} open={!fields.employeeId || undefined}>
                   <summary>{t('task.form.options')}</summary>

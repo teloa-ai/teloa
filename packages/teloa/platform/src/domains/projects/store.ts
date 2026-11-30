@@ -161,6 +161,9 @@ export async function commitProjectRequest<T>(
   return receipt
 }
 export async function readProjectCommand(client: PoolClient, owner: TeamScope, requestId: string) {
+  await client.query('SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))', [
+    owner.workspace.id + ':project:' + requestId,
+  ])
   const { rows } = await client.query(
     `SELECT r.request_id AS "requestId", r.digest, p.id, r.receipt->'revision' AS revision
        FROM project_requests r JOIN projects p ON p.id=r.project_id AND p.workspace_id=r.workspace_id
