@@ -33,6 +33,12 @@
 node --test --test-concurrency=1 tests/community/{personal-environment-tools,node-protocol-versions,dsh-continuation,session-continuation,memory-boundaries,tool-activity}.test.mjs
 ```
 
+### 键盘继续查看和重连后重试
+
+2026-11-30，修复前在 macOS Firefox 用 Enter 点击「继续查看」，末页已经读到，焦点却离开了原工具详情。现在在控制按钮让位给读取状态前，将焦点移回该调用的详情。同一用例验证桌面读到末页、390 像素窄屏重连后重试，两次均保留原详情焦点。仍检查原消息、调用编号、读取次数和平台未写入合成 Shell 正文。[浏览器验收](../../../../tests/community/personal-environment-tools.test.mjs)
+
+macOS 和独立 Ubuntu arm64 分别重建工作台，串行运行 `personal-environment-tools.test.mjs`、`tool-activity-browser.test.mjs` 和 `capability-tool-card.test.mjs`，均通过 3/3，零跳过，用时约 55 秒和 49 秒。工作台类型检查和仓库质量检查通过。
+
 ## 首次导航失败时结束模拟执行
 
 在 `9936b342` 的整轮回归中，本用例超过两分钟时限后仍在等一个暂停的合成工具调用。进程等待超过十分钟，单独终止该用例后其余文件继续运行。模拟执行的清理原先排在测试 Node 关闭之后，Node 又要等待该执行结束。

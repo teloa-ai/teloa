@@ -353,6 +353,10 @@ test(
     assert.ok(!(await shellOutput.textContent()).includes('shell-output-end'))
     await shellDetail.getByRole('button').press('Enter')
     await shellOutput.filter({ hasText: 'shell-output-end' }).waitFor()
+    assert.ok(
+      await shellDetail.evaluate((el) => el.ownerDocument.activeElement === el),
+      'keyboard focus stays with the Shell detail after the last page',
+    )
     assert.equal(shellRequests, 2)
     await inspectShell.press('Enter')
     assert.equal(await shellOutput.count(), 0)
@@ -395,9 +399,15 @@ test(
     const running = resumed.connect(f.endpoint, reconnected.resolve)
     try {
       await reconnected.promise
+      await page.setViewportSize({ width: 390, height: 844 })
       await shellDetail.getByRole('button', { name: '重试', exact: true }).press('Enter')
       await shellOutput.filter({ hasText: 'scoped-shell' }).waitFor()
+      assert.ok(
+        await shellDetail.evaluate((el) => el.ownerDocument.activeElement === el),
+        'keyboard focus stays with the original Shell detail after reconnecting',
+      )
       assert.equal(offered.length, script.length + 1)
+      await page.setViewportSize({ width: 1366, height: 900 })
     } finally {
       await resumed.stop()
       await running

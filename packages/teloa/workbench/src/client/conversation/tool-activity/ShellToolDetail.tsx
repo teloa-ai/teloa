@@ -24,6 +24,7 @@ export function ShellToolDetail({
   const [pending, setPending] = useState(false),
     [error, setError] = useState<'offline' | 'unavailable' | null>(null)
   const active = useRef<AbortController | null>(null)
+  const detail = useRef<HTMLElement>(null)
   useEffect(() => () => active.current?.abort(), [])
   function close() {
     active.current?.abort()
@@ -34,6 +35,8 @@ export function ShellToolDetail({
     setPending(false)
   }
   async function read(offset: number) {
+    // Move focus before the paging or retry button is replaced by the loading state.
+    if (open) detail.current?.focus({ preventScroll: true })
     active.current?.abort()
     const controller = new AbortController()
     active.current = controller
@@ -101,7 +104,14 @@ export function ShellToolDetail({
         </button>
       </div>
       {open && (
-        <section id={id} className={css.ioCard} aria-label={source.name} data-private-shell-detail>
+        <section
+          ref={detail}
+          id={id}
+          className={css.ioCard}
+          aria-label={source.name}
+          tabIndex={-1}
+          data-private-shell-detail
+        >
           {page && (
             <>
               {(['input', 'output'] as const).map((part) => (
