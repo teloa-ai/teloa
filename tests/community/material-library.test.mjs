@@ -7,6 +7,7 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { recordTeam } from './business-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { until } from './compose-project.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 
 const root = '/api/material-library'
 test(
@@ -204,7 +205,7 @@ test(
       )
       const page = await context.newPage()
       page.setDefaultTimeout(12000)
-      await page.goto(base + '/#materials')
+      await openWorkbenchPage(page, base + '/#materials', 'signed-in')
       await page.getByRole('heading', { name: '还没有访问记录', exact: true }).waitFor()
       if (process.env.TELOA_UI_EVIDENCE)
         await page.locator('section[data-mobile-detail]').screenshot({
@@ -247,7 +248,7 @@ test(
     await search.fill('交班')
     await rows(phone).getByRole('button', { name: '轮值手册', exact: true }).click()
     await phone.locator('[data-library-reader]').getByText('第一份资料的已存正文').waitFor()
-    await phone.reload()
+    await phone.reload({ waitUntil: 'domcontentloaded' })
     await phone.locator('[data-library-reader]').getByRole('button', { name: '返回列表' }).click()
     assert.equal(await search.inputValue(), '交班')
     assert.equal(
@@ -263,18 +264,38 @@ test(
       (await json('GET', root + '/items?view=recent')).items.map((i) => i.id),
       [first],
     )
-    await phone.route('**/api/material-library/items?view=star', (route) =>
-      route.fulfill({
-        status: 503,
-        contentType: 'application/json',
-        body: JSON.stringify({ error: 'library_unavailable' }),
-      }),
-    )
+    const favorites = '**/api/material-library/items?view=star'
+    await phone.route(favorites, async (route) => {
+      const retried = await phone.evaluate(
+        () => globalThis.document.documentElement.dataset.retriedFavorites,
+      )
+      return retried
+        ? route.continue()
+        : route.fulfill({ status: 503, json: { error: 'library_unavailable' } })
+    })
     await views(phone).getByRole('button', { name: '我的收藏' }).click()
     await phone.getByRole('alert').waitFor()
     assert.equal(await phone.getByRole('heading', { name: '还没有资料' }).count(), 0)
-    await phone.unroute('**/api/material-library/items?view=star')
-    await phone.getByRole('button', { name: '重试', exact: true }).click()
+    const retry = phone.getByRole('button', { name: '重试', exact: true })
+    await retry.evaluate((button) => {
+      button.addEventListener(
+        'click',
+        (event) => {
+          if (event.isTrusted)
+            button.ownerDocument.documentElement.dataset.retriedFavorites = 'true'
+        },
+        { capture: true, once: true },
+      )
+    })
+    const [retried] = await Promise.all([
+      phone.waitForResponse(
+        (response) =>
+          response.url().endsWith('/api/material-library/items?view=star') && response.ok(),
+      ),
+      retry.click(),
+    ])
+    assert.deepEqual((await retried.json()).items, [])
     await phone.getByRole('heading', { name: '还没有资料' }).waitFor()
+    await phone.unroute(favorites)
   },
 )
