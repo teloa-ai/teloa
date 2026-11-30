@@ -50,3 +50,5 @@ macOS 和 Ubuntu 均完成平台构建。运行 `conversation-environments`、`n
 2026-11-30，在已配对 Node 的合成目录中准备 40 个文件。打开第一页后让下一页返回 HTTP 504，原工作台的第一页也随之消失。修正后显示上次读到的目录，点「显示更多」使用相同游标继续读取。随后改动目录并让两页刷新中的第二页返回 HTTP 503。上次完整的两页留在原处，刷新成功后才显示改名、新建和删除的实际结果。注入 Node 离线与环境不可用的响应分别核对旧列表收起，另一个用例实际解除原 Node 的配对并核对预览撤回。[真实 Node 与 Firefox 用例](../../../../tests/community/working-files-browser.test.mjs) · [文件树使用说明](../../../../docs/teams/environment-files.md#刷新文件树)
 
 macOS 重建工作台，串行运行 `working-files-browser`、`reply-working-files-browser`、`working-file-reads`、`working-pdf-preview` 四份社区测试。8/8 通过，零取消、零跳过，用时约 82 秒。已打开文件的原 Node、固定下载版本和访问撤销也一并核对。
+
+独立 Ubuntu 从签署提交 `2fd28a78` 解出新版目录，冻结离线安装、重建并串行运行相同四份测试，8/8 通过，零取消、零跳过，用时约 98 秒。
