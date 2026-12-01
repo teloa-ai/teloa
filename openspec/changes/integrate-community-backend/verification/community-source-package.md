@@ -449,3 +449,9 @@ macOS 用上述平台镜像及原 Node、Worker 镜像从空卷做断网首次�
 从同一源码包在 macOS 冻结离线安装，串行运行两个正式安装用例，2/2 通过，零跳过，用时 303.3 秒。覆盖 pnpm 安装及 Compose 宿主机配对、选择、解除。用本机 pnpm、本机断网首次使用的 Compose 回执，以及独立 Ubuntu 冷恢复后的 Compose 回执比对，两种安装模式的组件、数据库版本与 Worker 程序一致，两个 Compose 安装的发行版本一致。[三种安装比对入口](../../../../tests/community/compare-release-modes.mjs) · [独立 Ubuntu 冷恢复](cold-recovery.md#2dc6ed1a-的跨-node-版本冷恢复)
 
 在该候选的工作分支执行 `pnpm check:quality --base 0a13f393`，覆盖 3,235 个变更文件，退出码为 0。
+
+## 389f0979 的员工工具授权候选
+
+2026-11-30，从签署提交 `389f0979` 两次生成的源码包逐字节一致，SHA-256 为 `ab58bbc08329d004750f94947b769c9fee1c296729ffd6bc63e58d97ede170bf`。与 `2dc6ed1a` 的 2,067 个条目逐项核对路径、类型和权限，只有员工工具授权组件及发行清单内容发生变化。从空目录解包后冻结离线安装、构建，正式 Compose 配置检查通过。由同一包重建 Linux arm64 平台镜像，699 个工作台文件与本机构建逐项相同。[授权专项复验](remote-mcp-inventory.md#授权按钮在按下后移位)
+
+以新平台、原 Node 和 Worker 镜像在 macOS 从空卷断网首启，示例读取 3 条记录，看板为 1、1、0。另建正式团队无记录和绑定，浏览器外部请求为零。两端均已校验此提交的完整 Git 归档，下一轮从包含计划交接夹具与授权修复的这次签署提交接续。[首次使用验收](../../../../tests/community/example/release.mjs) · [冻结候选的专项复验](community-suite-release-candidates.md#d23a687b-的员工工具授权复验)
