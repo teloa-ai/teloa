@@ -33,3 +33,22 @@
 2026-11-28，直接从 `358d235b` 的解压目录启动 Compose、准备团队环境并运行随包的恢复命令。测试驱动、合成模型和外部登记服务位于检出目录。首次核对 Compose 配置时，测试工具的挂载指向包内不存在的测试文件。驱动现按自身位置提供这些合成输入，CI 在解压包内运行同一次演练。[发行包与镜像版本](community-source-package.md) · [CI 步骤](../../../../.github/workflows/ci.yml)
 
 从空卷安装并恢复 11 个持久卷后，三个 PostgreSQL 库、原生会话、失败输入的检查点、团队环境、第 1 版已验收报告及 70,016 字节的对话正文都通过核对。未提供原密钥的安装读取受保护凭据时返回 503。拒绝待批操作后，目标端没有写入。对结果不确定的操作按原编号查询一次，最终只有一次写入。模拟部分恢复失败时新卷已回滚。驱动完成清理，退出码为 0。[恢复断言](../../../../tests/community/recovery/acceptance.mjs)
+
+## 在同一套数据上来回切换兼容候选
+
+2026-11-30，在本机 macOS Docker Desktop 和独立 Ubuntu arm64 Docker Engine 的测试安装中，使用 `f71fa554` 发行包的 Compose 定义。先以 `912c16e9` 镜像写入数据，再依次换入 `f71fa554`、切回 `912c16e9`、重新换入 `f71fa554`。每次只重建平台容器，核对实际镜像 ID 和浏览器入口正文的 SHA-256。PostgreSQL、Temporal、Worker 和助手 Node 的容器编号、命名卷和三个库的迁移记录一致，业务库有 145 次编号迁移。[候选构建出处](community-source-package.md#同一候选的发行镜像与断网首用)
+
+每次替换后重新登录，原助手 Node 连回同一安装。原对话及正文文件、DSH 原生会话、已验收报告、原审批结论和办结回执均可回查。新版创建的对话切回前版后仍可打开。三次切换期间合成登记服务保持一条记录和一次写入，查询计数也未增加。本次结果覆盖这两个新架构候选平台之间的程序替换。[A7-D09](../../../../docs/architecture/foundation/a7-upgrade-and-recovery.md#程序回退与数据恢复分开a7-d09)
+
+两端的切换与冷恢复均以 0 退出。两端的镜像 ID、四次工作台摘要、迁移记录数和冷恢复业务结果一致。冷恢复找回 11 个卷和 70,016 字节确认正文，两笔已写入操作各保留一条登记和一次写入。
+
+在发行包解压目录执行。测试驱动位于已构建测试依赖的开发检出，Node、Worker 和执行器采用同一组已核对的镜像。切换完毕后驱动继续走冷备还原。
+
+```sh
+TELOA_NODE_IMAGE=teloa-node:source-41740bdb \
+TELOA_WORKER_IMAGE=teloa-worker:source-41740bdb \
+TELOA_EXECUTOR_IMAGE=teloa-executor:source-41740bdb \
+node /path/to/checkout/tests/community/recovery/acceptance.mjs \
+  --previous-platform teloa-platform:source-912c16e9 \
+  --platform teloa-platform:source-f71fa554
+```

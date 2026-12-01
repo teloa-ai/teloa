@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs, promisify } from 'node:util'
 import { isolatedCompose, until } from '../compose-project.mjs'
+import { replaceCompatiblePlatform } from './compatible-programs.mjs'
 import {
   completedReport,
   conversationTurn,
@@ -23,11 +24,14 @@ const exec = promisify(execFile)
 const { values } = parseArgs({
   options: {
     platform: { type: 'string' },
+    'previous-platform': { type: 'string' },
     node: { type: 'string' },
     worker: { type: 'string' },
     evidence: { type: 'string' },
   },
 })
+const previousPlatform = values['previous-platform']
+if (previousPlatform && !values.platform) throw new Error('--previous-platform requires --platform')
 const dir = await mkdtemp(join(tmpdir(), 'teloa-recovery-'))
 const directory = join(dir, 'point'),
   keyFile = join(dir, 'key'),
@@ -44,7 +48,7 @@ const options = {
     TELOA_RECOVERY_TEST_TOOLS: toolsFixture,
   },
 }
-const source = isolatedCompose(options),
+const source = isolatedCompose({ ...options, platform: previousPlatform ?? values.platform }),
   target = isolatedCompose(options),
   missing = isolatedCompose(options)
 const fixture = network + '-registry',
@@ -163,7 +167,7 @@ try {
     'TEST_MODEL_TOKEN=' + token,
   ])
   await source.compose(['up', '-d', '--wait', '--no-build', '--pull', 'never'])
-  const { json } = await owner(source, true)
+  let { json } = await owner(source, true)
   const individual = (
     await until(
       () => json('GET', '/api/nodes'),
@@ -252,6 +256,40 @@ try {
     (v) => v?.state === 'completed' && v.receipt,
     'first receipt',
   )
+  if (previousPlatform) {
+    const beforeReplacement = await counts(done.operationId)
+    assert.equal(beforeReplacement.writes, 1)
+    proof.compatiblePrograms = await replaceCompatiblePlatform({
+      deploy: source,
+      directory: dir,
+      overlay,
+      previous: previousPlatform,
+      next: values.platform,
+      async check() {
+        json = (await owner(source)).json
+        await until(
+          () => json('GET', '/api/nodes'),
+          (r) => r.nodes.some((n) => n.nodeId === individual.nodeId && n.online),
+          'original assistant after program replacement',
+        )
+        const history = await json('GET', '/conversations/' + conversation + '/messages')
+        for (const message of first.messages)
+          assert.deepEqual(
+            history.messages.find((item) => item.id === message.id),
+            message,
+          )
+        assert.equal(await nativeSession(source, conversation), nativeId)
+        assert.equal(await fileDigests(source), beforeFiles)
+        assert.deepEqual(await json('GET', delivered.path), delivered.report)
+        const work = await workLookup(json, workPath, done.operationId)()
+        assert.equal(work.runId, completed.runId)
+        assert.equal(work.approval, 'approved')
+        assert.equal(work.receipt, completed.receipt)
+        assert.deepEqual(await counts(done.operationId), beforeReplacement)
+        return json
+      },
+    })
+  }
   const waiting = await admit('仍待本人批准')
   const held = await admit('已写入但丢回执')
   await registry('/test/fault', { operationId: held.operationId, mode: 'hold' })
