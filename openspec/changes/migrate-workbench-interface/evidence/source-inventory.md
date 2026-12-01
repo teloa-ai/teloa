@@ -138,6 +138,14 @@ pnpm check:workbench-sources --dsh .runtime/upstream/dsh --package @deepseek-ai/
 
 在独立 Ubuntu 的 `a23fa69f` 冻结构建串行复验四行的已有操作。共 10/10 通过，零失败、取消或跳过，退出码 0，用时 254.1 秒。目录核对了离线定位、读取中切换和原创建回执。项目核对成员移出后交回负责人、只发布验收定稿，以及按原规则版次重试。任务测试从原看板下钻补证并核对各轮结果，成果测试在 Firefox 查回原发布、撤下指定副本及恢复阅读器。[目录用例](../../../../tests/community/conversation-directory.test.mjs) · [成员用例](../../../../tests/community/project-members.test.mjs) · [发布规则](../../../../tests/community/project-publication-rules.test.mjs) · [报告补证](../../../../tests/community/report-follow-up.test.mjs) · [成果发布](../../../../tests/community/artifact-publications-browser.test.mjs)
 
+### 核对全部原宿主文件
+
+继续从原入口查到七行的接线。W01 的布局和 W05 的任务技能记录分别回到外壳及任务详情。C01 包含初次打开、从业务对象恢复和副本的原接线，C02 包含草稿、附件及输入引用来源，C04 包含按业务环境打开日常对话。M02 登记单项技能导入预览，S02 登记主题应用和 DSH 设置及侧栏的词表。对话复制、员工提及等操作的实际边界继续按[迁移设计中的决策记录](../design.md)逐页核对。
+
+从同一 Git 基准和固定 DSH 源码重跑，1,254 个原宿主文件全部定位。1,160 个进入某页的运行时闭包，89 个由页面的本地类型引用定位，余下 5 个是[跨页接线](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/index.md#原宿主的跨页接线)。本次新增了 19 个可定位的运行时文件，其中 18 个之前也没有直接类型引用。核对了 53 行新旧两种视口的截图、原注册、实际构建入口和保留源码。逐行比较确认七行外的运行时闭包相同。
+
+在独立 Ubuntu 从 `a23fa69f` 正式包核对 701 个工作台文件后，串行运行五份接线相关用例。12/12 通过，零失败、取消或跳过，退出码 0，用时 296.8 秒。用例确认切换对话保留原草稿，切换环境时核对原回执，单项技能导入可回读原文件与固定版，以及外观设置可跨浏览器更新。最后从独立平台登录并核对 11 个视图，无须启动 DSH 或 Node。[草稿](../../../../tests/community/conversation-drafts.test.mjs) · [环境选择](../../../../tests/community/conversation-environments-browser.test.mjs) · [技能导入](../../../../tests/community/local-skills.test.mjs) · [外观与账户](../../../../tests/community/workbench-display.test.mjs) · [平台登录](../../../../tests/community/workbench-login.test.mjs)
+
 ## 工作台构建随附的第三方声明
 
 2026-11-27，以 `--dsh .runtime/upstream/dsh --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens` 运行 `pnpm check:workbench-sources`，核对了 74 个固定版上游包。随工作台分发的 DeepSeek MIT 许可逐行等于固定提交的 `LICENSE`。构建目录中实际存在 DeepSeek、DOMPurify、PDF、表格四份许可文件。发行声明中的六个本地链接均能打开。原有 641 行依赖表和收录的许可原文与改动前逐一相同，表中 `0.2.1-alpha.1` 的记录来自 10 月 8 日的扫描。[社区版工作台与 Node 的第三方声明](../../../../THIRD_PARTY_NOTICES.md#community-workbench-and-teloa-node)
