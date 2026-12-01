@@ -36,4 +36,8 @@
 
 2026-11-30，在 macOS 通过该签署提交的离线源码包构建，执行 `node --test --test-concurrency=1 tests/community/working-spreadsheet.test.mjs`。用例通过 1/1，零跳过，用时 34.3 秒。用实际配对 Node 打开多张表，预览损坏和超限样本，再从保留纯文本模式的 CSV 页签返回 XLSX。最后解除配对，原页签收起工作表。浏览器没有向外部地址发请求，也没有发出文件写入或 Agent 执行。旧候选的 Ubuntu 整轮曾在页签返回处超时，当次原因仍待定位。[旧候选的原始结果](../../integrate-community-backend/verification/community-suite-release-candidates.md#912c16e9-的独立-ubuntu-整轮) · [发行包构建](../../integrate-community-backend/verification/community-source-package.md#0898908f-的源码包复核)
 
+## 按文件标题切换 CSV 和 XLSX
+
+2026-12-01，PDF 的实测发现，点击整个页签可能落在其内部的关闭按钮。表格用例同样改为点击具体的 CSV 和 XLSX 标题。Firefox 在 macOS 和独立 Ubuntu 上各通过 1/1，零跳过，用时 34.2 秒和 32.5 秒。仍核对 CSV 保留纯文本、XLSX 读回工作表，以及解除原 Node 配对后收起正文。[PDF 的点击现场](environment-pdf-preview.md#点击落在页签的关闭按钮) · [表格用例](../../../../tests/community/working-spreadsheet.test.mjs)
+
 独立 Ubuntu 从 `0898908f` 归档取同一测试，使用已安装且产品文件逐项相同的 `960c338a` 构建。和桌面纯键盘操作串行联跑，2/2 通过、零跳过。表格用例本身用时 86.0 秒。

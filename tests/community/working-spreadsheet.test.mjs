@@ -199,9 +199,15 @@ test(
     await open('large.xlsx')
     await panel.getByText('此表格超过预览大小限制。', { exact: true }).waitFor()
     assert.equal(workers.length, before)
-    await panel.getByRole('tab', { name: 'values.csv', exact: true }).click()
+    await panel
+      .getByRole('tab', { name: 'values.csv', exact: true })
+      .getByText('values.csv', { exact: true })
+      .click()
     assert.equal(await panel.locator('[data-file-plain]').textContent(), csv)
-    await panel.getByRole('tab', { name: 'summary.xlsx', exact: true }).click()
+    await panel
+      .getByRole('tab', { name: 'summary.xlsx', exact: true })
+      .getByText('summary.xlsx', { exact: true })
+      .click()
     await viewer.waitFor()
     await json('DELETE', '/api/nodes/' + personal.nodeId)
     await panel

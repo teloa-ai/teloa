@@ -177,7 +177,8 @@ test(
     }
     const menu = reader.getByRole('button', { name: '选择缩放比例' })
     const returnToReport = async (from) => {
-      await panel.getByRole('tab', { name: 'report.pdf', exact: true }).click()
+      const reportTab = panel.getByRole('tab', { name: 'report.pdf', exact: true })
+      await reportTab.getByText('report.pdf', { exact: true }).click()
       try {
         await title.waitFor()
       } catch (cause) {
@@ -214,6 +215,7 @@ test(
           { cause },
         )
       }
+      assert.equal(await reportTab.getAttribute('aria-selected'), 'true')
       assert.equal(await reader.getAttribute('data-document-zoom-mode'), 'fixed')
       assert.equal(await menu.textContent(), '150%')
     }
@@ -245,6 +247,7 @@ test(
     await open('large.pdf')
     await panel.getByText('PDF 预览需要完整文件内容', { exact: true }).waitFor()
     assert.equal(workers.length, after)
+    await page.setViewportSize({ width: 390, height: 844 })
     await returnToReport('large.pdf')
     await json('DELETE', '/api/nodes/' + personal.nodeId)
     await panel
