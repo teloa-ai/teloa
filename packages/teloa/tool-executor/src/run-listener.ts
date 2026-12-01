@@ -5,6 +5,7 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import {
   localSkillRun,
   localSkillRunStart,
+  disableSkillApplicationsHeader,
   localMcpCatalogPath,
   localMcpSessionPath,
   localMcpSessionPermit,
@@ -129,13 +130,15 @@ export async function listenForSkillRuns(
       socket.destroy()
       return
     }
+    // Older Nodes omit this header. The header only disables the callback and never grants access.
+    const scriptApplications = request.headers[disableSkillApplicationsHeader] !== '1'
     sockets.handleUpgrade(request, socket, head, (ws) => {
-      const done = session(ws, target!).catch(() => ws.terminate())
+      const done = session(ws, target!, scriptApplications).catch(() => ws.terminate())
       pool.add(done)
       void done.then(() => pool.delete(done))
     })
   })
-  async function session(ws: WebSocket, target: string) {
+  async function session(ws: WebSocket, target: string, scriptApplications: boolean) {
     const stop = new AbortController()
     const closed = new Promise<void>((resolve) =>
       ws.once('close', () => {
@@ -243,6 +246,35 @@ export async function listenForSkillRuns(
         return
       }
       const { permit, input } = selected
+      const application: NonNullable<SkillHostOptions['application']> = async (
+        program,
+        call,
+        caller,
+      ) => {
+        const signal = AbortSignal.any([caller, stop.signal, AbortSignal.timeout(30_000)])
+        signal.throwIfAborted()
+        const index = Number(call.callId.slice(call.callId.lastIndexOf('/') + 1))
+        const claim = program.claim
+        const message = skillApplicationHostRequest.parse({
+          kind: 'skillApplication',
+          call: signSkillApplicationCall(signingKey, {
+            invocationId: claim.invocationId,
+            permitDigest: sha256(canonicalJson(claim)),
+            index,
+            application: call.application,
+            operation: call.operation,
+            parametersDigest: sha256(canonicalJson(call.parameters)),
+          }),
+          parameters: call.parameters,
+        })
+        const frame = JSON.stringify(message)
+        if (Buffer.byteLength(frame) > localSkillRun.controlBytes)
+          throw Error('The script application input is too large')
+        const response = once(confirmations, 'application:' + index, { signal })
+        ws.send(frame)
+        const [result] = await response
+        return result as string
+      }
       host = openTeamSkillHost({
         directory,
         binding: registration.binding,
@@ -250,31 +282,7 @@ export async function listenForSkillRuns(
         driver,
         mcpSessions: sessions,
         ...(archive ? { archive } : {}),
-        async application(program, call, caller) {
-          const signal = AbortSignal.any([caller, stop.signal, AbortSignal.timeout(30_000)])
-          signal.throwIfAborted()
-          const index = Number(call.callId.slice(call.callId.lastIndexOf('/') + 1))
-          const claim = program.claim
-          const message = skillApplicationHostRequest.parse({
-            kind: 'skillApplication',
-            call: signSkillApplicationCall(signingKey, {
-              invocationId: claim.invocationId,
-              permitDigest: sha256(canonicalJson(claim)),
-              index,
-              application: call.application,
-              operation: call.operation,
-              parametersDigest: sha256(canonicalJson(call.parameters)),
-            }),
-            parameters: call.parameters,
-          })
-          const frame = JSON.stringify(message)
-          if (Buffer.byteLength(frame) > localSkillRun.controlBytes)
-            throw Error('The script application input is too large')
-          const response = once(confirmations, 'application:' + index, { signal })
-          ws.send(frame)
-          const [result] = await response
-          return result as string
-        },
+        ...(scriptApplications ? { application } : {}),
         async credentialValue(permitDigest, caller) {
           const signal = AbortSignal.any([
             caller,

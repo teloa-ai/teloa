@@ -111,6 +111,8 @@ R02 将包定义和 SHA-256 随发行交付。平台的 Cordis 模块分别负�
 
 2026-12-01，项目负责人在讨论脚本调用建单等写操作时确认「默认有权限直接执行就行，不要交由平台执行」。已获许可的脚本在团队环境直接调用声明且已授权的操作。平台核对当前授权，执行期间无需再等审批。按平台业务动作发起的申请仍按该动作的确认规则处理。
 
+2026-12-01，R07.3 发行验收复现：Node 没有该次运行的应用回调时，执行器仍将回调标为可用，依赖应用的脚本已进入容器启动和回执登记。沿用已定的必需依赖和原回执规则，Node 通过同机 WebSocket 握手声明本次回调不可用。执行器在程序预检阶段拒绝缺少必需应用通道的脚本。旧客户端省略该标志时沿用既有握手，签名、程序许可、员工授权和逐次调用核验继续独立执行。[复验](verification/environment-release-audit.md#执行器套件与预检修复)
+
 ### 团队应用采用的程序
 
 2026-11-26，在 [C9-D03](../../../docs/architecture/modules/c9-capabilities/team-dependencies.md) 和 [C10 的固定来源](../../../docs/architecture/modules/c10-distribution/team-package-resources.md)范围内，受管 CLI 与 stdio MCP 共用应用资源的程序声明。实施沿用原应用程序与依赖锁分别固定的身份，使接收者在采用前可以核对内容。[应用定义与验收](verification/managed-application-programs.md)

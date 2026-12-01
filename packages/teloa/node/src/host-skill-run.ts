@@ -6,6 +6,7 @@ import {
   canonicalJson,
   localSkillArchiveTicket,
   localSkillRun,
+  disableSkillApplicationsHeader,
   localMcpCatalogPath,
   localMcpCatalogResult,
   maxMcpInventoryBytes,
@@ -161,6 +162,9 @@ async function exchange<T>(
   const path = join(directory, localSkillRun.socket)
   const socket = new WebSocket('ws://localhost' + job.control, {
     createConnection: () => connect(path),
+    ...(job.control === localSkillRun.control && !job.application
+      ? { headers: { [disableSkillApplicationsHeader]: '1' } }
+      : {}),
     perMessageDeflate: false,
     maxPayload: localSkillRun.controlBytes,
     handshakeTimeout: 10_000,
