@@ -17,6 +17,7 @@ import { protocolFixture } from './protocol-fixture.mjs'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { until } from './compose-project.mjs'
 import { openWorkbenchPage } from './open-workbench-page.mjs'
+import { pressMouseOn } from './pointer-fixture.mjs'
 
 function tool(name, fields = {}, title = name) {
   return {
@@ -518,12 +519,13 @@ test(
     await uiApp.selectOption(app)
     await uiTool.selectOption('meter.read')
     await page.getByLabel('调用账号', { exact: true }).selectOption(account.id)
-    async function confirmSelected() {
-      const acknowledged = page.waitForResponse(
-        (r) => r.url().endsWith(employeeRoot + '/grants') && r.request().method() === 'POST',
-      )
-      await approve.click()
-      const response = await acknowledged
+    async function confirmSelected(press = () => approve.click()) {
+      const [response] = await Promise.all([
+        page.waitForResponse(
+          (r) => r.url().endsWith(employeeRoot + '/grants') && r.request().method() === 'POST',
+        ),
+        press(),
+      ])
       assert.equal(response.status(), 200)
       return response.request().postDataJSON()
     }
@@ -540,7 +542,28 @@ test(
       )
       assert.equal(await uiTool.inputValue(), 'meter.read')
       assert.equal(await approve.isEnabled(), true)
-      assert.deepEqual(await confirmSelected(), selected(first, 'meter.read'))
+      const recorded = await confirmSelected(async () => {
+        const narrow = page.viewportSize()
+        const point = await pressMouseOn(page, approve)
+        try {
+          await page.setViewportSize({ width: 1366, height: narrow.height })
+          await until(
+            () =>
+              approve.evaluate(
+                (button, at) =>
+                  !button.contains(button.ownerDocument.elementFromPoint(at.clientX, at.clientY)),
+                point,
+              ),
+            Boolean,
+            'the tool grant button moves before the pointer is released',
+            5000,
+          )
+        } finally {
+          await page.mouse.up()
+          await page.setViewportSize(narrow)
+        }
+      })
+      assert.deepEqual(recorded, selected(first, 'meter.read'))
     } finally {
       rechecking.release()
     }

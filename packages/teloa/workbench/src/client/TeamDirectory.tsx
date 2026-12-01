@@ -13,6 +13,7 @@ import { projectLink } from './projects/route.ts'
 import { TeamPinButton } from './team-directory/PinnedTeamPages.tsx'
 import { BusinessTeamOrganization } from './team-directory/BusinessTeamOrganization.tsx'
 import { setWorkbenchHash, useRouteQuery } from './route-query.ts'
+import { useMousePress } from './use-mouse-press.ts'
 import { useEffect, useRef, useState } from 'react'
 import {
   versionKey,
@@ -74,6 +75,7 @@ export default function TeamDirectory({
     [busy, setBusy] = useState(false),
     [localRevision, setRevision] = useState(0)
   const [mcpChoice, setMcpChoice] = useState<McpToolIdentity>()
+  const grantPress = useMousePress()
   const { revision: workRevision, refresh } = useWorkChanges(owner, null, onSessionRefresh)
   const revision = localRevision + workRevision
   const directory = useBusinessRead<{ teams: Pick<TeamDetail, 'id' | 'name' | 'isGeneral'>[] }>(
@@ -705,8 +707,10 @@ export default function TeamDirectory({
                 </select>
               </label>
               <button
+                key={JSON.stringify([selected, employee, app, tool, account])}
                 disabled={busy || !app || !tool || !account || (usesMcpCatalog && !currentChoice)}
                 type="button"
+                {...grantPress}
                 onClick={() =>
                   void mutate(prefix + '/employees/' + employee + '/grants', 'POST', {
                     applicationId: app,
