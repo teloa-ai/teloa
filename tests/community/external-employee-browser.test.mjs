@@ -293,13 +293,44 @@ test(
       page.waitForEvent('requestfailed', isFollowUp),
       panel.getByRole('button', { name: '提交后续轮次' }).click(),
     ])
-    await page.reload()
+    const externalDetail = (url) => url.pathname === '/api/work/tasks/' + task.id + '/external'
+    const originalRead = Promise.withResolvers()
+    const releaseRead = Promise.withResolvers()
+    await page.route(externalDetail, async (route) => {
+      originalRead.resolve()
+      await releaseRead.promise
+      await route.continue().catch(() => {})
+    })
     const recovery = panel.getByRole('button', { name: '核对上次续办' })
-    const [recovered] = await Promise.all([
-      page.waitForResponse((response) => isFollowUp(response.request())),
-      recovery.click(),
-    ])
-    assert.ok(recovered.ok())
+    try {
+      await page.reload()
+      await originalRead.promise
+      const pressed = await pressMouseOn(page, recovery)
+      const completeClick = async () => {
+        try {
+          releaseRead.resolve()
+          await panel.getByText('当前查看第1轮的任务和成果。', { exact: true }).waitFor()
+          await until(
+            () =>
+              recovery.evaluate((el, { clientX, clientY }) => {
+                return !el.contains(el.ownerDocument.elementFromPoint(clientX, clientY))
+              }, pressed),
+            Boolean,
+            'the original work detail moves the pressed recovery button',
+          )
+        } finally {
+          await page.mouse.up()
+        }
+      }
+      const [recovered] = await Promise.all([
+        page.waitForResponse((response) => isFollowUp(response.request())),
+        completeClick(),
+      ])
+      assert.ok(recovered.ok())
+    } finally {
+      releaseRead.resolve()
+      await page.unroute(externalDetail)
+    }
     await recovery.waitFor({ state: 'detached' })
     await panel.getByText('当前查看第1轮的任务和成果。', { exact: true }).waitFor()
     await panel.getByRole('link', { name: '打开最新轮次任务' }).click()

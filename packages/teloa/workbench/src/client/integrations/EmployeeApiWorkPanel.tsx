@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ExternalTaskDetail } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
+import { useMousePress } from '../use-mouse-press.ts'
 import { directoryLink } from '../work/directory-route.ts'
 import css from '../work/TaskPage.module.css'
 
@@ -37,6 +38,7 @@ export function EmployeeApiWorkPanel({
     c = (zh: string, en: string) => (locale.startsWith('zh') ? zh : en)
   const path = '/api/work/tasks/' + taskId + '/external',
     key = 'teloa:external-follow-up:' + session
+  const recoveryPress = useMousePress()
   const [view, setView] = useState<ExternalTaskDetail>(),
     [text, setText] = useState(''),
     [error, setError] = useState(''),
@@ -228,7 +230,12 @@ export function EmployeeApiWorkPanel({
             {c('上次续办输入', 'Previous follow-up input')}
             <textarea readOnly rows={3} value={pending.input} />
           </label>
-          <button type="button" disabled={busy} onClick={() => void send(pending)}>
+          <button
+            type="button"
+            disabled={busy}
+            {...recoveryPress}
+            onClick={() => void send(pending)}
+          >
             {c('核对上次续办', 'Recover previous submission')}
           </button>
         </>
