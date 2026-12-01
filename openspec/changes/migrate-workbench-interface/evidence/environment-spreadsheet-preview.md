@@ -31,3 +31,9 @@
 新版预览在工作簿首次绘制及重建后保持编辑字段只读，并在表签接收双击前阻止改名。在原样本中切换工作表和查看公式均成功，CSV 页可重新打开原文。双击后输入字母，名称仍是「Summary」。从初始绘制到读到已保存的公式结果，未观察到可见的可编辑字段。浏览器用例还核对了零文件写入和零外部 HTTP 请求。[真实浏览器操作](../../../../tests/community/working-spreadsheet.test.mjs) · [独立工作台的只读预览](../../../../packages/teloa/workbench/src/client/files/excel/ExcelBody.tsx)
 
 工作表与源文件预览两项通过，耗时 23.0 秒。对最终的浏览器测试再次独立运行，1/1 通过，耗时 15.1 秒。[整轮回归的四项差异](../../integrate-community-backend/verification/community-suite.md#独立检出-8e7034c9)
+
+## 0898908f 的发行包复验
+
+2026-11-30，在 macOS 通过该签署提交的离线源码包构建，执行 `node --test --test-concurrency=1 tests/community/working-spreadsheet.test.mjs`。用例通过 1/1，零跳过，用时 34.3 秒。用实际配对 Node 打开多张表，预览损坏和超限样本，再从保留纯文本模式的 CSV 页签返回 XLSX。最后解除配对，原页签收起工作表。浏览器没有向外部地址发请求，也没有发出文件写入或 Agent 执行。旧候选的 Ubuntu 整轮曾在页签返回处超时，当次原因仍待定位。[旧候选的原始结果](../../integrate-community-backend/verification/community-suite-release-candidates.md#912c16e9-的独立-ubuntu-整轮) · [发行包构建](../../integrate-community-backend/verification/community-source-package.md#0898908f-的源码包复核)
+
+独立 Ubuntu 从 `0898908f` 归档取同一测试，使用已安装且产品文件逐项相同的 `960c338a` 构建。和桌面纯键盘操作串行联跑，2/2 通过、零跳过。表格用例本身用时 86.0 秒。
