@@ -20,10 +20,13 @@ import { slidesSample, wordSample } from './working-office-samples.mjs'
 const url = (environment, path, fields = {}) =>
   '/api/environments/' + environment + '/file?' + new URLSearchParams({ path, ...fields })
 const info = (response) => parseFileInfo(response.headers.get('x-teloa-file-info'))
+const conversionResponseTimeoutMs = officeReadTimeoutMs + 12_000
+const browserActionTimeoutMs = 14_000
 
 test(
   'Firefox reads an Office preview from its selected Node, keeps the original download, and retries a replaced file',
-  { timeout: 100000 },
+  // The whole run includes cold fixture setup, six conversion requests and their browser assertions.
+  { timeout: 120_000 + 6 * (conversionResponseTimeoutMs + browserActionTimeoutMs) },
   async (t) => {
     const { ctx, personal, container, base, api, json, conversation, turns } =
       await pairedEnvironments(t, undefined, undefined, (name) =>
@@ -50,7 +53,7 @@ test(
     const browser = await firefox.launch()
     t.after(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 900 } })
-    page.setDefaultTimeout(14000)
+    page.setDefaultTimeout(browserActionTimeoutMs)
     const origins = new Set(),
       errors = []
     page.on('request', (req) => {
@@ -81,7 +84,7 @@ test(
               !address.searchParams.has('officeFontsFor')
             )
           },
-          { timeout: officeReadTimeoutMs + 12_000 },
+          { timeout: conversionResponseTimeoutMs },
         ),
         activate(),
       ])

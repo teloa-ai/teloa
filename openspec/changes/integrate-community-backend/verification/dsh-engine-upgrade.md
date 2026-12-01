@@ -113,3 +113,7 @@ macOS 与独立 Ubuntu 在两个连接方向分别收到相同的工作台入口
 ## cf92ae44 的两版引擎复验
 
 2026-12-01，在 macOS 用冻结源码构建平台 `0.1.0`、Node 和工作台，从离线缓存安装独立的候选 DSH `0.2.1-rc.3` 适配器，保留发行锁定的 `0.2.1-rc.2`。两种连接方向各接入两版真实引擎，四次实际读取的工作台入口组合 SHA-256 均为 `f54fab23d78c93a59773ea6b79df0e6e26be0e67daf49b03a7673698ab35a9e5`。核对同一平台与原生会话接续、候选引擎恢复已落盘的失败输入、私人环境文件操作及无工具侧聊。使用本地合成模型响应。串行测试包含 3 个顶层用例和 1 个子用例，4/4 通过，零跳过或取消，用时 144.2 秒。候选依赖安装仍有 peer 依赖提示。此轮引擎对照在 macOS 执行。[引擎用例](../../../../tests/community/engine-upgrade/compare.mjs) · [同一正式发行包](community-source-package.md#cf92ae44-的发行包复验)
+
+## 7e81277a 的引擎与协议复验
+
+2026-12-01，从 macOS 的 `7e81277a` 冻结检出离线安装候选适配器，串行运行 `engine-upgrade/compare.mjs`、`personal-environment-tools.test.mjs` 和 `node-protocol-versions.test.mjs`。共 13 项通过，零失败、取消或跳过，退出码 0，用时 315.9 秒。两版 DSH 在两种连接方向均读取平台 `0.1.0` 和同一个工作台入口组合摘要 `f54fab23d78c93a59773ea6b79df0e6e26be0e67daf49b03a7673698ab35a9e5`。同一原生会话接续、合成审批及撤权、文件操作、无工具侧聊和协议降级后原回执补交一并通过。候选安装有 peer 依赖提示，运行前后冻结锁文件和 DSH 基线的摘要相同。[对照用例](../../../../tests/community/engine-upgrade/compare.mjs) · [兼容用例](../../../../tests/community/node-protocol-versions.test.mjs) · [正式发行候选](release-7e81277a.md)

@@ -17,7 +17,11 @@
 
 在 macOS 从正式源码包运行 `node <冻结源码>/tests/community/run-suite.mjs --installers --release-dir <源码包解包目录>`。本机 pnpm 与 Docker Compose 各走一次空安装，2/2 通过，零失败、跳过或取消，用时 226 秒。本机路径核对团队环境和工作文件在重启后保留。Compose 路径核对宿主机身份、个人配对、浏览器选择及撤销。
 
+在独立 Ubuntu 26.04.1 arm64 用两份相同归档重新冻结安装和构建。从正式包独立生成四个 Linux 镜像，逐镜像核对 28 份许可和声明，包内构建的 701 个工作台文件也与 macOS 摘要一致。在该机第一轮安装测试中，Compose 配对通过，原生安装驱动缺少已编译的协议测试依赖，未进入安装。补齐同一签署源码的测试构建后以原断言复验，两种空安装均通过，2/2，零失败、取消或跳过，用时 477.0 秒。[原生安装](../../../../tests/community/native-installation.test.mjs) · [服务器 Compose 安装及配对](../../../../tests/community/personal-node-compose.test.mjs)
+
 官方目录缓存与团队为空时，再用内部网络运行离线开箱验证。示例团队显示 3 条合成记录，正式团队有 0 条示例记录、0 个实际绑定。浏览器外部请求数为零。比较两套运行中的安装，组件版本、数据库结构和实际 Worker 程序一致。[安装副本比较](../../../../tests/community/compare-release-modes.mjs) · [离线开箱](../../../../tests/community/example/release.mjs)
+
+独立 Ubuntu 使用同一发行包完成离线开箱和安装副本比较，两条命令均以 0 退出。读取相同的示例记录数、正式团队空记录和空绑定。该机两套安装的组件、数据库版本和实际 Worker 文件也逐项一致。[离线开箱与对照命令](../../../../.github/workflows/ci.yml)
 
 在同一候选回归了员工脚本授权、项目资料、项目复盘和团队交接四份此前修订的浏览器用例，5/5 通过，零失败、跳过或取消，用时约 152 秒。常规整轮分别在上一进程结束后启动。隔离执行器套件、在途审批与同版冷恢复单独记录。[浏览器原用例](../../../../tests/community/project-materials.test.mjs) · [隔离执行器验收](environment-release-audit.md#执行器套件与预检修复)
 
@@ -33,6 +37,20 @@ macOS 从 `7e81277a` 独立检出运行 CI 的执行器套件，包含真实隔�
 node --test --test-concurrency=1 --test-reporter=tap \
   packages/teloa/tool-executor/tests/*.test.mjs tests/community/executor/*.test.mjs
 ```
+
+## 引擎兼容和后台审批
+
+同版平台和工作台连接两个实际 DSH 版本，两种连接方向均通过。引擎、会话与协议用例合计 13/13，运行前后发行锁定文件摘要一致。[引擎复验](dsh-engine-upgrade.md#7e81277a-的引擎与协议复验)
+
+正式镜像运行 `node tests/community/background/acceptance.mjs --evidence <测试目录>`，退出码 0。使用真实 Temporal 和本地合成业务目标，本轮未启用模型调用。审批后让 Node 断线并重连，目标确认一次写入、一次查询、保留一条业务记录。Temporal 最终完成，实际流程历史有 35 条事件。自批和篡改摘要均被拒，拒绝、撤回、过期或授权收回产生零次写入。长参数批准和结果未确认路径各从原目标查回唯一结果。[后台验收用例](../../../../tests/community/background/acceptance.mjs)
+
+同一验收在 macOS 的 Linux arm64 Docker 环境采样，空闲约 543 MiB，高峰约 609 MiB。统计平台、Node、数据库、Temporal 和 Worker，团队环境数为零。验证目标、浏览器及宿主测试进程排除在统计外。[测量规则](../../../../docs/architecture/foundation/a7-skeleton-milestone.md) · [采样实现](../../../../tests/community/background/memory.mjs)
+
+## 冷恢复复验
+
+从同一源码包与镜像运行冷恢复驱动，首次退出码 1。恢复端已读回同一助手 Node、团队文件、平台内容摘要、已验收报告、凭据条目和原生会话号。同一失败输入检查点在原安装可续接，恢复后的第一次查询返回 `available: false`，在续接断言处停止。
+
+含计时的诊断副本保持全部原断言和镜像，重新从空卷恢复，退出码 0。原安装检查点在 4.08 秒返回，恢复后首次读取在 8.80 秒返回同一摘要。复跑找回 11 个卷、三套 PostgreSQL 数据库及固定报告。拒绝的待批动作保持零写入，待核对及已完成的动作各一次写入、一次查询。除停写时间外，回执与 `cf92ae44` 的 14 个字段一致。首次失败保留，根因未确认。[实际断言](../../../../tests/community/recovery/acceptance.mjs) · [本轮回执](../evidence/cold-recovery-7e81277a.json) · [前一发行候选的恢复](cold-recovery.md#cf92ae44-的同版冷恢复)
 
 ## 员工交接的整轮超时复验
 
