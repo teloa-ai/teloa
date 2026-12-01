@@ -81,6 +81,12 @@ pnpm check:workbench-sources --dsh .runtime/upstream/dsh --package @deepseek-ai/
 
 `--samples` 按行核对 PNG 的版别、文件和实际裁图尺寸。加上 `--require-current-screens`，缺任一张迁后图会报出对应行号。查询只留原图的历史索引时可省略这个选项。与 `--row C01` 或 `--json` 合用可以取得两套图的路径和尺寸。原工作台有 11 个视图键、183 个主要文件和 1254 个宿主可达文件。
 
+### 2062c129 发行候选的来源对照
+
+以 `diff -rq` 核对本次检查使用的工作台与冻结候选，701 个产物一致。用固定版 DSH Git 对象运行 `pnpm check:workbench-sources --dsh .runtime/upstream/dsh --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens --json`，53/53 行都有原图、新图和实际构建目标。74 个上游包和 88 个已迁入的 DSH 文件均可定位，15 个文件按条件单独保存。[冻结构建](../../integrate-community-backend/verification/community-suite-release-candidates.md#2062c129-的整轮测试源码)
+
+另用 `--slots` 核对 66 处原宿主注册。42 处已接入、14 处部分接入、8 处仅迁源码、宿主内部和其他版本各 1 处。11 处仍标有接入或复验工作，其中 8 处还涉及待定行为。其余 3 处分别为 C03 的原工具行对象卡、对话末尾对象汇总和工具过程细节。界面图和构建目标用于核对来源，实际操作仍以相应行的回执为准。[原宿主注册](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/index.md) · [C03 对象回执](conversation-object-receipts.md) · [工具过程](tool-process-outcomes.md)
+
 2026-11-26，在本机运行 CI 的来源核对步骤，从官方仓库只取固定的 DSH 提交，核对 74 个上游包、66 处宿主注册及 53 行的两套截图。构建、清册与发行脚本测试通过 7/7。在临时索引中移除 W08 的两张新图，同一检查准确报出 W08；历史读取报告 53 行有原图、52 行有新图。远程 CI 的正式候选回执仍由 R09 跟踪。[CI 步骤](../../../../.github/workflows/ci.yml) · [截图索引测试](../../../../scripts/tests/workbench-source-graph.test.mjs)
 
 2026-11-25 重新核对原插件。早先的 65 处显式注册之外，`NativeProcessOutcomeFlow.tsx` 还接收了作为函数参数传入的插槽服务，登记一个空渲染器以通知宿主刷新过程标题。当前检查器从两个原入口找到全部 66 处注册声明。同一声明可按多个键启用。按逐项证据登记时，30 处已接入，23 处部分接入，5 处仅迁源码，7 处待迁入，1 处为原宿主内部标记。`--slots` 和按页查询可看到各自的证据与差异。漏行、重复、目标文件与发行构建不符都会导致检查失败。[原注册对照](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/index.md)

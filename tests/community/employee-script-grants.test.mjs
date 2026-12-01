@@ -185,7 +185,7 @@ test(
     assert.ok(await selector.evaluate((e) => e === e.ownerDocument.activeElement))
     assert.equal(await page.getByRole('combobox', { name: '工具', exact: true }).inputValue(), '')
     assert.ok(await page.getByRole('button', { name: '授予工具权限' }).isDisabled())
-    const held = f.holdNextResponse('GET', grantsPath(second))
+    const held = f.holdSuccessfulResponses('GET', grantsPath(second))
     try {
       await open(second)
       assert.equal(await held.received, 200)

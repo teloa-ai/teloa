@@ -192,8 +192,9 @@ test('completed owner-led projects retain each retrospective and its original re
       page.waitForRequest(
         (req) => req.method() === 'GET' && req.url() === f.base + secondAdoptions,
       ),
-      page.evaluate(() => globalThis.dispatchEvent(new Event('focus'))),
+      create('另一个设备建立的项目'),
     ])
+    assert.equal(await whileRechecking.received, 200)
     assert.ok(await adopt.isDisabled(), 'the pending destination check disables adoption')
   } finally {
     whileRechecking.release()
