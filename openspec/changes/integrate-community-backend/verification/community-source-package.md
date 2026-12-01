@@ -455,3 +455,7 @@ macOS 用上述平台镜像及原 Node、Worker 镜像从空卷做断网首次�
 2026-11-30，从签署提交 `389f0979` 两次生成的源码包逐字节一致，SHA-256 为 `ab58bbc08329d004750f94947b769c9fee1c296729ffd6bc63e58d97ede170bf`。与 `2dc6ed1a` 的 2,067 个条目逐项核对路径、类型和权限，只有员工工具授权组件及发行清单内容发生变化。从空目录解包后冻结离线安装、构建，正式 Compose 配置检查通过。由同一包重建 Linux arm64 平台镜像，699 个工作台文件与本机构建逐项相同。[授权专项复验](remote-mcp-inventory.md#授权按钮在按下后移位)
 
 以新平台、原 Node 和 Worker 镜像在 macOS 从空卷断网首启，示例读取 3 条记录，看板为 1、1、0。另建正式团队无记录和绑定，浏览器外部请求为零。两端均已校验此提交的完整 Git 归档，下一轮从包含计划交接夹具与授权修复的这次签署提交接续。[首次使用验收](../../../../tests/community/example/release.mjs) · [冻结候选的专项复验](community-suite-release-candidates.md#d23a687b-的员工工具授权复验)
+
+从同一归档在 macOS 串行运行两项正式安装用例，2/2 通过，零跳过，用时 258.2 秒。独立 Ubuntu 核对收到的源码包和平台镜像归档摘要，导入的镜像 ID 与本机一致。本机 pnpm、本机 Compose 与该服务器冷恢复后实际读取的安装回执比对通过。三处组件、数据库版本和 Worker 程序一致，PostgreSQL 为 16.15，业务库结构为 145，Node 日志结构为 5，Temporal 为 1.32.2，流程和可见性结构分别为 1.19 和 1.14。[实际安装比对](../../../../tests/community/compare-release-modes.mjs) · [发行候选冷恢复](cold-recovery.md#389f0979-的跨-node-版本冷恢复)
+
+当前候选所在分支以 `0a13f393` 为基线执行 `pnpm check:quality`，覆盖 3,235 个变更文件，退出码为 0。[工作台来源复核](../../migrate-workbench-interface/evidence/source-inventory.md#389f0979-的来源与逐页样本复核)

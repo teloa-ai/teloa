@@ -62,6 +62,10 @@ Firefox 从独立打包的平台重新登录，逐个进入首页、需要你、
 
 2026-11-30，在 `5af5198a` 分别执行 `pnpm check:workbench-sources`、`pnpm check:workbench-sources --slots` 和 `pnpm test:repo`。53 行都有迁入目标。66 处原注册中，42 处已接入、14 处部分接入、8 处仅迁源码、1 处属旧宿主内部、1 处属其他版本。按「后续安排」计数，11 处仍标为接入或复验，14 处标为待产品确认，5 处按既定条件开放，同一处可有多个标记。仓库测试通过 25/25，零失败和跳过。本次使用仓库已登记的上游清册，逐页实测范围仍以各行回执为准。[原注册及条件](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/index.md)
 
+### 389f0979 的来源与逐页样本复核
+
+2026-11-30，以与发行包逐文件一致的工作台构建和固定版 DSH Git 对象执行 `pnpm check:workbench-sources --dsh .runtime/upstream/dsh --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens --json`，并用 `--slots` 单独复核原注册。11 个原视图、1,254 个原宿主文件、74 个上游包、88 个迁入的 DSH 文件均可定位。53 行各有迁入目标和前后样本，66 处原注册仍为 42 处已接入、14 处部分接入、8 处仅迁源码、宿主内部和其他版本各 1 处。本轮核对的是源码、发行构建和留档样本的对应关系。页面操作及开放条件查各行的实际回执。[发行候选](../../integrate-community-backend/verification/community-source-package.md#389f0979-的员工工具授权候选)
+
 ## 复查一页
 
 ```sh
