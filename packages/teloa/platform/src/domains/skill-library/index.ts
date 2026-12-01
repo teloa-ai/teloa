@@ -30,7 +30,9 @@ import {
 export { confirmedEdition, readEditionFile } from './store.ts'
 export { directoryPackage, directoryReference } from './definition.ts'
 export { permittedEmployeeScript } from './employee-programs.ts'
-export { employeeScriptDirectory, standaloneScripts } from './employee-script-directory.ts'
+export { selectedScriptAccount } from './script-application-accounts.ts'
+export { readProgramManifest } from './programs.ts'
+export { availableProgramScripts, employeeScriptDirectory } from './employee-script-directory.ts'
 
 function readUpload(request: IncomingMessage, length?: number) {
   return readBinaryUpload(
@@ -40,7 +42,7 @@ function readUpload(request: IncomingMessage, length?: number) {
   )
 }
 export const skillLibraryPlugin = {
-  inject: ['http', 'identity', 'database', 'files', 'teamAccess'],
+  inject: ['http', 'identity', 'database', 'files', 'teamAccess', 'applicationOAuth'],
   apply(ctx: Context) {
     const root = '/api/skill-library'
     const owner = async (request: IncomingMessage, url: URL) => {

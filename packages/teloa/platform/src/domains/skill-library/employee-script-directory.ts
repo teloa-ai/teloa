@@ -5,12 +5,41 @@ import type { EmployeeScriptPage, EmployeeScriptQuery, FileRef } from '@teloa/pr
 import { HttpError } from '../http/index.ts'
 import { readProgramManifest } from './programs.ts'
 
-export async function standaloneScripts(ctx: Context, file: FileRef) {
+export async function availableProgramScripts(
+  ctx: Context,
+  client: PoolClient,
+  team: string,
+  file: FileRef,
+  scriptApplications: boolean,
+) {
   try {
     const stream = await ctx.files.content.verifiedStream(file)
     const manifest = await readProgramManifest(await buffer(stream), file.digest)
+    if (!manifest) return new Set<string>()
+    const refs = manifest.scripts.flatMap((script) =>
+      script.applications.map((item) => item.application),
+    )
+    const remote = new Map<string, string[]>()
+    if (scriptApplications && refs.length) {
+      const { rows } = await client.query<{ application: string; operations: string[] }>(
+        `SELECT r.source || '/' || r.resource_key AS application,
+          ARRAY(SELECT d->>'key' FROM jsonb_array_elements(v.definition#>'{definition,tools}') d) AS operations
+          FROM team_resources r JOIN team_versions v ON v.id=r.version_id
+          WHERE r.team_id=$1 AND r.kind='application' AND (r.source || '/' || r.resource_key)=ANY($2::text[])
+          AND v.definition#>>'{definition,transport}'='mcp'
+          AND v.definition#>>'{definition,mcpTransport}'='streamable-http'`,
+        [team, refs],
+      )
+      for (const { application, operations } of rows) remote.set(application, operations)
+    }
     return new Set(
-      manifest?.scripts.filter((script) => !script.applications.length).map((script) => script.id),
+      manifest.scripts
+        .filter((script) =>
+          script.applications.every((item) =>
+            remote.get(item.application)?.includes(item.operation),
+          ),
+        )
+        .map((script) => script.id),
     )
   } catch (error) {
     if (
@@ -30,6 +59,7 @@ export async function employeeScriptDirectory(
   team: string,
   employee: string,
   after: EmployeeScriptQuery['after'],
+  scriptApplications: boolean,
 ): Promise<EmployeeScriptPage> {
   type Row = EmployeeScriptPage['items'][number] & { artifactId: string; bytes: number }
   const { rows } = await client.query<Row>(
@@ -58,7 +88,13 @@ export async function employeeScriptDirectory(
     const { artifactId, bytes, ...item } = row
     let scripts = manifests.get(artifactId)
     if (!scripts) {
-      scripts = await standaloneScripts(ctx, { id: artifactId, digest: item.artifactDigest, bytes })
+      scripts = await availableProgramScripts(
+        ctx,
+        client,
+        team,
+        { id: artifactId, digest: item.artifactDigest, bytes },
+        scriptApplications,
+      )
       manifests.set(artifactId, scripts)
     }
     if (scripts.has(item.script)) items.push(item)

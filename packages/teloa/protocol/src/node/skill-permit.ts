@@ -14,6 +14,7 @@ import {
   localMcpPermitRequest,
 } from './local-mcp-employee.ts'
 import { localMcpSessionPermit } from './local-mcp-session.ts'
+import { skillApplicationAuthority } from './skill-application.ts'
 export { teamSkillHostPin } from './binding.ts'
 import {
   employeeScriptGrants,
@@ -144,6 +145,7 @@ export const skillRunRequest = z.strictObject({
   artifactDigest: hash,
   inputDigest: hash,
   grants: employeeScriptGrants.optional(),
+  applications: z.literal(true).optional(),
 })
 export type SkillRunRequest = z.infer<typeof skillRunRequest>
 export const skillAuthorityQuery = z.strictObject({
@@ -164,6 +166,11 @@ export const skillAuthorityQuery = z.strictObject({
     z.strictObject({ kind: z.literal('cliPermit'), call: cliPermitRequest, nodeProof: proof }),
     z.strictObject({ kind: z.literal('list'), query: employeeScriptQuery, nodeProof: proof }),
     z.strictObject({ kind: z.literal('permit'), call: skillRunRequest, nodeProof: proof }),
+    z.strictObject({
+      kind: z.literal('application'),
+      input: skillApplicationAuthority,
+      nodeProof: proof,
+    }),
     z.strictObject({ kind: z.literal('recheck'), check: skillGrantCheck }),
     z.strictObject({
       kind: z.literal('receipt'),
@@ -188,6 +195,15 @@ export const skillAuthorityResponse = z.strictObject({
     z.strictObject({ kind: z.literal('cliPermit'), permit: cliRunPermit }),
     z.strictObject({ kind: z.literal('list'), page: employeeScriptPage, proof }),
     z.strictObject({ kind: z.literal('permit'), permit: skillRunPermit }),
+    z.strictObject({
+      kind: z.literal('application'),
+      sealed: z
+        .string()
+        .min(1)
+        .max(48 * 1024)
+        .optional(),
+      proof,
+    }),
     z.strictObject({ kind: z.literal('recheck'), proof }),
     z.strictObject({ kind: z.literal('recorded') }),
     z.strictObject({ kind: z.literal('unavailable') }),

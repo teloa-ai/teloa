@@ -11,6 +11,7 @@ export async function mcpActionTarget(t, inventoryToken, employeeToken) {
   let requests = 0
   let toolCalls = 0
   let waiting
+  const tokens = Array.isArray(employeeToken) ? employeeToken : [employeeToken]
   const names = { write: 'Append.Note', lookup: 'Find_Note' }
   function definition(name, read) {
     const properties = {
@@ -33,7 +34,8 @@ export async function mcpActionTarget(t, inventoryToken, employeeToken) {
   const server = createServer(async (req, res) => {
     requests++
     const auth = req.headers.authorization
-    const employee = auth === 'Bearer ' + employeeToken
+    const account = tokens.findIndex((token) => auth === 'Bearer ' + token)
+    const employee = account >= 0
     if (!employee && auth !== 'Bearer ' + inventoryToken) {
       res.writeHead(401).end()
       return
@@ -79,7 +81,7 @@ export async function mcpActionTarget(t, inventoryToken, employeeToken) {
     const { name, arguments: args } = msg.params
     const id = args.operationId,
       key = req.url + '|' + id
-    calls.push({ path: req.url, name, id, args })
+    calls.push({ path: req.url, name, id, args, ...(tokens.length > 1 ? { account } : {}) })
     if (name === names.write) {
       if (!tickets.has(key))
         tickets.set(key, { operationId: id, digest: args.digest, receipt: 'NOTE-' + id })

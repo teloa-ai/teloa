@@ -13,6 +13,8 @@ import {
   employeeScriptListPath,
   employeeScriptProtocolVersion,
   skillHostStatusProtocolVersion,
+  skillApplicationProtocolVersion,
+  skillApplicationAuthorityPath,
   ControlError,
   type ControlFrame,
   employeeScriptToolCall,
@@ -41,9 +43,10 @@ import {
 } from '@teloa/protocol/node'
 import type { NodeTransfers } from './transfers.ts'
 import { readHostSkillReceipt, readHostStatus } from './host-skill-receipt.ts'
-import { runOnSkillHost } from './host-skill-run.ts'
+import { hostSupportsScriptApplications, runOnSkillHost } from './host-skill-run.ts'
 import { localCliCredential, MissingCliCredential } from './local-cli-credential.ts'
 import { localMcpEmployeeTools } from './employee-local-mcp.ts'
+import { callScriptApplication } from './script-application.ts'
 
 const unavailable = () => Error('Team skill authorization unavailable')
 function invocationId(executionId: string, key: string, domain = 'teloa-skill-run') {
@@ -66,6 +69,7 @@ export class NodeSkillAuthority {
   private cliEnabled = false
   private localMcpConnection: AbortController | undefined
   private canInspectHost = false
+  private scriptApplications = false
   private readonly pending = new Map<string, (reply?: SkillAuthorityReply) => void>()
   constructor(
     private readonly identity: KeyObject,
@@ -109,6 +113,14 @@ export class NodeSkillAuthority {
       (scope) => this.readArchive(signed, scope),
       (check, scope) => this.recheck(check, scope),
       signal,
+      this.scriptApplications && !('kind' in signed.claim)
+        ? (input, scope) =>
+            callScriptApplication(
+              input,
+              (request, child) => this.authorizeApplication(request, child),
+              scope,
+            )
+        : undefined,
     )
     await this.recordReceipt(signed, result.body, result.proof, signal)
     return result
@@ -121,6 +133,7 @@ export class NodeSkillAuthority {
     this.directoryEnabled = !!socket && version >= employeeScriptProtocolVersion
     this.cliEnabled = !!socket && version >= applicationCliProtocolVersion
     this.canInspectHost = !!socket && version >= skillHostStatusProtocolVersion
+    this.scriptApplications = !!socket && version >= skillApplicationProtocolVersion
   }
   async observeHost(frame: Extract<ControlFrame, { type: 'skillHostQuery' }>) {
     const socket = this.socket
@@ -142,7 +155,11 @@ export class NodeSkillAuthority {
       !sameBinding(command.binding, this.pairing.binding)
     )
       throw unavailable()
-    const query = { executionId: command.executionId, after }
+    const query = {
+      executionId: command.executionId,
+      after,
+      ...(await this.scriptApplicationFlag(signal)),
+    }
     const path = employeeScriptListPath(command.executionId)
     const nodeProof = requestProof(
       this.identity,
@@ -442,6 +459,40 @@ export class NodeSkillAuthority {
       }
     })
   }
+  private async authorizeApplication(
+    input: Extract<SkillAuthorityRequest, { kind: 'application' }>['input'],
+    signal: AbortSignal,
+  ) {
+    const invocation = input.call.invocationId
+    const nodeProof = requestProof(
+      this.identity,
+      invocation,
+      'POST',
+      skillApplicationAuthorityPath,
+      sha256(canonicalJson(input)),
+    )
+    const response = await this.request({ kind: 'application', input, nodeProof }, signal)
+    if (response.kind !== 'application') throw unavailable()
+    const data = response.sealed === undefined ? {} : { sealed: response.sealed }
+    if (
+      !checkRequestProof(
+        this.pairing.platformKey,
+        invocation,
+        'RESPONSE',
+        skillApplicationAuthorityPath,
+        sha256(canonicalJson([input, data])),
+        response.proof,
+      )
+    )
+      throw unavailable()
+    return response
+  }
+  private async scriptApplicationFlag(signal: AbortSignal) {
+    if (!this.scriptApplications || !this.receiptDirectory) return {}
+    return (await hostSupportsScriptApplications(this.receiptDirectory, signal))
+      ? { applications: true as const }
+      : {}
+  }
   async permit(command: ExecutionCommand, call: SkillRunRequest, signal: AbortSignal) {
     if (
       command.action.kind !== 'teamWork' ||
@@ -449,14 +500,15 @@ export class NodeSkillAuthority {
       !sameBinding(command.binding, this.pairing.binding)
     )
       throw unavailable()
+    const verified = { ...call, ...(await this.scriptApplicationFlag(signal)) }
     const nodeProof = requestProof(
       this.identity,
       command.commandId,
       'POST',
       skillInvocationPath(call.executionId),
-      sha256(canonicalJson(call)),
+      sha256(canonicalJson(verified)),
     )
-    const reply = await this.request({ kind: 'permit', call, nodeProof }, signal)
+    const reply = await this.request({ kind: 'permit', call: verified, nodeProof }, signal)
     if (reply.kind !== 'permit') throw unavailable()
     verifySkillPermit(this.pairing.platformKey, reply.permit)
     const { claim } = reply.permit

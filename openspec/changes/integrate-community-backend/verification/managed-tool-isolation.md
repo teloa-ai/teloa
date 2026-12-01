@@ -76,4 +76,14 @@ macOS 的 Docker Desktop 与独立 Ubuntu Docker 各通过 3/3 隔离用例。ma
 
 2026-12-01，在 Firefox 的员工脚本设置打开同一固定版的读取操作。只有一份有效授权时显示自动选用。为这名员工授予第二个账号后，页面要求本人指定。通过键盘保存后，提交过期修订或选择无权账号被拒绝。撤销已选授权后，页面仍要求重新选择，另一个可用账号须由本人保存。相同技能的另一项操作和另一名员工均未获得这个选择。无会话、员工视角、未声明操作及错误版本的请求被拒绝。[账号设置和权限用例](../../../../tests/community/employee-script-grants.test.mjs) · [账号选择设计](../../../../docs/architecture/modules/c9-capabilities/team-dependencies.md#受管技能的应用账号)
 
-平台与工作台构建、工作台 TypeScript 检查通过。macOS 及独立 Ubuntu arm64 都串行运行 `employee-script-grants.test.mjs`、`skill-program-permissions.test.mjs` 和 `team-access.test.mjs`，各通过 7/7，零跳过，用时 67.5 秒和 59.7 秒。Ubuntu 使用同一份平台、契约和工作台构建产物，在其 PostgreSQL 和 Firefox 中运行。验收覆盖设置、持久保存及重新选择。普通脚本发起应用调用、审批和结果回收仍属于第 7.3 项。
+平台与工作台构建、工作台 TypeScript 检查通过。macOS 及独立 Ubuntu arm64 都串行运行 `employee-script-grants.test.mjs`、`skill-program-permissions.test.mjs` 和 `team-access.test.mjs`，各通过 7/7，零跳过，用时 67.5 秒和 59.7 秒。Ubuntu 使用同一份平台、契约和工作台构建产物，在其 PostgreSQL 和 Firefox 中运行。验收覆盖设置、持久保存及重新选择。
+
+## 在团队 Node 直接调用远程 MCP
+
+2026-12-01，从实际派发的员工任务取得许可，在隔离容器运行固定版脚本。合成 MCP 服务分别记录两个经办账号和它们调用的工具。唯一可用账号直接写入，多个合格账号时等待本人指定。指定第二个账号后用它写入，读取操作仍使用独立获准的第一个账号。已授权却缺少服务凭据的账号不计入可用选项。按本人确认的[直接执行规则](../../../../docs/architecture/modules/c9-capabilities/team-dependencies.md#受管技能的应用账号)，该测试没有创建审批记录。
+
+外部服务收到一次写入后扣住回执，中断并重试时，隔离执行器报告原调用待核对，远程没有第二次写入。指定账号撤权后，即使还有另一个有效账号也没有写入。已领取凭据、等待服务清单期间撤权，最终派发仍被拒绝。平台记录原调用、应用、连接和账号，真实请求由团队 Node 发出。另跑原平台 MCP 业务动作的审批与原目标核对，仍通过。[真实脚本与两种建连方向](../../../../tests/community/executor/skill-applications.test.mjs) · [原审批动作](../../../../tests/community/remote-mcp-actions.test.mjs)
+
+平台、Node、契约和执行器构建通过。依次运行 `skill-applications.test.mjs`、`paired-skill-authority.test.mjs`、`employee-scripts.test.mjs`、`remote-mcp-actions.test.mjs` 及 `node-protocol-versions.test.mjs`，macOS 和独立 Ubuntu arm64 各通过 15/15，分别用时 236.6 秒、283.4 秒。后续加验读取与账号凭据条件，使用实际脚本、员工授权页面及团队权限三个测试文件，两端各通过 5/5，分别用时 85.5 秒、86.7 秒。两轮都无跳过。Ubuntu 使用已核验摘要的相同 TypeScript 构建产物和自己的 PostgreSQL、Docker、Firefox。
+
+本节应用调用覆盖远程 MCP。脚本内部调用其他应用传输、外部结果不确定后的通用读回入口与正式发行组合仍待独立验收。

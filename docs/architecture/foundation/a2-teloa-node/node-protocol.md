@@ -33,6 +33,7 @@
 | 6        | 环境自管账号的 CLI 许可可携带选定的变量名。变量值在团队 Node 与已登记的同机执行器间按次加密交付。旧版连接继续办理免凭据操作。[部署与使用](../../../deployment/team-skill-executor.md#给员工-cli-配置环境自管账号)                                 |
 | 8        | 本人在团队应用详情核对固定版 stdio MCP 的工具。平台签发限定到本次检查的许可，团队 Node 经已登记的执行器列举工具。原件和签名清单沿配对时的连接方向通过 HTTP 分块交付。[操作和结果](../../../deployment/team-skill-executor.md#核对本地-mcp-的工具) |
 | 9        | 员工在当前任务中查询、调用本地 MCP 读取工具，并核对原调用回执。会话绑定员工、任务、账号、固定版本和已登记的执行器。大型参数定义沿执行文件通道发送。[部署与核对](../../../deployment/team-skill-executor.md#核对本地-mcp-的工具)                   |
+| 15       | 固定版受管脚本可经同机执行器请求团队 Node 调用已授权的远程 MCP 操作。执行器签署调用编号、声明和参数摘要。平台与 Node 互签授权消息，凭据加密交给原 Node。                                                                                          |
 
 版本 1 到 8 的接收端最多接受八个版本号。平台在控制连接的 HTTP 升级请求或响应中使用 `X-Teloa-Node-Protocol` 提示自己的最高版本。Node 据此选择最多八个候选版本。缺少提示或提示无效时，Node 仍提供完整的 1 到 8。最终版本和权限以配对签名的握手结果为准。
 
@@ -97,7 +98,7 @@
 
 双方再协商 `employee-project-adjustments-v1` 后，平台可给该负责人的本次项目对话授予调整申请工具。工具沿同一签名通道提交申请。平台复核原执行的授权和当前项目关系，保存所提字段、理由和影响，等待本人从「需要你」处理。[调整申请验收](../../../../openspec/changes/integrate-community-backend/verification/project-adjustment.md)
 
-协议 14 增加 `employee-project-retrospective-v1`，由已完成项目的负责人从项目对话读取当前修订并提交复盘版本。签名请求复用项目工具通道，平台按本轮授权及当前负责人关系核对。旧版连接沿用原来的 32 项能力报文，复盘能力只在协议 14 下协商。[复盘验收](../../../../openspec/changes/integrate-community-backend/verification/project-retrospective.md)
+协议 14 增加 `employee-project-retrospective-v1`，由已完成项目的负责人从项目对话读取当前修订并提交复盘版本。签名请求复用项目工具通道，平台按本轮授权及当前负责人关系核对。复盘能力从协议 14 起协商。[复盘验收](../../../../openspec/changes/integrate-community-backend/verification/project-retrospective.md)
 
 ### 监听团队 Node 领取已批准的应用调用
 

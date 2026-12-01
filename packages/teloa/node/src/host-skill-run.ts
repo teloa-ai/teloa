@@ -1,4 +1,5 @@
 import { connect } from 'node:net'
+import { request } from 'node:http'
 import { isAbsolute, join } from 'node:path'
 import { WebSocket } from 'ws'
 import {
@@ -15,6 +16,10 @@ import {
   type Pairing,
   sha256,
   skillGrantCheck,
+  skillApplicationHostRequest,
+  skillApplicationHostReply,
+  skillApplicationHostStatusPath,
+  verifySkillApplicationCall,
   type SkillGrantCheck,
   type TeamProgramPermit,
 } from '@teloa/protocol/node'
@@ -24,6 +29,30 @@ import { answerCliCredential } from './local-cli-credential.ts'
 const unavailable = () => Error('Team skill execution unavailable')
 type LiveCheck = (check: SkillGrantCheck, signal: AbortSignal) => Promise<string>
 type Archive = (signal: AbortSignal) => Promise<Buffer>
+type Application = (
+  request: ReturnType<typeof skillApplicationHostRequest.parse>,
+  signal: AbortSignal,
+) => Promise<string>
+export function hostSupportsScriptApplications(directory: string, caller: AbortSignal) {
+  const signal = AbortSignal.any([caller, AbortSignal.timeout(1000)])
+  return new Promise<boolean>((resolve) => {
+    const call = request(
+      {
+        socketPath: join(directory, localSkillRun.socket),
+        path: skillApplicationHostStatusPath,
+        method: 'HEAD',
+        agent: false,
+        signal,
+      },
+      (response) => {
+        response.resume()
+        resolve(response.statusCode === 204)
+      },
+    )
+    call.once('error', () => resolve(false))
+    call.end()
+  })
+}
 /** The operator supplies the socket. A script cannot choose a destination or a host path. */
 export async function runOnSkillHost(
   directory: string,
@@ -33,6 +62,7 @@ export async function runOnSkillHost(
   readArchive: (signal: AbortSignal) => Promise<Buffer>,
   recheck: (check: SkillGrantCheck, signal: AbortSignal) => Promise<string>,
   caller: AbortSignal,
+  application?: Application,
 ) {
   const body = JSON.stringify({ permit, input })
   if (
@@ -51,6 +81,20 @@ export async function runOnSkillHost(
       digest,
       verify: (response) => verifiedHostReceipt(permit, digest, response),
       credential: (value, signal) => answerCliCredential(value, permit, digest, recheck, signal),
+      ...(application
+        ? {
+            application: async (data, signal) => {
+              if (
+                data.call.invocationId !== permit.claim.invocationId ||
+                data.call.permitDigest !== digest ||
+                !verifySkillApplicationCall(permit.claim.executorKey, data.call) ||
+                sha256(canonicalJson(data.parameters)) !== data.call.parametersDigest
+              )
+                throw unavailable()
+              return application(data, signal)
+            },
+          }
+        : {}),
     },
     readArchive,
     recheck,
@@ -102,6 +146,7 @@ async function exchange<T>(
     responseBytes?: number
     verify: (value: unknown) => T
     credential?: (value: unknown, signal: AbortSignal) => Promise<unknown>
+    application?: Application
   },
   readArchive: Archive,
   recheck: LiveCheck,
@@ -128,6 +173,7 @@ async function exchange<T>(
   })
   let uploading = false
   let credentialRequested = false
+  let applicationIndex = 0
   const abort = () => {
     fail(unavailable())
     socket.terminate()
@@ -138,6 +184,24 @@ async function exchange<T>(
   socket.once('close', () => fail(unavailable()))
   async function answer(raw: string) {
     const value: unknown = JSON.parse(raw)
+    const app = skillApplicationHostRequest.safeParse(value)
+    if (app.success) {
+      if (!uploading || !job.application || app.data.call.index !== applicationIndex + 1)
+        throw unavailable()
+      applicationIndex = app.data.call.index
+      const result = await job.application(app.data, signal)
+      signal.throwIfAborted()
+      socket.send(
+        JSON.stringify(
+          skillApplicationHostReply.parse({
+            kind: 'skillApplicationResult',
+            index: applicationIndex,
+            value: result,
+          }),
+        ),
+      )
+      return
+    }
     if (value && typeof value === 'object' && 'kind' in value && value.kind === 'cliCredential') {
       if (!uploading || credentialRequested || !job.credential) throw unavailable()
       credentialRequested = true

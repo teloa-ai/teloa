@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { TeamApplicationEntry } from './workbench.ts'
+import { mcpToolName } from './mcp.ts'
 import {
   skillProgramPermissionRequest,
   validSkillPath,
@@ -9,7 +10,7 @@ import {
 const identifier = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/)
 const operation = z.strictObject({
   application: z.string().regex(/^[a-z][a-z0-9._-]{0,95}\/[a-z][a-z0-9._-]{0,95}$/),
-  operation: z.string().regex(/^[a-z][a-z0-9._-]{0,95}$/),
+  operation: mcpToolName,
 })
 export const programManifestFile = 'teloa.skill-program.json'
 const utf8 = new TextEncoder()

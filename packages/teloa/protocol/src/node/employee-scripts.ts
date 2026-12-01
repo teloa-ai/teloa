@@ -32,6 +32,7 @@ export const employeeScriptPage = z.strictObject({
 export const employeeScriptQuery = z.strictObject({
   executionId: id,
   after: employeeScriptCursor.nullable(),
+  applications: z.literal(true).optional(),
 })
 export const employeeScriptToolCall = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('list'), after: employeeScriptCursor.nullable().default(null) }),

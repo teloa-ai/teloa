@@ -22,6 +22,12 @@ import {
   openScopedInput,
   scopedKey,
   signCliCredentialChallenge,
+  canonicalJson,
+  sha256,
+  signSkillApplicationCall,
+  skillApplicationHostRequest,
+  skillApplicationHostReply,
+  skillApplicationHostStatusPath,
   teamSkillHostPin,
   type SkillHostReceipt,
 } from '@teloa/protocol/node'
@@ -85,6 +91,10 @@ export async function listenForSkillRuns(
   const sessions = new LocalMcpSessions(registration, driver, directory, archive)
   const server = createServer({ maxHeaderSize: 4096, requestTimeout: 30_000 }, async (req, res) => {
     const target = req.url ?? ''
+    if (target === skillApplicationHostStatusPath && req.method === 'HEAD') {
+      res.writeHead(204, { connection: 'close', 'cache-control': 'no-store' }).end()
+      return
+    }
     const upload = uploads.get(target)
     if (!upload || req.method !== 'POST') {
       res.writeHead(404, { connection: 'close' }).end()
@@ -156,6 +166,12 @@ export async function listenForSkillRuns(
       try {
         if (binary) throw Error('Expected proof')
         const message: unknown = JSON.parse(raw.toString())
+        const application = skillApplicationHostReply.safeParse(message)
+        if (application.success) {
+          const { index, value } = application.data
+          if (!confirmations.emit('application:' + index, value)) ws.terminate()
+          return
+        }
         const delivery = cliCredentialDelivery.safeParse(message)
         if (delivery.success) {
           if (!confirmations.emit(delivery.data.ticket, delivery.data.sealed)) ws.terminate()
@@ -234,6 +250,31 @@ export async function listenForSkillRuns(
         driver,
         mcpSessions: sessions,
         ...(archive ? { archive } : {}),
+        async application(program, call, caller) {
+          const signal = AbortSignal.any([caller, stop.signal, AbortSignal.timeout(30_000)])
+          signal.throwIfAborted()
+          const index = Number(call.callId.slice(call.callId.lastIndexOf('/') + 1))
+          const claim = program.claim
+          const message = skillApplicationHostRequest.parse({
+            kind: 'skillApplication',
+            call: signSkillApplicationCall(signingKey, {
+              invocationId: claim.invocationId,
+              permitDigest: sha256(canonicalJson(claim)),
+              index,
+              application: call.application,
+              operation: call.operation,
+              parametersDigest: sha256(canonicalJson(call.parameters)),
+            }),
+            parameters: call.parameters,
+          })
+          const frame = JSON.stringify(message)
+          if (Buffer.byteLength(frame) > localSkillRun.controlBytes)
+            throw Error('The script application input is too large')
+          const response = once(confirmations, 'application:' + index, { signal })
+          ws.send(frame)
+          const [result] = await response
+          return result as string
+        },
         async credentialValue(permitDigest, caller) {
           const signal = AbortSignal.any([
             caller,

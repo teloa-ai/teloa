@@ -30,7 +30,7 @@ import {
   viewInventory,
 } from './store.ts'
 export { observedMcpGrant, requireMcpActionContract } from './permissions.ts'
-export { mcpCredentialSource } from './store.ts'
+export { mcpCredentialSource, mcpTarget } from './store.ts'
 
 async function fromNode(
   ctx: Context,

@@ -42,6 +42,7 @@ export const workRunsPlugin = {
     handoffAccess: { required: true },
     handoffDelegation: { required: true },
     credentials: { required: true },
+    applicationOAuth: { required: true },
     http: { required: true },
     identity: { required: true },
     nodes: { required: false },
@@ -91,8 +92,17 @@ export const workRunsPlugin = {
       ctx.files.registerHandoffFileReader(ctx, handoffFileReader(ctx))
       ctx.files.registerProgramFileReader(ctx, skillProgramFileReader(ctx))
       ctx.files.registerSchemaFileReader(ctx, localSchemaReader(ctx))
-      ctx.nodes?.skillAuthority.register(ctx, (binding, request, environmentCredentials) =>
-        answerSkillAuthority(ctx, key, binding, request, environmentCredentials),
+      ctx.nodes?.skillAuthority.register(
+        ctx,
+        (binding, request, environmentCredentials, scriptApplications) =>
+          answerSkillAuthority(
+            ctx,
+            key,
+            binding,
+            request,
+            environmentCredentials,
+            scriptApplications,
+          ),
       )
       ctx.nodes?.registerAssignedInput(
         ctx,

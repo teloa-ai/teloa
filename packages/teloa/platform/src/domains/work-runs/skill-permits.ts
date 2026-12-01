@@ -16,10 +16,12 @@ import {
   signSkillPermit,
   signSkillRecheck,
   skillInvocationPath,
+  skillApplicationAuthorityPath,
   skillPermitLifetimeMs,
   skillRunClaim,
   sameBinding,
   verifySkillReceipt,
+  verifySkillApplicationCall,
   type Binding,
   type SkillAuthorityRequest,
   type SkillAuthorityReply,
@@ -30,9 +32,11 @@ import { appendWorkbenchChange } from '../events/index.ts'
 import {
   employeeScriptDirectory,
   permittedEmployeeScript,
-  standaloneScripts,
+  readProgramManifest,
+  availableProgramScripts,
 } from '../skill-library/index.ts'
 import { pairedToolTurn } from './tool-access.ts'
+import { authorizeScriptApplication } from './script-application.ts'
 import { employeeCliGrants, permittedCliOperation } from '../application-programs/index.ts'
 
 import {
@@ -152,10 +156,71 @@ export async function answerSkillAuthority(
   binding: Binding,
   request: SkillAuthorityRequest,
   environmentCredentials: boolean,
+  scriptApplications = false,
 ): Promise<SkillAuthorityReply> {
   if (!binding.teamId) throw unavailable()
   const team = binding.teamId
   return ctx.database.retryRolledBackTransaction(async (client) => {
+    if (request.kind === 'application') {
+      if (!scriptApplications) throw unavailable()
+      const { input } = request
+      const saved = await savedPermit(client, input.call.invocationId, binding.nodeId)
+      if (
+        !saved ||
+        'kind' in saved.claim ||
+        saved.permit_digest !== input.call.permitDigest ||
+        !verifySkillApplicationCall(saved.claim.executorKey, input.call)
+      )
+        throw unavailable()
+      const claim = saved.claim
+      const { row } = await pairedToolTurn(ctx, client, claim.executionId, binding)
+      if (
+        !checkRequestProof(
+          row.public_key,
+          claim.invocationId,
+          'POST',
+          skillApplicationAuthorityPath,
+          sha256(canonicalJson(input)),
+          request.nodeProof,
+        )
+      )
+        throw unavailable()
+      const artifact = await currentProgram(ctx, client, saved, binding, 'continue')
+      if (input.phase === 'prepare') {
+        const manifest = await readProgramManifest(
+          await ctx.files.content.read(artifact),
+          artifact.digest,
+        )
+        if (
+          !manifest?.scripts
+            .find((script) => script.id === claim.script)
+            ?.applications.some(
+              ({ application, operation }) =>
+                application === input.call.application && operation === input.call.operation,
+            )
+        )
+          throw unavailable()
+      }
+      const result = await authorizeScriptApplication(
+        ctx,
+        client,
+        binding,
+        claim,
+        artifact.id,
+        input,
+      )
+      return {
+        kind: 'application',
+        ...result,
+        proof: requestProof(
+          key,
+          claim.invocationId,
+          'RESPONSE',
+          skillApplicationAuthorityPath,
+          sha256(canonicalJson([input, result])),
+        ),
+      }
+    }
     if (request.kind === 'localMcpList' || request.kind === 'localMcpRead') {
       const input = request.kind === 'localMcpList' ? request.query : request.call
       const path =
@@ -294,6 +359,7 @@ export async function answerSkillAuthority(
         team,
         row.employee_id,
         request.query.after,
+        scriptApplications && request.query.applications === true,
       )
       return { kind: 'list', page, proof: pageProof(page) }
     }
@@ -343,14 +409,15 @@ export async function answerSkillAuthority(
     }
     if (request.kind === 'permit') {
       const { call } = request
-      const fingerprint = sha256(canonicalJson(call))
+      const { applications, ...recordedCall } = call
+      const fingerprint = sha256(canonicalJson(recordedCall))
       const row = await signedTurn(
         ctx,
         client,
         binding,
         call.executionId,
         skillInvocationPath(call.executionId),
-        fingerprint,
+        sha256(canonicalJson(call)),
         request.nodeProof,
       )
       const host = await pinnedHost(client, binding.nodeId)
@@ -392,7 +459,18 @@ export async function answerSkillAuthority(
           throw unavailable()
         return { kind: 'permit', permit: signSkillPermit(key, saved.claim) }
       }
-      if (call.grants && !(await standaloneScripts(ctx, grants.artifact)).has(call.script))
+      if (
+        call.grants &&
+        !(
+          await availableProgramScripts(
+            ctx,
+            client,
+            team,
+            grants.artifact,
+            scriptApplications && applications === true,
+          )
+        ).has(call.script)
+      )
         throw unavailable()
       const now = Date.now()
       const permit = signSkillPermit(key, {

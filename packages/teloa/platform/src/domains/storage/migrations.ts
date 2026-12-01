@@ -1267,6 +1267,16 @@ const migrations = [
      grant_id uuid NOT NULL, revision integer NOT NULL CHECK(revision>0),
      PRIMARY KEY(artifact_id,employee_id,script,application,operation)
    );`,
+  `CREATE TABLE employee_skill_application_calls (
+     invocation_id uuid NOT NULL REFERENCES team_skill_invocations ON DELETE CASCADE,
+     position integer NOT NULL CHECK(position BETWEEN 1 AND 32),
+     call_digest text NOT NULL, target_digest text NOT NULL,
+     grant_id uuid NOT NULL, application_id uuid NOT NULL, account_id uuid NOT NULL,
+     connection_id uuid NOT NULL, operation text NOT NULL,
+     dispatched_at timestamptz, result_digest text, confirmed_at timestamptz,
+     CHECK((result_digest IS NULL)=(confirmed_at IS NULL)),
+     PRIMARY KEY(invocation_id,position)
+   );`,
 ]
 
 export const businessSchemaVersion = migrations.length

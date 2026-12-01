@@ -1,16 +1,33 @@
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import type {
+  AccountDescriptor,
   ScriptApplicationAccount,
   ScriptApplicationAccountChoice,
   ScriptApplicationAccounts,
+  TeamResource,
 } from '@teloa/protocol'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { HttpError } from '../http/index.ts'
+import { mcpCredentialSource } from '../mcp-tools/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { programDeclaration, programManifest, requireFixedProgram } from './programs.ts'
 
 type Target = { team: string; resource: string; employee: string }
+
+export async function selectedScriptAccount(
+  ctx: Context,
+  client: PoolClient,
+  owner: TeamScope,
+  target: Target,
+  artifactId: string,
+  input: ScriptApplicationAccount,
+) {
+  const selection = await accounts(ctx, client, owner, target, artifactId, input)
+  const option = selection.options.find((candidate) => candidate.grantId === selection.grantId)
+  if (!option) throw new HttpError(409, 'script_application_account_' + selection.state)
+  return option
+}
 
 async function accounts(
   ctx: Context,
@@ -22,11 +39,20 @@ async function accounts(
 ): Promise<ScriptApplicationAccounts> {
   const { team, employee } = target
   const { rows } = await client.query<
-    ScriptApplicationAccounts['options'][number] & { applicationId: string }
+    ScriptApplicationAccounts['options'][number] & {
+      applicationId: string
+      definition: Extract<TeamResource, { kind: 'application' }>
+      accountSettings: AccountDescriptor['settings']
+      connectionId: string | null
+      endpoint: string | null
+    }
   >(
-    `SELECT g.id AS "grantId",g.account_id AS "accountId",a.name,r.id AS "applicationId"
+    `SELECT g.id AS "grantId",g.account_id AS "accountId",a.name,r.id AS "applicationId",
+       v.definition,a.settings AS "accountSettings",b.account_id AS "connectionId",c.settings->>'url' AS endpoint
      FROM employee_tool_grants g JOIN team_resources r ON r.id=g.application_id
      JOIN team_versions v ON v.id=r.version_id JOIN team_accounts a ON a.id=g.account_id
+     LEFT JOIN team_resource_bindings b ON b.resource_id=r.id AND b.kind='connection'
+     LEFT JOIN team_accounts c ON c.id=b.account_id
      WHERE g.employee_id=$1 AND r.team_id=$2 AND g.revoked_at IS NULL
        AND r.kind='application' AND r.source || '/' || r.resource_key=$3 AND g.tool=$4
        AND EXISTS (SELECT 1 FROM jsonb_array_elements(v.definition#>'{definition,tools}') d
@@ -35,7 +61,14 @@ async function accounts(
     [employee, team, input.application, input.operation],
   )
   const options: ScriptApplicationAccounts['options'] = []
-  for (const { applicationId, ...candidate } of rows) {
+  for (const {
+    applicationId,
+    definition,
+    accountSettings,
+    connectionId,
+    endpoint,
+    ...candidate
+  } of rows) {
     try {
       const grant = await ctx.teamAccess.configuredGrant(
         client,
@@ -46,7 +79,24 @@ async function accounts(
         candidate.accountId,
         input.operation,
       )
-      if (grant.grantId === candidate.grantId) options.push(candidate)
+      if (grant.grantId !== candidate.grantId) continue
+      if (definition.definition.mcpTransport === 'streamable-http') {
+        if (definition.definition.authentication === 'oauth') {
+          if (
+            !connectionId ||
+            !endpoint ||
+            !(await ctx.applicationOAuth.ready(
+              client,
+              { team, app: applicationId, connection: connectionId, identity: candidate.accountId },
+              endpoint,
+            ))
+          )
+            continue
+        } else if (!mcpCredentialSource(definition, accountSettings)) {
+          continue
+        }
+      }
+      options.push(candidate)
     } catch (error) {
       if (!(error instanceof HttpError) || ![403, 404, 409].includes(error.status)) throw error
     }

@@ -5,6 +5,7 @@ import {
   cliEnvironmentProtocolVersion,
   applicationCliProtocolVersion,
   employeeScriptProtocolVersion,
+  skillApplicationProtocolVersion,
   encodeControl,
   type Binding,
   type ControlFrame,
@@ -16,6 +17,7 @@ type Answer = (
   binding: Binding,
   request: SkillAuthorityRequest,
   environmentCredentials: boolean,
+  scriptApplications: boolean,
 ) => Promise<SkillAuthorityReply>
 /** Small signed control messages share the already paired socket in either connection direction. */
 export class SkillAuthorityChannel {
@@ -51,6 +53,7 @@ export class SkillAuthorityChannel {
     const channel = this.sockets.get(socket)
     if (!channel) throw new ControlError('skill_authority_not_negotiated')
     const { pending, version } = channel
+    const scriptApplications = version >= skillApplicationProtocolVersion
     if (pending.has(frame.ticket)) return
     const send = (reply: SkillAuthorityReply) => {
       if (current() && socket.readyState === WebSocket.OPEN)
@@ -58,6 +61,7 @@ export class SkillAuthorityChannel {
     }
     if (
       !this.answer ||
+      (!scriptApplications && frame.request.kind === 'application') ||
       (!channel.localMcp &&
         (frame.request.kind === 'localMcpList' || frame.request.kind === 'localMcpRead')) ||
       pending.size >= 8 ||
@@ -72,7 +76,12 @@ export class SkillAuthorityChannel {
     try {
       send(
         await (this.catalogCheck?.(socket, frame.request) ??
-          this.answer(binding, frame.request, version >= cliEnvironmentProtocolVersion)),
+          this.answer(
+            binding,
+            frame.request,
+            version >= cliEnvironmentProtocolVersion,
+            scriptApplications,
+          )),
       )
     } catch {
       send({ kind: 'unavailable' })
