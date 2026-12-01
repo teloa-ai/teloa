@@ -219,4 +219,17 @@ R09.3 已核对旧包和入口清理。清理后的两端主要流程、三种�
 
 从 `f71fa554` 完整 Git 归档另行离线安装并执行 `pnpm build:community-native`。供浏览器读取的 697 个工作台文件逐项与发行包构建核对，路径与 SHA-256 一致。`89ce152b` 的分支质量检查以 `0a13f393` 为基线，覆盖 3,233 个变更文件，退出码为 0。OpenSpec 严格检查 7/7 通过。[发行归档和实际镜像核对](community-source-package.md#f71fa554-的窄屏资料候选)
 
+## 0898908f 的独立契约与仓库复验
+
+2026-11-30，在 macOS 从签署提交 `0898908f` 解出完整 Git 归档，逐一核对 3,660 个 Git 条目的对象摘要和权限，再冻结离线安装。四个入口共 29/29 通过，零跳过。
+
+| 命令                        | 通过 | 验证内容                               |
+| --------------------------- | ---: | -------------------------------------- |
+| `pnpm test:contract`        |   11 | Node 协议版本和员工 SDK                |
+| `pnpm test:platform`        |    8 | 平台生命周期和业务入口                 |
+| `pnpm test:node-protocol`   |    5 | 无 DSH 和模型凭据的 Node 联验          |
+| `pnpm test:workflow-replay` |    5 | 用已保存的代表性历史重放 Temporal 流程 |
+
+同一解包目录的 `pnpm typecheck` 通过。仓库检查在那里有三项报错，均依赖 Git 目录、索引或对象。另从同一签署提交建立干净 Git 检出并冻结离线安装后，`pnpm test:repo` 25/25、`pnpm exec openspec validate --all --strict` 7/7 通过。两边均检查了源码提交。完整浏览器回归以正在运行的候选及其原始回执为准。[发行包与归档记录](community-source-package.md#0898908f-的源码包复核)
+
 同一候选的桌面纯键盘与 Android TalkBack 各通过五项日常工作。两个桌面浏览器各完成三对冷热缓存的首页测量。`cdf59406` 的 `pnpm test:repo` 通过 25/25，零取消和跳过。[键盘和手机回执](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#2026-11-30--f71fa554-发行候选) · [首屏实测](../../migrate-workbench-interface/evidence/first-screen.md#2026-11-30--f71fa554-发行候选首屏)

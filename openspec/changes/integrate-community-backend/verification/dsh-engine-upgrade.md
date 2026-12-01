@@ -84,4 +84,10 @@ TELOA_DSH_CANDIDATE_ADAPTER="$candidate_adapter" node --test tests/community/eng
 
 macOS 与独立 Ubuntu 在两个连接方向分别收到相同的工作台入口摘要 `265c61498bc744d674eb58348c80093007ff78070b418bfbdcb4da3b018e8334`。候选仅从离线缓存安装到临时目录，安装报告有 peer 依赖提示。CI 现有的引擎对照命令会同时运行两个方向。
 
+## 0898908f 的双向连接与独立工作台
+
+2026-11-30，在 macOS 从核对后的 `0898908f` 归档构建。用离线缓存另行安装候选适配器，保留发行锁。运行 `engine-upgrade/compare.mjs`、`personal-environment-tools.test.mjs` 和 `workbench-login.test.mjs`，合计 5/5 通过，零跳过，用时 98.1 秒。
+
+发行版 DSH `0.2.1-rc.2` 和候选版 `0.2.1-rc.3` 分别用两种方向连入同一个平台 `0.1.0`，共用已配对环境和原生会话。四次从实际平台端口读取的工作台入口摘要均为 `e3e2aeb46fcc786dcf73bb434f6a6fa9358d71482ef1fd197d931585e0a2c65f`。对照还核对了失败输入接续、本地合成文件及无工具侧聊。随后从不安装 DSH 或 Node 的独立平台包登录，依次访问 11 个工作台视图。[引擎对照用例](../../../../tests/community/engine-upgrade/compare.mjs) · [独立登录用例](../../../../tests/community/workbench-login.test.mjs) · [同批契约复验](pre-release-review.md#0898908f-的独立契约与仓库复验)
+
 串行运行引擎对照、私人执行环境和协议兼容三个文件，macOS 与 Ubuntu 各通过 12/12，零跳过，分别用时约 128 秒和 133 秒。已核对运行前后的发行基线与 pnpm 锁文件相同。[私人执行环境](../../../../tests/community/personal-environment-tools.test.mjs) · [协议兼容](../../../../tests/community/node-protocol-versions.test.mjs)
