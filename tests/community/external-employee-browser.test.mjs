@@ -305,28 +305,80 @@ test(
     try {
       await page.reload()
       await originalRead.promise
-      const pressed = await pressMouseOn(page, recovery)
-      const completeClick = async () => {
-        try {
-          releaseRead.resolve()
-          await panel.getByText('当前查看第1轮的任务和成果。', { exact: true }).waitFor()
-          await until(
-            () =>
-              recovery.evaluate((el, { clientX, clientY }) => {
-                return !el.contains(el.ownerDocument.elementFromPoint(clientX, clientY))
-              }, pressed),
-            Boolean,
-            'the original work detail moves the pressed recovery button',
+      const pointerTrace = await recovery.evaluateHandle((button) => {
+        const events = []
+        const document = button.ownerDocument
+        for (const type of [
+          'pointerdown',
+          'gotpointercapture',
+          'pointermove',
+          'pointerup',
+          'lostpointercapture',
+          'pointercancel',
+          'click',
+        ]) {
+          document.addEventListener(
+            type,
+            (event) => {
+              const hit = document.elementFromPoint(event.clientX, event.clientY)
+              events.push({
+                type,
+                target: event.target?.tagName,
+                hit: hit?.tagName,
+                onButton: button.contains(event.target),
+                buttonUnderPointer: button.contains(hit),
+                captured: button.hasPointerCapture(event.pointerId),
+                connected: button.isConnected,
+                disabled: button.disabled,
+                x: event.clientX,
+                y: event.clientY,
+              })
+              if (events.length > 30) events.shift()
+            },
+            true,
           )
-        } finally {
-          await page.mouse.up()
         }
+        return events
+      })
+      const failedRequests = []
+      const captureFailedRequest = (request) => {
+        if (isFollowUp(request)) failedRequests.push(request.failure()?.errorText)
       }
-      const [recovered] = await Promise.all([
-        page.waitForResponse((response) => isFollowUp(response.request())),
-        completeClick(),
-      ])
-      assert.ok(recovered.ok())
+      page.on('requestfailed', captureFailedRequest)
+      try {
+        const pressed = await pressMouseOn(page, recovery)
+        const completeClick = async () => {
+          try {
+            releaseRead.resolve()
+            await panel.getByText('当前查看第1轮的任务和成果。', { exact: true }).waitFor()
+            await until(
+              () =>
+                recovery.evaluate((el, { clientX, clientY }) => {
+                  return !el.contains(el.ownerDocument.elementFromPoint(clientX, clientY))
+                }, pressed),
+              Boolean,
+              'the original work detail moves the pressed recovery button',
+            )
+          } finally {
+            await page.mouse.up()
+          }
+        }
+        const [recovered] = await Promise.all([
+          page.waitForResponse((response) => isFollowUp(response.request())),
+          completeClick(),
+        ])
+        assert.ok(recovered.ok())
+      } catch (cause) {
+        const pointer = await pointerTrace.jsonValue().catch(() => null)
+        throw new Error(
+          'Original follow-up recovery failed: ' +
+            JSON.stringify({ attempts: attempts.length, failedRequests, pointer }),
+          { cause },
+        )
+      } finally {
+        page.off('requestfailed', captureFailedRequest)
+        await pointerTrace.dispose()
+      }
     } finally {
       releaseRead.resolve()
       await page.unroute(externalDetail)
