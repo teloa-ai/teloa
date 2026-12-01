@@ -635,8 +635,14 @@ test(
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
     const browser = await firefox.launch()
-    t.after(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } })
+    t.after(async () => {
+      try {
+        await page.unrouteAll({ behavior: 'wait' })
+      } finally {
+        await browser.close()
+      }
+    })
     assert.ok(
       (
         await page.request.post(f.base + '/api/session/login', {
@@ -648,9 +654,13 @@ test(
     // Replay a prior receipt for the same object before the current one on the final page.
     const overlap = first.items.at(-1)
     const cardRequests = '**' + list + '?*'
-    await page.route(cardRequests, async (route) => {
+    let retryRequested = false
+    await page.exposeFunction('requestTaskCardRetry', () => {
+      retryRequested = true
+    })
+    await page.route(cardRequests, (route) => {
       const after = new URL(route.request().url()).searchParams.has('after')
-      if (after && !(await page.evaluate(() => globalThis.document.body.dataset.retryTaskCards)))
+      if (after && !retryRequested)
         return route.fulfill({ status: 503, json: { error: 'temporarily_unavailable' } })
       const result = after ? second : first
       const items = after
@@ -685,7 +695,7 @@ test(
         'click',
         (event) => {
           if (event.target.closest('[data-employee-task-cards-error] button'))
-            globalThis.document.body.dataset.retryTaskCards = 'requested'
+            void globalThis.requestTaskCardRetry()
         },
         true,
       )
@@ -696,6 +706,7 @@ test(
     })
     await readError.getByRole('button').press('Enter')
     const lastRead = await lastPage
+    assert.equal(retryRequested, true)
     assert.deepEqual(
       (await lastRead.json()).items.map((card) => card.id),
       [overlap.id, second.items[0].id],
@@ -715,7 +726,7 @@ test(
       new Set(await cards.evaluateAll((items) => items.map((item) => item.dataset.objectId))),
       expected,
     )
-    await page.unroute(cardRequests)
+    await page.unrouteAll({ behavior: 'wait' })
     const sameNameIds = [...expected].slice(0, 2)
     for (const taskId of sameNameIds) {
       const entry = page.getByRole('log').locator('[data-object-id="' + taskId + '"]')

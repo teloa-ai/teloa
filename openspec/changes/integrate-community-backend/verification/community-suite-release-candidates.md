@@ -545,3 +545,5 @@ macOS 和独立 Ubuntu arm64 串行运行 `fixture-cleanup.test.mjs`、`side-cha
 2026-12-01，从签署提交冻结完整 Git 源码，包括当前测试。归档 SHA-256 为 `dc9fd9df4a5855033cd94e5bcaa664498daad7d88122c728aa66227b85c33aa0`，macOS 和独立 Ubuntu 启动程序均核对摘要，再等各自的 `88434d87` 整轮退出。质量检查按 `88434d87` 比较基线，检查 17 个文件通过。OpenSpec 严格检查 7/7，仓库测试 25/25。[同版发行构建和安装](community-source-package.md#46ef030b-的工作台修复发行候选)
 
 macOS 的前轮结束后，启动程序从归档核对 3,681 个 Git 条目及权限，在独立目录完成冻结离线安装和 `pnpm build`。随后用 `node tests/community/run-suite.mjs --serial` 启动整轮。Ubuntu 前轮退出后核对根清单，复用固定依赖文件，重新离线安装并构建其余组件。工作台使用从同一源码包构建且逐文件核验的 699 个产物。两端已各自启动新一轮回归。
+
+macOS 第 76 项的原始失败及同版复验见[原消息下的交办回执归并](../../migrate-workbench-interface/evidence/conversation-object-receipts.md#原消息下的交办回执归并)。
