@@ -23,6 +23,14 @@ macOS 的整轮启动程序校验 Git 归档及工作台文件摘要。尚未开
 
 同版镜像的离线开箱与两种安装对照均以 0 退出。空缓存和内部网络下，示例有 3 条合成记录，正式团队有 0 条记录和 0 个外部绑定，浏览器外部请求数为零。两套安装的实际组件、数据库版本和 Worker 程序一致。[离线开箱](../../../../tests/community/example/release.mjs) · [安装对照](../../../../tests/community/compare-release-modes.mjs)
 
+## 审批断线与冷恢复
+
+独立 Ubuntu 用正式镜像和实际 Temporal 运行 `node tests/community/background/acceptance.mjs --evidence <测试目录>`，退出码 0。审批后中断 Worker 与 Node，再连接并核对原请求。合成业务目标确认一次写入、一次查询和一条记录，Temporal 流程历史有 35 条事件。自批和错误参数摘要均被拒，拒绝、撤回、过期及权限收回均产生零次写入。平台、Node、数据库、Temporal 和 Worker 的空闲及高峰内存分别为 548.4 MiB 和 586.5 MiB。此次无团队容器，未启用模型调用，内存统计排除了合成目标、浏览器和宿主测试进程。[后台验收](../../../../tests/community/background/acceptance.mjs) · [内存采样](../../../../tests/community/background/memory.mjs)
+
+同一 Ubuntu 主机从正式源码及镜像运行 `tests/community/recovery/acceptance.mjs`，将停写备份恢复到空安装，退出码 0。恢复涵盖 11 个卷、三套数据库、原生会话、失败输入检查点、团队环境、固定报告版本和未决审批。缺少原凭据主密钥时创建凭据返回 503，部分恢复失败时回滚。拒绝的动作没有查询或写入，结果待核对与此前已完成的动作各保留一次写入、一次查询和一条记录。除停写时刻外，14 个回执字段与上一候选的独立 Ubuntu 结果一致。[恢复断言](../../../../tests/community/recovery/acceptance.mjs) · [本候选恢复回执](../evidence/cold-recovery-a23fa69f-ubuntu.json)
+
+独立 Ubuntu 已排入本候选的常规整轮。启动前等待上一轮 Ubuntu 进程退出，并校验本候选的源码归档、正式包和 701 个工作台文件摘要。整轮签收待两端报告。
+
 ## 工作台专项
 
 macOS 从 `a23fa69f` 冻结检出串行执行五份测试，9/9 通过，零失败、取消或跳过，用时 261.2 秒。
