@@ -198,6 +198,7 @@ export function ConversationPane({
     chat.owner.sessionId,
     chat.latestExecution,
     chat.toolRevision,
+    !!chat.place.data?.employee?.projectId,
   )
   const turnOutcomes = useTurnOutcomes(
     home ? undefined : chat.id,
@@ -486,6 +487,10 @@ export function ConversationPane({
                                     projectCards={projectReceipts.byExecution?.get(
                                       item.executionId!,
                                     )}
+                                    retryProjectReceipt={() => {
+                                      projectReceipts.retry()
+                                      toolRange.retry()
+                                    }}
                                     revision={chat.workRevision}
                                     current={toolRange.current}
                                     active={

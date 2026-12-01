@@ -4,6 +4,7 @@ import {
   conversationCapabilityObservation,
   type ConversationToolCall,
   type ConversationToolPage,
+  type ProjectReceiptRef,
   type ToolActivity,
 } from '@teloa/protocol'
 import { HttpError } from '../http/index.ts'
@@ -35,23 +36,46 @@ export function registerConversationToolActivity(ctx: Context) {
         category: ToolActivity['category']
         state: ToolActivity['state']
         observed: boolean | null
+        projectReceipt: ProjectReceiptRef | null
       }>(
         `SELECT c.cursor::text, e.id AS "executionId",m.id AS "messageId",
           c.position AS id,c.group_start AS "group",c.parent_position AS parent,c.tool_name AS name,c.category,c.state,
           CASE WHEN c.tool_name='teloa_capabilities' AND c.category='tools' AND c.parent_position IS NULL AND EXISTS(
             SELECT 1 FROM execution_commands command WHERE command.execution_id=e.id
               AND command.first_dispatch IS NOT NULL AND command.payload @> '{"reportCapabilityObservation":true}'::jsonb
-          ) THEN c.capability_observation IS NOT NULL END AS observed
+          ) THEN c.capability_observation IS NOT NULL END AS observed,
+          CASE WHEN $7 AND c.project_receipt IS NOT NULL AND EXISTS(
+            SELECT 1 FROM employee_dialogues ed WHERE ed.conversation_id=d.id AND ed.project_id IS NOT NULL
+          ) THEN c.project_receipt END AS "projectReceipt"
        FROM directory_conversations d JOIN conversation_messages m ON m.conversation_id=d.id
        JOIN executions e ON e.input_id=m.id AND e.conversation_id=d.id AND e.id=m.execution_id
        JOIN conversation_tool_calls c ON c.execution_id=e.id
        WHERE d.id=$1 AND d.owner_id=$2 AND d.workspace_id=$3 AND e.task_id IS NULL AND m.role='user'
          AND m.sequence BETWEEN $4 AND $5 AND c.cursor>$6 ORDER BY c.cursor LIMIT 65`,
-        [id, scope.userId, scope.workspace.id, from, through, after],
+        [
+          id,
+          scope.userId,
+          scope.workspace.id,
+          from,
+          through,
+          after,
+          url.searchParams.get('projectReceipts') === '1',
+        ],
       )
       const page = rows.slice(0, 64)
       const items: ConversationToolCall[] = page.map(
-        ({ messageId, executionId, id, group, parent, name, category, state, observed }) => ({
+        ({
+          messageId,
+          executionId,
+          id,
+          group,
+          parent,
+          name,
+          category,
+          state,
+          observed,
+          projectReceipt,
+        }) => ({
           messageId,
           executionId,
           call: {
@@ -62,6 +86,7 @@ export function registerConversationToolActivity(ctx: Context) {
             category,
             state,
             ...(observed !== null && { hasCapabilityObservation: observed }),
+            ...(projectReceipt !== null && { projectReceipt }),
           },
         }),
       )

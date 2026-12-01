@@ -38,11 +38,24 @@ function isCapabilityQuery(call: z.infer<typeof metadata>) {
   return call.name === capabilityToolName && call.category === 'tools' && call.parent === undefined
 }
 
-export const toolActivity = metadata
+const projectToolMetadata = metadata
+  .safeExtend({
+    projectReceipt: projectReceiptRef.optional(),
+  })
+  .refine(
+    (call) =>
+      !call.projectReceipt ||
+      (call.name === projectReceiptToolNames[call.projectReceipt.kind] &&
+        call.category === 'tools' &&
+        call.state === 'succeeded' &&
+        call.parent === undefined),
+    'invalid_project_receipt',
+  )
+
+export const toolActivity = projectToolMetadata
   .safeExtend({
     capabilities: capabilityObservation.optional(),
     savedMaterial: fixedMaterialRef.optional(),
-    projectReceipt: projectReceiptRef.optional(),
   })
   .refine(
     (call) => !call.capabilities || (isCapabilityQuery(call) && call.state === 'succeeded'),
@@ -57,21 +70,12 @@ export const toolActivity = metadata
         call.parent === undefined),
     'invalid_saved_material',
   )
-  .refine(
-    (call) =>
-      !call.projectReceipt ||
-      (call.name === projectReceiptToolNames[call.projectReceipt.kind] &&
-        call.category === 'tools' &&
-        call.state === 'succeeded' &&
-        call.parent === undefined),
-    'invalid_project_receipt',
-  )
 export type ToolActivity = z.infer<typeof toolActivity>
 
 export const conversationToolCall = z.strictObject({
   messageId: z.uuid(),
   executionId: z.uuid(),
-  call: metadata
+  call: projectToolMetadata
     .safeExtend({
       hasCapabilityObservation: z.boolean().optional(),
     })

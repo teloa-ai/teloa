@@ -1,4 +1,4 @@
-import { privateShellName, projectReceiptToolNames } from '@teloa/protocol'
+import { privateShellName } from '@teloa/protocol'
 import { ShellToolDetail } from './ShellToolDetail.tsx'
 import { EmployeeMaterialEditCard } from '../../library/DialogueMaterialEdits.tsx'
 import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -108,6 +108,7 @@ export function ChatToolGroup({
   materialEdits,
   materialEditsCurrent,
   projectCards,
+  retryProjectReceipt,
   revision,
   active,
   current,
@@ -120,6 +121,7 @@ export function ChatToolGroup({
   materialEdits: ReadonlyMap<number, DialogueMaterialEditCard> | undefined
   materialEditsCurrent: boolean
   projectCards: ReadonlyMap<number, DialogueProjectReceiptCard> | undefined
+  retryProjectReceipt: () => void
   revision: number
   active: boolean
   current: boolean
@@ -279,14 +281,21 @@ export function ChatToolGroup({
                     />
                   </ToolReceipt>
                 )}
-                {open &&
-                  current &&
-                  projectCard &&
-                  call.name === projectReceiptToolNames[projectCard.kind] && (
-                    <ToolReceipt call={call.id} kind="project">
+                {open && current && projectCard && (
+                  <ToolReceipt call={call.id} kind="project">
+                    {call.projectReceipt?.id === projectCard.id &&
+                    call.projectReceipt.kind === projectCard.kind ? (
                       <DialogueProjectCard card={projectCard} />
-                    </ToolReceipt>
-                  )}
+                    ) : (
+                      <p className={outputCss.feedback} role="alert">
+                        {t('navigation.projects')} · {t('business.records.readError')}{' '}
+                        <button type="button" onClick={retryProjectReceipt}>
+                          {t('common.retry')}
+                        </button>
+                      </p>
+                    )}
+                  </ToolReceipt>
+                )}
                 {showing && (
                   <RecordedCapabilityOutput
                     id={outputId}

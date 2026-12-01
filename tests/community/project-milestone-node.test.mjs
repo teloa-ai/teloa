@@ -330,11 +330,11 @@ for (const listener of [false, true]) {
       await staff.stop()
       const accepted = await f.json('GET', collection + range)
       assert.deepEqual(accepted.items, [{ ...card, status: 'accepted' }])
-      const toolCalls = async (conversation, cursor) =>
+      const toolCalls = async (conversation, cursor, options = '') =>
         (
           await f.json(
             'GET',
-            '/conversations/' + conversation + '/tool-activity?from=1&through=' + cursor,
+            '/conversations/' + conversation + '/tool-activity?from=1&through=' + cursor + options,
           )
         ).items.map((item) => item.call)
       const originalTools = await toolCalls(chat.id, reply.cursor)
@@ -348,6 +348,18 @@ for (const listener of [false, true]) {
         (call) => call.name === submitTool && call.state === 'succeeded',
       )
       assert.ok(planCall && proposalCall && failedDelivery && deliveryCall)
+      assert.ok(originalTools.every((call) => !Object.hasOwn(call, 'projectReceipt')))
+      const verifiedTools = await toolCalls(chat.id, reply.cursor, '&projectReceipts=1')
+      assert.deepEqual(
+        verifiedTools.flatMap((call) =>
+          call.projectReceipt ? [[call.id, call.projectReceipt]] : [],
+        ),
+        [
+          [planCall.id, { id: plan.id, kind: 'adjustment' }],
+          [deliveryCall.id, { id: saved.id, kind: 'milestone' }],
+          [proposalCall.id, { id: proposal.id, kind: 'adjustment' }],
+        ],
+      )
       const withoutPositions = await f.json('GET', projectReceipts + range)
       assert.ok(withoutPositions.items.every((item) => !Object.hasOwn(item, 'toolPosition')))
       const withPositions = projectReceipts + range + '&toolPositions=1'
@@ -420,7 +432,8 @@ for (const listener of [false, true]) {
       t.after(() => releaseRefresh.resolve())
       let holdRefresh = false
       let corrupt = true,
-        corruptedReads = 0
+        corruptedReads = 0,
+        swapPositions = false
       await page.exposeFunction('allowProjectReceiptRetry', () => {
         corrupt = false
       })
@@ -430,6 +443,18 @@ for (const listener of [false, true]) {
           refreshStarted.resolve()
           await releaseRefresh.promise
         }
+        if (swapPositions)
+          return route.fulfill({
+            json: {
+              conversationId: chat.id,
+              items: expected.map((item) => {
+                if (item.id === plan.id) return { ...item, toolPosition: proposalCall.id }
+                if (item.id === proposal.id) return { ...item, toolPosition: planCall.id }
+                return item
+              }),
+              next: null,
+            },
+          })
         if (!corrupt) return route.continue()
         await route.fulfill({ json: wrong })
         corruptedReads++
@@ -534,7 +559,29 @@ for (const listener of [false, true]) {
 
       await page.goBack()
       const proposalTool = await openTool(r.executionId, proposalCall, proposal.id)
-      await openTool(r.executionId, planCall, plan.id)
+      const planTool = await openTool(r.executionId, planCall, plan.id)
+      swapPositions = true
+      await f.ctx.database.transaction((client) =>
+        appendWorkbenchChange(client, workspace.id, { kind: 'workChanged' }),
+      )
+      const mismatched = proposalTool.group.locator(
+        '[data-tool-project-receipt="' + proposalCall.id + '"] [data-object-id="' + plan.id + '"]',
+      )
+      const retryTool = proposalTool.group.getByRole('alert').getByRole('button', { name: '重试' })
+      await mismatched.or(retryTool.first()).waitFor()
+      assert.equal(
+        await mismatched.count(),
+        0,
+        'the call must never link to a different adjustment',
+      )
+      assert.equal(await proposalTool.card.count(), 0)
+      assert.equal(await planTool.card.count(), 0)
+      await cardButton(plan.id).waitFor()
+      await cardButton(proposal.id).waitFor()
+      swapPositions = false
+      await retryTool.first().press('Enter')
+      await proposalTool.card.waitFor()
+      await planTool.card.waitFor()
       await proposalTool.card.press('Enter')
       const showsReview = (id) => (url) =>
         url.hash.startsWith('#attention?') &&

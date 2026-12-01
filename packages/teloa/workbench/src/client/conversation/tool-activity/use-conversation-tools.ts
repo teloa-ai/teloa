@@ -44,10 +44,15 @@ function useToolRange(
   inputs: VisibleMessage[],
   session: string,
   revision: number,
+  includeProjectReceipts: boolean,
 ) {
   const path = inputs.length
     ? 'tool-activity?' +
-      new URLSearchParams({ from: inputs[0]!.cursor, through: inputs.at(-1)!.cursor })
+      new URLSearchParams({
+        from: inputs[0]!.cursor,
+        through: inputs.at(-1)!.cursor,
+        ...(includeProjectReceipts && { projectReceipts: '1' }),
+      })
     : null
   const [attempt, retry] = useState(0)
   const read = useConversationPages<ConversationToolPage>(
@@ -71,6 +76,7 @@ export function useConversationTools(
   session: string,
   latestExecution: string | undefined,
   revision: { history: number; latest: number },
+  includeProjectReceipts: boolean,
 ) {
   const inputs = useMemo(() => {
     const history: VisibleMessage[] = [],
@@ -82,8 +88,20 @@ export function useConversationTools(
     }
     return { history, latest }
   }, [messages, latestExecution])
-  const history = useToolRange(conversation, inputs.history, session, revision.history)
-  const latest = useToolRange(conversation, inputs.latest, session, revision.latest)
+  const history = useToolRange(
+    conversation,
+    inputs.history,
+    session,
+    revision.history,
+    includeProjectReceipts,
+  )
+  const latest = useToolRange(
+    conversation,
+    inputs.latest,
+    session,
+    revision.latest,
+    includeProjectReceipts,
+  )
   return {
     forMessage: (item: VisibleMessage) => (item.executionId === latestExecution ? latest : history),
     failed: history.failed || latest.failed,
