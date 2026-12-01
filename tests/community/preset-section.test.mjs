@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { firefox } from 'playwright'
 import { buildBrowserFixture } from './browser-fixture-bundle.mjs'
 
@@ -17,6 +19,18 @@ test(
       'tests/community/optional-settings/preset-fixture.tsx',
       'PresetSettings',
     )
+    phase = 'writing the local test page'
+    const fixture = await mkdtemp(resolve(tmpdir(), 'teloa-preset-page-'))
+    t.after(() => rm(fixture, { recursive: true, force: true }))
+    const htmlPath = resolve(fixture, 'index.html')
+    await Promise.all([
+      writeFile(resolve(fixture, 'presets.css'), bundle.css),
+      writeFile(resolve(fixture, 'presets.js'), bundle.code),
+      writeFile(
+        htmlPath,
+        '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>body{margin:0;font:14px system-ui}</style><link rel="stylesheet" href="presets.css"><script src="presets.js" defer></script><body><div id="root"></div></body></html>',
+      ),
+    ])
     phase = 'starting Firefox'
     const browser = await firefox.launch()
     t.after(() => browser.close())
@@ -24,7 +38,7 @@ test(
       ['desktop', 1366],
       ['narrow', 390],
     ]) {
-      phase = 'opening the ' + screen + ' layout'
+      phase = 'creating the Firefox tab for ' + screen
       const p = await browser.newPage({
         viewport: { width, height: 880 },
         reducedMotion: 'reduce',
@@ -33,19 +47,18 @@ test(
       const errors = [],
         requests = []
       p.on('pageerror', (e) => errors.push(e.message))
+      phase = 'registering the network check on ' + screen
       await p.route(/^https?:/, (route) => {
         requests.push(route.request().url())
         return route.abort()
       })
-      await p.setContent(
-        '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>body{margin:0;font:14px system-ui}</style><body><div id="root"></div></body></html>',
-      )
-      await p.addStyleTag({ content: bundle.css })
-      await p.addScriptTag({ content: bundle.code })
+      phase = 'loading the local fixture document and assets on ' + screen
+      await p.goto(pathToFileURL(htmlPath).href, { waitUntil: 'domcontentloaded' })
       const show = (v) => p.evaluate((variant) => globalThis.presetFixture.show(variant), v)
       const calls = () => p.evaluate(() => [...globalThis.presetFixture.calls])
       const card = (id) => p.locator('[data-agent-preset-id="' + id + '"]')
       const creator = p.getByRole('button', { name: '让 Agent 帮我创建预设模式' })
+      phase = 'rendering the ready preset roster on ' + screen
       await show('ready')
       await creator.waitFor()
       const built = p
@@ -172,6 +185,7 @@ test(
       assert.equal(await seat.isVisible(), true)
       assert.deepEqual(errors, [])
       assert.deepEqual(requests, [])
+      phase = 'closing the Firefox tab for ' + screen
       await p.close()
     }
     phase = ''

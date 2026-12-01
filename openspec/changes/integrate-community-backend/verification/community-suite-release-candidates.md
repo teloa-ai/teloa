@@ -554,6 +554,12 @@ macOS 第 302 项在第一标签页保存项目名称后等新标题超时。以
 
 Ubuntu 第 222 项已取得私人对话页的登录态，等待草稿编辑框时超时，尚未撤下市场版本。使用同一冻结构建和未修改的 `market-draft-withdrawal.test.mjs` 在独立目录重跑，1/1 通过，用时 25.5 秒。实际覆盖取消草稿追加、已签名索引撤回、两份私人草稿保持原样、零新对话消息和零新团队。没有复现原超时。保留整轮结果。[市场版次撤回](../../migrate-workbench-interface/evidence/market-directory-navigation.md#草稿确认期间撤下市场版本)
 
+Ubuntu 第 278 项在团队归档后等工作台显示归档状态超时。同版源码、平台和工作台的 `plan-schedule-summary.test.mjs` 单独重跑，2/2 通过，用时 46.8 秒。与较新构建在另一次切换时区时的超时分别留档，尚未确定共同原因。[调度摘要复验](../../migrate-workbench-interface/evidence/plan-schedule-summary.md#定时计划的所属团队和计划编号)
+
+Ubuntu 第 283 项在预设的桌面测试页启动时达到用例时限。原源码单独复验通过，随后带阶段诊断的运行再次超时，位置为注入预设脚本。夹具改由浏览器读取本地资源。[预设测试页复查](../../migrate-workbench-interface/evidence/preset-settings.md#预设组件测试页初始化)
+
+独立 Ubuntu 的临时盘余量降到约 128 MiB 时，将五份已结束、无活动进程使用的源码归档移到宿主机。每份均在迁移前后核对 SHA-256，原始日志留在 Ubuntu。临时盘随后复测约有 284 MiB 可用。继续使用原 PID 运行 `46ef030b` 整轮。磁盘余量与上述浏览器超时的因果关系尚未核实。
+
 ### Ubuntu 看板版本比较的浏览器超时
 
 独立 Ubuntu arm64 的 `46ef030b` 整轮第 94 项在窄屏点击「采用新版本」时超时。Firefox 找到了可见、可用的单选项，日志停在执行点击。使用同一冻结源码及依赖，在独立目录以 `node --test --test-reporter=tap --test-concurrency=1 tests/community/dashboard-review.test.mjs` 补跑三次。第一次在最初通过 Enter 打开面板时超时，接下来两次均通过，分别用时 7.8 秒和 8.2 秒。通过项仍覆盖窄屏选择、变更本地修订后清空旧选项、恢复候选及无网络请求。尚未定位原超时原因，原始整轮结果保留。[B06 范围和取样](../../migrate-workbench-interface/evidence/dashboard-template-review.md)

@@ -11,6 +11,14 @@
 
 以上组件交互使用注入的预设清单，两个屏宽均通过同一项[Firefox 回归](../../../../tests/community/preset-section.test.mjs)。私人主聊的选择器和标题标记随后已接入正式构建，实测覆盖通过真实 Node 发消息、离线阅读和重连续聊。[工作台到 Node 的实测](../../integrate-community-backend/verification/private-creator-mode.md) · [S03 页面验收](page-acceptance/library-market-settings.md)
 
+## 预设组件测试页初始化
+
+2026-12-01，独立 Ubuntu arm64 的 `46ef030b` 整轮第 283 项达到 90 秒测试时限，日志显示仍在初始化桌面测试页，尚未进入使用说明和默认模式操作。保留这一结果。在同一冻结源码和依赖下从独立目录原样复验，1/1 通过，用时 61.7 秒。复验未定位到具体阻塞步骤。
+
+把初始化细分后，Ubuntu 再次达到原时限，日志定位到注入首个标签页的脚本。该夹具生成约 9.4 MB 的脚本和 1.6 MB 的样式。新版把两份产物写入临时目录，从本地 HTML 文件加载，在 DOM 初始化后等待预设按钮。失败报告区分产物准备、标签页、网络拦截、文档及资源加载、预设列表和关闭。原 90 秒时限、两种视口、零 HTTP 请求和全部交互断言保留。[用例](../../../../tests/community/preset-section.test.mjs)
+
+运行 `node --test --test-reporter=tap --test-concurrency=1 tests/community/preset-section.test.mjs`，macOS 和独立 Ubuntu arm64 各 1/1 通过，零跳过、取消或失败，用时 10.7 秒和 21.1 秒。Ubuntu 核对更新后的测试文件摘要，并继续使用 `46ef030b` 的组件源码和依赖。未改变正式工作台的加载方式。
+
 ## 正式设置入口
 
 2026-11-25，在一份新建的工作空间配对私人 Node。Firefox 同时打开桌面和窄屏「设置 → Agent 预设」，两处显示同一个目标及当前默认模式。图中两张内置卡片与该 Node 报告的能力一致。[正式桌面](skeleton-screens/current-connected-presets-desktop.png) · [正式窄屏](skeleton-screens/current-connected-presets-narrow.png)
