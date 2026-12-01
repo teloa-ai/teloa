@@ -638,4 +638,4 @@ Ubuntu 的 `509a8173` 整轮结束后，新进程再次核对 3,684 个源码条
 
 macOS 的 `509a8173` 整轮随后退出，macOS 也已从 `2062c129` 启动整轮，两端均走原串行入口。
 
-在 macOS 的 `2062c129` 源码和已核对的产物上，为 `tests/community/web-voice.test.mjs` 提供本地已准备的固定 SenseVoice 模型与合成 WAV，3/3 通过，零失败、取消或跳过，用时 12.0 秒。实际本地识别包含预期词，也核对缺模型、两种连接方向和另一配对 Node 无法收到原录音。该次补跑覆盖默认整轮需模型准备才运行的一项。Android Chrome 录音另按设备验收。[本地识别及投递测试](../../../../tests/community/web-voice.test.mjs)
+在 macOS 的 `2062c129` 源码和已核对的产物上，为 `tests/community/web-voice.test.mjs` 提供本地已准备的固定 SenseVoice 模型与合成 WAV，3/3 通过，零失败、取消或跳过，用时 12.0 秒。实际本地识别包含预期词，也核对缺模型、两种连接方向和另一配对 Node 无法收到原录音。默认整轮按条件跳过的另一项，Android Chrome 录音，已在同一版本单独通过。[本地识别及投递测试](../../../../tests/community/web-voice.test.mjs) · [Android 录音补验](voice-and-terminal-return.md#2062c129-的发行包录音补验)
