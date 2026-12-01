@@ -186,9 +186,38 @@ test(
         },
       },
     })
-    await page.reload()
+    const unrelated = await f.json('POST', '/api/projects', {
+      requestId: randomUUID(),
+      fields: { ...fields, title: '无关项目' },
+    })
+    const unrelatedPath = '/api/projects/' + unrelated.id
+    await f.json('POST', unrelatedPath + '/changes', {
+      requestId: randomUUID(),
+      expectedRevision: 0,
+      change: { kind: 'settings', fields: { ...fields, title: '无关项目的最新名字' } },
+    })
+    const wrong = await f.json('GET', unrelatedPath)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.getByRole('heading', { name: '另一个标题', exact: true }).waitFor()
     await edit()
+    await reason.waitFor()
+    await page.route(f.base + path, (route) => route.fulfill({ json: wrong }))
+    await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
     const rebase = modal.getByRole('button', { name: '以最新版本继续编辑' })
+    const mismatch = modal.getByRole('alert').filter({ hasText: '收到的记录与当前选择不一致' })
+    const wrongTitle = modal.getByText(/无关项目的最新名字/)
+    await mismatch.or(wrongTitle).first().waitFor()
+    assert.equal(await wrongTitle.count(), 0)
+    assert.equal(await rebase.count(), 0)
+    assert.equal(
+      await modal.getByRole('button', { name: '保存项目', exact: true }).isDisabled(),
+      true,
+    )
+    assert.equal(await reason.inputValue(), '我留下的目标')
+    assert.equal(await name.inputValue(), '本人起的名字')
+    assert.deepEqual(writes, [])
+    await page.unroute(f.base + path)
+    await modal.getByRole('button', { name: '重试', exact: true }).press('Enter')
     await rebase.waitFor()
     assert.equal(await rebase.isDisabled(), true)
     assert.equal(await reason.inputValue(), '我留下的目标')

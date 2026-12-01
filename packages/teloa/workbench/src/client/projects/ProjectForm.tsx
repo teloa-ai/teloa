@@ -5,7 +5,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import { openDialog } from '../dialog-focus.ts'
 import { useRequiredFieldFeedback } from '../use-required-field-feedback.ts'
 import { useDialogDismiss } from '../use-dialog-dismiss.ts'
-import { useBusinessRead } from '../business/read.tsx'
+import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { openProjectDraft, type ProjectEditorDraft } from './editor-draft.ts'
 import { ProjectEditReview } from './ProjectEditReview.tsx'
 import feedbackCss from '../form-feedback.module.css'
@@ -50,6 +50,7 @@ export function ProjectForm({
     input = useRef<HTMLInputElement>(null),
     description = useRef<HTMLTextAreaElement>(null)
   const [draft, setDraft] = useState(() => stored ?? openProjectDraft(initial))
+  const [latestAttempt, retryLatest] = useState(0)
   const { base, fields, titleEdited } = draft
   const dismiss = useDialogDismiss(close, !busy)
   function update(next: ProjectEditorDraft) {
@@ -62,9 +63,13 @@ export function ProjectForm({
   useEffect(() => openDialog(dialog.current, initial ? input.current : description.current), [])
   const latest = useBusinessRead<ProjectDetail>(
     initial ? '/api/projects/' + initial.id : null,
-    revision,
+    revision + latestAttempt,
     true,
   )
+  const current = latest.data?.id === initial?.id ? latest.data : undefined
+  const readFailure =
+    latest.error ??
+    (latest.data !== undefined && !current ? t('task.directory.responseMismatch') : undefined)
   const people = useBusinessRead<{ employees: ProjectMember[] }>(
     '/api/projects/participants',
     revision,
@@ -72,7 +77,7 @@ export function ProjectForm({
   )
   const candidates = people.data?.employees ?? []
   const candidateIds = new Set(candidates.map((m) => m.id))
-  const retained = (latest.data ?? initial)?.members.filter((m) => !candidateIds.has(m.id)) ?? []
+  const retained = (current ?? initial)?.members.filter((m) => !candidateIds.has(m.id)) ?? []
   const members = people.data ? [...candidates, ...retained] : []
   const feedback = useRequiredFieldFeedback({
     title: { label: t('project.name'), value: fields.title, ref: input },
@@ -82,10 +87,10 @@ export function ProjectForm({
       ref: description,
     },
   })
-  const conflict =
-    base && latest.data && base.revision !== latest.data.revision ? latest.data : undefined
+  const conflict = base && current && base.revision !== current.revision ? current : undefined
+  const blocked = busy || !!readFailure || !!conflict
   function submit(form: HTMLFormElement) {
-    if (!busy && !conflict && feedback.validate(form)) void save(draft)
+    if (!blocked && feedback.validate(form)) void save(draft)
   }
   const title = t(initial ? 'project.edit' : 'project.create')
   const name = (
@@ -263,6 +268,9 @@ export function ProjectForm({
               resume={update}
             />
           )}
+          {readFailure && (
+            <RequestStatus error={readFailure} retry={() => retryLatest((n) => n + 1)} />
+          )}
           {error && !conflict && (
             <p role="alert" className={css.error}>
               {error}
@@ -273,7 +281,7 @@ export function ProjectForm({
           <button type="button" disabled={busy} onClick={close}>
             {t('task.form.cancel')}
           </button>
-          <button type="submit" className={css.primary} disabled={busy || !!conflict}>
+          <button type="submit" className={css.primary} disabled={blocked}>
             {t(busy ? 'task.form.saving' : initial ? 'project.save' : 'project.create')}
           </button>
         </footer>

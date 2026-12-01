@@ -8,6 +8,7 @@ import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { recordTeam, activateTeamEmployee } from './business-fixture.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 
 test(
   'Firefox preserves conflicting project drafts, opens the same project from its team, and reassigns its lead from attention',
@@ -56,7 +57,7 @@ test(
       id = new URLSearchParams(new URL(target).hash.split('?')[1]).get('project')
     const other = await context.newPage()
     other.setDefaultTimeout(12000)
-    await other.goto(target)
+    await openWorkbenchPage(other, target, 'signed-in')
     await Promise.all(
       [page, other].map((p) => p.getByRole('button', { name: '编辑项目', exact: true }).click()),
     )
