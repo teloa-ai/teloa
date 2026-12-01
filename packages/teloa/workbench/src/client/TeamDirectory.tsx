@@ -751,6 +751,7 @@ export default function TeamDirectory({
                 applicationAccess={{
                   grants: applicationGrants.data?.grants,
                   accounts,
+                  revision,
                   select: (id) => {
                     chooseApplication(id)
                     setAccount('')

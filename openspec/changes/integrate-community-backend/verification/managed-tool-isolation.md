@@ -71,3 +71,9 @@ macOS 的 Docker Desktop 与独立 Ubuntu Docker 各通过 3/3 隔离用例。ma
 2026-12-01，用签署候选 `bb718a28` 的真实发行镜像从空卷启动 Compose。配置中无默认运行的执行器。通过内置目录取得已核验的安全运营版本后，创建两个团队并按默认命令准备容器。两个回执均未包含执行器通信卷。实际容器只有各自的状态卷和工作卷，助手和两个团队各自配对。三处终端可独立打开，两团队无法看到对方文件，撤销配对后原访问被拒绝。通过 `node tests/community/team-containers.mjs` 的实际制品验收。[Compose 团队环境用例](../../../../tests/community/team-containers.mjs)
 
 同版 pnpm 安装用例准备两个团队，只为第一个团队显式传入 `--executor-ipc` 并登记公钥。核对 Docker 挂载时，第一个团队有独立的只读通信卷，默认准备的第二个团队没有该挂载。两项本机安装测试合计通过 2/2。正式启用操作随部署步骤交付。[pnpm 安装用例](../../../../tests/community/native-installation.test.mjs) · [部署步骤](../../../../docs/deployment/container-executor.md)
+
+## 工作台里的脚本应用账号
+
+2026-12-01，在 Firefox 的员工脚本设置打开同一固定版的读取操作。只有一份有效授权时显示自动选用。为这名员工授予第二个账号后，页面要求本人指定。通过键盘保存后，提交过期修订或选择无权账号被拒绝。撤销已选授权后，页面仍要求重新选择，另一个可用账号须由本人保存。相同技能的另一项操作和另一名员工均未获得这个选择。无会话、员工视角、未声明操作及错误版本的请求被拒绝。[账号设置和权限用例](../../../../tests/community/employee-script-grants.test.mjs) · [账号选择设计](../../../../docs/architecture/modules/c9-capabilities/team-dependencies.md#受管技能的应用账号)
+
+平台与工作台构建、工作台 TypeScript 检查通过。macOS 及独立 Ubuntu arm64 都串行运行 `employee-script-grants.test.mjs`、`skill-program-permissions.test.mjs` 和 `team-access.test.mjs`，各通过 7/7，零跳过，用时 67.5 秒和 59.7 秒。Ubuntu 使用同一份平台、契约和工作台构建产物，在其 PostgreSQL 和 Firefox 中运行。验收覆盖设置、持久保存及重新选择。普通脚本发起应用调用、审批和结果回收仍属于第 7.3 项。

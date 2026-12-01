@@ -75,3 +75,22 @@ export interface EmployeeScriptGrantReceipt {
   receipt: EmployeeScriptGrant
   current: EmployeeScriptGrant | null
 }
+
+export const scriptApplicationAccount = operation.extend({
+  script: identifier,
+  versionId: z.uuid(),
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+})
+export const scriptApplicationAccountChoice = scriptApplicationAccount.extend({
+  grantId: z.uuid(),
+  previousRevision: z.int().nonnegative(),
+})
+export type ScriptApplicationAccount = z.infer<typeof scriptApplicationAccount>
+export type ScriptApplicationAccountChoice = z.infer<typeof scriptApplicationAccountChoice>
+
+export interface ScriptApplicationAccounts {
+  state: 'automatic' | 'selected' | 'choose' | 'stale' | 'unavailable'
+  revision: number
+  grantId: string | null
+  options: { grantId: string; accountId: string; name: string }[]
+}

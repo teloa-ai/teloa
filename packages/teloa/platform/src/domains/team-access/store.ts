@@ -641,6 +641,29 @@ export class TeamAccess {
     accountId: string,
     tool: string,
   ) {
+    return this.checkGrant(client, owner, teamId, employee, application, accountId, tool, true)
+  }
+  async configuredGrant(
+    client: PoolClient,
+    owner: TeamScope,
+    teamId: string,
+    employee: string,
+    application: string,
+    accountId: string,
+    tool: string,
+  ) {
+    return this.checkGrant(client, owner, teamId, employee, application, accountId, tool, false)
+  }
+  private async checkGrant(
+    client: PoolClient,
+    owner: TeamScope,
+    teamId: string,
+    employee: string,
+    application: string,
+    accountId: string,
+    tool: string,
+    active: boolean,
+  ) {
     const p = await this.assigned(client, owner, teamId, employee, application, accountId, tool)
     const grant = (
       await client.query<{ id: string }>(
@@ -657,7 +680,8 @@ export class TeamAccess {
         ],
       )
     ).rows[0]
-    if (!grant || p.status !== 'active') throw new HttpError(403, 'employee_tool_not_authorized')
+    if (!grant || p.status === 'retired' || (active && p.status !== 'active'))
+      throw new HttpError(403, 'employee_tool_not_authorized')
     return {
       grantId: grant.id,
       employeeId: employee,

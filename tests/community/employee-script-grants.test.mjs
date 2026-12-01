@@ -97,6 +97,7 @@ test(
             employee: employee.id,
             skillProgram: installation.resource,
           }),
+        { waitUntil: 'domcontentloaded' },
       )
       await page
         .getByRole('heading', { name: employee.name + ' · 工具授权', exact: true })
@@ -114,6 +115,62 @@ test(
     await read.getByText(recorded, { exact: true }).waitFor()
     assert.match(await read.innerText(), /stock/)
     await read.getByText('应用声明为读取', { exact: true }).waitFor()
+    const accountSelection = read.locator('details')
+    const accountPath = installation.path + '/employees/' + first.id + '/application-accounts'
+    const target = {
+      versionId: installation.initial.versionId,
+      digest: sha256(archive),
+      script: 'stock',
+      application,
+      operation: 'read',
+    }
+    const viewPath = accountPath + '?' + new URLSearchParams(target)
+    const getAccounts = () => f.json('GET', viewPath)
+    assert.equal((await f.api('GET', viewPath, undefined, '')).status, 401)
+    assert.equal((await f.api('GET', viewPath + '&asEmployee=' + first.id)).status, 403)
+    assert.equal((await f.api('GET', viewPath.replace('script=stock', 'script=total'))).status, 404)
+    assert.equal(
+      (await f.json('GET', viewPath.replace('operation=read', 'operation=adjust'))).state,
+      'unavailable',
+    )
+    assert.equal((await f.api('GET', viewPath.replace(target.versionId, randomUUID()))).status, 409)
+    assert.deepEqual(await getAccounts(), {
+      state: 'automatic',
+      revision: 0,
+      grantId: saved.id,
+      options: [{ grantId: saved.id, accountId: account.id, name: '盘点读数账号' }],
+    })
+    await accountSelection.locator('summary').press('Enter')
+    await accountSelection.getByRole('status').getByText('自动使用「盘点读数账号」。').waitFor()
+    await accountSelection.locator('summary').press('Enter')
+    const backupAccount = await f.json('POST', '/api/accounts', {
+      kind: 'account',
+      teamId: installation.team,
+      name: '盘点备选账号',
+      settings: { principal: 'backup', secret: { mode: 'none' } },
+    })
+    const backup = await f.json('POST', grantsPath(first), {
+      applicationId: app,
+      tool: 'read',
+      accountId: backupAccount.id,
+    })
+    assert.equal((await getAccounts()).state, 'choose')
+    assert.equal(
+      (await f.api('PUT', accountPath, { ...target, previousRevision: 0, grantId: randomUUID() }))
+        .status,
+      403,
+    )
+    await accountSelection.locator('summary').press('Enter')
+    await accountSelection.getByText('有多个可用账号，请指定一个。').waitFor()
+    await accountSelection.getByRole('combobox').selectOption(saved.id)
+    await accountSelection.getByRole('button', { name: '保存' }).press('Enter')
+    await accountSelection.getByText('已指定「盘点读数账号」。').waitFor()
+    assert.equal((await getAccounts()).revision, 1)
+    assert.equal(
+      (await f.api('PUT', accountPath, { ...target, previousRevision: 0, grantId: backup.id }))
+        .status,
+      409,
+    )
     await adjust.getByText('应用声明为写入', { exact: true }).waitFor()
     const unlisted = required.getByText(application + ' · archive', { exact: true }).locator('..')
     await unlisted.getByText('这版应用定义未列出此操作', { exact: true }).waitFor()
@@ -139,10 +196,29 @@ test(
     }
     await read.getByText(missing, { exact: true }).waitFor()
     assert.equal((await f.json('GET', grantsPath(second))).grants.length, 0)
+    assert.deepEqual(await f.json('GET', viewPath.replace(first.id, second.id)), {
+      state: 'unavailable',
+      revision: 0,
+      grantId: null,
+      options: [],
+    })
     await f.json('DELETE', grantsPath(first) + '/' + saved.id)
     await open(first)
-    await read.getByText(missing, { exact: true }).waitFor()
+    await read.getByText('已为账号「盘点备选账号」登记授权', { exact: true }).waitFor()
     assert.equal(await required.getByText(recorded, { exact: true }).count(), 0)
+    const stale = await getAccounts()
+    assert.equal(stale.state, 'stale')
+    assert.deepEqual(
+      stale.options.map((option) => option.grantId),
+      [backup.id],
+    )
+    await accountSelection.locator('summary').press('Enter')
+    await accountSelection.getByText('指定的账号授权已失效，请重新选择。').waitFor()
+    await accountSelection.getByRole('combobox').selectOption(backup.id)
+    await accountSelection.getByRole('button', { name: '保存' }).press('Enter')
+    await accountSelection.getByText('已指定「盘点备选账号」。').waitFor()
+    assert.equal((await getAccounts()).grantId, backup.id)
+    assert.equal((await getAccounts()).revision, 2)
     assert.deepEqual(writes, [])
     assert.equal((await f.json('GET', installation.path)).permission, null)
   },

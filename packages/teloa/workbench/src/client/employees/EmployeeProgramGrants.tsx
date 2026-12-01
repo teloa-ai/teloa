@@ -212,7 +212,12 @@ function ScriptGrants({
           })}
           {manifest.error && <RequestStatus error={manifest.error} />}
           {manifest.data && (
-            <ScriptApplicationGrants program={manifest.data} access={applicationAccess} />
+            <ScriptApplicationGrants
+              program={manifest.data}
+              access={applicationAccess}
+              accountPath={program + '/employees/' + employee + '/application-accounts'}
+              revision={revision}
+            />
           )}
         </>
       ) : (

@@ -3,6 +3,8 @@ import { pipeline } from 'node:stream/promises'
 import type { Context } from 'cordis'
 import {
   employeeScriptGrantRequest,
+  scriptApplicationAccount,
+  scriptApplicationAccountChoice,
   skillDirectoryLimits,
   skillImportRequest,
   skillProgramPermissionRequest,
@@ -17,6 +19,7 @@ import {
 import { detail, fileBytes, listEditions, prepareImport, uploadContent } from './store.ts'
 import { teamSkillInstallations, teamsUsingEdition } from './installations.ts'
 import { inspectProgram } from './program-applications.ts'
+import { scriptAccounts } from './script-application-accounts.ts'
 import {
   decideProgramPermission,
   downloadProgram,
@@ -37,7 +40,7 @@ function readUpload(request: IncomingMessage, length?: number) {
   )
 }
 export const skillLibraryPlugin = {
-  inject: ['http', 'identity', 'database', 'files'],
+  inject: ['http', 'identity', 'database', 'files', 'teamAccess'],
   apply(ctx: Context) {
     const root = '/api/skill-library'
     const owner = async (request: IncomingMessage, url: URL) => {
@@ -92,6 +95,38 @@ export const skillLibraryPlugin = {
       programReceipt(ctx.database.pool, await scope(request, url, params), params.id!),
     )
     const employeeGrants = program + '/employees/:employee/grants'
+    const applicationAccounts = program + '/employees/:employee/application-accounts'
+    ctx.http.route(ctx, 'GET', applicationAccounts, async ({ request, url, params }) => {
+      const principal = await ctx.identity.requireOwnerView(request, url)
+      const input = scriptApplicationAccount.safeParse(Object.fromEntries(url.searchParams))
+      if (!input.success) throw new HttpError(422, 'invalid_script_application_account')
+      return scriptAccounts(
+        ctx,
+        principal,
+        {
+          team: params.team!,
+          resource: params.resource!,
+          employee: params.employee!,
+        },
+        input.data,
+      )
+    })
+    ctx.http.route(ctx, 'PUT', applicationAccounts, async ({ request, url, params }) => {
+      const principal = await ctx.identity.requireOwnerView(request, url)
+      const input = scriptApplicationAccountChoice.safeParse(await jsonBody(request))
+      if (!input.success) throw new HttpError(422, 'invalid_script_application_account')
+      return scriptAccounts(
+        ctx,
+        principal,
+        {
+          team: params.team!,
+          resource: params.resource!,
+          employee: params.employee!,
+        },
+        input.data,
+        input.data,
+      )
+    })
     ctx.http.route(ctx, 'GET', employeeGrants, async ({ request, url, params }) =>
       employeeScriptGrants(ctx.database.pool, await scope(request, url, params), params.employee!),
     )

@@ -1260,6 +1260,13 @@ const migrations = [
      created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
      UNIQUE(retrospective_id,section,destination_kind,destination_id)
    );`,
+  `CREATE TABLE employee_skill_application_accounts (
+     artifact_id uuid NOT NULL REFERENCES team_resource_artifacts ON DELETE CASCADE,
+     employee_id uuid NOT NULL REFERENCES team_employees,
+     script text NOT NULL, application text NOT NULL, operation text NOT NULL,
+     grant_id uuid NOT NULL, revision integer NOT NULL CHECK(revision>0),
+     PRIMARY KEY(artifact_id,employee_id,script,application,operation)
+   );`,
 ]
 
 export const businessSchemaVersion = migrations.length

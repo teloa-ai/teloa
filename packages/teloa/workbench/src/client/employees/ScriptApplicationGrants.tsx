@@ -1,18 +1,24 @@
 import type { EmployeeApplicationGrant, TeamProgramInspection } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
+import { ScriptApplicationAccount } from './ScriptApplicationAccount.tsx'
 
 export interface ScriptApplicationAccess {
   grants: readonly EmployeeApplicationGrant[] | undefined
   accounts: readonly { id: string; name: string; active: boolean }[]
+  revision: number
   select: (application: string) => void
 }
 
 export function ScriptApplicationGrants({
   program,
   access,
+  accountPath,
+  revision,
 }: {
   program: TeamProgramInspection
   access: ScriptApplicationAccess
+  accountPath: string
+  revision: number
 }) {
   const { t } = useI18n()
   if (!program.applications?.length) return null
@@ -62,6 +68,21 @@ export function ScriptApplicationGrants({
                       </ul>
                     ) : (
                       <p>{t('program.noEmployeeGrant')}</p>
+                    ))}
+                  {declaration &&
+                    scripts.get(reference + ':' + key)?.map((script) => (
+                      <ScriptApplicationAccount
+                        key={program.versionId + ':' + script}
+                        path={accountPath}
+                        target={{
+                          script,
+                          application: reference,
+                          operation: key,
+                          versionId: program.versionId,
+                          digest: program.digest,
+                        }}
+                        revision={revision + access.revision}
+                      />
                     ))}
                 </li>
               )
