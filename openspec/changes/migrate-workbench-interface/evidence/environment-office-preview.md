@@ -42,3 +42,5 @@ macOS 文件专项串行运行 12 项，Office 浏览器和监听 Node 两项均
 浏览器用例的总时限现在包含冷启动以及六次有独立期限的转换和页面等待。每次转换仍等待协议时限加 12 秒的测试容差，可见正文及页面交互仍按 14 秒等待。HTTP 状态、版本、字体、原件、复原及撤权断言照原用例执行。[用例](../../../../tests/community/working-office-preview.test.mjs) · [整轮结果](../../integrate-community-backend/verification/community-suite-release-candidates.md#ubuntu-完整结果)
 
 把该测试换入同一 Ubuntu 冻结构建后，首次 DOCX 转换请求在 87 秒内仍未观察到浏览器响应。该结果由单次转换等待报出，保留为实际失败。整例期限调整解决了提前取消，当前仍需定位第一个转换响应未到达的原因。
+
+在用于干净安装复验的另一台 Ubuntu 26.04.1 arm64，用 `7e81277a` 的独立构建和调整后的测试运行两项。Firefox 用例约 84.1 秒通过，监听 Node 的签名分块用例约 19.4 秒通过。合计 2/2，零失败、取消或跳过，用时 110.1 秒。两项分别保留断流后同版重试、六次转换检查、原件下载、撤权，以及监听方向的源版本和摘要检查。该机开跑前可用内存约 6.6 GiB，没有交换区。原回归虚拟机的失败仍保留。[独立安装环境](../../integrate-community-backend/verification/release-7e81277a.md#正式安装与仓库检查)
