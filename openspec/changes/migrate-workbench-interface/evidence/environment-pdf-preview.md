@@ -29,3 +29,7 @@
 ## Ubuntu 页签超时复查
 
 2026-11-30，Ubuntu arm64 的 `f71fa554` 整轮在从超限文件切回已打开的报告时超时。使用同一份冻结构建，串行执行原用例及临时页签切换验证，两项均通过，零跳过，用时 52.7 秒。后者在 1366 和 390 像素之间交替改宽，八次从超限文件切回该报告。每次报告对应页签均被选中，第一页的文字可读，原 150% 缩放仍在。最后解除原 Node 配对，报告正文收起。复查未复现超时，保留整轮和首次专项的失败回执。[整轮与专项记录](../../integrate-community-backend/verification/community-suite-release-candidates.md#f71fa554-的独立-ubuntu-整轮)
+
+## macOS 同位置超时复查
+
+2026-12-01，`d23a687b` 的 macOS 整轮也在切回报告后等待第一页文字超时。使用原构建和原限时，在同一动作临时记录指针、被选页签和已绘制文字。三次独立运行均通过，零跳过，分别用时 26.5、32.8 和 26.5 秒。每次按下和松开均落在报告页签，五个页签均保留，报告页签被选中，第一页和第二页都有文字。原失败缺少同类事件记录，超时原因仍待定位。[macOS 整轮](../../integrate-community-backend/verification/community-suite-release-candidates.md#d23a687b-的-macos-整轮) · [原测试](../../../../tests/community/working-pdf-preview.test.mjs)

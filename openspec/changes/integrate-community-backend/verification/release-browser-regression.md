@@ -208,3 +208,7 @@ Office 单独增加临时诊断，观察选中页签及节点文件请求状态�
 独立 Ubuntu arm64 从清理后的源码冻结安装、重新构建并通过类型检查，核对两份实现及两份浏览器测试均与签署提交 `912c16e9` 的 Git 对象一致。使用最终测试组复验 HTML、图片、Office、PDF 和表格，6/6 通过，用时 179.3 秒，零跳过。两次旧构建的整组超时按原结果保留。[Ubuntu 前一组结果](#a18112c1-的独立-ubuntu-专项)
 
 macOS 另复验原回复取文件、两种连接方向、分块读取期间文件替换、伪造回执、撤销配对、文件树和源码选段，共 9/9，零跳过。两端均已准备 `912c16e9` 的完整源码用于整轮。Ubuntu 在解包后核对 3,656 个文件对象、类型和模式，待正在运行的较早候选完成后启动。Ubuntu 原先排队的 `41740bdb` 尚未开始运行，由 `912c16e9` 接替。macOS 已运行的整轮维持各自版本。[文件协议验收](../../../../tests/community/working-file-reads.test.mjs) · [原回复文件](../../../../tests/community/reply-working-files-browser.test.mjs)
+
+## 389f0979 的手机录音与本地转写
+
+2026-12-01，在与发行平台镜像逐文件相同的工作台构建和该候选的 Node 代码上，使用专用只读 Android 15 模拟器的 Chrome 124.0.6367.219、桌面 Firefox、固定版 SenseVoice 及合成 WAV。串行运行网页录音与 Node 转写，共 5/5 通过，零跳过，耗时 204.7 秒。两种浏览器均把转写送回发起录音的草稿，保留之后的键入，并在取消时清除录音。Node 专项覆盖双向连接、未准备模型状态和固定模型本地识别。结束后停止专用模拟器。[网页录音](../../../../tests/community/web-voice-browser.test.mjs) · [Node 本地转写](../../../../tests/community/web-voice.test.mjs) · [同批 TalkBack](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#2026-11-30--389f0979-的桌面键盘复验)
