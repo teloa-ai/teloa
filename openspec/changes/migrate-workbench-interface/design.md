@@ -190,6 +190,12 @@
 
 已请项目负责人选择首版的日志来源。建议保留原页签和日期列表，使用同一员工已有的任务、验收与成果记录，无须额外调用模型，也不纳入群聊正文。其他选项是恢复每员工定时小结，或保留原界面来源并暂缓开放。待确认期间，现有员工档案的工作、协作和能力按已定契约继续验收。[T06 工作日志迁移范围](../../../docs/architecture/entrypoints/workbench-migration/teams-and-projects.md#t06)
 
+### 永久清除团队时的 Node 数据
+
+2026-12-01，复核基准 `61192a3b` 的 `TeamPurgeImpact.tsx` 与 `team-purge.ts`。原界面让本人核对归档实例、清除范围后确认，并支持找回原清除回执。原服务还检查原生会话及共享引用。新版目前有按团队核对影响的查询。确认操作须遵循 [C1 的归档与清除规则](../../../docs/architecture/modules/c1-workspaces-and-teams.md)和[工作文件边界](../../../docs/architecture/foundation/a2-teloa-node/execution-and-data.md)。
+
+已请项目负责人确认 Node 数据是否随团队清除。建议先清除平台内的团队私有数据，Node 的原生会话及工作目录由本人单独处理。另一选项是连同该专属团队 Node 的数据清除，由平台等待该 Node 的结果再结束同一请求。两项都保留独立的发布副本、共享资源和操作摘要。收到决定前，可继续验收[影响预览及归档恢复](evidence/archived-team-impact.md)。
+
 ## 从团队移出普通技能
 
 2026-11-29，复核 M03、M04 的原安装记录。基准 `61192a3b:packages/backend/tests/skill-uninstall.test.ts` 核对了删除原生技能文件和安装记录，以及由选用状态、团队引用或历史引起的阻止条件。新版允许两支团队使用同一固定版，团队使用记录各有编号。[产品用词](../../../docs/product/concepts/resources-and-versions.md) · [两团队的同版技能](evidence/team-extensions.md#同一版技能从哪个团队打开)
