@@ -519,3 +519,17 @@ macOS 用仓库中的 `node tests/community/run-suite.mjs --installers --release
 从空状态启动断网 Compose，随包示例打开后有 3 条虚构记录，看板为 1/1/0。另建的正式团队有 0 条记录、0 个连接绑定。首次版本比较先于断网开箱执行，缺少 Compose 运行清单。完成开箱后重跑，实际读取的两份组件和数据库结构一致，去除构建路径后的 Worker 程序也一致。运行组合包括 PostgreSQL 16.15、Temporal 1.32.2、业务 schema 151 和 Node 日志 schema 5。[断网开箱](../../../../tests/community/example/release.mjs) · [运行版本比对](../../../../tests/community/compare-release-modes.mjs)
 
 同版镜像在独立空安装完成冷恢复。[恢复断言与回执](cold-recovery.md#b2ab284d-的同版冷恢复)
+
+## 46ef030b 的工作台修复发行候选
+
+2026-12-01，从签署提交 `46ef030b` 两次打包，源码归档逐字节一致，SHA-256 为 `7ce3e32394cee9af7ab5be62a81704e94ec2221226b85832c1688c17351bdce3`。解包后核对完整提交号、九个组件及锁文件摘要。冻结离线安装、`pnpm build:community-native` 和 `docker compose config --quiet` 均通过。与 `b2ab284d` 相比，发行产品源码只改工作台的搜索、会话历史读取和计划补办预览。
+
+在解包目录生成平台、Node、Worker 和执行器四个镜像，核对各镜像的许可文件及声明。平台镜像的 699 个工作台文件与源码包在 macOS 的构建逐项一致。平台在禁网、只读容器内可载入自身入口，确认上游 Cordis 3.18.1，DSH 与 dsh-context 运行依赖均为零。Node 镜像单独载入适配器，确认 DSH 0.2.1-rc.2 和配套 Cordis 4.0.5。发行 Worker 的只读、断网历史回放 5/5 通过。
+
+从解包目录提供工作台文件，由仓库测试驱动 Firefox 操作。第二页市场结果改变布局后仍打开原编号和版本，后退恢复原位置。慢终端使浏览器暂扣输出额度时，六个标签页仍合用一条 SSE，历史读取失败后可取回已确认的原回复，同一执行只发生一次，工具审批仍可办理。两条带浏览器及数据库断言的路径 2/2 通过，用时 115.0 秒。[搜索验收](../../migrate-workbench-interface/evidence/workspace-search.md#按下市场结果时改变窗口宽度) · [历史补读](../../migrate-workbench-interface/evidence/message-actions.md#慢终端期间重新读取已确认的回复)
+
+同样从解包目录验证计划历史预览及补办，1/1 通过，用时 38.0 秒。让首次预览返回 503 后重试同一起止范围，检查原来源和实际补办回执，核对前没有多派任务。[历史补办用例](../../migrate-workbench-interface/evidence/plan-history-preview.md)
+
+同一发行包的 macOS 本机 pnpm 与 Compose 两种正式入口均通过，2/2，零失败和跳过，用时 162.4 秒。断网 Compose 从零个团队和零条目录数据启动，随包示例产生三条虚构记录，看板为 1/1/0。同包另建的正式团队有零条记录和零个连接绑定，浏览器对外请求为零。完成两种安装后，比对实测运行组件、数据库版本和 Worker 程序，逐项一致。[正式安装用例](../../../../tests/community/run-suite.mjs) · [运行版本比对](../../../../tests/community/compare-release-modes.mjs)
+
+用同版源与目标运行冷恢复，退出码为 0，恢复及外部操作回执与上一候选逐项一致。[冷恢复实测](cold-recovery.md#46ef030b-的同版冷恢复)
