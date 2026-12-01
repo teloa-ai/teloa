@@ -301,6 +301,8 @@ Firefox 从原搜索框进入群、指定员工、市场固定版本、团队资
 
 2026-11-23，Firefox 纯键盘和 Android 模拟器的 TalkBack 分别办完派活、查进度、看证据、审批和验收。两端都从原目标核对了工单写入次数和报告版本。[日常工作的操作与回执](evidence/daily-work-accessibility.md) · [首屏实测](evidence/first-screen.md)
 
+2026-12-01，从 `a7667f3b` 发行包再次跑通五项日常工作的桌面键盘和手机读屏验收。[同版两端复验](evidence/daily-work-accessibility.md#2026-12-01--a7667f3b-的发行包复验)
+
 ## W02 首次使用
 
 原首页空态接入三步引导。从模型账号、默认模型、助手问答到本人采用团队，分别核对了平台记录与 Node 收到的要求，并在十种语言下打开意图目录。原版与新版的桌面、窄屏取样见[首次首页与团队起草](evidence/first-work.md)。
