@@ -507,3 +507,7 @@ macOS 同版整轮结束，共 513 项，510 通过、1 失败、2 跳过，零�
 macOS 和独立 Ubuntu arm64 串行运行 `fixture-cleanup.test.mjs`、`side-chats-browser.test.mjs` 和 `web-voice-browser.test.mjs`。两端各 6 项通过，Android Chrome 录音依设备条件各跳过 1 项，用时 112.9 秒和 108.0 秒。Firefox 侧聊和本地语音均使用真实 PostgreSQL 夹具。Ubuntu 在运行前核对了测试归档摘要。[侧聊操作](../../../../tests/community/side-chats-browser.test.mjs) · [浏览器录音](../../../../tests/community/web-voice-browser.test.mjs)
 
 交接撤回和预设页测试新增阶段记录，若未完成会报告最后进入的检查步骤。原测试时限及断言沿用。macOS 和独立 Ubuntu 按名称运行这两项，分别用时 46.9 秒和 60.1 秒，均 2/2 通过，零跳过。Ubuntu 在运行前核对了用例摘要。
+
+### 424b74e1 的 macOS 整轮结果
+
+2026-12-01，原冻结候选执行 `node tests/community/run-suite.mjs --serial` 退出码为 1。513 项中 509 项通过，1 项失败，1 项取消，2 项跳过，用时约 158 分 23 秒。第 185 项达到测试时限，被计为取消。第 369 项是上述 PostgreSQL 夹具启动失败。两项条件跳过分别为 Android Chrome 录音和使用外部提供合成录音的 SenseVoice 用例，原因是本轮未配置相应输入。单项复验已另记，整轮结果仍以本次报告为准。
