@@ -9,11 +9,15 @@
 
 从正式包核对源码提交、九个组件清单、发行锁和随包团队目录摘要。分别解包、离线冻结安装和执行 `pnpm build`，两个构建的 701 个工作台文件逐一相同。
 
+逐项读取正式源码包的 1,874 个常规文件及归档路径。本地验收材料和内部参考目录的两个专有标识均未匹配，归档路径里也没有 `.runtime`、`.env.local`、`node_modules` 或 `.DS_Store`，符号链接和硬链接均为零。另核对 `0a13f393..66babc00` 的 1,173 条分支提交，两个专有标识在文本改动中无匹配，每条提交均含 DCO 签署。仓库中的市场发行 PEM 文件可作为公开验签密钥解析。
+
 和 `7e81277a` 的正式包构建逐文件比较，平台、Node、DSH 适配器、协议、数据接入和执行器的编译产物一致，SDK 发布源也一致。Worker 程序本身逐字相同，内嵌源码映射随构建目录变化。实际从 `a23fa69f` 冻结检出运行 `node --test --test-concurrency=1 --test-reporter=tap packages/teloa/worker/tests/history-replay.test.mjs`，五项 Temporal 历史重放通过，零失败、取消或跳过。[重放用例](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
 
 独立 Ubuntu 26.04.1 arm64 从该正式源码包离线安装冻结依赖并构建，核对 701 个工作台文件与 macOS 提供的摘要一致。另从同一包构建平台、Node、Worker 和工具执行器四个 Linux arm64 镜像，逐镜像读回并校验 28 份许可与声明。
 
 禁网运行实际镜像，再次校验平台镜像中的 701 个工作台文件。平台加载上游 Cordis `3.18.1`，镜像没有 DSH 包或 DSH 配套 Cordis。Node 镜像使用 DSH `0.2.1-rc.2` 和配套 Cordis `4.0.5`。在同版 Worker 镜像中，五项 Temporal 历史重放也全部通过，零失败、取消或跳过。
+
+独立 Ubuntu 用同一套产品制品完成固定及候选 DSH 的双向接入复验，4/4 通过。[两版引擎验收](dsh-engine-upgrade.md#a23fa69f-的独立-ubuntu-复验)
 
 macOS 的整轮启动程序校验 Git 归档及工作台文件摘要。尚未开始的 `7e81277a` macOS 队列改为本候选。`2062c129` 完整退出后，已从 `a23fa69f` 冻结检出启动 `node tests/community/run-suite.mjs --serial`。上一轮结果和 Ubuntu 上已启动的 `7e81277a` 整轮各自保留。[上一轮原始结果](community-suite-release-candidates.md#macos-完整结果)
 
@@ -41,7 +45,11 @@ macOS 的整轮启动程序校验 Git 归档及工作台文件摘要。尚未开
 
 员工重新获得固定版脚本授权后，整组里工具返回 `unconfirmed`，用例期望确认结果为 `total: 11`。远程 MCP 写入用例在 Node 与同机执行器的连接中报告 `Team skill execution unavailable`，原日志没有进一步说明是哪条请求触发中断。两项从相同冻结源码分别单跑，各 1/1 通过，用时 74.7 秒和 56.8 秒。后一次复验期间，来宾墙钟五次各回拨约一秒，与 Lima 来宾服务的校时记录对应。写入用例在这些回拨中仍通过，两项原失败的根因待确认。[固定版脚本用例](../../../../tests/community/executor/employee-scripts.test.mjs) · [远程 MCP 写入用例](../../../../tests/community/executor/skill-applications.test.mjs)
 
-原套件结束后，独立 Ubuntu 已使用相同产品制品和 `dbc0975a` 的计时修正启动全套复验。原结果独立保留。
+原套件结束后，独立 Ubuntu 用相同产品制品和 `dbc0975a` 的计时修正重跑 45 项。40 项通过、5 项失败，零取消或跳过，退出码 1，用时 747.9 秒。首轮失败的三项在本轮通过；五项新失败分别发生于技能制品读取、HTTP 脚本写入、两个方向的远程 MCP 回执验证和本地应用读取。两轮结果分别留存。
+
+复验中，原来失败的 Node 主动连接脚本和远程 MCP 写入均已通过。另有用例在读取固定技能制品时返回 `File content unavailable`。为原用例临时加阶段记录，第一轮初次分块读取通过，按脚本撤权后的第二块读取得到预期的 403，随后仍出现上述错误。另一轮专门记录重新授权后新许可的分块，两次完整读取和原回执查询均通过，1/1，用时 31.6 秒。受控试验仅将第二块文件的校验时间设为签发前一秒，平台拒绝该块并复现 Node 的同一错误。该试验验证了签发时刻的校验，整组自然失败仍需更多证据定位。[分块及重新授权用例](../../../../tests/community/executor/paired-skill-authority.test.mjs) · [程序分块授权](../../../../packages/teloa/platform/src/domains/work-runs/skill-permits.ts)
+
+只在专用 Ubuntu 测试机比较校时条件。暂停 Chrony 后，内核仍保留先前的时钟速率修正，Lima 每约十秒仍回拨约 0.6 秒。临时恢复内核标称速率并等待来宾服务完成首次校时后，连续测量 32 秒，最大单次变化为 0.591 毫秒。在这一条件下已用同一套镜像、相同签名及权限检查、同样的 45 项用例开始整组复验，运行期间继续记录墙钟变化。测试进程退出时恢复测试机原有速率和 Chrony 服务。
 
 ## 工作台专项
 
