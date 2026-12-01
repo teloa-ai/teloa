@@ -237,3 +237,9 @@ R09.3 已核对旧包和入口清理。清理后的两端主要流程、三种�
 同一解包目录的 `pnpm typecheck` 通过。仓库检查在那里有三项报错，均依赖 Git 目录、索引或对象。另从同一签署提交建立干净 Git 检出并冻结离线安装后，`pnpm test:repo` 25/25、`pnpm exec openspec validate --all --strict` 7/7 通过。两边均检查了源码提交。完整浏览器回归以正在运行的候选及其原始回执为准。[发行包与归档记录](community-source-package.md#0898908f-的源码包复核)
 
 同一候选的桌面纯键盘与 Android TalkBack 各通过五项日常工作。两个桌面浏览器各完成三对冷热缓存的首页测量。`cdf59406` 的 `pnpm test:repo` 通过 25/25，零取消和跳过。[键盘和手机回执](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#2026-11-30--f71fa554-发行候选) · [首屏实测](../../migrate-workbench-interface/evidence/first-screen.md#2026-11-30--f71fa554-发行候选首屏)
+
+## 389f0979 的独立专项复验
+
+2026-12-01，在 macOS `389f0979` 和独立 Ubuntu arm64 `687ae3df` 的冻结构建上，`pnpm --filter @teloa/platform test` 各通过 8/8，`pnpm --filter @teloa/worker replay` 各通过 5/5。直接运行 `node --test tests/community/node-protocol-versions.test.mjs packages/teloa/sdk/tests/*.test.mjs`，两端各通过 11/11。三组测试均零失败、取消和跳过。两份检出的产品源码与锁文件相同。
+
+在两端同一构建另运行 `node tests/community/run-node-offline.mjs`，各自新建无 DSH 和模型凭据的环境，均通过 5/5，零失败、取消和跳过。仓库级工具测试首次在无 Git 元数据的归档目录运行时，两端各有三项因需要 Git 索引或对象而失败。转到带 Git 元数据的 macOS `f5a3f062` 工作树后，`pnpm test:repo` 通过 25/25，零跳过。里程碑专项另有两端各 6/6 的记录。[阶段成果验收](project-milestone-delivery.md#389f0979-发行候选复验) · [发行候选](community-source-package.md#389f0979-的员工工具授权候选)

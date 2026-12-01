@@ -47,3 +47,9 @@ Firefox 以平台返回的真实版本构造一页一版，分别在成果列表
 从候选的完整 Git 归档取测试，在 macOS 和独立 Ubuntu arm64 使用同一提交源码包所构建的平台、Node、DSH 适配器和工作台。测试工具使用仓库锁定的开发依赖。串行执行 `project-milestone-delivery.test.mjs`、`project-milestone-node.test.mjs` 和 `project-milestones.test.mjs`，两端各通过 6/6，零跳过。macOS 用时 112.0 秒，Ubuntu 用时 73.6 秒。
 
 负责人送审时固定所选报告版本，原任务出现新版后仍能查回第一版。本人在「需要你」逐条核对。另验了未拆分阶段时提交唯一的最终成果、两种 Node 连接方向、首份里程碑安排及按阶段交办。[产品决定](../../../../docs/product/concepts/project-management.md#里程碑) · [候选源码包与镜像](community-source-package.md#960c338a-的消息搜索候选)
+
+## 389f0979 发行候选复验
+
+2026-12-01，在 macOS `389f0979` 和独立 Ubuntu arm64 `687ae3df` 的冻结检出中，按上节的命令串行运行三个测试文件，各通过 6/6。两者的产品源码、部署配置、锁文件及这三个测试文件相同。macOS 用时 181.0 秒，Ubuntu 用时 161.7 秒，均零失败、取消和跳过。
+
+复验覆盖在「需要你」逐条验收、从退回的原成果打开固定版任务报告、验收响应丢失后按原请求取回结果，以及未拆阶段时提交和验收唯一的最终成果。负责人从项目对话送审的两种 Node 连接方向均通过。送审后调整里程碑的规则继续由[项目设置的调整申请](project-adjustment.md)跟踪。[发行候选](community-source-package.md#389f0979-的员工工具授权候选)
