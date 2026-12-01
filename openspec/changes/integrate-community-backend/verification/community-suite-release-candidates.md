@@ -547,3 +547,7 @@ macOS 和独立 Ubuntu arm64 串行运行 `fixture-cleanup.test.mjs`、`side-cha
 macOS 的前轮结束后，启动程序从归档核对 3,681 个 Git 条目及权限，在独立目录完成冻结离线安装和 `pnpm build`。随后用 `node tests/community/run-suite.mjs --serial` 启动整轮。Ubuntu 前轮退出后核对根清单，复用固定依赖文件，重新离线安装并构建其余组件。工作台使用从同一源码包构建且逐文件核验的 699 个产物。两端已各自启动新一轮回归。
 
 macOS 第 76 项的原始失败及同版复验见[原消息下的交办回执归并](../../migrate-workbench-interface/evidence/conversation-object-receipts.md#原消息下的交办回执归并)。
+
+### Ubuntu 看板版本比较的浏览器超时
+
+独立 Ubuntu arm64 的 `46ef030b` 整轮第 94 项在窄屏点击「采用新版本」时超时。Firefox 找到了可见、可用的单选项，日志停在执行点击。使用同一冻结源码及依赖，在独立目录以 `node --test --test-reporter=tap --test-concurrency=1 tests/community/dashboard-review.test.mjs` 补跑三次。第一次在最初通过 Enter 打开面板时超时，接下来两次均通过，分别用时 7.8 秒和 8.2 秒。通过项仍覆盖窄屏选择、变更本地修订后清空旧选项、恢复候选及无网络请求。尚未定位原超时原因，原始整轮结果保留。[B06 范围和取样](../../migrate-workbench-interface/evidence/dashboard-template-review.md)
