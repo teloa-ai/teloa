@@ -53,3 +53,9 @@
 在真实 PostgreSQL 以 `5a71c133` 的源码包写入本人提交的复盘，再从 business schema 149 升到 150 并重启。原正文、作者和版次可按原地址读回，原记录没有取得对话执行编号。平台、协议、Node 适配器和工作台均构建通过。首轮 Firefox 用例按整行纯文本匹配拟改范围，忽略了页面的字段前缀。修正为分别核对申请理由和拟改值，实际页面仍使用原组件。
 
 修正后的 `project-milestone-node.test.mjs` 在 macOS 和独立 Ubuntu arm64 分别通过 2/2，零失败和跳过，耗时 74.8 秒和 40.9 秒。Ubuntu 核对同一套编译产物和最终用例摘要，使用自己的 PostgreSQL 与 Firefox。相邻的项目设置、里程碑验收和复盘留存另各通过 4 项。仓库回归 25/25 通过，工作台 53 行的迁入目标和前后截图均可定位。
+
+## 从项目原工具行打开确切回执
+
+2026-12-01，在同一轮使用固定版 DSH 提交阶段成果和两项调整，再在两轮分别保存复盘第 1、2 版。断开 Node 后，从浏览器的原工具行打开阶段成果和指定报告版次，逐一打开两个同名工具调用对应的调整申请，再打开原复盘第 1 版。跨项目的失败调用无卡片。人为制造两行指向同一申请的歧义后，这两行收起对象入口，回复末尾仍可打开平台已保存的申请。不带工具位置参数的旧客户端继续收到原结构。[项目与浏览器用例](../../../../tests/community/project-milestone-node.test.mjs)
+
+从协议 19 降到 18 后，Node 等重新协商到 19 才补发原编号的未确认事件，确认后停止补发。更新平台、工作台、Node 和 DSH 适配器后，运行 `node --test --test-concurrency=1 --test-reporter=tap tests/community/node-protocol-versions.test.mjs tests/community/project-milestone-node.test.mjs`。macOS 和独立 Ubuntu arm64 各通过 11 项，零失败、跳过或取消，耗时 35.2 秒和 48.1 秒。Ubuntu 核对了构建产物与最终用例摘要，使用自己的 PostgreSQL 和 Firefox。[协议用例](../../../../tests/community/node-protocol-versions.test.mjs)

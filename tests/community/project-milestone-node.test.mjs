@@ -329,15 +329,37 @@ for (const listener of [false, true]) {
       await staff.stop()
       const accepted = await f.json('GET', collection + range)
       assert.deepEqual(accepted.items, [{ ...card, status: 'accepted' }])
-      const submitted = await f.json('GET', projectReceipts + range)
+      const toolCalls = async (conversation, cursor) =>
+        (
+          await f.json(
+            'GET',
+            '/conversations/' + conversation + '/tool-activity?from=1&through=' + cursor,
+          )
+        ).items.map((item) => item.call)
+      const originalTools = await toolCalls(chat.id, reply.cursor)
+      const [planCall, proposalCall] = originalTools.filter(
+        (call) => call.name === adjustmentTool && call.state === 'succeeded',
+      )
+      const failedDelivery = originalTools.find(
+        (call) => call.name === submitTool && call.state === 'failed',
+      )
+      const deliveryCall = originalTools.find(
+        (call) => call.name === submitTool && call.state === 'succeeded',
+      )
+      assert.ok(planCall && proposalCall && failedDelivery && deliveryCall)
+      const withoutPositions = await f.json('GET', projectReceipts + range)
+      assert.ok(withoutPositions.items.every((item) => !Object.hasOwn(item, 'toolPosition')))
+      const withPositions = projectReceipts + range + '&toolPositions=1'
+      const submitted = await f.json('GET', withPositions)
       const expected = [
-        { ...accepted.items[0], kind: 'milestone' },
-        ...[plan, proposal].map(({ id, reason, status }) => ({
+        { ...accepted.items[0], kind: 'milestone', toolPosition: deliveryCall.id },
+        ...[plan, proposal].map(({ id, reason, status }, index) => ({
           ...source,
           id,
           kind: 'adjustment',
           reason,
           status,
+          toolPosition: [planCall, proposalCall][index].id,
         })),
       ]
       assert.deepEqual(
@@ -346,20 +368,26 @@ for (const listener of [false, true]) {
       )
       const cursor = expected[0].id + '.' + reply.id
       assert.deepEqual(
-        (await f.json('GET', projectReceipts + range + '&after=' + cursor)).items,
+        (await f.json('GET', withPositions + '&after=' + cursor)).items,
         expected.slice(1),
       )
       const retrospectivePage =
         '/conversations/' +
         reviewChat.id +
         '/project-receipts?from=1&through=' +
-        firstReview.reply.cursor
+        firstReview.reply.cursor +
+        '&toolPositions=1'
+      const retrospectiveCall = (await toolCalls(reviewChat.id, firstReview.reply.cursor)).find(
+        (call) => call.name === submitRetrospective && call.state === 'succeeded',
+      )
+      assert.ok(retrospectiveCall)
       assert.deepEqual((await f.json('GET', retrospectivePage)).items, [
         {
           ...source,
           id: summary.id,
           kind: 'retrospective',
           version: 1,
+          toolPosition: retrospectiveCall.id,
           conversationId: reviewChat.id,
           messageId: firstReview.reply.id,
           executionId: firstReview.r.executionId,
@@ -397,6 +425,17 @@ for (const listener of [false, true]) {
       await page.goto(f.base + '/#conversation=' + chat.id, { waitUntil: 'commit' })
       const cardButton = (id) =>
         page.getByRole('log').locator('[data-object-id="' + id + '"] button')
+      async function openTool(execution, call, id) {
+        const group = page.locator('[data-chat-group-key="' + execution + ':' + call.group + '"]')
+        const toggle = group.locator('button[data-process-activity]').first()
+        await toggle.waitFor()
+        if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.press('Enter')
+        const card = group.locator(
+          '[data-tool-project-receipt="' + call.id + '"] [data-object-id="' + id + '"] button',
+        )
+        await card.waitFor()
+        return { group, card }
+      }
       const control = cardButton(saved.id)
       const retry = page
         .getByRole('alert')
@@ -422,7 +461,14 @@ for (const listener of [false, true]) {
         }, reply.id),
         true,
       )
-      await control.press('Enter')
+      const deliveryTool = await openTool(r.executionId, deliveryCall, saved.id)
+      assert.equal(
+        await deliveryTool.group
+          .locator('[data-tool-project-receipt="' + failedDelivery.id + '"]')
+          .count(),
+        0,
+      )
+      await deliveryTool.card.press('Enter')
       await page.waitForURL(
         (url) => new URLSearchParams(url.hash.split('?')[1]).get('delivery') === saved.id,
       )
@@ -434,7 +480,9 @@ for (const listener of [false, true]) {
       assert.equal(reportRoute.get('report'), '1')
 
       await page.goBack()
-      await cardButton(proposal.id).press('Enter')
+      const proposalTool = await openTool(r.executionId, proposalCall, proposal.id)
+      await openTool(r.executionId, planCall, plan.id)
+      await proposalTool.card.press('Enter')
       const showsReview = (id) => (url) =>
         url.hash.startsWith('#attention?') &&
         new URLSearchParams(url.hash.split('?')[1]).get('item') === id
@@ -446,13 +494,30 @@ for (const listener of [false, true]) {
       await page.goto(f.base + '/#conversation=' + reviewChat.id, { waitUntil: 'commit' })
       await cardButton(summary.id).waitFor()
       assert.equal(await cardButton(revised.id).count(), 0)
-      await cardButton(summary.id).press('Enter')
+      const retrospectiveTool = await openTool(
+        firstReview.r.executionId,
+        retrospectiveCall,
+        summary.id,
+      )
+      await retrospectiveTool.card.press('Enter')
       await page.waitForURL(showsReview(summary.id))
       await page
         .locator('[data-project-retrospective="' + summary.id + '"]')
         .getByText(retrospective.nextTime)
         .waitFor()
       assert.equal((await f.json('GET', projectPath)).scope, '')
+      // Two successes claiming one object cannot establish its position in the tool list.
+      await f.ctx.database.pool.query(
+        'UPDATE conversation_tool_calls SET project_receipt=$3 WHERE execution_id=$1 AND position=$2',
+        [r.executionId, proposalCall.id, { id: plan.id, kind: 'adjustment' }],
+      )
+      const contradicted = await f.json('GET', withPositions)
+      assert.deepEqual(
+        contradicted.items,
+        expected.map((item) =>
+          item.kind === 'adjustment' ? { ...item, toolPosition: null } : item,
+        ),
+      )
       await page.unrouteAll({ behavior: 'wait' })
     },
   )

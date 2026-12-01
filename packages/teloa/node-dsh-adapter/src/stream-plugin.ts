@@ -113,7 +113,15 @@ export function apply(
       )
     if (config.readSkills) registerSkillTool(ctx)
     if (config.projectMilestones)
-      registerProjectMilestoneTools(ctx, config.projectAdjustments, config.projectRetrospective)
+      registerProjectMilestoneTools(
+        ctx,
+        config.projectAdjustments,
+        config.projectRetrospective,
+        config.reportToolActivity
+          ? (session, call, projectReceipt) =>
+              observations.set(call, { session, value: { projectReceipt } })
+          : undefined,
+      )
     if (config.inspectPrivateCapabilities)
       registerPrivateCapabilities(
         ctx,

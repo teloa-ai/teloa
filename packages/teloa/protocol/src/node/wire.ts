@@ -90,10 +90,12 @@ export const toolActivityProtocolVersion = 5
 export const privateCapabilitiesProtocolVersion = 7
 export const savedMaterialProtocolVersion = 12
 export const projectRetrospectiveProtocolVersion = 14
-export const protocolVersion = skillMcpReceiptProtocolVersion
+export const projectDialogReceiptProtocolVersion = 19
+export const protocolVersion = projectDialogReceiptProtocolVersion
 export const platformProtocolHeader = 'x-teloa-node-protocol'
 export const supportedProtocolVersions = [
   protocolVersion,
+  skillMcpReceiptProtocolVersion,
   skillLocalApplicationProtocolVersion,
   skillHttpApplicationProtocolVersion,
   skillApplicationProtocolVersion,
@@ -182,6 +184,7 @@ const command = z.strictObject({
   reportToolActivity: z.literal(true).optional(),
   reportCapabilityObservation: z.literal(true).optional(),
   reportSavedMaterial: z.literal(true).optional(),
+  reportProjectReceipts: z.literal(true).optional(),
   place: executionPlace.optional(),
   binding: bindingSchema,
   action: z.discriminatedUnion('kind', [
@@ -240,6 +243,8 @@ export function canReportSavedMaterial(command: ExecutionCommand) {
     command.action.kind === 'employeeDialogue'
   )
 }
+
+export const canReportProjectReceipts = canReportSavedMaterial
 
 export function canReportPrivateCapabilities(command: ExecutionCommand) {
   return (

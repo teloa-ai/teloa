@@ -12,6 +12,7 @@ import {
   ControlError,
   privateCapabilitiesProtocolVersion,
   savedMaterialProtocolVersion,
+  projectDialogReceiptProtocolVersion,
   toolActivityProtocolVersion,
   encodeControl,
   nativeInputCheckpoint,
@@ -331,11 +332,13 @@ export class NodeJournal {
       .map((row) => JSON.parse(String(row.payload)) as PersistentEvent)
   }
   pendingToolRuns(binding: Binding, version: number) {
-    if (version >= savedMaterialProtocolVersion) return new Set<string>()
+    if (version >= projectDialogReceiptProtocolVersion) return new Set<string>()
     const rows = this.db
       .prepare(
         `SELECT DISTINCT execution_id FROM events WHERE scope=? AND json_extract(payload,'$.data.kind')='toolActivity'
-         AND (? < ? OR (? < ? AND json_type(payload,'$.data.call.capabilities') IS NOT NULL) OR (? < ? AND json_type(payload,'$.data.call.savedMaterial') IS NOT NULL))`,
+         AND (? < ? OR (? < ? AND json_type(payload,'$.data.call.capabilities') IS NOT NULL)
+                    OR (? < ? AND json_type(payload,'$.data.call.savedMaterial') IS NOT NULL)
+                    OR (? < ? AND json_type(payload,'$.data.call.projectReceipt') IS NOT NULL))`,
       )
       .all(
         nodeScope(binding),
@@ -345,6 +348,8 @@ export class NodeJournal {
         privateCapabilitiesProtocolVersion,
         version,
         savedMaterialProtocolVersion,
+        version,
+        projectDialogReceiptProtocolVersion,
       )
     return new Set(rows.map((row) => String(row.execution_id)))
   }

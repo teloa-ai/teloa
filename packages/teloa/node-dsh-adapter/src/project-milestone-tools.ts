@@ -1,16 +1,22 @@
 import type { ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
-import { defineTool } from '@deepseek-ai/dsh-tools'
-import { projectMilestoneCall, projectMilestoneResult, type ChatTurn } from '@teloa/protocol/node'
+import { defineTool, type ToolExecutionInput } from '@deepseek-ai/dsh-tools'
+import { projectReceiptToolNames, type ProjectReceiptRef } from '@teloa/protocol'
+import {
+  projectMilestoneCall,
+  projectMilestoneResult,
+  type ChatTurn,
+  type ProjectMilestoneCall,
+} from '@teloa/protocol/node'
 import { connectScopedTool, scopedToolCaller } from './scoped-tool-bridge.ts'
 
 const prefix = 'teloa-milestone-'
 const listTool = 'teloa_project_milestones'
-const submitTool = 'teloa_project_submit_milestone'
-const proposeAdjustmentTool = 'teloa_project_propose_adjustment'
+const submitTool = projectReceiptToolNames.milestone
+const proposeAdjustmentTool = projectReceiptToolNames.adjustment
 const readRetrospectiveTool = 'teloa_project_retrospective'
-const submitRetrospectiveTool = 'teloa_project_submit_retrospective'
+const submitRetrospectiveTool = projectReceiptToolNames.retrospective
 export const projectMilestoneToolNames = (adjustments?: true, retrospective?: true) =>
   retrospective
     ? [readRetrospectiveTool, submitRetrospectiveTool]
@@ -27,6 +33,7 @@ export function registerProjectMilestoneTools(
   ctx: Context,
   adjustments?: true,
   retrospective?: true,
+  observed?: (session: string, call: string, receipt: ProjectReceiptRef) => void,
 ) {
   const request = scopedToolCaller(ctx, prefix, 'Project milestone unavailable', (value) => {
     const parsed = projectMilestoneResult.safeParse(value)
@@ -36,6 +43,23 @@ export function registerProjectMilestoneTools(
     schema: { type: 'string' },
     render: (_args: object, text: string) => [{ type: 'text' as const, text }],
   } as const
+  async function submit(call: ProjectMilestoneCall, runtime: ToolExecutionInput) {
+    const text = await request(call, runtime.signal)
+    const { agent, parent, callId } = runtime
+    if (observed && agent && !agent.session.header.parentSession && !parent && callId) {
+      const result = projectMilestoneResult.parse(JSON.parse(text))
+      if (result.kind === 'submitted')
+        observed(String(agent.id), callId, { kind: 'milestone', id: result.receipt.deliveryId })
+      else if (result.kind === 'adjustment-proposed')
+        observed(String(agent.id), callId, { kind: 'adjustment', id: result.receipt.adjustmentId })
+      else if (result.kind === 'retrospective-submitted')
+        observed(String(agent.id), callId, {
+          kind: 'retrospective',
+          id: result.receipt.retrospectiveId,
+        })
+    }
+    return text
+  }
   if (retrospective) {
     ctx.tools.register(
       defineTool({
@@ -60,12 +84,12 @@ export function registerProjectMilestoneTools(
         },
         output,
         execute: (retrospective, runtime) =>
-          request(
+          submit(
             projectMilestoneCall.parse({
               kind: 'submit-retrospective',
               retrospective: { ...retrospective, requestId: randomUUID() },
             }),
-            runtime.signal,
+            runtime,
           ),
       }),
     )
@@ -107,13 +131,13 @@ export function registerProjectMilestoneTools(
       },
       output,
       execute: ({ milestoneId, ...delivery }, runtime) =>
-        request(
+        submit(
           projectMilestoneCall.parse({
             kind: 'submit',
             milestoneId,
             delivery: { ...delivery, requestId: randomUUID() },
           }),
-          runtime.signal,
+          runtime,
         ),
     }),
   )
@@ -149,7 +173,7 @@ export function registerProjectMilestoneTools(
         },
         output,
         execute: ({ expectedRevision, reason, taskIds, budget, dueDate, ...settings }, runtime) =>
-          request(
+          submit(
             projectMilestoneCall.parse({
               kind: 'propose-adjustment',
               adjustment: {
@@ -163,7 +187,7 @@ export function registerProjectMilestoneTools(
                 },
               },
             }),
-            runtime.signal,
+            runtime,
           ),
       }),
     )

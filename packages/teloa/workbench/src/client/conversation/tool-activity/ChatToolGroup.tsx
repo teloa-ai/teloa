@@ -1,11 +1,17 @@
-import { privateShellName } from '@teloa/protocol'
+import { privateShellName, projectReceiptToolNames } from '@teloa/protocol'
 import { ShellToolDetail } from './ShellToolDetail.tsx'
 import { EmployeeMaterialEditCard } from '../../library/DialogueMaterialEdits.tsx'
 import { Fragment, useId, useRef, useState } from 'react'
 import clsx from 'clsx'
-import type { ConversationToolCall, DialogueMaterialEditCard, ToolActivity } from '@teloa/protocol'
+import type {
+  ConversationToolCall,
+  DialogueMaterialEditCard,
+  DialogueProjectReceiptCard,
+  ToolActivity,
+} from '@teloa/protocol'
 import { CapabilityReceiptCard, RecordedCapabilityOutput } from './CapabilityReceiptCard.tsx'
 import { useI18n } from '../../i18n/provider.tsx'
+import { DialogueProjectCard } from '../DialogueProjectCards.tsx'
 import { StateDot } from '../primitives/StateDot.tsx'
 import { TextShimmer } from '../primitives/TextShimmer.tsx'
 import {
@@ -70,6 +76,7 @@ export function ChatToolGroup({
   privateAssistant,
   materialEdits,
   materialEditsCurrent,
+  projectCards,
   revision,
   active,
   current,
@@ -81,6 +88,7 @@ export function ChatToolGroup({
   privateAssistant: boolean
   materialEdits: ReadonlyMap<number, DialogueMaterialEditCard> | undefined
   materialEditsCurrent: boolean
+  projectCards: ReadonlyMap<number, DialogueProjectReceiptCard> | undefined
   revision: number
   active: boolean
   current: boolean
@@ -174,6 +182,10 @@ export function ChatToolGroup({
                 ? materialEdits?.get(call.id)
                 : undefined
             const hasObservation = call.hasCapabilityObservation === true
+            const projectCard =
+              state === 'succeeded' && call.parent === undefined
+                ? projectCards?.get(call.id)
+                : undefined
             const showing = hasObservation && open && inspectedCall === call.id
             const outputId = `${bodyId}-output-${call.id}`
             const identity = (
@@ -236,6 +248,14 @@ export function ChatToolGroup({
                     />
                   </div>
                 )}
+                {open &&
+                  current &&
+                  projectCard &&
+                  call.name === projectReceiptToolNames[projectCard.kind] && (
+                    <div data-tool-project-receipt={call.id}>
+                      <DialogueProjectCard card={projectCard} />
+                    </div>
+                  )}
                 {showing && (
                   <RecordedCapabilityOutput
                     id={outputId}

@@ -26,6 +26,8 @@ C03 沿用原标题栏里的「执行小组」。打开面板可以查看本次�
 
 项目负责人从项目对话提交阶段成果、调整申请或复盘时，平台在同一事务保存原执行和对应记录。原回复的卡片读取本轮已确认的回执，阶段成果打开项目中的固定版，调整申请及复盘打开「需要你」中的原详情。本人在详情内按现有流程验收、采纳或退回，原 Node 离线时也可查看。[C6 项目内的提交](../../modules/c6-projects.md#直接对话和项目调整) · [原回复验收](../../../../openspec/changes/migrate-workbench-interface/evidence/conversation-object-receipts.md#从项目原回复打开已送审成果)
 
+可核实到原工具位置的项目回执，也可在对应的过程组里打开。工作台读取项目回执时用 `toolPositions=1` 请求工具位置。[Node 回执协议](../../foundation/a2-teloa-node/node-protocol.md#主聊里的工具调用回执)
+
 主聊的当前执行在输入框上方显示状态。后续提问有了自己的执行后，先前失败、已取消或仍待核对的执行在原提问下显示。平台根据本人当前可见的对话、消息和执行编号读取结果。Node 离线时可以查历史，原 Node 后来补交结果时更新对应的那一轮。
 
 工作台按已加载消息的序号范围分页读取 `GET /conversations/{id}/turn-outcomes`。每项含原提问编号、执行编号、当前状态和可公开的原因。未识别的故障显示通用提示。页面读取失败时可以重读记录，重新执行须经原工作的入口。[公开契约](../../../../packages/teloa/protocol/src/workbench/turn-outcomes.ts) · [浏览器及接口验收](../../../../openspec/changes/migrate-workbench-interface/evidence/conversation-diagnostics.md#逐轮执行结果)

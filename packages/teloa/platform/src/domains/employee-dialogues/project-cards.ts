@@ -18,6 +18,7 @@ export function registerDialogueProjectCards(ctx: Context) {
       const after = cursor === null ? null : parseDialogueCardCursor(cursor)
       if (cursor !== null && !after) throw new HttpError(400, 'invalid_milestone_card_cursor')
       await requireConversation(ctx.database.pool, owner, id)
+      const includeProjectKinds = path === 'project-receipts'
       const { rows } = await ctx.database.pool.query<{
         id: string
         messageId: string
@@ -26,7 +27,12 @@ export function registerDialogueProjectCards(ctx: Context) {
         `SELECT r.id,m.id AS "messageId",jsonb_build_object(
            'id',r.id,'conversationId',c.id,'messageId',m.id,'executionId',e.id,
            'projectId',p.id,'employeeId',a.employee_id) || r.details ||
-           CASE WHEN $8 THEN jsonb_build_object('kind',r.kind) ELSE '{}'::jsonb END AS card
+           CASE WHEN $8 THEN jsonb_build_object('kind',r.kind) ELSE '{}'::jsonb END ||
+           CASE WHEN $9 THEN jsonb_build_object('toolPosition',(
+             SELECT min(tc.position) FROM conversation_tool_calls tc
+             WHERE tc.execution_id=e.id AND tc.state='succeeded'
+               AND tc.project_receipt=jsonb_build_object('kind',r.kind,'id',r.id)
+             HAVING count(*)=1)) ELSE '{}'::jsonb END AS card
          FROM conversations c JOIN employee_dialogues a ON a.conversation_id=c.id
          JOIN projects p ON p.id=a.project_id AND p.owner_id=c.owner_id AND p.workspace_id=c.workspace_id
          JOIN conversation_messages m ON m.conversation_id=c.id AND m.role='assistant'
@@ -56,7 +62,8 @@ export function registerDialogueProjectCards(ctx: Context) {
           through,
           after?.[0] ?? null,
           after?.[1] ?? null,
-          path === 'project-receipts',
+          includeProjectKinds,
+          includeProjectKinds && url.searchParams.get('toolPositions') === '1',
         ],
       )
       const items = rows.slice(0, 64)

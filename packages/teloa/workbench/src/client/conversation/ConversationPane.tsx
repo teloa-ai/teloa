@@ -483,6 +483,9 @@ export function ConversationPane({
                                       item.executionId!,
                                     )}
                                     materialEditsCurrent={materialEdits.current}
+                                    projectCards={projectReceipts.byExecution?.get(
+                                      item.executionId!,
+                                    )}
                                     revision={chat.workRevision}
                                     current={toolRange.current}
                                     active={
@@ -560,7 +563,7 @@ export function ConversationPane({
                             {taskCards.byMessage.get(item.id)?.map((card) => (
                               <DialogueTaskCardView key={card.id} card={card} />
                             ))}
-                            {[...(projectReceipts.cards?.get(item.id)?.values() ?? [])].map(
+                            {[...(projectReceipts.byMessage?.get(item.id)?.values() ?? [])].map(
                               (card) => (
                                 <DialogueProjectCard key={card.kind + ':' + card.id} card={card} />
                               ),

@@ -71,6 +71,7 @@ import {
   toolActivityProtocolVersion,
   privateCapabilitiesProtocolVersion,
   savedMaterialProtocolVersion,
+  projectDialogReceiptProtocolVersion,
   shellDetailProtocolVersion,
   localMcpCatalogProtocolVersion,
   taskSkillDirectoryCapability,
@@ -1052,6 +1053,8 @@ export class NodeGateway {
       executionTeam: this.executionTeams.has(socket),
       toolActivity: (this.protocolVersions.get(socket) ?? 0) >= toolActivityProtocolVersion,
       savedMaterial: (this.protocolVersions.get(socket) ?? 0) >= savedMaterialProtocolVersion,
+      projectReceipts:
+        (this.protocolVersions.get(socket) ?? 0) >= projectDialogReceiptProtocolVersion,
       privateCapabilities:
         (this.protocolVersions.get(socket) ?? 0) >= privateCapabilitiesProtocolVersion,
       replyWorkingFiles: this.replyWorkingFiles.has(socket),

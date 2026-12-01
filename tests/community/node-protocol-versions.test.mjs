@@ -342,51 +342,71 @@ test('each listening task tool binds a fixed resource and its own request size',
   }
 })
 
-test('a pending material edition survives a downgrade until its original event is acknowledged', (t) => {
-  const journal = new NodeJournal(':memory:')
-  t.after(() => journal.close())
-  const binding = {
-    platformId: randomUUID(),
-    workspaceId: randomUUID(),
-    userId: randomUUID(),
-    nodeId: randomUUID(),
-    environmentId: randomUUID(),
-    teamId: randomUUID(),
-  }
-  const executionId = randomUUID()
-  const command = {
-    type: 'command',
-    commandId: randomUUID(),
-    executionId,
-    binding,
-    reportToolActivity: true,
-    reportSavedMaterial: true,
-    action: {
-      kind: 'employeeDialogue',
-      conversationId: randomUUID(),
-      inputMessageId: randomUUID(),
-      replyMessageId: randomUUID(),
-      employeeId: randomUUID(),
-      modelAccountId: randomUUID(),
+for (const pending of [
+  {
+    label: 'material edition',
+    version: 12,
+    command: { reportSavedMaterial: true },
+    name: 'teloa_material_revise',
+    receipt: { savedMaterial: { documentId: randomUUID(), version: 2, digest: 'a'.repeat(64) } },
+  },
+  {
+    label: 'project receipt',
+    version: 19,
+    command: { reportProjectReceipts: true },
+    name: 'teloa_project_propose_adjustment',
+    receipt: { projectReceipt: { id: randomUUID(), kind: 'adjustment' } },
+  },
+]) {
+  test(
+    'a pending ' + pending.label + ' survives a downgrade until its original event is acknowledged',
+    (t) => {
+      const journal = new NodeJournal(':memory:')
+      t.after(() => journal.close())
+      const binding = {
+        platformId: randomUUID(),
+        workspaceId: randomUUID(),
+        userId: randomUUID(),
+        nodeId: randomUUID(),
+        environmentId: randomUUID(),
+        teamId: randomUUID(),
+      }
+      const executionId = randomUUID()
+      const command = {
+        type: 'command',
+        commandId: randomUUID(),
+        executionId,
+        binding,
+        reportToolActivity: true,
+        ...pending.command,
+        action: {
+          kind: 'employeeDialogue',
+          conversationId: randomUUID(),
+          inputMessageId: randomUUID(),
+          replyMessageId: randomUUID(),
+          employeeId: randomUUID(),
+          modelAccountId: randomUUID(),
+        },
+      }
+      assert.equal(journal.admit(binding, command), 'accepted')
+      const call = { id: 1, group: 1, name: pending.name, category: 'tools' }
+      journal.append(binding, executionId, {
+        kind: 'toolActivity',
+        call: { ...call, state: 'started' },
+      })
+      const saved = journal.append(binding, executionId, {
+        kind: 'toolActivity',
+        call: {
+          ...call,
+          state: 'succeeded',
+          ...pending.receipt,
+        },
+      })
+      assert.deepEqual([...journal.pendingToolRuns(binding, pending.version - 1)], [executionId])
+      assert.deepEqual([...journal.pendingToolRuns(binding, pending.version)], [])
+      assert.deepEqual(journal.pending(binding, executionId, 1), [saved])
+      journal.acknowledge(binding, executionId, saved.seq)
+      assert.deepEqual([...journal.pendingToolRuns(binding, pending.version - 1)], [])
     },
-  }
-  assert.equal(journal.admit(binding, command), 'accepted')
-  const call = { id: 1, group: 1, name: 'teloa_material_revise', category: 'tools' }
-  journal.append(binding, executionId, {
-    kind: 'toolActivity',
-    call: { ...call, state: 'started' },
-  })
-  const saved = journal.append(binding, executionId, {
-    kind: 'toolActivity',
-    call: {
-      ...call,
-      state: 'succeeded',
-      savedMaterial: { documentId: randomUUID(), version: 2, digest: 'a'.repeat(64) },
-    },
-  })
-  assert.deepEqual([...journal.pendingToolRuns(binding, 11)], [executionId])
-  assert.deepEqual([...journal.pendingToolRuns(binding, 12)], [])
-  assert.deepEqual(journal.pending(binding, executionId, 1), [saved])
-  journal.acknowledge(binding, executionId, saved.seq)
-  assert.deepEqual([...journal.pendingToolRuns(binding, 11)], [])
-})
+  )
+}

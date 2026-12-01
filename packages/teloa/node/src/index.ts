@@ -21,6 +21,8 @@ import {
   toolActivityProtocolVersion,
   privateCapabilitiesProtocolVersion,
   savedMaterialProtocolVersion,
+  projectDialogReceiptProtocolVersion,
+  canReportProjectReceipts,
   shellDetailProtocolVersion,
   type NativeShellSource,
   canReportSavedMaterial,
@@ -590,7 +592,8 @@ export class TeloaNode {
         frame.data.kind === 'toolActivity' &&
         (version < toolActivityProtocolVersion ||
           (frame.data.call.capabilities && version < privateCapabilitiesProtocolVersion) ||
-          (frame.data.call.savedMaterial && version < savedMaterialProtocolVersion))
+          (frame.data.call.savedMaterial && version < savedMaterialProtocolVersion) ||
+          (frame.data.call.projectReceipt && version < projectDialogReceiptProtocolVersion))
       )
         this.deferredToolRuns.add(frame.executionId)
       if (this.deferredToolRuns.has(frame.executionId)) return
@@ -875,6 +878,13 @@ export class TeloaNode {
           !canReportSavedMaterial(frame))
       )
         throw new ControlError('saved_material_not_negotiated')
+      if (
+        frame.reportProjectReceipts &&
+        (!this.active ||
+          (this.protocolVersions.get(this.active) ?? 0) < projectDialogReceiptProtocolVersion ||
+          !canReportProjectReceipts(frame))
+      )
+        throw new ControlError('project_receipt_not_negotiated')
       if (
         frame.reportCapabilityObservation &&
         (!this.active ||
@@ -1427,13 +1437,14 @@ export class TeloaNode {
                     shell ?? null,
                   )
                 }
-                const { capabilities, savedMaterial, ...metadata } = call
+                const { capabilities, savedMaterial, projectReceipt, ...metadata } = call
                 this.record(id, {
                   kind: 'toolActivity',
                   call: {
                     ...metadata,
                     ...(command.reportCapabilityObservation && capabilities && { capabilities }),
                     ...(command.reportSavedMaterial && savedMaterial && { savedMaterial }),
+                    ...(command.reportProjectReceipts && projectReceipt && { projectReceipt }),
                   },
                 })
               },

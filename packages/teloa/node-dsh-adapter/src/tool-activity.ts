@@ -3,7 +3,12 @@ import { shellResultText, shellTextDigest } from './shell-history.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
-import { capabilityToolName, privateShellName, type ToolActivity } from '@teloa/protocol'
+import {
+  capabilityToolName,
+  privateShellName,
+  projectReceiptToolNames,
+  type ToolActivity,
+} from '@teloa/protocol'
 
 type ShellLocation = Omit<NativeShellSource, 'sessionId'>
 
@@ -29,7 +34,11 @@ function category(name: string): ToolActivity['category'] {
   return 'tools'
 }
 
-export type ToolObservation = Pick<ToolActivity, 'capabilities' | 'savedMaterial'>
+export type ToolObservation = Pick<
+  ToolActivity,
+  'capabilities' | 'savedMaterial' | 'projectReceipt'
+>
+const observableProjectTools = new Set<string>(Object.values(projectReceiptToolNames))
 
 interface Observed {
   call: ToolActivity
@@ -93,16 +102,24 @@ export function projectToolActivity(
     const call = { ...entry.call, state: next }
     const observation =
       call.parent === undefined &&
-      (call.name === capabilityToolName || call.name === 'teloa_material_revise')
+      (call.name === capabilityToolName ||
+        call.name === 'teloa_material_revise' ||
+        observableProjectTools.has(call.name))
         ? takeObservation?.(entry.root)
         : undefined
     delete call.capabilities
     delete call.savedMaterial
+    delete call.projectReceipt
     if (next === 'succeeded' && observation) {
       if (call.name === capabilityToolName && observation.capabilities)
         call.capabilities = observation.capabilities
       if (call.name === 'teloa_material_revise' && observation.savedMaterial)
         call.savedMaterial = observation.savedMaterial
+      if (
+        observation.projectReceipt &&
+        call.name === projectReceiptToolNames[observation.projectReceipt.kind]
+      )
+        call.projectReceipt = observation.projectReceipt
     }
     entry.call = call
     const name = privateShellName.safeParse(call.name)

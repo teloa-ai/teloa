@@ -11,6 +11,8 @@ import {
   protocolVersion,
   privateCapabilitiesProtocolVersion,
   savedMaterialProtocolVersion,
+  projectDialogReceiptProtocolVersion,
+  canReportProjectReceipts,
   canReportSavedMaterial,
   toolActivityProtocolVersion,
   isCanonicalWorkingFile,
@@ -59,6 +61,7 @@ interface PeerCapabilities {
   continuation: boolean
   toolActivity: boolean
   savedMaterial: boolean
+  projectReceipts: boolean
   privateCapabilities: boolean
   executionTeam: boolean
   replyWorkingFiles: boolean
@@ -527,6 +530,8 @@ export class Executions {
           row.payload.reportToolActivity = true
         if (peer.savedMaterial && canReportSavedMaterial(row.payload))
           row.payload.reportSavedMaterial = true
+        if (peer.projectReceipts && canReportProjectReceipts(row.payload))
+          row.payload.reportProjectReceipts = true
         if (peer.privateCapabilities && canReportPrivateCapabilities(row.payload))
           row.payload.reportCapabilityObservation = true
         await client.query(
@@ -541,6 +546,7 @@ export class Executions {
         (!row.payload.reportExecutionTeam || peer.executionTeam) &&
         (!row.payload.reportToolActivity || peer.toolActivity) &&
         (!row.payload.reportSavedMaterial || peer.savedMaterial) &&
+        (!row.payload.reportProjectReceipts || peer.projectReceipts) &&
         (!row.payload.reportCapabilityObservation || peer.privateCapabilities)
       )
         return row.payload
@@ -680,6 +686,8 @@ export class Executions {
     const checkToolReceipt = (data: Extract<PersistentEvent['data'], { kind: 'toolActivity' }>) => {
       if (data.call.savedMaterial && (version < savedMaterialProtocolVersion || !b.teamId))
         throw new ControlError('saved_material_not_negotiated')
+      if (data.call.projectReceipt && (version < projectDialogReceiptProtocolVersion || !b.teamId))
+        throw new ControlError('project_receipt_not_negotiated')
       if (version < toolActivityProtocolVersion)
         throw new ControlError('tool_activity_not_negotiated')
       if (
@@ -717,6 +725,7 @@ export class Executions {
                 reportToolActivity: true,
                 ...(data.call.capabilities && { reportCapabilityObservation: true }),
                 ...(data.call.savedMaterial && { reportSavedMaterial: true }),
+                ...(data.call.projectReceipt && { reportProjectReceipts: true }),
               },
             ],
           )

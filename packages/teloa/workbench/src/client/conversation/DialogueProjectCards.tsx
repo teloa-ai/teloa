@@ -26,7 +26,7 @@ export function useDialogueProjectCards(
     from &&
     through &&
     messages.some((m) => m.role === 'assistant' && m.executionId)
-      ? 'project-receipts?' + new URLSearchParams({ from, through })
+      ? 'project-receipts?' + new URLSearchParams({ from, through, toolPositions: '1' })
       : null
   const read = useConversationPages<DialogueProjectReceiptPage>(
     conversation,
@@ -40,6 +40,7 @@ export function useDialogueProjectCards(
       messages.filter((m) => m.role === 'assistant').map((m) => [m.id, m.executionId]),
     )
     const byMessage = new Map<string, Map<string, DialogueProjectReceiptCard>>()
+    const byExecution = new Map<string, Map<number, DialogueProjectReceiptCard>>()
     for (const page of read.pages ?? []) {
       for (const item of page.items) {
         const checked = dialogueProjectReceiptCard.safeParse(item)
@@ -55,11 +56,24 @@ export function useDialogueProjectCards(
         const perReply = byMessage.get(card.messageId) ?? new Map()
         perReply.set(card.kind + ':' + card.id, card)
         byMessage.set(card.messageId, perReply)
+        if (typeof card.toolPosition === 'number') {
+          const tools =
+            byExecution.get(card.executionId) ?? new Map<number, DialogueProjectReceiptCard>()
+          const existing = tools.get(card.toolPosition)
+          if (existing && (existing.id !== card.id || existing.kind !== card.kind)) return null
+          tools.set(card.toolPosition, card)
+          byExecution.set(card.executionId, tools)
+        }
       }
     }
-    return byMessage
+    return { byMessage, byExecution }
   }, [conversation, employee, messages, read.pages])
-  return { cards, failed: read.failed || !cards, retry: () => retry((n) => n + 1) }
+  return {
+    byMessage: cards?.byMessage,
+    byExecution: read.current ? cards?.byExecution : undefined,
+    failed: read.failed || !cards,
+    retry: () => retry((n) => n + 1),
+  }
 }
 
 export function DialogueProjectCard({ card }: { card: DialogueProjectReceiptCard }) {

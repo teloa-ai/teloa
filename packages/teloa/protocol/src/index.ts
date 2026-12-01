@@ -379,6 +379,8 @@ export {
   milestoneDeliveryReceipt,
   dialogueMilestoneDeliveryCard,
   dialogueProjectReceiptCard,
+  projectReceiptToolNames,
+  type ProjectReceiptRef,
   type SubmitMilestoneDelivery,
   type ReviewMilestoneDelivery,
   type MilestoneDelivery,

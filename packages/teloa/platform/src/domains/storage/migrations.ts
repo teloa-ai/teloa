@@ -1294,6 +1294,9 @@ const migrations = [
      WHERE dialogue_execution_id IS NOT NULL;
    CREATE INDEX project_retrospectives_dialogue ON project_retrospectives(dialogue_execution_id)
      WHERE dialogue_execution_id IS NOT NULL;`,
+  `ALTER TABLE conversation_tool_calls ADD COLUMN project_receipt jsonb,
+     ADD CHECK (project_receipt IS NULL OR (category='tools' AND state='succeeded'
+       AND parent_position IS NULL AND jsonb_typeof(project_receipt)='object'));`,
 ]
 
 export const businessSchemaVersion = migrations.length

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { fixedMaterialRef } from '../materials/index.ts'
+import { projectReceiptRef, projectReceiptToolNames } from '../projects/dialogue-receipts.ts'
 import { capabilityObservation, capabilityToolName } from './capability-observation.ts'
 
 /** Ordinals belong to one execution. Native session IDs, inputs and tool output stay on the Node. */
@@ -41,6 +42,7 @@ export const toolActivity = metadata
   .safeExtend({
     capabilities: capabilityObservation.optional(),
     savedMaterial: fixedMaterialRef.optional(),
+    projectReceipt: projectReceiptRef.optional(),
   })
   .refine(
     (call) => !call.capabilities || (isCapabilityQuery(call) && call.state === 'succeeded'),
@@ -54,6 +56,15 @@ export const toolActivity = metadata
         call.state === 'succeeded' &&
         call.parent === undefined),
     'invalid_saved_material',
+  )
+  .refine(
+    (call) =>
+      !call.projectReceipt ||
+      (call.name === projectReceiptToolNames[call.projectReceipt.kind] &&
+        call.category === 'tools' &&
+        call.state === 'succeeded' &&
+        call.parent === undefined),
+    'invalid_project_receipt',
   )
 export type ToolActivity = z.infer<typeof toolActivity>
 
