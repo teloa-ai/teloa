@@ -511,3 +511,13 @@ macOS 和独立 Ubuntu arm64 串行运行 `fixture-cleanup.test.mjs`、`side-cha
 ### 424b74e1 的 macOS 整轮结果
 
 2026-12-01，原冻结候选执行 `node tests/community/run-suite.mjs --serial` 退出码为 1。513 项中 509 项通过，1 项失败，1 项取消，2 项跳过，用时约 158 分 23 秒。第 185 项达到测试时限，被计为取消。第 369 项是上述 PostgreSQL 夹具启动失败。两项条件跳过分别为 Android Chrome 录音和使用外部提供合成录音的 SenseVoice 用例，原因是本轮未配置相应输入。单项复验已另记，整轮结果仍以本次报告为准。
+
+### 424b74e1 的独立 Ubuntu 整轮结果
+
+2026-12-01，在冻结候选运行同一串行命令，513 项中 509 项通过，1 项失败，1 项取消，2 项条件跳过，退出码为 1，用时约 139 分 5 秒。取消是上述第 282 项预设页超时。第 512 项 Firefox 已找到市场条目，但点击第二页条目在 10 秒内未完成。两项跳过仍是 Android Chrome 录音及需外部合成音频的 SenseVoice 用例。之后的当前候选专项在相同的搜索代码和用例上通过，第 512 项的原整轮结果保留。[W01 与当前候选复验](../../migrate-workbench-interface/evidence/page-acceptance/work-and-conversations.md#工作)
+
+## 88434d87 的独立 Ubuntu 构建恢复
+
+冻结归档的 SHA-256 及 3,680 个 Git 文件和权限通过核对，离线冻结安装成功。两次整仓构建都在 Vite 生成工作台产物时以 137 退出。虚拟机的内核日志各有一次工作台构建进程因内存不足被终止的记录。
+
+比较候选和 `e51f452d` 的产品源码、部署文件、三个根清单及工作台构建配置，均无差异。在独立 Ubuntu 的同版工作台产物中，699 个文件逐项核对了和 macOS 相同的 SHA-256。将该目录复用于冻结候选，并再次核对文件数和摘要。用 `pnpm --filter @teloa/tool-executor --filter @teloa/worker... --filter @teloa/node... build` 构建其余组件，清理旧的 TypeScript 输出后启动串行社区回归。此轮 Linux 前端使用已核验的同版产物，最初两次构建失败保留，整轮尚在运行。
