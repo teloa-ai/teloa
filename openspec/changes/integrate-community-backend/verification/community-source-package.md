@@ -445,3 +445,7 @@ macOS 用上述平台镜像及原 Node、Worker 镜像从空卷做断网首次�
 2026-11-30，从签署提交 `2dc6ed1a` 两次生成的源码包逐字节一致，SHA-256 为 `b5fa5605f0c4aa6456d03585b5b9947bbf0a9f0753eb295f51dce46abf073e96`。与 `6d98f58e` 的 2,067 个条目逐项核对路径、类型和权限，内容只有工作台的外部续办组件和发行清单变更。正式 Compose 配置检查通过，平台镜像的 699 个工作台文件与桌面构建逐项相同。[续办浏览器回归](../../migrate-workbench-interface/evidence/external-work-detail.md#原工作详情在按下核对按钮后到达)
 
 用新平台、已校验的 `6d98f58e` Node 和原 Worker，在 macOS 从空卷执行断网首次使用，退出码为 0。示例读取 3 条记录，看板为 1、1、0，另建的正式团队无记录和绑定，浏览器外部请求数为零。两端均已校验完整 Git 归档，并排定在当前 `d23a687b` 整轮结束后从 `2dc6ed1a` 接续。[首次使用验收](../../../../tests/community/example/release.mjs) · [正在运行候选的复验记录](community-suite-release-candidates.md#d23a687b-的原-api-工作续办复验)
+
+从同一源码包在 macOS 冻结离线安装，串行运行两个正式安装用例，2/2 通过，零跳过，用时 303.3 秒。覆盖 pnpm 安装及 Compose 宿主机配对、选择、解除。用本机 pnpm、本机断网首次使用的 Compose 回执，以及独立 Ubuntu 冷恢复后的 Compose 回执比对，两种安装模式的组件、数据库版本与 Worker 程序一致，两个 Compose 安装的发行版本一致。[三种安装比对入口](../../../../tests/community/compare-release-modes.mjs) · [独立 Ubuntu 冷恢复](cold-recovery.md#2dc6ed1a-的跨-node-版本冷恢复)
+
+在该候选的工作分支执行 `pnpm check:quality --base 0a13f393`，覆盖 3,235 个变更文件，退出码为 0。
