@@ -27,3 +27,13 @@
 ## cf92ae44 的本机 WSS 分阶段复验
 
 此前 macOS 的文件联跑中，平台主动连接的子用例在交换多块提示和回复时触及 30 秒整项时限，当次尚未打开终端。单独复验通过。2026-12-01，从 `cf92ae44` 冻结源码的编译产物重跑，在临时测试副本只增加分阶段耗时，保留原时限、证书及协议断言。外层 1/1、内部两方向均通过，耗时 28.7 秒，零跳过。两方向的多块对话阶段分别用时约 2.1 和 1.8 秒，并继续通过终端输出和证书校验。该轮仍未复现原超时，原时限触发的原因仍待确认。运行期间同机另有整轮回归。本轮使用 macOS 回环，跨机结果见上面的独立记录。[原 WSS 测试](../../../../tests/community/working-file-tls.test.mjs) · [同版冻结构建](community-suite-release-candidates.md#cf92ae44-的冻结构建与复验准备)
+
+## a23fa69f 的独立 Ubuntu 文件和协议复验
+
+2026-12-01，从 `a23fa69f` 冻结源码核对 701 个工作台构建文件后，在独立 Ubuntu 26.04.1 arm64 使用下列命令复验。11/11 通过，零失败、取消或跳过，用时 73.0 秒。通过实际 HTTP 核对部分上传后恢复、按序保存多字节对话、同一配对中的文件和事件回执。协议降级后的工具、资料版次和项目回执仍保留至原事件确认。
+
+同机回环下，还用两种 WSS 连接方向验证证书检查、HTTPS 文件预览和多分块对话，以及终端在恢复接收额度后继续按序输出。未经信任的证书仍被拒绝。输出未出现 `MaxListenersExceededWarning`。跨主机链路的运行结果见上方各条。[实际 WSS 用例](../../../../tests/community/working-file-tls.test.mjs) · [同版发行核验](release-a23fa69f.md)
+
+```sh
+node --trace-warnings --test --test-reporter=tap --test-concurrency=1 tests/community/{file-transfer,working-file-tls,node-protocol-versions}.test.mjs
+```
