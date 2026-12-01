@@ -53,7 +53,10 @@ export function ProjectBackgroundPanel({
   const draft = storage.pending === 'damaged' ? null : storage.pending
   const path = '/api/projects/' + project.id + '/background'
   const read = useBusinessRead<ProjectBackground>(open ? path : null, revision, true)
-  const current = read.data
+  const current = read.data?.projectId === project.id ? read.data : undefined
+  const readError =
+    read.error ??
+    (read.data !== undefined && !current ? t('task.directory.responseMismatch') : undefined)
   const stale = !!draft && !!current && draft.expectedVersion !== current.version
   const archived = project.state === 'archived'
 
@@ -134,7 +137,7 @@ export function ProjectBackgroundPanel({
               </p>
             )}
             {!current ? (
-              <RequestStatus error={read.error} />
+              <RequestStatus error={readError} />
             ) : (
               <ProjectMemoryShares
                 project={project.id}

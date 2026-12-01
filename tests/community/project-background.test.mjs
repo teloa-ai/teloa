@@ -82,6 +82,11 @@ test(
     const project = await create(f, '交付协调'),
       other = await create(f, '设备点验')
     const path = '/api/projects/' + project.id + '/background'
+    const otherBrief = await f.json(
+      'POST',
+      '/api/projects/' + other.id + '/background',
+      request(0, '另一项目的设备资料只用于点验。'),
+    )
     const browser = await firefox.launch()
     t.after(() => browser.close())
     const context = await browser.newContext({
@@ -109,8 +114,23 @@ test(
     await openDrawer()
     await button(drawer, '编辑').click()
     await drawer.getByRole('textbox', { name: '简报' }).fill('参加交付会前核对负责人。')
-    await page.reload()
-    await openDrawer()
+    const mismatched = drawer.getByRole('alert').filter({ hasText: '收到的记录与当前选择不一致' })
+    const misplacedBrief = drawer.getByText(otherBrief.body, { exact: true })
+    const briefRead = (url) => url.pathname === path
+    await page.route(briefRead, (route) => route.fulfill({ json: otherBrief }))
+    try {
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await button(page, '项目上下文').click()
+      await mismatched.or(misplacedBrief).waitFor()
+      assert.equal(await misplacedBrief.count(), 0, 'another project’s brief must stay hidden')
+      assert.equal(await drawer.getByRole('textbox', { name: '简报' }).count(), 0)
+      assert.equal(await button(drawer, '保存').count(), 0)
+    } finally {
+      await page.unroute(briefRead)
+    }
+    await button(drawer, '刷新').press('Enter')
+    await drawer.getByRole('heading', { name: '简报' }).waitFor()
+    assert.equal(await mismatched.count(), 0)
     assert.equal(
       await drawer.getByRole('textbox', { name: '简报' }).inputValue(),
       '参加交付会前核对负责人。',
@@ -154,7 +174,7 @@ test(
     await openDrawer()
     await drawer
       .getByRole('region', { name: '简报', exact: true })
-      .getByText('暂无内容', { exact: true })
+      .getByText(otherBrief.body, { exact: true })
       .waitFor()
     assert.equal(await drawer.getByText('参加交付会前核对负责人。').count(), 0)
   },

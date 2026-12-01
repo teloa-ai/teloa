@@ -22,3 +22,11 @@ T02 从项目详情的书本图标进入。对照 `61192a3b` 的 `ProjectContext
 修复前，创建项目接口收到新字段时返回 HTTP 422。实施后用 `pnpm build:community-native` 重建，串行运行 `project-background`、`project-editor-recovery`、`project-rules` 和 `project-tasks`，macOS 与独立 Ubuntu arm64 各 8/8 通过，无失败、跳过及取消。平台和工作台类型检查均通过。
 
 另在独立 PostgreSQL 中用 `25b77fe3` 建立修订 136 的数据库和一条合成项目，执行新增的修订 137 并再次启动迁移。项目标题、范围、验收标准和修订仍为原值，新字段为空，迁移编号只增加一次。[迁移入口](../../../../packages/teloa/platform/src/domains/storage/migrations.ts)
+
+## 简报查询返回另一项目
+
+2026-12-01，打开甲项目并保留未提交的简报草稿。刷新后，在浏览器把甲项目的简报读取替换为乙项目的真实响应。旧构建显示乙项目的简报，新加的断言失败。
+
+工作台先核对响应中的项目编号，再显示简报和编辑表单。编号不同时保留抽屉和本地草稿，提示重读。从同一抽屉刷新后，原草稿仍可继续编辑。用例随后覆盖两处并发修改、显式重用最新版本、回包丢失后找回第 2 版，以及在窄屏切到乙项目时只显示乙的简报。[两项目浏览器用例](../../../../tests/community/project-background.test.mjs)
+
+macOS 与独立 Ubuntu arm64 串行运行 `project-background`、`project-rules`、`project-context-memory`、`project-conversation-directory`、`project-materials` 和 `project-members`。各通过 11/11，零失败、取消和跳过，用时 210.5 秒和 206.4 秒。Ubuntu 运行前核对了 699 个工作台文件和六份用例的 SHA-256。工作台类型检查和构建通过。
