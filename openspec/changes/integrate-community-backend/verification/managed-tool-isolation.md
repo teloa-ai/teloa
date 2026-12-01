@@ -105,3 +105,7 @@ macOS 的 Docker Desktop 与独立 Ubuntu Docker 各通过 3/3 隔离用例。ma
 平台、Node、协议及执行器构建通过。首轮断言把业务字段误当成脚本的完整输入，修正断言后，macOS 和独立 Ubuntu arm64 分别运行 `skill-applications.test.mjs` 的 `via mcp-receipt` 两项，两端均 2/2 通过、无跳过，用时 152.3 秒、133.6 秒。Ubuntu 核对相同的构建和测试文件摘要，使用自己的 PostgreSQL 和 Docker。
 
 已声明的回查在原调用仍可运行时办理。未声明回查的远程 MCP 应用及原 Node 执行已经中断的调用，尚无通用的事后读回入口。
+
+### Node 协议 19 的回归
+
+2026-12-01，使用 `a7667f3b` 的业务构建验了受管脚本的两种连接方向。macOS 九项串行检查中，HTTP 与带回查的 MCP 写入、本地 CLI 和 stdio MCP 读取、另走平台的 MCP 审批共 7 项通过。普通 MCP 的两项检查在并行构建发行镜像时达到 125 秒上限；镜像构建完成后，按名称单独重跑，两项均通过。独立 Ubuntu arm64 先通过 HTTP、普通 MCP、本地工具及平台审批的 7 项，再用同摘要的当前编译产物和用例验证带回查的 MCP 2/2。写入仍走原团队 Node，平台审批入口独立验证。[脚本用例](../../../../tests/community/executor/skill-applications.test.mjs) · [平台审批用例](../../../../tests/community/remote-mcp-actions.test.mjs)
