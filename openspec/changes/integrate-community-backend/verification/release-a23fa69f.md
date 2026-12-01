@@ -9,4 +9,21 @@
 
 从正式包核对源码提交、九个组件清单、发行锁和随包团队目录摘要。分别解包、离线冻结安装和执行 `pnpm build`，两个构建的 701 个工作台文件逐一相同。
 
+和 `7e81277a` 的正式包构建逐文件比较，平台、Node、DSH 适配器、协议、数据接入和执行器的编译产物一致，SDK 发布源也一致。Worker 程序本身逐字相同，内嵌源码映射随构建目录变化。实际从 `a23fa69f` 冻结检出运行 `node --test --test-concurrency=1 --test-reporter=tap packages/teloa/worker/tests/history-replay.test.mjs`，五项 Temporal 历史重放通过，零失败、取消或跳过。[重放用例](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
+
+独立 Ubuntu 26.04.1 arm64 从该正式源码包离线安装冻结依赖并构建，核对 701 个工作台文件与 macOS 提供的摘要一致。另从同一包构建平台、Node、Worker 和工具执行器四个 Linux arm64 镜像，逐镜像读回并校验 28 份许可与声明。干净安装的回执随本轮独立执行记录。
+
 macOS 的整轮启动程序校验 Git 归档及工作台文件摘要，等待仍在运行的 `2062c129` 退出后再启动。已将尚未开始的 `7e81277a` macOS 队列替换为本候选。正在运行的 macOS `2062c129` 和 Ubuntu `7e81277a` 整轮各自保留。[整轮状态与原始结果](community-suite-release-candidates.md#2062c129-的整轮测试源码)
+
+## 工作台专项
+
+macOS 从 `a23fa69f` 冻结检出串行执行五份测试，9/9 通过，零失败、取消或跳过，用时 261.2 秒。
+
+- 本人用纯键盘交办、查进度、核对证据、批准并验收，实际业务结果查回原任务和报告版本。[五项日常工作](../../../../tests/community/daily-work-keyboard.test.mjs)
+- 六个 Firefox 标签页共享事件流，终端输出停滞时仍能收取聊天更新和批准原任务。原连接持有者消失后，按同一编号补读已确认的对话与批准。[终端浏览器](../../../../tests/community/interactive-terminal-browser.test.mjs) · [事件流恢复](../../../../tests/community/workbench-stream-recovery.test.mjs)
+- 从旧链接核对项目指定的资料版本，共享回执丢失后从原请求查回，撤回成员权限后同一链接收起内容。[项目资料](../../../../tests/community/project-materials.test.mjs)
+- 全局搜索核对各类可见结果、分页游标、桌面和窄屏返回原位置，以及已撤回资料和已隐藏对话的读取结果。[工作台搜索](../../../../tests/community/workspace-search.test.mjs)
+
+分支质量检查 `pnpm check:quality --base 0a13f393` 覆盖 3,267 个变更文件，退出码 0。
+
+在同一候选完成已登录首屏实测。Firefox 回环直连和 Chrome 各测三组冷热缓存，冷缓存首次有效按键的中位数分别为 1.77 秒与 1.04 秒。Firefox 的已安装应用目录另在十种工作台语言下验证键盘刷新，1/1 通过，用时 39.5 秒。[首屏记录](../../migrate-workbench-interface/evidence/first-screen.md#2026-12-01--a23fa69f-的首屏) · [十种语言](../../../../tests/community/market-installation-languages.test.mjs)
