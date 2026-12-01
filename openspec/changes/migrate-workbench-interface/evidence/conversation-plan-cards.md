@@ -74,3 +74,7 @@ macOS 和独立 Ubuntu 用摘要相同的工作台源码和浏览器用例重建
 归档使时钟只剩一个计划时，工作台清除菜单的展开状态。原焦点在菜单内时回到时钟。恢复团队后，可以从时钟重新打开列表。用例继续核对原归档卡的暂停状态、按住鼠标和空格时的列表变化，以及主动打开的计划与实际团队编号。[Firefox 验收](../../../../tests/community/conversation-plans.test.mjs)
 
 使用生产构建串行运行 `conversation-plans.test.mjs` 和 `plan-handoffs.test.mjs`。macOS 与独立 Ubuntu 各通过 5/5，零跳过或取消，用时 84.1 秒和 69.6 秒。Ubuntu 逐项核对 699 个工作台产物与两份测试文件的摘要，再使用本机 Firefox、PostgreSQL 和 Temporal 运行。工作台类型检查和构建通过。
+
+## cf92ae44 的原计划与排期复验
+
+2026-12-01，在 macOS 从 `cf92ae44` 的冻结源码运行 `node --test --test-concurrency=1 --test-reporter=tap tests/community/{conversation-plans,plan-schedule-summary}.test.mjs`。3/3 通过，零失败、跳过或取消，用时 76.5 秒。原对话在回执丢失或 Node 离线后继续指向所采用的团队与计划，正在重读时保留同一条重试路径。核对 Temporal 按计划时区返回的实际排期、暂停和归档显示，以及过期排期结果无法覆盖另一条规则。上一轮 `509a8173` 的 Ubuntu 第 66 项是本次复验的对话用例。同版 Ubuntu 的整轮仍待完成。[冻结源码与构建](../../integrate-community-backend/verification/community-suite-release-candidates.md#cf92ae44-的冻结构建与复验准备)
