@@ -569,3 +569,7 @@ macOS 本机 pnpm 和 Compose 正式安装 2/2 通过，用时 275.5 秒。断�
 用同版镜像在独立 Compose 部署执行 `tests/community/background/acceptance.mjs`，退出码为 0。合成外部登记保留 1 次写入、1 次查询和 1 条记录，关联的 Temporal 历史有 35 个事件。过期、拒绝、撤权和收回授权均保持零写入，另核对同一预览但不同摘要的请求被拒。此次记录的 Compose 服务与测试目标内存合计为空闲约 506 MiB、采样峰值约 665 MiB。未启用 `--model`，该轮覆盖审批和后台恢复。[后台用例](../../../../tests/community/background/acceptance.mjs)
 
 同版冷恢复通过，详见[恢复场景与核对结果](cold-recovery.md#cf92ae44-的同版冷恢复)。
+
+## 7e81277a 的新候选
+
+该候选的源码、镜像、正式安装、离线示例与回归队列见[发行候选核验](release-7e81277a.md)。
