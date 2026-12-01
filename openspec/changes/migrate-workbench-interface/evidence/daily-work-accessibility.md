@@ -103,3 +103,7 @@ Android 首次尝试连接 Chrome 调试端口时收到 `socket hang up`。第�
 macOS 以此提交离线源码包构建，使用 Firefox 纯键盘完成五项日常工作，1/1 通过、零跳过，用时 23.9 秒。独立 Ubuntu 取同一提交的测试，使用产品文件相同的 `960c338a` 安装联跑键盘和表格预览，2/2 通过、零跳过，键盘用例用时 104.1 秒。两端核对原消息派活、进度、批准一次、读取证据及固定版报告验收回执。[桌面键盘入口](../../../../tests/community/daily-work-keyboard.test.mjs) · [同批首屏实测](first-screen.md#2026-11-30--0898908f-的发行包首屏)
 
 同一发行包在只读 Android 15 模拟器用 Chrome 124.0.6367.219 和 TalkBack 完成五项日常工作，1/1 通过、零跳过，用时 224.5 秒。首次启动时 Chrome 活动尚不可用。复跑先等 Chrome 活动启动，再用 TalkBack 关闭原生提示。分别用触摸探索、双击、双指滚动和系统输入办理原任务，回读 `awaiting-review`、唯一一次外部登记、固定证据及报告第 1 版的 `accepted` 回执。确认 TalkBack 开启触摸探索和语音反馈，记录无障碍焦点和文字。本次结束后已停止专用模拟器。[五项操作的回执断言](../../../../tests/community/daily-work/flows.mjs)
+
+## 2026-11-30 · 389f0979 的桌面键盘复验
+
+macOS 上与发行镜像逐文件相同的工作台构建通过两项 Firefox 用例。本人只用键盘从原回复交办、查进度、批准一次登记、读固定证据、验收第 1 版报告。另验十种界面语言下应用目录均可用键盘刷新。两项用时 49.2 秒，零失败和跳过。[五项日常操作](../../../../tests/community/daily-work-keyboard.test.mjs) · [十种语言的应用目录](../../../../tests/community/market-installation-languages.test.mjs) · [同批首屏实测](first-screen.md#2026-11-30--389f0979-的发行包首屏)
