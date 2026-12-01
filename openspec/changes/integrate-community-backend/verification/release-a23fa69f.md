@@ -15,7 +15,7 @@
 
 禁网运行实际镜像，再次校验平台镜像中的 701 个工作台文件。平台加载上游 Cordis `3.18.1`，镜像没有 DSH 包或 DSH 配套 Cordis。Node 镜像使用 DSH `0.2.1-rc.2` 和配套 Cordis `4.0.5`。在同版 Worker 镜像中，五项 Temporal 历史重放也全部通过，零失败、取消或跳过。
 
-macOS 的整轮启动程序校验 Git 归档及工作台文件摘要，等待仍在运行的 `2062c129` 退出后再启动。已将尚未开始的 `7e81277a` macOS 队列替换为本候选。正在运行的 macOS `2062c129` 和 Ubuntu `7e81277a` 整轮各自保留。[整轮状态与原始结果](community-suite-release-candidates.md#2062c129-的整轮测试源码)
+macOS 的整轮启动程序校验 Git 归档及工作台文件摘要。尚未开始的 `7e81277a` macOS 队列改为本候选。`2062c129` 完整退出后，已从 `a23fa69f` 冻结检出启动 `node tests/community/run-suite.mjs --serial`。上一轮结果和 Ubuntu 上已启动的 `7e81277a` 整轮各自保留。[上一轮原始结果](community-suite-release-candidates.md#macos-完整结果)
 
 ## 工作台专项
 
