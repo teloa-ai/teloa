@@ -134,4 +134,10 @@ macOS 从 `46ef030b` 源码发行包串行执行 `daily-work-keyboard.test.mjs` 
 
 ## 2026-12-01 · cf92ae44 的正式包桌面复验
 
-macOS 在 `cf92ae44` 的离线发行包构建目录，使用同一提交的两份测试文件串行复验，Firefox 2/2 通过，零失败、跳过或取消，用时 47.9 秒。五项日常操作由键盘完成，实际指针按下次数为零，并校验原任务、证据摘要、审批和验收回执。十种工作台语言下可用键盘刷新已安装应用目录。本轮覆盖桌面浏览器，同版手机读屏仍待复验。[五项操作](../../../../tests/community/daily-work-keyboard.test.mjs) · [应用目录](../../../../tests/community/market-installation-languages.test.mjs) · [同版首屏](first-screen.md#2026-12-01--cf92ae44-的正式包首屏)
+macOS 在 `cf92ae44` 的离线发行包构建目录，使用同一提交的两份测试文件串行复验，Firefox 2/2 通过，零失败、跳过或取消，用时 47.9 秒。五项日常操作由键盘完成，实际指针按下次数为零，并校验原任务、证据摘要、审批和验收回执。十种工作台语言下可用键盘刷新已安装应用目录。[五项操作](../../../../tests/community/daily-work-keyboard.test.mjs) · [应用目录](../../../../tests/community/market-installation-languages.test.mjs) · [同版首屏](first-screen.md#2026-12-01--cf92ae44-的正式包首屏)
+
+## 2026-12-01 · cf92ae44 的正式包手机读屏
+
+从同一离线发行包启动工作台，使用在专用只读 Android 15 模拟器运行的 Chrome 124.0.6367.219 和 TalkBack。测试以触摸探索、双击、双指滚动和系统输入从原回复交办，在任务目录找回同一事项并读到「待验收」。核对目标、账号、参数和完整摘要，批准后合成登记只写入一次。打开报告所引用的原证据，验收报告第 1 版并读回 `accepted` 状态、验收说明和原证据摘要。
+
+1/1 通过，用时 169.5 秒，零失败、跳过和取消，测试及启动脚本退出码均为 0。读取 Android 无障碍焦点和控件文字，并确认 TalkBack 语音反馈开启。此测试未采集设备扬声器录音。结束后恢复模拟器设置，移除临时转发与焦点观察程序并停止实例。[业务回执断言](../../../../tests/community/daily-work/flows.mjs) · [发行包核对](../../integrate-community-backend/verification/community-source-package.md#cf92ae44-的发行包复验)

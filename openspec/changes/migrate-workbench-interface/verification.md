@@ -716,3 +716,7 @@ macOS 和独立 Ubuntu arm64 各通过 11 项。验收覆盖原工具行、同�
 ## C03 同一候选的对话对象回执 · 2026-12-01
 
 macOS 在 `cf92ae44` 冻结构建通过 7 项能力查询、原任务与批准、项目工具及回复卡复验。覆盖跨标签页、长参数、历史分页、两种 Node 连接方向及离线查看。[范围和命令](evidence/conversation-object-receipts.md#cf92ae44-的对话对象回执复验)
+
+## D1 同一发行包的桌面键盘与手机读屏 · 2026-12-01
+
+在 `cf92ae44` 的正式源码包构建验证五项日常操作。macOS Firefox 纯键盘用例与十种语言目录联跑 2/2，专用 Android 15 实例以 Chrome 和 TalkBack 实测 1/1。两端均核对任务、审批、证据和验收回执。同一包另测 Chrome 和 Firefox 已登录首页的首次有效按键。[电脑键盘](evidence/daily-work-accessibility.md#2026-12-01--cf92ae44-的正式包桌面复验) · [手机读屏](evidence/daily-work-accessibility.md#2026-12-01--cf92ae44-的正式包手机读屏) · [首屏样本](evidence/first-screen.md#2026-12-01--cf92ae44-的正式包首屏)
