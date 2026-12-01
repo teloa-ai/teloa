@@ -120,3 +120,7 @@ macOS 从签署提交 `6d98f58e` 的源码包重建并检查 Node 镜像。新�
 ## a7667f3b 的同版冷恢复
 
 2026-12-01，在 macOS 用 `a7667f3b` 包内的 Compose 配置、工具和平台、Node、Worker 镜像，从备份恢复到独立空安装。驱动以 0 退出。还原 11 个持久卷以及业务、Temporal 和 Temporal Visibility 三个 PostgreSQL 数据库。回读 70,016 字节确认正文、原生会话和失败检查点、团队环境及已验收报告第 1 版。缺少原主密钥时返回 503，模拟部分恢复失败后清理本次新建的卷。拒绝待批动作后目标端零写入，待核对和已完成的两个动作分别保留一次写入、一次核对和一条登记。[恢复回执](../evidence/cold-recovery-a7667f3b.json) · [原断言](../../../../tests/community/recovery/acceptance.mjs)
+
+## b2ab284d 的同版冷恢复
+
+2026-12-01，在 macOS 的 `b2ab284d` 发行包解压目录，用同版平台、Node 和 Worker 镜像运行 `tests/community/recovery/acceptance.mjs`，退出码为 0。恢复到独立空安装后核对 11 个持久卷、三套 PostgreSQL 数据库、70,016 字节的已确认正文、原生会话、失败输入检查点、团队环境和已验收的报告第 1 版。缺少原主密钥时返回 503。部分恢复失败清理了本次新建的卷。拒绝的待批动作保持零写入，待核对和已完成的动作各保留一次写入、一次核对和一条登记。除停写时间外，恢复回执与 `a7667f3b` 的 14 个字段一致。[冷恢复回执](../evidence/cold-recovery-b2ab284d.json) · [同版发行包](community-source-package.md#b2ab284d-的可重复发行构建)

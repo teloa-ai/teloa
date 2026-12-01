@@ -517,3 +517,5 @@ macOS 用上述平台镜像及原 Node、Worker 镜像从空卷做断网首次�
 macOS 用仓库中的 `node tests/community/run-suite.mjs --installers --release-dir <解包目录>` 运行两项正式安装，2/2 通过，零失败、跳过或取消，用时 285.5 秒。pnpm 安装验证宿主助手、恢复团队容器，并核对数据库和 Node 身份沿用原值。Compose 安装验证宿主配对、切换到本机环境与解除配对。[本机 pnpm](../../../../tests/community/native-installation.test.mjs) · [Compose 宿主联验](../../../../tests/community/personal-node-compose.test.mjs)
 
 从空状态启动断网 Compose，随包示例打开后有 3 条虚构记录，看板为 1/1/0。另建的正式团队有 0 条记录、0 个连接绑定。首次版本比较先于断网开箱执行，缺少 Compose 运行清单。完成开箱后重跑，实际读取的两份组件和数据库结构一致，去除构建路径后的 Worker 程序也一致。运行组合包括 PostgreSQL 16.15、Temporal 1.32.2、业务 schema 151 和 Node 日志 schema 5。[断网开箱](../../../../tests/community/example/release.mjs) · [运行版本比对](../../../../tests/community/compare-release-modes.mjs)
+
+同版镜像在独立空安装完成冷恢复。[恢复断言与回执](cold-recovery.md#b2ab284d-的同版冷恢复)
