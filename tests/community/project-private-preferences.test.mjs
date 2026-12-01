@@ -145,6 +145,16 @@ test(
     await button(withdraw, '取消').click()
     await preferences.getByText(corrected.body).waitFor()
     await button(preferences, '撤回记忆').click()
+    await whileReading(
+      (url) => url.pathname === privateRoot && url.searchParams.has('q'),
+      async () => {
+        assert.ok(
+          await withdraw.isVisible(),
+          'the confirmation should stay open during the memory refresh',
+        )
+        assert.ok(await button(withdraw, '撤回记忆').isDisabled())
+      },
+    )
     await commitFrom(withdraw, '撤回记忆', changePath)
     await preferences.getByText(corrected.body).waitFor({ state: 'hidden' })
     assert.deepEqual((await f.json('GET', privateRoot)).items, [])
@@ -387,17 +397,47 @@ test(
     await secondTab.goto(f.base + '/#projects?project=' + first.id, {
       waitUntil: 'domcontentloaded',
     })
-    await button(secondTab, '项目上下文').click()
-    await whileReading(
-      (url) => url.pathname === privateRoot && url.searchParams.has('q'),
-      async () => {
-        await title.fill('只留在这个登录里的输入')
-        await content.fill('第一个标签页的草稿')
-        await button(secondTab, '继续编辑草稿').waitFor()
-      },
-      secondTab,
-      () => button(secondTab, '管理个人偏好').click(),
-    )
+    const projectMemories = (url) =>
+      url.pathname === '/api/memories/project/' + first.id && url.searchParams.has('q')
+    const releaseProjectMemories = Promise.withResolvers()
+    const holdProjectMemories = async (route) => {
+      await releaseProjectMemories.promise
+      await route.continue().catch(() => {})
+    }
+    await secondTab.route(projectMemories, holdProjectMemories)
+    try {
+      await Promise.all([
+        secondTab.waitForRequest((req) => projectMemories(new URL(req.url()))),
+        button(secondTab, '项目上下文').press('Enter'),
+      ])
+      await whileReading(
+        (url) => url.pathname === privateRoot && url.searchParams.has('q'),
+        async () => {
+          await title.fill('只留在这个登录里的输入')
+          await content.fill('第一个标签页的草稿')
+          await button(secondTab, '继续编辑草稿').waitFor()
+        },
+        secondTab,
+        async () => {
+          const manage = button(secondTab, '管理个人偏好')
+          const point = await pressMouseOn(secondTab, manage)
+          try {
+            releaseProjectMemories.resolve()
+            await secondTab.getByText('项目备忘', { exact: true }).waitFor()
+            const bounds = await manage.evaluate((el) => el.getBoundingClientRect().toJSON())
+            assert.ok(
+              point.clientY < bounds.top || point.clientY > bounds.bottom,
+              'the project memory response must move the pressed preferences button',
+            )
+          } finally {
+            await secondTab.mouse.up()
+          }
+        },
+      )
+    } finally {
+      releaseProjectMemories.resolve()
+      await secondTab.unroute(projectMemories, holdProjectMemories)
+    }
     const otherEditor = secondTab.getByRole('dialog', { name: '添加记忆', exact: true })
     const otherText = otherEditor.getByLabel('记忆正文', { exact: true })
     assert.equal(await otherText.inputValue(), '第一个标签页的草稿')

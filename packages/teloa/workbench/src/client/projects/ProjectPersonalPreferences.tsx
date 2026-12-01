@@ -3,6 +3,7 @@ import { ContextDrawer } from '../ContextDrawer.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { MemoryPanel } from '../memory/MemoryPanel.tsx'
 import { usePrivatePreferenceChanges } from '../memory/PrivatePreferenceChanges.tsx'
+import { useSurfacePress } from '../use-surface-press.ts'
 import type { DirectoryOwner } from '../work/directory-data.ts'
 import css from './ProjectPersonalPreferences.module.css'
 
@@ -16,9 +17,16 @@ export function ProjectPersonalPreferences({
 }) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
+  const press = useSurfacePress<HTMLButtonElement>(owner.sessionId + ':' + owner.workspace.id)
+  const show = () => setOpen(true)
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)}>
+      <button
+        type="button"
+        {...press.surface}
+        onPointerDown={(event) => press.begin(event, show)}
+        onClick={show}
+      >
         {t('project.preferences.manage')}
       </button>
       {open && (

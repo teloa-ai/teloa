@@ -459,3 +459,5 @@ macOS `389f0979` 508 通过、3 失败、2 跳过、0 取消，共 513 项，退
 两边分别串行复跑旧候选整轮遇到的四条浏览器路径，包括外部续办回执、跨项目记忆比较、私人偏好保存回执，以及从受损或超大 PDF 切回已打开的报告。macOS 4/4，用时 248.6 秒，独立 Ubuntu 4/4，用时 220.7 秒，均零跳过。PDF 用例通过原报告页签的标题切换，再逐项核对原正文和缩放状态。[外部续办](../../../../tests/community/external-employee-browser.test.mjs) · [记忆比较](../../../../tests/community/project-memory-sharing-browser.test.mjs) · [偏好保存](../../../../tests/community/project-private-preferences.test.mjs) · [PDF 原页签](../../../../tests/community/working-pdf-preview.test.mjs)
 
 同一构建的两端平台测试各 8/8、Node 协议与 SDK 各 11/11、Temporal 历史回放各 5/5，全部零跳过。仓库工作树运行 `pnpm test:repo` 通过 25/25，以 `0a13f393` 为基线的质量检查覆盖 3,241 个文件并通过。[最新阶段成果复验](project-milestone-delivery.md) · [同版发行包](community-source-package.md#1ee7ae1f-的-node-断线处理候选)
+
+Ubuntu 整轮第 319 项在第二个标签页打开偏好时缺少读取请求。已复现项目记忆结果挪动鼠标按下的按钮，并修复其释放行为。同一用例的撤回确认也增加了刷新和条目版次核对。两端专项各通过 5/5。该整轮第 319 项保留原失败。[原步骤的重现与实测](../../migrate-workbench-interface/evidence/project-context-memory.md#项目记忆刷新时打开个人偏好和撤回记忆)

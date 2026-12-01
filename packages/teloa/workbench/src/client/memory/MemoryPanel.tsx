@@ -69,7 +69,7 @@ export function MemoryPanel({
   const checkDraftOnOpen = useRef(!!privateChanges && !privateChanges.blocked)
   const [editor, setEditor] = useState<string | null>(null),
     [inspect, setInspect] = useState<SourceSelection | null>(null),
-    [withdraw, setWithdraw] = useState<string | null>(null),
+    [withdraw, setWithdraw] = useState<{ id: string; version: number } | null>(null),
     [share, setShare] = useState<{ id: string; version: number } | null>(null)
   const list = useBusinessRead<{ items: MemoryVersion[]; next: string | null }>(
     root + '?' + new URLSearchParams({ q, ...(pages.at(-1) ? { after: pages.at(-1)! } : {}) }),
@@ -90,7 +90,7 @@ export function MemoryPanel({
       ? currentEntry.data
       : list.data?.items.find((row) => row.id === editor),
     openRecord = list.data?.items.find((row) => row.id === inspect?.id),
-    withdrawRecord = list.data?.items.find((row) => row.id === withdraw)
+    withdrawRecord = list.data?.items.find((row) => row.id === withdraw?.id)
   const [extraction, setExtraction] = useState<string | null>(null)
   const job = useBusinessRead<AuxiliaryReceipt>(
     extraction ? root + '/extractions/' + extraction : null,
@@ -262,7 +262,7 @@ export function MemoryPanel({
               )}
               <button
                 disabled={privateChanges?.blocked || !!privateChanges?.draft}
-                onClick={() => setWithdraw(entry.id)}
+                onClick={() => setWithdraw({ id: entry.id, version: entry.version })}
               >
                 {t('memory.withdraw')}
               </button>
@@ -345,24 +345,35 @@ export function MemoryPanel({
           )}
         </ContextDrawer>
       )}
-      {withdrawRecord && (
+      {withdraw && (
         <ContextDrawer title={t('memory.withdraw')} close={() => setWithdraw(null)} padded>
-          <p>
-            {withdrawRecord.title} · v{withdrawRecord.version}
-          </p>
+          {withdrawRecord ? (
+            withdrawRecord.version === withdraw.version ? (
+              <p>
+                {withdrawRecord.title} · v{withdrawRecord.version}
+              </p>
+            ) : (
+              <p role="alert">{t('error.conflict')}</p>
+            )
+          ) : (
+            <RequestStatus error={list.error} retry={refresh} />
+          )}
           <button disabled={write.busy || privateChanges?.busy} onClick={() => setWithdraw(null)}>
             {t('market.common.cancel')}
           </button>
           <button
-            disabled={write.busy || privateChanges?.blocked}
+            disabled={
+              write.busy || privateChanges?.blocked || withdrawRecord?.version !== withdraw.version
+            }
             onClick={() => {
+              if (withdrawRecord?.version !== withdraw.version) return
               const payload = {
                 action: 'withdraw',
-                expectedVersion: withdrawRecord.version,
+                expectedVersion: withdraw.version,
               }
               const request = privateChanges
-                ? privateChanges.submit(withdrawRecord.id, payload)
-                : write.send(root + '/' + withdrawRecord.id + '/changes', payload)
+                ? privateChanges.submit(withdraw.id, payload)
+                : write.send(root + '/' + withdraw.id + '/changes', payload)
               void request.then((saved) => {
                 if (saved) {
                   setWithdraw(null)
