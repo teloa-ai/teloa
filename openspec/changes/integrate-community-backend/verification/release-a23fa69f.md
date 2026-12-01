@@ -11,11 +11,17 @@
 
 和 `7e81277a` 的正式包构建逐文件比较，平台、Node、DSH 适配器、协议、数据接入和执行器的编译产物一致，SDK 发布源也一致。Worker 程序本身逐字相同，内嵌源码映射随构建目录变化。实际从 `a23fa69f` 冻结检出运行 `node --test --test-concurrency=1 --test-reporter=tap packages/teloa/worker/tests/history-replay.test.mjs`，五项 Temporal 历史重放通过，零失败、取消或跳过。[重放用例](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
 
-独立 Ubuntu 26.04.1 arm64 从该正式源码包离线安装冻结依赖并构建，核对 701 个工作台文件与 macOS 提供的摘要一致。另从同一包构建平台、Node、Worker 和工具执行器四个 Linux arm64 镜像，逐镜像读回并校验 28 份许可与声明。干净安装的回执随本轮独立执行记录。
+独立 Ubuntu 26.04.1 arm64 从该正式源码包离线安装冻结依赖并构建，核对 701 个工作台文件与 macOS 提供的摘要一致。另从同一包构建平台、Node、Worker 和工具执行器四个 Linux arm64 镜像，逐镜像读回并校验 28 份许可与声明。
 
 禁网运行实际镜像，再次校验平台镜像中的 701 个工作台文件。平台加载上游 Cordis `3.18.1`，镜像没有 DSH 包或 DSH 配套 Cordis。Node 镜像使用 DSH `0.2.1-rc.2` 和配套 Cordis `4.0.5`。在同版 Worker 镜像中，五项 Temporal 历史重放也全部通过，零失败、取消或跳过。
 
 macOS 的整轮启动程序校验 Git 归档及工作台文件摘要。尚未开始的 `7e81277a` macOS 队列改为本候选。`2062c129` 完整退出后，已从 `a23fa69f` 冻结检出启动 `node tests/community/run-suite.mjs --serial`。上一轮结果和 Ubuntu 上已启动的 `7e81277a` 整轮各自保留。[上一轮原始结果](community-suite-release-candidates.md#macos-完整结果)
+
+## 正式包独立安装
+
+在该 Ubuntu 实例执行 `node <冻结源码>/tests/community/run-suite.mjs --installers --release-dir <正式包解包目录>`。原生 pnpm 与服务器 Compose 各从空安装开始，2/2 通过，零失败、取消或跳过，用时 238.8 秒。原生路径核对团队执行环境、文件和重启后的 Node 身份。Compose 路径核对实际宿主、配对目标、浏览器选择及取消配对。[原生验证](../../../../tests/community/native-installation.test.mjs) · [Compose 验证](../../../../tests/community/personal-node-compose.test.mjs)
+
+同版镜像的离线开箱与两种安装对照均以 0 退出。空缓存和内部网络下，示例有 3 条合成记录，正式团队有 0 条记录和 0 个外部绑定，浏览器外部请求数为零。两套安装的实际组件、数据库版本和 Worker 程序一致。[离线开箱](../../../../tests/community/example/release.mjs) · [安装对照](../../../../tests/community/compare-release-modes.mjs)
 
 ## 工作台专项
 
