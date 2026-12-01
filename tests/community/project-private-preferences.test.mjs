@@ -145,17 +145,41 @@ test(
     await button(withdraw, '取消').click()
     await preferences.getByText(corrected.body).waitFor()
     await button(preferences, '撤回记忆').click()
-    await whileReading(
-      (url) => url.pathname === privateRoot && url.searchParams.has('q'),
-      async () => {
-        assert.ok(
-          await withdraw.isVisible(),
-          'the confirmation should stay open during the memory refresh',
-        )
-        assert.ok(await button(withdraw, '撤回记忆').isDisabled())
-      },
-    )
-    await commitFrom(withdraw, '撤回记忆', changePath)
+    const confirmWithdrawal = button(withdraw, '撤回记忆')
+    const pressed = await pressMouseOn(page, confirmWithdrawal)
+    let reply, reviewed
+    try {
+      await whileReading(
+        (url) => url.pathname === privateRoot && url.searchParams.has('q'),
+        async () => {
+          assert.ok(
+            await withdraw.isVisible(),
+            'the confirmation should stay open during the memory refresh',
+          )
+          assert.ok(await confirmWithdrawal.isDisabled())
+        },
+      )
+      await withdraw
+        .getByRole('button', { name: '撤回记忆', exact: true, disabled: false })
+        .waitFor()
+      await page.setViewportSize({ width: 1366, height: 860 })
+      await page.waitForFunction(
+        ({ x, y }) => {
+          const hit = globalThis.document.elementFromPoint(x, y)
+          return hit?.closest('button')?.textContent?.trim() !== '撤回记忆'
+        },
+        { x: pressed.clientX, y: pressed.clientY },
+      )
+      reply = page.waitForResponse(
+        (r) => r.url() === f.base + changePath && r.request().method() === 'POST',
+      )
+    } finally {
+      const results = await Promise.all([page.mouse.up(), reply])
+      reviewed = results[1]
+    }
+    assert.equal(reviewed?.status(), 200)
+    await withdraw.waitFor({ state: 'hidden' })
+    await page.setViewportSize({ width: 390, height: 844 })
     await preferences.getByText(corrected.body).waitFor({ state: 'hidden' })
     assert.deepEqual((await f.json('GET', privateRoot)).items, [])
     assert.deepEqual(writes, [

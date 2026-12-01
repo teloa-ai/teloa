@@ -421,6 +421,9 @@ for (const listener of [false, true]) {
       let holdRefresh = false
       let corrupt = true,
         corruptedReads = 0
+      await page.exposeFunction('allowProjectReceiptRetry', () => {
+        corrupt = false
+      })
       const wrong = { ...submitted, items: [{ ...submitted.items[0], executionId: randomUUID() }] }
       await page.route(collectionRoute, async (route) => {
         if (holdRefresh) {
@@ -453,9 +456,25 @@ for (const listener of [false, true]) {
       await retry.waitFor()
       assert.ok(corruptedReads > 0)
       assert.equal(await control.count(), 0)
-      corrupt = false
-      await retry.click()
+      // Keep returning the bad receipt until the workbench's retry control is activated.
+      await page.evaluate(() => {
+        globalThis.document.addEventListener(
+          'click',
+          (event) => {
+            const button = event.target.closest('button')
+            if (
+              event.isTrusted &&
+              button?.textContent.trim() === '重试' &&
+              button.closest('[role="alert"]')?.textContent.includes('项目')
+            )
+              void globalThis.allowProjectReceiptRetry()
+          },
+          true,
+        )
+      })
+      await retry.press('Enter')
       await control.waitFor()
+      assert.equal(corrupt, false)
       assert.equal(await control.count(), 1)
       assert.equal(
         await control.evaluate((button, messageId) => {

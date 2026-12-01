@@ -25,6 +25,7 @@ export function ProjectMilestoneDelivery({
   revision: number
   refresh: () => void
 }) {
+  const { t } = useI18n()
   const path =
     '/api/projects/' +
     encodeURIComponent(project) +
@@ -33,7 +34,14 @@ export function ProjectMilestoneDelivery({
   const read = useBusinessRead<MilestoneDelivery>(path, revision, true)
   const delivery = read.data
   if (!delivery || delivery.id !== id || delivery.projectId !== project)
-    return <RequestStatus error={read.error} retry={refresh} />
+    return (
+      <RequestStatus
+        error={
+          read.error ?? (read.data !== undefined ? t('task.directory.responseMismatch') : undefined)
+        }
+        retry={refresh}
+      />
+    )
   return (
     <DeliveryReview
       key={scope + ':' + id}

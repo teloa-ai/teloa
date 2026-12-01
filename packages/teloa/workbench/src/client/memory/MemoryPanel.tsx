@@ -6,6 +6,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest } from '../teams-client.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { useSurfacePress } from '../use-surface-press.ts'
+import { useMousePress } from '../use-mouse-press.ts'
 import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
 import { MemoryEditor, type MemoryReader, type EditDraft } from './MemoryEditor.tsx'
 import type { PrivatePreferenceChanges } from './PrivatePreferenceChanges.tsx'
@@ -97,6 +98,7 @@ export function MemoryPanel({
     revision,
   )
   const write = useWorkbenchWrite(owner.sessionId, 'memory')
+  const withdrawalPress = useMousePress()
   useEffect(() => {
     if (privateRevision) refresh()
   }, [privateRevision, refresh])
@@ -362,6 +364,7 @@ export function MemoryPanel({
             {t('market.common.cancel')}
           </button>
           <button
+            {...withdrawalPress}
             disabled={
               write.busy || privateChanges?.blocked || withdrawRecord?.version !== withdraw.version
             }

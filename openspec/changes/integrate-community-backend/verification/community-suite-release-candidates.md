@@ -558,6 +558,8 @@ Ubuntu 第 278 项在团队归档后等工作台显示归档状态超时。同�
 
 Ubuntu 第 283 项在预设的桌面测试页启动时达到用例时限。原源码单独复验通过，随后带阶段诊断的运行再次超时，位置为注入预设脚本。夹具改由浏览器读取本地资源。[预设测试页复查](../../migrate-workbench-interface/evidence/preset-settings.md#预设组件测试页初始化)
 
+Ubuntu 第 315 项在原成果地址等待里程碑正文超时，第 320 项未等到私人偏好撤回的 POST 回执。用同一冻结构建和原用例从独立目录联跑这两条具体路径，2/2 通过，用时 43.5 秒。另控制错误版次和按钮移动进行复现并修正。原整轮日志没有证明这两处是同一原因。[成果版本读取](../../migrate-workbench-interface/evidence/conversation-object-receipts.md#历史成果返回另一版时重试) · [撤回按钮](../../migrate-workbench-interface/evidence/project-context-memory.md#撤回按钮按下后移动)
+
 独立 Ubuntu 的临时盘余量降到约 128 MiB 时，将五份已结束、无活动进程使用的源码归档移到宿主机。每份均在迁移前后核对 SHA-256，原始日志留在 Ubuntu。临时盘随后复测约有 284 MiB 可用。继续使用原 PID 运行 `46ef030b` 整轮。磁盘余量与上述浏览器超时的因果关系尚未核实。
 
 ### Ubuntu 看板版本比较的浏览器超时
