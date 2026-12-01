@@ -495,3 +495,9 @@ macOS 用上述平台镜像及原 Node、Worker 镜像从空卷做断网首次�
 在 macOS 的临时安装中，断网开箱从零条目录缓存和零个团队开始。示例显示 3 条虚构记录，三张看板卡片分别为 1、1、0。用同一份包另建的正式团队有 0 条记录、0 个来源绑定。浏览器向外发送了 0 个请求。用 `run-suite.mjs --installers --release-dir` 验本机 pnpm 和 Compose 两个正式入口，通过 2/2，用时 169.1 秒，零失败和跳过。组件、Worker 程序与数据库回执逐项一致。PostgreSQL 为 16.15，业务 schema 为 150，Temporal 为 1.32.2，Node 日志 schema 为 5。[取回实际版本组合](../../../../tests/community/compare-release-modes.mjs)
 
 实际打包的 Worker 在断网和只读约束下回放五份 Temporal 历史，5/5 通过。解包目录运行 `pnpm community:check-tool-isolation` 验证隔离进程 UID 1000、输入只读、临时目录可写、无容器网络并完整回收。以 `0a13f393` 为基线的质量检查覆盖 3,254 个文件并通过。[项目原回复专项](../../migrate-workbench-interface/evidence/conversation-object-receipts.md#从项目原回复打开申请和复盘)
+
+## a7667f3b 的项目工具回执候选
+
+2026-12-01，从签署提交 `a7667f3b` 两次生成源码包，逐字节比较一致，SHA-256 为 `925086cfe9c2f3a451c97b48515448a52cbe79454051006a4a9d6352094cc8aa`。从解包目录执行 `pnpm install --offline --frozen-lockfile`、`pnpm build:community-native`、`docker compose config --quiet`，全部通过。包内构建报告平台业务 schema 151、Node 协议 19。
+
+用前一候选 `424b74e1` 的发布产物在临时 PostgreSQL 中建 schema 150，保存一条成功、一条失败的合成项目工具记录。换成新候选并重启，核对两条原记录和状态仍在，旧记录没有推断出的对象编号。新字段只接受成功工具的回执，失败工具写入被数据库拒绝。专项浏览器、旧协议及重连另在两种系统上通过。[项目工具回执验收](../../migrate-workbench-interface/evidence/conversation-object-receipts.md#从项目原工具行打开确切回执)
