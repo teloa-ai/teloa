@@ -14,3 +14,7 @@
 2026-11-24，运行 `node --test --test-concurrency=1` 核验两组场景。第一组覆盖 `conversation-overview`、`dialogue-material-sources`、`file-transfer` 和 `record-delivery`，5 项全部通过。第二组覆盖 `dialogue-assignments`、`interactive-terminal-browser`、`side-chats-browser` 和 `working-files-browser`，5 项全部通过。最后一次调整引用分页后，重新核验了两项资料引用测试。
 
 在不安装 DSH 和模型账号的发行包协议检查中，原用例因引入 Playwright 无法载入。现由协议组验证上传、中断、补传与登记，Firefox 用另一条真实配对连接再次传入固定二进制内容。Node 断开后，在原对话打开工作概览，逐字节核对下载的同一附件。独立协议测试 5/5 通过，两个成果发布浏览器用例 2/2 通过，均无跳过。
+
+## 页面就绪后再核对成果
+
+2026-12-01，Ubuntu 的 `5cd18a31` 整轮在第 65 项等待页面 `load` 超时，尚未开始成果断言。用例改为导航提交后等待工作台和原对话操作入口，继续按原步骤核对离线 Node 下的原报告和退回版本。`node --test --test-concurrency=1 --test-reporter=tap` 单独重跑该用例，macOS 和独立 Ubuntu arm64 各通过 1/1，用时 22.7 秒和 22.6 秒，均无失败或跳过。[用例](../../../../tests/community/conversation-overview.test.mjs)

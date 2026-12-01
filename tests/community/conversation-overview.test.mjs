@@ -114,7 +114,7 @@ test(
         gaps: [],
       },
     })
-    await page.goto(f.base + '/#conversation=' + chat.id)
+    await page.goto(f.base + '/#conversation=' + chat.id, { waitUntil: 'commit' })
     const card = page.locator('[data-object-id="' + first.taskId + '"]')
     const result = card.locator('details')
     const toggle = result.locator('summary')
