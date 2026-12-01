@@ -52,3 +52,21 @@ node /path/to/checkout/tests/community/recovery/acceptance.mjs \
   --previous-platform teloa-platform:source-912c16e9 \
   --platform teloa-platform:source-f71fa554
 ```
+
+## 数据库已迁移时恢复升级前的快照
+
+2026-11-30，使用 `8cb6055f` 和 `f71fa554` 的实际平台镜像，业务库结构分别为 136 和 145。两个候选使用同一 PostgreSQL 镜像。先在前版用本人账号创建项目和合成凭据，停机并用正式恢复命令备份九个标准卷，单独保存主密钥。启动新版平台时沿用原数据库集群，保留前 136 次迁移的时间和顺序，再应用新增的九次编号迁移。原项目编号、目标、验收条件和修订号均保留。[发行候选的版本与出处](community-source-package.md)
+
+在升级后另存一个项目。换回前版平台时，实际容器以 1 退出，并报告 `Unsupported Teloa database schema`，迁移记录未变。重新启动新版后，升级前和升级后保存的记录均可读取。再将升级前备份还原到另一套空安装，以前版登录。结构回到 136，同一个项目和凭据可查，升级后才创建的项目返回 404。独立 Ubuntu 的镜像归档先核对 SHA-256，导入后与 macOS 的镜像 ID 一致。[升级与回退规则](../../../../docs/architecture/foundation/a7-upgrade-and-recovery.md#程序回退与数据恢复分开a7-d09) · [维护操作](../../../../docs/deployment/backup-and-recovery.md#升级后需要回到前版)
+
+macOS Docker Desktop 与独立 Ubuntu arm64 Docker Engine 的演练均以 0 退出，迁移与恢复结果一致。升级后的原安装保留两条项目记录。恢复环境可读取属于恢复点的那一条和原凭据。
+
+首次试跑混用了新版 Worker 和前版平台。Worker 比操作员计划的时点先启动，将数据迁移到 145，随后前版核对时拒绝访问。新版 Worker 与平台共用数据库迁移入口。修正后的演练在替换平台和检查数据期间保持 Worker 停机。正式版本的支持路径随具体发行组合公布。[验收脚本](../../../../tests/community/recovery/schema-replacement.mjs)
+
+```sh
+TELOA_NODE_IMAGE=teloa-node:source-41740bdb \
+TELOA_WORKER_IMAGE=teloa-worker:source-41740bdb \
+node /path/to/checkout/tests/community/recovery/schema-replacement.mjs \
+  --previous-platform teloa-platform:acceptance-8cb6055f \
+  --platform teloa-platform:source-f71fa554
+```
