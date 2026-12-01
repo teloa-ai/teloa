@@ -20,6 +20,7 @@ const destinations = [
 
 export function FirstWork() {
   const { t } = useI18n()
+  const draftPress = useMousePress()
   const assignmentPress = useMousePress()
   const intentsPress = useMousePress()
   return (
@@ -29,7 +30,9 @@ export function FirstWork() {
           <a href="#settings?section=models">{t('firstWork.model')}</a>
         </li>
         <li>
-          <a href={authoringLink(null, 'home')}>{t('firstWork.team')}</a>
+          <a {...draftPress} href={authoringLink(null, 'home')}>
+            {t('firstWork.team')}
+          </a>
         </li>
         <li>
           <details>

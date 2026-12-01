@@ -3,6 +3,7 @@ import type { ResourceDraftReceipt, TeamDetail } from '@teloa/protocol'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useBusinessRead } from '../business/read.tsx'
+import { useMousePress } from '../use-mouse-press.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { authoringLink } from './links.ts'
 import { definitionExcerpts } from './excerpt.ts'
@@ -29,6 +30,7 @@ export function ReplyDraft({
       open ? '/api/teams' : null,
     ),
     write = useWorkbenchWrite(scope + message, 'resource-draft')
+  const replyPress = useMousePress()
   const fragment = fragments[selection] ?? fragments[0]
   if (!fragment) return null
   const { title, start, end, digest } = fragment
@@ -53,7 +55,7 @@ export function ReplyDraft({
   }
   return (
     <>
-      <button type="button" onClick={() => show(true)}>
+      <button {...replyPress} type="button" onClick={() => show(true)}>
         {t('resourceDraft.reply')}
       </button>
       {open && (

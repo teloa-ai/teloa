@@ -10,6 +10,7 @@ import { protocolFixture } from './protocol-fixture.mjs'
 import { inventoryPackage } from './business-fixture.mjs'
 import { until } from './compose-project.mjs'
 import { openWorkbenchPage } from './open-workbench-page.mjs'
+import { clickAcrossTaskLayouts } from './pointer-fixture.mjs'
 
 test(
   'Firefox goes from the home assistant to a real resource draft, preserves conflicting edits, and reconciles a lost adoption response',
@@ -135,7 +136,10 @@ test(
       .waitFor()
     await page.goBack()
     assert.equal((await formalTeams()).length, 0)
-    await guide.getByRole('link', { name: '请助手帮我搭建第一个团队' }).click()
+    await clickAcrossTaskLayouts(
+      page,
+      guide.getByRole('link', { name: '请助手帮我搭建第一个团队' }),
+    )
     await page.getByLabel('草稿名称', { exact: true }).fill('库房工作团队')
     await page.getByRole('button', { name: '新建资源草稿' }).click()
     await page.getByLabel('希望团队完成什么工作？').waitFor()
@@ -349,7 +353,7 @@ test(
       'confirmed private answer',
     )
     await page.goto(f.base + '/#conversation=' + main.id)
-    await page.getByRole('button', { name: '从这段回复制作资源' }).click()
+    await clickAcrossTaskLayouts(page, page.getByRole('button', { name: '从这段回复制作资源' }))
     const entry = page.getByRole('dialog')
     await entry.getByLabel('定义内容').selectOption({ label: '设备团队' })
     await entry.getByRole('button', { name: '保存草稿' }).click()
