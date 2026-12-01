@@ -291,30 +291,37 @@ test(
         return path
       }),
     )
-    const failOnce = (path) =>
-      page.route(
-        f.base + path,
-        (route) => route.fulfill({ status: 503, json: { error: 'fixture_read_unavailable' } }),
-        { times: 1 },
-      )
+    async function interruptRead(path) {
+      const released = Promise.withResolvers()
+      t.after(() => released.resolve())
+      let errorShown = false
+      await page.route(f.base + path, async (route) => {
+        if (!errorShown) {
+          await route.fulfill({ status: 503, json: { error: 'fixture_read_unavailable' } })
+        } else {
+          // A live refresh can replace the error before the keyboard reaches Retry.
+          await released.promise
+          await route.continue().catch(() => {})
+        }
+      })
+      return async (dialog) => {
+        await dialog.getByRole('alert').filter({ hasText: 'fixture_read_unavailable' }).waitFor()
+        errorShown = true
+        await dialog.getByRole('button', { name: '重试', exact: true }).press('Enter')
+        released.resolve()
+      }
+    }
     const selectedPath = connectionPaths[1]
-    await failOnce(selectedPath + '/mcp-tools')
+    const retryInventory = await interruptRead(selectedPath + '/mcp-tools')
     const remoteApp = applications.getByRole('link', { name: /远程备注.*设备组乙/ })
     await remoteApp.press('Enter')
     await page.waitForURL(/mcpApplication=/)
-    const detail = page.getByRole('dialog')
-    await detail.getByRole('alert').filter({ hasText: 'fixture_read_unavailable' }).waitFor()
-    await detail
-      .getByRole('button', { name: '重试', exact: true })
-      .press('Enter', { timeout: 5000 })
+    await retryInventory(page.getByRole('dialog'))
     const connection = page.getByRole('dialog', { name: '远程备注', exact: true })
     await connection.waitFor()
-    await failOnce(selectedPath + '/mcp-connection')
+    const retryConnection = await interruptRead(selectedPath + '/mcp-connection')
     await connection.getByRole('button', { name: '设置连接', exact: true }).press('Enter')
-    await connection.getByRole('alert').filter({ hasText: 'fixture_read_unavailable' }).waitFor()
-    await connection
-      .getByRole('button', { name: '重试', exact: true })
-      .press('Enter', { timeout: 5000 })
+    await retryConnection(connection)
     await connection.getByText(/备注连接 2.*notes-2\.example\.invalid/).waitFor()
     assert.equal(await connection.getByText(/notes-1\.example\.invalid/).count(), 0)
     await page.reload({ waitUntil: 'domcontentloaded' })
