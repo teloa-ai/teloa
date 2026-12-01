@@ -213,6 +213,10 @@ R09.3 已核对旧包和入口清理。清理后的两端主要流程、三种�
 
 清理后在重构分支执行 `pnpm check:quality --base 0a13f393`，覆盖 3,230 个变更文件，退出码为 0。七项 OpenSpec 严格检查通过。随后补录的 Ubuntu 文件预览诊断也单独通过质量与规范检查。[Ubuntu 专项结果](release-browser-regression.md#a18112c1-的独立-ubuntu-专项)
 
+## 5e223922 的发行检查
+
+2026-11-30，本机以 `5e223922` 的工作区代码及已比对的发行前端复验。平台单元及接口套件 8/8、Temporal 流程重放 5/5、无 DSH 或模型凭据的 Node 离线验收 5/5、仓库测试 25/25，均零失败和跳过。以 `0a13f393` 为分支起点核对 3,235 个变更文件，`pnpm check:quality` 退出 0。[源码与宿主清册](../../migrate-workbench-interface/evidence/source-inventory.md#逐页清点与待接入操作) · [断网首次使用](community-source-package.md#5e223922-的队列提示候选) · [首屏测量](../../migrate-workbench-interface/evidence/first-screen.md#2026-11-30--5e223922-的发行包首屏) · [程序回退与冷恢复](cold-recovery.md#612b354d-与-5e223922-之间的回退和恢复)
+
 ## f71fa554 的逐页制品与来源复核
 
 2026-11-30，使用当前工作台构建、固定版 DSH 的上游 Git 对象及逐页样本目录，运行 `pnpm check:workbench-sources --dsh <固定源目录> --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens --json`，退出码为 0。11 个原视图和 53 行都可定位到新包源码。53 行均有迁前和迁后截图。清单核对 1,254 个原宿主文件及 88 个已迁入的 DSH 文件，逐项保留使用、部分接入、只迁源码与发行条件。图片与源码检查对照的是已经留档的样本。[逐页样本和依据](../../migrate-workbench-interface/evidence/source-inventory.md#按页查实际验收)
