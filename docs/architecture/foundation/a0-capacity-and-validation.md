@@ -2,7 +2,7 @@
 
 [A0 架构原则](a0-principles-and-quality.md) · [组件策略](a0-component-policy.md)
 
-状态：设计量级与验收原则已确认（2026-11-16），尚未通过本轮性能测试。确认来源为 [A0-D02、A0-D04](../../../openspec/changes/archive/2026-11-16-finalize-a0-architecture-principles/design.md#决策记录)。
+状态：设计量级与验收原则已确认（2026-11-16）。已有默认组合及两个就绪团队的容量样本，设计量级的并发验证仍待完成。确认来源为 [A0-D02、A0-D04](../../../openspec/changes/archive/2026-11-16-finalize-a0-architecture-principles/design.md#决策记录)。
 
 ## 社区版设计量级
 
@@ -44,7 +44,7 @@
 
 ## Teloa Node 组合补充
 
-社区版量级针对一个平台部署。按[默认环境分配](a2-teloa-node/default-environments.md)，记录一个助手私有环境、不同数量的就绪团队环境、实际并发任务以及模型服务位置。分别测量基础组合、每增加一个就绪环境的内存开销及运行峰值。4 GB 仍需实测，容量不足时应明确排队或受阻，不能把不同归属并入同一可写环境以满足指标。
+社区版量级针对一个平台部署。按[默认环境分配](a2-teloa-node/default-environments.md)，记录一个助手私有环境、不同数量的就绪团队环境、实际并发任务以及模型服务位置。分别测量基础组合、每增加一个就绪环境的内存开销及运行峰值。4 GB 仍需实测，容量不足时应明确排队或受阻，不能把不同归属并入同一可写环境以满足指标。[默认 Compose 的发行候选抽样](../../../openspec/changes/integrate-community-backend/verification/community-source-package.md#默认-compose-的容量抽样)
 
 ## Temporal 组合补充
 
