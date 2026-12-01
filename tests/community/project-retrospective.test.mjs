@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
+import { until } from './compose-project.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
 test('completed owner-led projects retain each retrospective and its original request', async (t) => {
@@ -80,6 +81,25 @@ test('completed owner-led projects retain each retrospective and its original re
   t.after(() => browser.close())
   const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } })
   page.setDefaultTimeout(12000)
+  async function dropSubmittedResponse(path, button) {
+    let statusCode
+    void f.dropNextResponse('POST', path).then((status) => {
+      statusCode = status
+    })
+    await Promise.all([
+      page.waitForRequest((req) => req.method() === 'POST' && req.url() === f.base + path),
+      button.and(page.locator(':enabled')).press('Enter'),
+    ])
+    assert.equal(
+      await until(
+        () => statusCode,
+        Number.isInteger,
+        'committed response before connection loss',
+        12000,
+      ),
+      200,
+    )
+  }
   assert.ok(
     (
       await page.request.post(f.base + '/api/session/login', {
@@ -94,9 +114,7 @@ test('completed owner-led projects retain each retrospective and its original re
   await section.getByRole('textbox', { name: '做得好的事' }).fill(first.wentWell)
   await section.getByRole('textbox', { name: '返工的地方' }).fill(first.rework)
   await section.getByRole('textbox', { name: '下次怎么做' }).fill('第一轮提前核对出处')
-  const lost = f.dropNextResponse('POST', collection)
-  await submit.press('Enter')
-  assert.equal(await lost, 200)
+  await dropSubmittedResponse(collection, submit)
   await page.reload()
   const check = section.getByRole('button', { name: '核对上次结果' })
   await check.press('Enter')
@@ -167,9 +185,20 @@ test('completed owner-led projects retain each retrospective and its original re
 
   await card.getByRole('combobox', { name: '采纳到' }).selectOption('employee:' + employee.id)
   await card.getByRole('textbox', { name: '保存标题' }).fill('第二版下次怎么做')
-  const lostAdoption = f.dropNextResponse('POST', secondAdoptions)
-  await card.getByRole('button', { name: '确认采纳' }).press('Enter')
-  assert.equal(await lostAdoption, 200)
+  const adopt = card.getByRole('button', { name: '确认采纳' })
+  const whileRechecking = f.holdSuccessfulResponses('GET', secondAdoptions)
+  try {
+    await Promise.all([
+      page.waitForRequest(
+        (req) => req.method() === 'GET' && req.url() === f.base + secondAdoptions,
+      ),
+      page.evaluate(() => globalThis.dispatchEvent(new Event('focus'))),
+    ])
+    assert.ok(await adopt.isDisabled(), 'the pending destination check disables adoption')
+  } finally {
+    whileRechecking.release()
+  }
+  await dropSubmittedResponse(secondAdoptions, adopt)
   await page.reload()
   const checkAdoption = card.getByRole('button', { name: '核对上次结果' })
   await checkAdoption.press('Enter')
