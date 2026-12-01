@@ -54,7 +54,15 @@ try {
     await docker(['volume', 'ls', '-q', '--filter', 'label=ai.teloa.team=' + unknown]),
     '',
   )
-  const source = { kind: 'official', source: 'teloa', key: 'security-operations', version: '1.0.0' }
+  const { examples } = await request('/api/team-examples')
+  const released = examples.find((item) => item.package?.key === 'security-operations')?.package
+  assert.ok(released, 'the bundled security operations release must be available offline')
+  const source = {
+    kind: 'official',
+    source: released.source,
+    key: released.key,
+    version: released.version,
+  }
   async function addTeam(name, another) {
     const target = { mode: 'new-team', name }
     const preview = await request('/api/team-preparations/preview', 'POST', { source, target })
@@ -74,6 +82,8 @@ try {
   const [left, right] = await Promise.all([prepare(a.id), prepare(b.id)])
   assert.equal(left.environmentId, a.environmentId)
   assert.equal(right.environmentId, b.environmentId)
+  assert.equal(left.executorVolume, undefined)
+  assert.equal(right.executorVolume, undefined)
   assert.deepEqual(await prepare(a.id), left)
   const online = await until(
     () => request('/api/nodes'),

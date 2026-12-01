@@ -44,7 +44,7 @@ docker compose exec -T platform node lib/server.js setup-code
 
 在工作台设置中配置模型。在团队详情复制新团队的编号。本机 pnpm 安装可从解压目录运行 `pnpm community:team-environment --native ~/.teloa/community --team <team-id>`。Compose 安装可在装有 Node.js 24 的宿主机运行 `node deploy/community/prepare-team-environment.mjs --team <team-id>`；使用自定义 Compose 项目名时追加 `--project <name>`。
 
-要给团队容器接入独立执行器，在首次准备时追加 `--executor-ipc`。发行包内的 `docs/deployment/container-executor.md` 包含登记、启动和恢复步骤。
+首装默认不启用可信执行器。团队需要运行受管 CLI、stdio MCP 或技能脚本时，由部署者按发行包内的 `docs/deployment/container-executor.md` 准备、登记和启动。在首次为该团队准备容器时追加 `--executor-ipc` 可预留通信卷。
 
 首次使用本地语音前，本机 pnpm 安装执行 `pnpm community:prepare-voice`。Compose 安装执行 `docker compose exec -T assistant node /opt/teloa/node/lib/cli.js prepare-voice`。准备命令会校验下载的模型，后续转写可以在本地完成。
 

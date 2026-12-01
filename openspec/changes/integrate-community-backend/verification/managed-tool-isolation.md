@@ -65,3 +65,9 @@ macOS 的 Docker Desktop 与独立 Ubuntu Docker 各通过 3/3 隔离用例。ma
 ## 2bb63756 的独立 Ubuntu 复验
 
 2026-11-30，独立 Ubuntu arm64 使用从 `2bb63756` 源码包构建并核对的四个发行镜像。`pnpm community:check-tool-isolation` 返回 UID 1000、输入只读、临时目录可写、网络关闭和清理完成。按本页的发行 CI 命令串行运行完整受管工具测试，37/37 通过，用时 652.2 秒，零跳过。覆盖两种连接方向的 CLI、本地 MCP、固定版技能、回执丢失与撤权回收。默认启用方式及普通脚本的应用账号选择沿用[待确认事项](../design.md#团队技能采用的程序)。[发行镜像与安装记录](community-source-package.md#2bb63756-的源码包复验)
+
+## 社区版首装按需启用执行器
+
+2026-12-01，用签署候选 `bb718a28` 的真实发行镜像从空卷启动 Compose。配置中无默认运行的执行器。通过内置目录取得已核验的安全运营版本后，创建两个团队并按默认命令准备容器。两个回执均未包含执行器通信卷。实际容器只有各自的状态卷和工作卷，助手和两个团队各自配对。三处终端可独立打开，两团队无法看到对方文件，撤销配对后原访问被拒绝。通过 `node tests/community/team-containers.mjs` 的实际制品验收。[Compose 团队环境用例](../../../../tests/community/team-containers.mjs)
+
+同版 pnpm 安装用例准备两个团队，只为第一个团队显式传入 `--executor-ipc` 并登记公钥。核对 Docker 挂载时，第一个团队有独立的只读通信卷，默认准备的第二个团队没有该挂载。两项本机安装测试合计通过 2/2。正式启用操作随部署步骤交付。[pnpm 安装用例](../../../../tests/community/native-installation.test.mjs) · [部署步骤](../../../../docs/deployment/container-executor.md)
