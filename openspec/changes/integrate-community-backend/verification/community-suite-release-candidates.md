@@ -477,3 +477,7 @@ macOS 同版整轮结束，共 513 项，510 通过、1 失败、2 跳过，零�
 同一签署提交的完整归档已校验 SHA-256，两端整轮排在各自的旧候选之后。此前 `6c3b009b` 的 macOS 整轮已出现外部续办超时，原运行结果单独留存。新整轮及正式运行组合继续跟踪。[产品源码包构建](community-source-package.md#0c0e1b4d-的受管脚本回执候选)
 
 仓库回归 `pnpm test:repo` 25/25 通过。以 `0a13f393` 为基线的质量检查覆盖 3,251 个文件并通过。OpenSpec 严格校验通过 7 项，文档链接和锚点检查未发现失效。
+
+## 5a71c133 的阶段成果回执与排队整轮
+
+2026-12-01，macOS 和独立 Ubuntu arm64 分别核验同一份完整 Git 归档的 SHA-256，并用该候选替换仍在排队、尚未建立检出目录的 `588f81ca` 整轮。先前已经运行的 `6c3b009b` macOS 整轮和 `5cd18a31` Ubuntu 整轮继续运行。新候选按两端的当前进程编号顺序启动。源码包和最终阶段成果的两端专项已另验。[同版源码包](community-source-package.md#5a71c133-的阶段成果回执候选) · [原回复和固定报告](../../migrate-workbench-interface/evidence/conversation-object-receipts.md#从项目原回复打开已送审成果)
