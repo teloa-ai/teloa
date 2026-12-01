@@ -148,7 +148,7 @@ export default function WorkspaceSearch({
     close()
   }
   const dismissEvents = useDialogDismiss(dismiss)
-  const messagePress = useMousePress()
+  const optionPress = useMousePress()
   useLayoutEffect(() => openDialog(dialog.current, input.current), [])
   useLayoutEffect(() => {
     if (page && restoreScroll.current && scroller.current) {
@@ -386,6 +386,7 @@ export default function WorkspaceSearch({
                 }}
                 aria-selected={activeKey === row.key}
                 tabIndex={-1}
+                {...optionPress}
                 onMouseMove={() => setSelectedKey(row.key)}
                 onClick={() => void choose(row)}
               >
@@ -419,7 +420,7 @@ export default function WorkspaceSearch({
           })}
           {messageSearch && (
             <button
-              {...messagePress}
+              {...optionPress}
               type="button"
               role="option"
               id={optionId('messages')}

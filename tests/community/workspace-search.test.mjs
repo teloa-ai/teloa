@@ -278,7 +278,7 @@ test(
     await option.hover()
     const top = await list.evaluate((el) => el.scrollTop)
     assert.ok(top > 0)
-    await option.click()
+    await clickAcrossTaskLayouts(page, option)
     await page.waitForURL(/#market\?/)
     const destination = new URLSearchParams(new URL(page.url()).hash.split('?')[1])
     assert.equal(
