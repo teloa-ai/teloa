@@ -77,3 +77,13 @@
 工作台类型检查和生产构建通过。用 `node --test --test-reporter=tap --test-concurrency=1` 联跑 `project-milestone-delivery`、`project-milestone-node` 和 `project-private-preferences`。Ubuntu 核对同一工作台构建和测试文件的归档摘要，5/5 通过，用时 173.8 秒，其余组件沿用 `46ef030b`。macOS 联跑 3/5 通过，两个问题分别是另一项工具回执夹具提前解除错误，以及撤回完成后的刷新超时。工具回执夹具现等浏览器从原控件按 Enter 才放行有效回执。
 
 修正夹具后，以同一工作台构建重跑 `project-milestone-node.test.mjs`。macOS 和独立 Ubuntu 两种连接方向各 2/2 通过，零失败、取消或跳过，用时 54.9 秒和 51.9 秒。两次均从工具行的对应卡片打开原成果和第一版报告依据。
+
+## cf92ae44 的对话对象回执复验
+
+2026-12-01，macOS 从 `cf92ae44` 冻结源码及其工作台构建运行以下三个测试文件，使用 Firefox 和本地测试数据，7/7 通过，零失败、跳过或取消，用时 131.1 秒。核对原能力查询、两个标签页中的同一批准及完整参数、历史任务卡翻页和对话切换，以及阶段成果、两条调整和复盘的原工具行。两种 Node 连接方向下，关闭执行 Node 后均可从原位置打开实际的项目对象及固定版本。该轮覆盖这些已有回执，其他原工具仍按上表逐项核对。[冻结构建](../../integrate-community-backend/verification/community-suite-release-candidates.md#cf92ae44-的冻结构建与复验准备)
+
+首轮 TAP 已输出全部结果，外层记录脚本随后因使用 Zsh 的只读变量 `status` 未能保存退出码。更换外层变量后在同一构建按原范围复跑，再次 7/7 通过，零失败、跳过或取消，用时 123.2 秒，退出码为 0。
+
+```sh
+node --test --test-concurrency=1 --test-reporter=tap tests/community/{project-milestone-node,conversation-task-cards,capability-tool-card}.test.mjs
+```
