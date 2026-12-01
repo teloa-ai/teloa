@@ -62,7 +62,7 @@ export async function projectMilestones(
   }
 }
 
-export async function hasMilestoneDeliveries(client: PoolClient, project: string) {
+async function hasMilestoneDeliveries(client: PoolClient, project: string) {
   const { rows } = await client.query<{ exists: boolean }>(
     'SELECT EXISTS(SELECT 1 FROM project_milestone_deliveries WHERE project_id=$1)',
     [project],
@@ -74,28 +74,46 @@ type MilestoneDraft = ConfirmProjectMilestones['milestones'][number] & {
   id?: string | undefined
 }
 
-/** The caller locks the project and verifies there are no deliveries before replacing its plan. */
+/** The caller locks the project and validates its submitted stages before saving the plan. */
 export async function writeMilestonePlan(
   client: PoolClient,
   owner: TeamScope,
   id: string,
   milestones: MilestoneDraft[],
+  fixedStages: ReadonlySet<string> = new Set(),
 ) {
   const stages = milestones.map((stage, position) => ({
     ...stage,
     id: stage.id ?? randomUUID(),
     position,
   }))
-  await client.query('DELETE FROM project_milestones WHERE project_id=$1', [id])
+  await client.query('DELETE FROM project_milestones WHERE project_id=$1 AND id<>ALL($2::uuid[])', [
+    id,
+    stages.map((stage) => stage.id),
+  ])
+  // Move the retained positions out of the way before assigning their new order.
   await client.query(
+    `UPDATE project_milestones SET position=position+(
+       SELECT COALESCE(max(position),-1)+1 FROM project_milestones WHERE project_id=$1
+     ) WHERE project_id=$1`,
+    [id],
+  )
+  const saved = await client.query(
     `INSERT INTO project_milestones(id,project_id,position,title,acceptance)
      SELECT id,$1,position,title,acceptance FROM jsonb_to_recordset($2::jsonb)
-       AS s(id uuid,position integer,title text,acceptance text)`,
+       AS s(id uuid,position integer,title text,acceptance text)
+     ON CONFLICT(id) DO UPDATE SET position=excluded.position,title=excluded.title,acceptance=excluded.acceptance
+       WHERE project_milestones.project_id=excluded.project_id`,
     [id, JSON.stringify(stages)],
   )
-  const links = stages.flatMap((stage) =>
-    stage.taskIds.map((taskId) => ({ stage: stage.id, task: taskId })),
+  if (saved.rowCount !== stages.length) throw new HttpError(409, 'project_changed')
+  await client.query(
+    'DELETE FROM project_milestone_tasks WHERE project_id=$1 AND milestone_id<>ALL($2::uuid[])',
+    [id, [...fixedStages]],
   )
+  const links = stages
+    .filter((stage) => !fixedStages.has(stage.id))
+    .flatMap((stage) => stage.taskIds.map((taskId) => ({ stage: stage.id, task: taskId })))
   if (!links.length) return
   const result = await client.query(
     `INSERT INTO project_milestone_tasks(project_id,milestone_id,task_id)

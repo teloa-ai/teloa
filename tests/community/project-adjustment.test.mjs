@@ -105,7 +105,9 @@ test('only the owner adopts an exact project adjustment and a changed project re
       })
     ).ok(),
   )
-  await page.goto(f.base + '/#projects?project=' + current.id)
+  await page.goto(f.base + '/#projects?project=' + current.id, {
+    waitUntil: 'domcontentloaded',
+  })
   const history = page.getByRole('region', { name: '调整申请' })
   await history.getByRole('link', { name: firstCommand.reason }).press('Enter')
   await page.waitForURL((url) => url.hash === '#attention?item=' + applied.adjustmentId)
@@ -124,7 +126,7 @@ test('only the owner adopts an exact project adjustment and a changed project re
   await card.getByRole('button', { name: '采用这份修改' }).press('Enter')
   assert.equal(await lost, 200)
   const command = (await posted).postDataJSON()
-  await page.reload()
+  await page.reload({ waitUntil: 'domcontentloaded' })
   const check = card.getByRole('button', { name: '核对上次结果' })
   await check.press('Enter')
   await check.waitFor({ state: 'hidden' })
@@ -142,7 +144,9 @@ test('only the owner adopts an exact project adjustment and a changed project re
   assert.equal((await f.json('GET', item)).review.appliedRevision, 1)
   assert.ok((await f.json('GET', noticePath)).resolvedAt)
   const otherReview = root + '/adjustments/' + competing.adjustmentId + '/review'
-  await page.goto(f.base + '/#attention?item=' + competing.adjustmentId)
+  await page.goto(f.base + '/#attention?item=' + competing.adjustmentId, {
+    waitUntil: 'domcontentloaded',
+  })
   const stale = page.locator('[data-project-adjustment="' + competing.adjustmentId + '"]')
   await stale.getByRole('textbox', { name: '验收意见' }).fill('已在另一份申请中确认')
   assert.ok(await stale.getByRole('button', { name: '采用这份修改' }).isDisabled())
@@ -217,7 +221,9 @@ test('only the owner adopts an exact project adjustment and a changed project re
     new Set(planDetail.settings.milestones[1].taskIds),
     new Set([task.taskId, later.taskId]),
   )
-  await page.goto(f.base + '/#attention?item=' + planRequest.adjustmentId)
+  await page.goto(f.base + '/#attention?item=' + planRequest.adjustmentId, {
+    waitUntil: 'domcontentloaded',
+  })
   const planCard = page.locator('[data-project-adjustment="' + planRequest.adjustmentId + '"]')
   const comparison = planCard.getByRole('group', { name: '里程碑' })
   await comparison.getByText('初审', { exact: true }).waitFor()
@@ -241,23 +247,102 @@ test('only the owner adopts an exact project adjustment and a changed project re
   )
   assert.equal((await f.json('GET', root)).goal, '修订目标')
   assert.equal((await f.json('GET', planReview)).review.appliedRevision, acceptedPlan.revision)
-  const sent = await f.ctx.database.transaction((client) =>
-    submitProjectMilestone(
-      client,
-      owner,
-      current.id,
-      acceptedPlan.milestones[0].id,
-      { kind: 'employee', id: employee.id },
-      {
-        requestId: randomUUID(),
-        expectedRevision: acceptedPlan.revision,
-        baseVersion: 0,
-        title: '交接成果',
-        body: '已按要求核对交接人。',
-        reports: [],
-      },
+  const deliver = (id, expectedRevision, title, baseVersion = 0) =>
+    f.ctx.database.transaction((client) =>
+      submitProjectMilestone(
+        client,
+        owner,
+        current.id,
+        id,
+        { kind: 'employee', id: employee.id },
+        {
+          requestId: randomUUID(),
+          expectedRevision,
+          baseVersion,
+          title,
+          body: '已按要求核对并形成成果。',
+          reports: [],
+        },
+      ),
+    )
+  const [middle, final] = acceptedPlan.milestones.map(({ id, title, acceptance }) => ({
+    id,
+    title,
+    acceptance,
+  }))
+  const middleTask = await assign('已提交阶段的任务', acceptedPlan.revision, middle.id)
+  const sent = await deliver(middle.id, acceptedPlan.revision, '交接成果')
+  const deliveryPath = (receipt) => root + '/milestone-deliveries/' + receipt.deliveryId
+  const originalDelivery = await f.json('GET', deliveryPath(sent))
+  const frozen = [
+    [final],
+    [final, middle],
+    [{ ...middle, title: '另起名称' }, final],
+    [{ ...middle, acceptance: '更换验收要求' }, final],
+    [{ ...middle, taskIds: [] }, final],
+  ]
+  for (const draft of frozen) {
+    await assert.rejects(submit(stageProposal(draft, sent.revision)), /project_milestone_fixed/)
+  }
+  assert.equal((await f.json('GET', planPath)).revision, sent.revision)
+  const newFinal = { ...final, title: '汇总复核与交付', acceptance: '汇总全部复核依据' }
+  const future = [middle, { title: '补充核对', acceptance: '覆盖新增线索' }, newFinal]
+  const update = await submit(stageProposal(future, sent.revision))
+  const adjustPath = (receipt) => root + '/adjustments/' + receipt.adjustmentId + '/review'
+  assert.deepEqual(await f.json('GET', deliveryPath(sent)), originalDelivery)
+  const updated = await f.json('POST', adjustPath(update), { ...approve, requestId: randomUUID() })
+  assert.equal(updated.revision, sent.revision + 1)
+  const planAfterSubmission = await f.json('GET', planPath)
+  assert.deepEqual(planAfterSubmission.milestones[0].taskIds, [middleTask.taskId])
+  assert.equal(planAfterSubmission.milestones[0].title, middle.title)
+  assert.deepEqual(
+    planAfterSubmission.milestones.map((stage) => stage.title),
+    [middle.title, '补充核对', newFinal.title],
+  )
+  assert.deepEqual(await f.json('GET', deliveryPath(sent)), originalDelivery)
+  const { id, title, acceptance } = planAfterSubmission.milestones[1]
+  const secondMiddle = { id, title, acceptance }
+  const secondDelivery = await deliver(id, updated.revision, '补充核对成果')
+  await assert.rejects(
+    submit(stageProposal([secondMiddle, middle, newFinal], secondDelivery.revision)),
+    /project_milestone_fixed/,
+  )
+  const currentStages = [middle, secondMiddle, newFinal]
+  const waiting = await submit(
+    stageProposal(
+      [middle, secondMiddle, { ...newFinal, title: '另一版未采纳的安排' }],
+      secondDelivery.revision,
     ),
   )
-  await assert.rejects(submit(stageProposal(replacement, sent.revision)), /project_changed/)
-  assert.equal((await f.json('GET', planPath)).revision, sent.revision)
+  const finalDelivery = await deliver(final.id, secondDelivery.revision, '最终成果')
+  assert.equal((await f.json('GET', root)).state, 'review')
+  assert.equal(
+    (await f.api('POST', adjustPath(waiting), { ...approve, requestId: randomUUID() })).status,
+    409,
+  )
+  await assert.rejects(
+    submit(stageProposal(currentStages, finalDelivery.revision)),
+    /project_milestone_plan_fixed/,
+  )
+  const reviewDelivery = (receipt, decision) =>
+    f.json('POST', deliveryPath(receipt) + '/review', {
+      requestId: randomUUID(),
+      decision,
+      checks: [decision === 'accept'],
+      reason: decision === 'accept' ? '逐条核对后通过' : '补充最后一项依据',
+    })
+  const finalReturn = await reviewDelivery(finalDelivery, 'return')
+  assert.equal((await f.json('GET', root)).state, 'running')
+  await assert.rejects(
+    submit(stageProposal(currentStages, finalReturn.revision)),
+    /project_milestone_plan_fixed/,
+  )
+  const revised = await deliver(final.id, finalReturn.revision, '最终成果修订版', 1)
+  assert.equal(revised.version, 2)
+  assert.deepEqual((await f.json('GET', deliveryPath(revised))).criteria, [newFinal.acceptance])
+  assert.equal((await f.json('GET', deliveryPath(finalDelivery))).status, 'returned')
+  await reviewDelivery(sent, 'accept')
+  await reviewDelivery(secondDelivery, 'accept')
+  await reviewDelivery(revised, 'accept')
+  assert.equal((await f.json('GET', root)).state, 'completed')
 })

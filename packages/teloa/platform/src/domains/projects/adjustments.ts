@@ -12,12 +12,7 @@ import type {
 import { appendWorkbenchChange } from '../events/index.ts'
 import { HttpError } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
-import {
-  hasMilestoneDeliveries,
-  projectMilestones,
-  recordMilestonePlanChange,
-  writeMilestonePlan,
-} from './milestones.ts'
+import { projectMilestones, recordMilestonePlanChange, writeMilestonePlan } from './milestones.ts'
 import { applyProjectChange } from './settings.ts'
 import { candidates, commitProjectRequest, projectRecord } from './store.ts'
 
@@ -28,26 +23,43 @@ type Project = Awaited<ReturnType<typeof projectRecord>>
 type MilestoneDrafts = NonNullable<ProjectAdjustmentSettings['milestones']>
 
 function planSnapshot(stages: MilestoneDrafts) {
-  return stages.map(({ id, title, acceptance, taskIds }) => ({ id, title, acceptance, taskIds }))
+  return stages.map(({ id, title, acceptance, taskIds }) => ({
+    id,
+    title,
+    acceptance,
+    taskIds: taskIds && [...taskIds].sort(),
+  }))
 }
 
-async function sameMilestonePlan(
-  client: PoolClient,
-  owner: TeamScope,
-  project: string,
-  previous: MilestoneDrafts | undefined,
-) {
-  const { milestones } = await projectMilestones(client, owner, project)
+function plansMatch(previous: MilestoneDrafts | undefined, current: MilestoneDrafts) {
   return (
-    !!previous &&
-    JSON.stringify(planSnapshot(previous)) === JSON.stringify(planSnapshot(milestones))
+    !!previous && JSON.stringify(planSnapshot(previous)) === JSON.stringify(planSnapshot(current))
   )
 }
 
-async function requireUndeliveredPlan(client: PoolClient, project: Project) {
+async function editablePlan(client: PoolClient, owner: TeamScope, project: Project) {
+  const { rows } = await client.query<{ id: string; final: boolean }>(
+    'SELECT DISTINCT milestone_id AS id,final FROM project_milestone_deliveries WHERE project_id=$1',
+    [project.id],
+  )
+  if (rows.some((stage) => stage.final)) throw new HttpError(409, 'project_milestone_plan_fixed')
   if (project.state !== 'planning' && project.state !== 'running')
     throw new HttpError(409, 'project_closed')
-  if (await hasMilestoneDeliveries(client, project.id)) throw new HttpError(409, 'project_changed')
+  const { milestones } = await projectMilestones(client, owner, project.id)
+  return { milestones, fixedStages: new Set(rows.map((stage) => stage.id)) }
+}
+
+function requireFixedStages(
+  previous: MilestoneDrafts,
+  next: MilestoneDrafts,
+  fixedStages: ReadonlySet<string>,
+) {
+  if (!fixedStages.size) return
+  const fixed = (stages: MilestoneDrafts) =>
+    stages.filter((stage) => stage.id && fixedStages.has(stage.id))
+  const finalId = next.at(-1)?.id
+  if (!plansMatch(fixed(previous), fixed(next)) || (finalId && fixedStages.has(finalId)))
+    throw new HttpError(409, 'project_milestone_fixed')
 }
 
 async function draftPlan(
@@ -56,8 +68,7 @@ async function draftPlan(
   project: Project,
   drafts: MilestoneDrafts,
 ) {
-  await requireUndeliveredPlan(client, project)
-  const { milestones } = await projectMilestones(client, owner, project.id)
+  const { milestones, fixedStages } = await editablePlan(client, owner, project)
   const existing = new Map(
     milestones.filter((stage) => !stage.implicit).map((stage) => [stage.id, stage]),
   )
@@ -66,6 +77,7 @@ async function draftPlan(
     if (id && !stage) throw new HttpError(404, 'project_milestone_not_found')
     return { id: id ?? randomUUID(), title, acceptance, taskIds: taskIds ?? stage?.taskIds ?? [] }
   })
+  requireFixedStages(milestones, next, fixedStages)
   const ids = next.flatMap((stage) => stage.taskIds)
   if (ids.length !== new Set(ids).size) throw new HttpError(409, 'project_task_multiple_milestones')
   if (ids.length) {
@@ -139,12 +151,10 @@ export async function projectAdjustment(
     currentRevision: project.revision,
     ...(adjustment.status === 'proposed' && adjustment.settings.milestones
       ? {
-          milestonePlanChanged: !(await sameMilestonePlan(
-            client,
-            owner,
-            project.id,
+          milestonePlanChanged: !plansMatch(
             adjustment.previous.milestones,
-          )),
+            (await projectMilestones(client, owner, project.id)).milestones,
+          ),
         }
       : {}),
     members: members.rows,
@@ -227,15 +237,12 @@ export function decideAdjustment(
           const current = await projectRecord(client, owner, project.id, true)
           if (current.revision !== (applied ?? adjustment.projectRevision))
             throw new HttpError(409, 'project_changed')
-          await requireUndeliveredPlan(client, current)
-          if (!(await sameMilestonePlan(client, owner, project.id, adjustment.previous.milestones)))
+          const { milestones: previous, fixedStages } = await editablePlan(client, owner, current)
+          if (!plansMatch(adjustment.previous.milestones, previous))
             throw new HttpError(409, 'project_changed')
-          await writeMilestonePlan(
-            client,
-            owner,
-            project.id,
-            milestones.map((stage) => ({ ...stage, taskIds: stage.taskIds ?? [] })),
-          )
+          const next = milestones.map((stage) => ({ ...stage, taskIds: stage.taskIds ?? [] }))
+          requireFixedStages(previous, next, fixedStages)
+          await writeMilestonePlan(client, owner, project.id, next, fixedStages)
           applied ??= await recordMilestonePlanChange(client, owner, current)
         }
       }
