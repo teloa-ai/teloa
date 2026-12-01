@@ -12,6 +12,7 @@ import { TeloaNode } from '../../../packages/teloa/node/lib/index.js'
 import { createDshDriver } from '../../../packages/teloa/node-dsh-adapter/lib/index.js'
 import { BackgroundRuntime } from '../../../packages/teloa/platform/lib/domains/orchestration/index.js'
 import { workbenchPlugin } from '../../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { listenForWork } from '../background/listening-worker.mjs'
 import { until } from '../compose-project.mjs'
 import { answer } from '../model-response.mjs'
 import { protocolFixture } from '../protocol-fixture.mjs'
@@ -89,10 +90,8 @@ const settled = (f, id) =>
     'confirmed public execution state',
   )
 
-test(
-  'two installed DSH releases use the same platform, workbench, pairing and native conversation',
-  { timeout: 180000 },
-  async (t) => {
+function compareInstalledReleases(direction) {
+  return async (t) => {
     const candidatePath = process.env.TELOA_DSH_CANDIDATE_ADAPTER
     assert.ok(
       candidatePath,
@@ -109,6 +108,11 @@ test(
     const candidateVersion = await version(new URL('../package.json', candidate))
     assert.notEqual(candidateVersion, baselineVersion)
     const f = await protocolFixture(t)
+    const callbacks = []
+    if (direction === 'listen')
+      f.server.on('request', (request) => {
+        if (request.url.startsWith('/node/')) callbacks.push(request.url)
+      })
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
     const signature = await workbenchSignature(f)
@@ -228,11 +232,20 @@ test(
         name: 'Equipment test computer',
         platformHost: false,
       })
-      const connection = node.connect(f.endpoint)
-      void connection.catch(() => {})
-      stopNode = async () => {
-        await node.stop()
-        await connection
+      if (direction === 'listen') {
+        let listener
+        stopNode = async () => {
+          await node.stop()
+          await listener?.close()
+        }
+        listener = await listenForWork(f.json, node, nodeId)
+      } else {
+        const connection = node.connect(f.endpoint)
+        void connection.catch(() => {})
+        stopNode = async () => {
+          await node.stop()
+          await connection
+        }
       }
       const report = await until(
         inventory,
@@ -369,16 +382,34 @@ test(
         assert.deepEqual(await f.json('GET', path), expectedPage)
       assert.equal(await workbenchSignature(f), signature)
       t.diagnostic(
-        [report.observation.components.runtime.adapter.version, expected, signature].join(' / '),
+        [
+          direction,
+          report.observation.components.runtime.adapter.version,
+          expected,
+          signature,
+        ].join(' / '),
       )
     }
     assert.deepEqual(calls, [
       { isFirst: true, previous: false },
       { isFirst: false, previous: true },
     ])
-    await t.test(
-      'the candidate resumes a verified failed input written by the release engine',
-      (subtest) => checkNativeContinuation(subtest, createDshDriver, candidateDriver),
-    )
-  },
+    if (direction === 'listen') assert.deepEqual(callbacks, [])
+    else
+      await t.test(
+        'the candidate resumes a verified failed input written by the release engine',
+        (subtest) => checkNativeContinuation(subtest, createDshDriver, candidateDriver),
+      )
+  }
+}
+
+test(
+  'two DSH releases stay on the same platform and native conversation when the Node connects',
+  { timeout: 180000 },
+  compareInstalledReleases('connect'),
+)
+test(
+  'two DSH releases stay on the same platform and native conversation when the platform connects',
+  { timeout: 180000 },
+  compareInstalledReleases('listen'),
 )

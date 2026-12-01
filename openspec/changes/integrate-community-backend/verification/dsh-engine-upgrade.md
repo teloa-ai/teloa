@@ -77,3 +77,11 @@ TELOA_DSH_CANDIDATE_ADAPTER="$candidate_adapter" node --test tests/community/eng
 ## 2bb63756 的独立对照
 
 2026-11-30，在 macOS 和独立 Ubuntu arm64 用 `2bb63756` 平台、工作台、实际 Node 和候选适配器运行同样三份测试。`0.2.1-rc.2` 与 `0.2.1-rc.3` 在两端都通过引擎切换与失败输入接续，读取到平台 `0.1.0` 及同一工作台摘要 `1b27c8e26c154e2bbe656244e901063eef346c04fcdef35f7b8a7b5e9edfd2f2`。macOS 11/11 通过，Ubuntu 10/11 通过，零跳过。Ubuntu 唯一失败发生在跨版切换前的私人 Shell 下一页。单跑有 200 回执且能读到最后一页。另行控制工具记录刷新时序复现了同一超时，详情见[原工具行的浏览器核对](../../migrate-workbench-interface/evidence/tool-process-outcomes.md)。
+
+## f71fa554 平台主动连接时的引擎切换
+
+用 `f71fa554` 的平台和工作台构建补测反向 WS。平台先连接运行 `0.2.1-rc.2` 的监听 Node，再连接使用相同配对、日志和原生会话目录的 `0.2.1-rc.3`。第二轮实际读到第一轮的合成收据，并另读一份本轮文件。原生会话号一致，两轮的成功工具回执、实时回复和离线历史均能按原编号读取。在相同连接方向逐版验证批准后写入一次、撤权后零写入、生成途中停止且只保留原提问。平台 HTTP 服务没有收到 Node 向 `/node/` 回调的请求。[两种连接方向的同一套用例](../../../../tests/community/engine-upgrade/compare.mjs)
+
+macOS 与独立 Ubuntu 在两个连接方向分别收到相同的工作台入口摘要 `265c61498bc744d674eb58348c80093007ff78070b418bfbdcb4da3b018e8334`。候选仅从离线缓存安装到临时目录，安装报告有 peer 依赖提示。CI 现有的引擎对照命令会同时运行两个方向。
+
+串行运行引擎对照、私人执行环境和协议兼容三个文件，macOS 与 Ubuntu 各通过 12/12，零跳过，分别用时约 128 秒和 133 秒。已核对运行前后的发行基线与 pnpm 锁文件相同。[私人执行环境](../../../../tests/community/personal-environment-tools.test.mjs) · [协议兼容](../../../../tests/community/node-protocol-versions.test.mjs)
