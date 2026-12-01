@@ -179,6 +179,9 @@ test(
       evidence: [],
     }
     await apply({ action: 'submit', expectedVersion: 0, report })
+    const externalPath = '/api/work/tasks/' + task.id + '/external'
+    const waitingForReview = await json('GET', externalPath)
+    assert.equal(waitingForReview.state, 'awaiting-review')
     await page.goto(base + '/#tasks?item=' + task.id)
     const panel = page.getByRole('region', { name: '原 API 工作' })
     await panel.getByText(work.id, { exact: true }).waitFor()
@@ -216,6 +219,25 @@ test(
     )
     assert.equal((await sdk.getResult(work.id, { version: 1 })).text, report.body)
     await panel.getByRole('link', { name: '已交付版本 1' }).waitFor()
+    const externalDetail = (url) => url.pathname === externalPath
+    await page.route(externalDetail, (route) => route.fulfill({ json: waitingForReview }), {
+      times: 1,
+    })
+    const olderRead = page.waitForEvent('requestfinished', (r) => externalDetail(new URL(r.url())))
+    await panel.getByRole('button', { name: '刷新原工作', exact: true }).click()
+    const stale = await (await (await olderRead).response()).json()
+    assert.equal(stale.state, 'awaiting-review')
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(resolve)),
+        ),
+    )
+    assert.equal(
+      await panel.getByRole('link', { name: '已交付版本 1' }).count(),
+      1,
+      'an older work detail must not remove an already confirmed delivery',
+    )
     if (process.env.TELOA_TEST_CAPTURE_DIR)
       await panel.screenshot({
         path: join(process.env.TELOA_TEST_CAPTURE_DIR, 'external-work-detail.png'),
@@ -293,7 +315,6 @@ test(
       page.waitForEvent('requestfailed', isFollowUp),
       panel.getByRole('button', { name: '提交后续轮次' }).click(),
     ])
-    const externalDetail = (url) => url.pathname === '/api/work/tasks/' + task.id + '/external'
     const originalRead = Promise.withResolvers()
     const releaseRead = Promise.withResolvers()
     await page.route(externalDetail, async (route) => {

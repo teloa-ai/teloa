@@ -7,6 +7,11 @@ import { directoryLink } from '../work/directory-route.ts'
 import css from '../work/TaskPage.module.css'
 
 type FollowUp = { taskId: string; requestId: string; expectedVersion: number; input: string }
+
+function latestDetail(known: ExternalTaskDetail | undefined, incoming: ExternalTaskDetail) {
+  return known && known.version > incoming.version ? known : incoming
+}
+
 function readSaved(key: string): FollowUp | null {
   const raw = sessionStorage.getItem(key)
   if (!raw) return null
@@ -65,7 +70,7 @@ export function EmployeeApiWorkPanel({
     void teamRequest<ExternalTaskDetail>(path, 'GET', undefined, controller.signal)
       .then((row) => {
         if (!controller.signal.aborted) {
-          setView(row)
+          setView((known) => latestDetail(known, row))
           setError('')
         }
       })
@@ -93,7 +98,7 @@ export function EmployeeApiWorkPanel({
       )
       sessionStorage.removeItem(key)
       if (live.current) {
-        setView(row)
+        setView((known) => latestDetail(known, row))
         setText('')
         setPending(null)
       }
