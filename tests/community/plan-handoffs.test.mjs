@@ -192,16 +192,8 @@ test(
       await page.setViewportSize({ width: 1366, height: 900 })
     }
     const requests = [],
-      releasePlan = Promise.withResolvers()
+      heldPlan = f.holdSuccessfulResponses('GET', directory)
     try {
-      await page.route(
-        (url) => url.pathname === directory,
-        async (route) => {
-          const response = await route.fetch()
-          if ((await response.json()).assigneeRevision > 0) await releasePlan.promise
-          await route.fulfill({ response })
-        },
-      )
       await page.route('**' + history, async (route) => {
         if (route.request().method() !== 'POST') return route.continue()
         const attempt = requests.push(route.request().postDataJSON())
@@ -216,7 +208,8 @@ test(
       await form.getByRole('alert').waitFor()
       const retry = form.getByRole('button', { name: '重试原保存请求' })
       await clickDuringUpdate(page, retry, async () => {
-        releasePlan.resolve()
+        assert.equal(await heldPlan.received, 200)
+        heldPlan.release()
         await form.getByText(/计划负责人已变更/).waitFor()
       })
       await form.getByRole('alert').filter({ hasText: 'receipt_unavailable' }).waitFor()
@@ -225,7 +218,7 @@ test(
       await retry.click()
       await form.getByText(/已保存交接/).waitFor()
     } finally {
-      releasePlan.resolve()
+      heldPlan.release()
       await page.unrouteAll({ behavior: 'wait' })
     }
     assert.equal(requests.length, 3)

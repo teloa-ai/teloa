@@ -25,3 +25,9 @@
 2026-11-30，`4023ec56` 的 macOS 整轮中，Firefox 关闭时仍在运行拦截计划详情的回调，测试报告 `Request context disposed`。测试现先释放暂停的响应，等拦截回调完成后再关闭浏览器。原回执丢失、三次发送共用同一请求号、仅登记一次交接及更换授权的断言继续执行。
 
 macOS 与独立 Ubuntu arm64 使用 `node --test --test-concurrency=1` 联跑 `plan-handoffs.test.mjs` 和 `project-milestone-delivery.test.mjs`，各通过 6/6，零失败、取消或跳过。[联验入口](../../../../tests/community/plan-handoffs.test.mjs)
+
+## 在 HTTP 服务端暂停计划详情
+
+2026-11-30，`d23a687b` 的独立 Ubuntu 整轮第 273 项在测试拦截器回送计划详情响应时收到 Firefox 的 `Route is already handled!`。初次尝试在重新载入前移除浏览器路由，macOS 通过，Ubuntu 只记录到两次拦截请求。该次失败保留。
+
+复验沿用真实 HTTP 夹具暂停计划详情，在用户按下重试按钮期间放行。交接写入的浏览器拦截保持注册，继续模拟首次响应丢失、第二次 503、刷新后取回原回执。三次请求使用完全相同的载荷，复查原交接版次、接任后的授权与原任务的办理人。改动仅在测试。macOS 工作树与独立 Ubuntu arm64 冻结构建的四项交接测试各通过 4/4，零跳过，分别用时 63.9 与 66.0 秒。[交接用例](../../../../tests/community/plan-handoffs.test.mjs) · [HTTP 夹具](../../../../tests/community/protocol-fixture.mjs)
