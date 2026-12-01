@@ -127,3 +127,7 @@ macOS 从 `46ef030b` 源码发行包串行执行 `daily-work-keyboard.test.mjs` 
 在同一个 Ubuntu 检出和构建上，临时为两份用例增加失败时的页面和 HTTP 诊断，保留原超时、操作和断言，串行复跑 2/2 通过，零跳过或取消，用时 113.4 秒。两项初次失败的原因尚未复现。
 
 同一发行包在专用只读 Android 15 模拟器的 Chrome 与 TalkBack 中通过五项日常工作，1/1 通过，零跳过或取消，用时 171.0 秒。用 TalkBack 触摸探索和双击从原回复交办，读到同一任务的待验收状态，核对批准所用账号、参数及完整摘要，再批准一次合成登记。打开固定证据后验收第 1 版报告，平台返回 `accepted`，证据摘要和验收说明均对应原版本。测试读取 Android 无障碍焦点和控件文字，结束后停止专用模拟器。[操作与回执断言](../../../../tests/community/daily-work/flows.mjs)
+
+## 2026-12-01 · 87fa892a 的正式包桌面复验
+
+从签署源码包独立离线构建，串行运行 `daily-work-keyboard.test.mjs` 和 `market-installation-languages.test.mjs`。macOS Firefox 两项均通过，零失败、跳过或取消，用时约 64 秒。五项日常工作过程中指针按下事件为零，验收决定与证据摘要回读一致。另用键盘在十种工作台语言下核对已安装应用目录的刷新入口。该轮覆盖桌面浏览器。[工作台及回执断言](../../../../tests/community/daily-work-keyboard.test.mjs) · [应用目录](../../../../tests/community/market-installation-languages.test.mjs)

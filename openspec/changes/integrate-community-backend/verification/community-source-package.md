@@ -551,3 +551,9 @@ macOS 用仓库中的 `node tests/community/run-suite.mjs --installers --release
 同一签署源码包构建的平台、Node、Worker 和执行器镜像均通过许可核对，平台镜像携带的 701 个工作台文件逐项符合冻结构建。平台在禁网容器内独立加载 Cordis 3.18.1，运行依赖中无 DSH。Node 独立加载固定版 DSH 0.2.1-rc.2 及配套 Cordis 4.0.5。该 Worker 的只读、禁网历史回放通过 5/5。[源码打包与两端整轮](community-suite-release-candidates.md#eca63fac-的冻结构建与整轮准备)
 
 macOS 的正式安装 2/2 通过，用时 252.3 秒。断网示例有 3 条虚构记录、看板为 1/1/0，另建的正式团队初始记录和连接绑定均为零，浏览器对外请求为零。pnpm 与 Compose 的运行组件、数据库版本及 Worker 程序比对通过。[正式安装用例](../../../../tests/community/run-suite.mjs) · [断网开箱](../../../../tests/community/example/release.mjs)
+
+## 87fa892a 的发行包复验
+
+从同一签署源码包构建四个正式镜像并核对许可。平台镜像内的 701 个工作台文件与冻结构建逐项一致。平台在只读、禁网容器中独立载入 Cordis 3.18.1，DSH 运行依赖为零。Node 载入固定版 DSH 0.2.1-rc.2 与配套 Cordis 4.0.5。Worker 的只读、禁网历史回放 5/5 通过。[归档及摘要](community-suite-release-candidates.md#87fa892a-的冻结构建与复验准备)
+
+macOS 本机 pnpm 和 Compose 正式安装 2/2 通过，用时 275.5 秒。断网示例有 3 条虚构记录、看板为 1/1/0。同包另建的正式团队有 0 条记录、0 个连接绑定，浏览器对外请求为零。两种安装的运行组件、数据库版本和 Worker 程序比对通过。[正式安装用例](../../../../tests/community/run-suite.mjs) · [断网开箱](../../../../tests/community/example/release.mjs)

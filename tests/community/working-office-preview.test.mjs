@@ -93,7 +93,32 @@ test(
     }
     const office = panel.locator('[data-office-preview]'),
       first = office.locator('[data-pdf-page="1"]')
+    const interrupted = Promise.withResolvers()
+    const reviewConversion = (address) =>
+      address.origin === new URL(base).origin &&
+      address.pathname === '/api/environments/' + personal.id + '/file' &&
+      address.searchParams.get('path') === path &&
+      address.searchParams.has('officePdfSource') &&
+      !address.searchParams.has('officeFontsFor')
+    const reads = []
+    const trackRead = (request) => {
+      const address = new URL(request.url())
+      if (reviewConversion(address)) reads.push(address.searchParams.get('officePdfSource'))
+    }
+    page.on('request', trackRead)
+    await page.route(
+      reviewConversion,
+      async (route) => {
+        interrupted.resolve(new URL(route.request().url()).searchParams.get('officePdfSource'))
+        await route.abort('connectionreset')
+      },
+      { times: 1 },
+    )
     await open('review.docx')
+    const originalVersion = await interrupted.promise
+    assert.ok(originalVersion)
+    assert.deepEqual(reads, [originalVersion, originalVersion])
+    page.off('request', trackRead)
     await first
       .locator('[data-pdf-text]')
       .getByText('Office document review', { exact: true })

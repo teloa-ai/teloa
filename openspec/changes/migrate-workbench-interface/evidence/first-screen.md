@@ -214,3 +214,7 @@ macOS 从 `46ef030b` 源码发行包运行，Ubuntu 的 699 个工作台文件�
 | Ubuntu · Firefox 155.0       | 4,752、2,652、2,995 |    2,995 | 2,521、1,402、10,095 |    2,521 |
 
 十八个样本均在编辑器收到首次有效按键前完成相同的 89 项 HTML 或静态资源请求，冷缓存传输 1,758,347 字节，热缓存传输 888 字节。Ubuntu 热缓存保留 10,095 毫秒的慢样本，原因尚未定位。[测量程序](../../../../tests/community/daily-work/measure-first-screen.mjs) · [发行包与产物核对](../../integrate-community-backend/verification/community-source-package.md#46ef030b-的工作台修复发行候选)
+
+## 2026-12-01 · 87fa892a 的正式包首屏
+
+macOS 从离线构建的签署源码包，以 `TELOA_MEASURE_BROWSER=firefox-direct` 测量已登录首页到首次有效按键。Firefox 155.0 使用回环直连，三组冷缓存为 3,003、1,448、1,162 毫秒，热缓存为 2,331、1,331、1,709 毫秒。每次到可输入时均完成 90 项 HTML 和静态资源请求，冷缓存传输 1,758,928 字节，热缓存传输 888 字节。本轮与现有 macOS 回归同时运行，覆盖回环直连配置。[测量程序](../../../../tests/community/daily-work/measure-first-screen.mjs) · [冻结构建](../../integrate-community-backend/verification/community-suite-release-candidates.md#87fa892a-的冻结构建与复验准备)

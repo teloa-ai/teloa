@@ -19,15 +19,19 @@ export async function filePart(
   representation: Representation = {},
   limit = workingFilePartBytes,
 ) {
-  const res = await fetch(
-    fileUrl(environment, path, {
-      offset: String(offset),
-      limit: String(limit),
-      ...(version ? { version } : {}),
-      ...representation,
-    }),
-    { credentials: 'same-origin', cache: 'no-store', signal },
-  )
+  const url = fileUrl(environment, path, {
+    offset: String(offset),
+    limit: String(limit),
+    ...(version ? { version } : {}),
+    ...representation,
+  })
+  const read = () => fetch(url, { credentials: 'same-origin', cache: 'no-store', signal })
+  const res = await read().catch((error: unknown) => {
+    // A dropped Office read may still be converting. Recheck the same version once.
+    if (!representation.officePdfSource || signal.aborted || !(error instanceof TypeError))
+      throw error
+    return read()
+  })
   if (!res.ok)
     throw new Error((await res.json().catch(() => ({}))).error ?? 'working_file_unavailable')
   const encoded = res.headers.get('x-teloa-file-info')
