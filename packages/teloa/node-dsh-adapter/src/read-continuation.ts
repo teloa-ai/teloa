@@ -71,6 +71,9 @@ async function inspectNative(
         cwd,
         signal,
         timeout: 9000,
+        // The read-only child must stop before the platform's response deadline.
+        // DSH can keep running to dispose plugins after receiving SIGTERM.
+        killSignal: 'SIGKILL',
         maxBuffer: 64 * 1024,
         env: {
           PATH: process.env.PATH,

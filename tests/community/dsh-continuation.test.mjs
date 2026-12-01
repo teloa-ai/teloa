@@ -16,7 +16,7 @@ import { checkNativeContinuation } from './engine-upgrade/continuation-contract.
 test(
   'inspecting an interrupted native reply verifies its original input without contacting the model',
   { timeout: 60000 },
-  (t) => checkNativeContinuation(t, createDshDriver, createDshDriver),
+  (t) => checkNativeContinuation(t, createDshDriver, createDshDriver, true),
 )
 
 test(

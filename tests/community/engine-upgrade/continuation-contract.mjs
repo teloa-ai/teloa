@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { answer } from '../model-response.mjs'
 
-export async function checkNativeContinuation(t, openOriginal, openContinuation) {
+export async function checkNativeContinuation(
+  t,
+  openOriginal,
+  openContinuation,
+  checkReadDeadline = false,
+) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'teloa-native-checkpoint-')))
   const workspace = join(root, 'inventory')
   await mkdir(workspace)
@@ -90,6 +95,46 @@ export async function checkNativeContinuation(t, openOriginal, openContinuation)
   assert.equal(await inspect(anchor), ready)
   assert.equal(await inspect({ ...anchor, prefixSha256: '0'.repeat(64) }), null)
   assert.equal(await inspect(anchor, root), null)
+  if (checkReadDeadline) {
+    const marker = join(root, 'inspector-lifecycle')
+    const plugin = join(root, 'slow-inspector-plugin.mjs')
+    const patch = join(options.home, 'cordis.patch.yml')
+    await writeFile(
+      plugin,
+      `
+import { writeFile } from 'node:fs/promises'
+export const name = 'slow-inspector-plugin'
+export async function apply(ctx) {
+  const marker = ${JSON.stringify(marker)}
+  ctx.effect(() => async () => {
+    await writeFile(marker, 'disposing')
+    await new Promise((resolve) => setTimeout(resolve, 13000))
+  })
+  await writeFile(marker, 'starting')
+  await new Promise((resolve) => setTimeout(resolve, 13000))
+}
+`,
+    )
+    await writeFile(patch, JSON.stringify([{ insert: [{ id: 'slow-inspector', name: plugin }] }]), {
+      flag: 'wx',
+    })
+    try {
+      const started = performance.now()
+      assert.equal(
+        await resumed.inspectContinuation({
+          anchor,
+          workspace,
+          signal: new AbortController().signal,
+        }),
+        null,
+      )
+      assert.equal(await readFile(marker, 'utf8'), 'starting')
+      assert.ok(performance.now() - started < 12500, 'read-only inspection exceeded its budget')
+    } finally {
+      await rm(patch)
+    }
+    assert.equal(await inspect(anchor), ready)
+  }
   assert.equal(requests, attempts)
   recovered = true
   const resume = (prefixSha256) =>
