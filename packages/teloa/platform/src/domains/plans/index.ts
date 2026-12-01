@@ -5,6 +5,7 @@ import {
   taskReceiptLookup,
   reviewMethod,
   planActivityQuery,
+  type PlanInputPage,
 } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { requireEmployeeIntake, requireTeam, type TeamScope } from '../teams/index.ts'
@@ -160,14 +161,18 @@ export const plansPlugin = {
       return ctx.database.transaction(async (client) => {
         await requireTeam(client, owner, params.team!)
         const plan = (
-          await client.query(
-            "SELECT r.enabled,COALESCE(r.settings->'reviewer','{\"kind\":\"owner\"}'::jsonb) AS reviewer,COALESCE(c.position,0)::text AS position FROM team_resources r LEFT JOIN work_plan_cursors c ON c.plan_id=r.id WHERE r.id::text=$1 AND r.team_id=$2 AND r.kind='plan'",
+          await client.query<Omit<PlanInputPage, 'inputs' | 'next'>>(
+            `SELECT r.id AS "planId",r.team_id AS "teamId",r.enabled,
+              COALESCE(r.settings->'reviewer','{"kind":"owner"}'::jsonb) AS reviewer,
+              COALESCE(c.position,0)::text AS position FROM team_resources r
+              LEFT JOIN work_plan_cursors c ON c.plan_id=r.id
+              WHERE r.id::text=$1 AND r.team_id=$2 AND r.kind='plan'`,
             [params.plan, params.team],
           )
         ).rows[0]
         if (!plan) throw new HttpError(404, 'plan_not_found')
         const rows = (
-          await client.query(
+          await client.query<PlanInputPage['inputs'][number]>(
             `SELECT i.fact_id AS "factId",f.record_id AS "recordId",f.version_id AS "recordVersionId",bi.external_key AS "externalId",f.position::text AS position,i.outcome,i.reason,i.task_id AS "taskId",f.occurred_at AS "occurredAt"
           FROM work_plan_inputs i JOIN business_source_facts f ON f.id=i.fact_id JOIN business_record_index bi ON bi.id=f.record_id AND bi.team_id=f.team_id WHERE i.plan_id=$1 AND f.team_id=$2 AND ($3::bigint IS NULL OR f.position<$3)
           AND ($4::boolean=false OR i.outcome='optional')

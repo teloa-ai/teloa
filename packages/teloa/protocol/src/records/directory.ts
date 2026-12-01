@@ -186,6 +186,8 @@ export interface PlanInputRow {
   occurredAt: string | null
 }
 export interface PlanInputPage {
+  planId: string
+  teamId: string
   enabled: boolean
   reviewer: ReviewMethod
   position: string

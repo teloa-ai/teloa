@@ -85,7 +85,13 @@ export function PlanCatchupPanel({
     revision + readAttempt,
     true,
   )
-  const canSend = read.data !== undefined && !periodEdited && plan.state === 'active'
+  const activity =
+    read.data?.planId === plan.id &&
+    read.data.teamId === plan.teamId &&
+    Array.isArray(read.data.inputs)
+      ? read.data
+      : undefined
+  const canSend = activity !== undefined && !periodEdited && plan.state === 'active'
   function remember(rest: RecordAssignment[]) {
     setPending(rest)
     try {
@@ -204,10 +210,10 @@ export function PlanCatchupPanel({
         />
         {t('work.optionalInputs')}
       </label>
-      {read.data ? (
+      {activity ? (
         <>
           <ul className={css.items}>
-            {read.data.inputs.map((input) => (
+            {activity.inputs.map((input) => (
               <li key={input.factId}>
                 <label>
                   {input.outcome === 'optional' && (
@@ -254,7 +260,7 @@ export function PlanCatchupPanel({
               </li>
             ))}
           </ul>
-          {!read.data.inputs.length && <p>{t('plan.catchup.noHistory')}</p>}
+          {!activity.inputs.length && <p>{t('plan.catchup.noHistory')}</p>}
           {pages.length > 1 && (
             <button
               onClick={() => {
@@ -265,11 +271,11 @@ export function PlanCatchupPanel({
               {t('continuous.detail.back')}
             </button>
           )}
-          {read.data.next && (
+          {activity.next && (
             <button
               onClick={() => {
                 setSelected([])
-                setPages((p) => [...p, read.data!.next])
+                setPages((p) => [...p, activity.next])
               }}
             >
               {t('plan.catchup.older')}
@@ -277,7 +283,13 @@ export function PlanCatchupPanel({
           )}
         </>
       ) : (
-        <RequestStatus error={read.error} retry={() => retryRead((n) => n + 1)} />
+        <RequestStatus
+          error={
+            read.error ??
+            (read.data !== undefined ? t('task.directory.responseMismatch') : undefined)
+          }
+          retry={() => retryRead((n) => n + 1)}
+        />
       )}
       {plan.state !== 'active' && <p>{t('plan.catchup.inactive')}</p>}
       {(selected.length > 0 || pending.length > 0) && (

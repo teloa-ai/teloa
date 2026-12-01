@@ -70,6 +70,14 @@ test(
           goal: 'Right team only',
         })
     }
+    const otherPlan = getPlan(right).id
+    const otherRoot = '/api/teams/' + right.id
+    await json('PUT', otherRoot + '/resources/' + otherPlan + '/enabled', { enabled: true })
+    const otherActivity = await until(
+      () => json('GET', otherRoot + '/plans/' + otherPlan + '/activity'),
+      (r) => r.inputs.some((row) => row.externalId === 'third'),
+      'the other team’s original plan activity',
+    )
     const list = '/api/work/plans?limit=1'
     assert.equal((await api('GET', list, undefined, '')).status, 401)
     assert.equal((await api('GET', '/api/work/plans/' + randomUUID())).status, 404)
@@ -144,7 +152,7 @@ test(
     await page.reload()
     const copied = await context.newPage()
     await copied.setViewportSize({ width: 390, height: 844 })
-    await copied.goto(selectedUrl)
+    await openWorkbenchPage(copied, selectedUrl, 'signed-in')
     const copiedPane = copied.locator('article[data-teloa-pane="detail"]')
     await copiedPane.getByRole('heading', { name: plan.title, exact: true }).waitFor()
     await copiedPane.getByRole('button', { name: /返回/ }).first().click()
@@ -246,12 +254,25 @@ test(
     assert.deepEqual((await json('GET', '/api/work/tasks?team=' + left.id)).items, [])
     const retryPreview = activity.getByRole('button', { name: '重试', exact: true })
     await retryPreview.waitFor()
+    const wrongPreview = activity.locator('li').filter({ hasText: 'third' })
+    const mismatched = activity.getByRole('alert').filter({ hasText: '收到的记录与当前选择不一致' })
+    await page.route(rangeRead, (route) => route.fulfill({ json: otherActivity }))
+    await retryPreview.press('Enter')
+    await mismatched.or(wrongPreview).first().waitFor()
+    assert.equal(await wrongPreview.count(), 0)
+    assert.equal(await activity.getByRole('link', { name: '打开来源记录' }).count(), 0)
+    assert.equal(await previewLimit.inputValue(), '1')
+    assert.deepEqual((await json('GET', '/api/work/tasks?team=' + left.id)).items, [])
+    await page.unroute(rangeRead)
     const [preview] = await Promise.all([
       page.waitForResponse((q) => q.url() === failedPreview && q.ok()),
       retryPreview.press('Enter'),
     ])
+    const fixedPreview = await preview.json()
+    assert.equal(fixedPreview.planId, selected.id)
+    assert.equal(fixedPreview.teamId, left.id)
     assert.deepEqual(
-      (await preview.json()).inputs.map((row) => row.factId),
+      fixedPreview.inputs.map((row) => row.factId),
       [candidate.factId],
     )
     await activity.locator('li').filter({ hasText: 'first' }).getByRole('checkbox').waitFor()
