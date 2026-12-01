@@ -21,15 +21,17 @@ export class NodeReadRequests<Query, Result extends object> {
   ) {}
   private readonly connections = new WeakMap<WebSocket, Map<string, Waiting<Result>>>()
   enable(socket: WebSocket) {
-    const pending = new Map<string, Waiting<Result>>()
-    this.connections.set(socket, pending)
-    socket.once('close', () => {
-      for (const request of pending.values()) {
-        clearTimeout(request.timer)
-        request.reject(new HttpError(503, 'node_offline'))
-      }
-      pending.clear()
-    })
+    this.connections.set(socket, new Map())
+  }
+  detach(socket: WebSocket) {
+    const pending = this.connections.get(socket)
+    if (!pending) return
+    this.connections.delete(socket)
+    for (const request of pending.values()) {
+      clearTimeout(request.timer)
+      request.reject(new HttpError(503, 'node_offline'))
+    }
+    pending.clear()
   }
   supported(socket: WebSocket | undefined) {
     return !!socket && this.connections.has(socket)

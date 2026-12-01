@@ -566,18 +566,24 @@ export class NodeGateway {
     for (const socket of this.server.clients) socket.terminate()
     for (const socket of this.connected.values()) socket.terminate()
   }
-  private detachTransfers(socket: WebSocket) {
+  private detachConnectionRequests(socket: WebSocket) {
     this.reverseParts.detach(socket)
     this.privateInputs.detach(socket)
     this.localMcpCatalogs.detach(socket)
     this.listeningInventories.detach(socket)
     this.listeningCollections.detach(socket)
+    this.skillHostReads.detach(socket)
+    this.directories.detach(socket)
+    this.localModelQueries.detach(socket)
+    this.shellReads.detach(socket)
+    this.continuationReads.detach(socket)
+    this.presetReads.detach(socket)
   }
   private async accept(socket: WebSocket, expected?: { nodeId: string; origin: URL }) {
     const deadline = setTimeout(() => socket.close(1008, 'pairing_timeout'), 10_000).unref()
     let pairing: Pairing | undefined
     const frames = readControlFrames(socket)
-    const detach = () => this.detachTransfers(socket)
+    const detach = () => this.detachConnectionRequests(socket)
     socket.once('close', detach)
     try {
       const first = await frames.next()
@@ -978,7 +984,7 @@ export class NodeGateway {
       )
         this.localMcpCatalogs.enable(socket, pairing, expected?.origin)
       this.connected.set(hello.nodeId, socket)
-      if (previous) this.detachTransfers(previous)
+      if (previous) this.detachConnectionRequests(previous)
       previous?.close(1000, 'node_reconnected')
       clearTimeout(deadline)
       socket.send(encodeControl({ type: 'ready', step: 'accepted' }))
