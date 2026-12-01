@@ -1,5 +1,9 @@
 import { z } from 'zod'
-import { fixedMaterialRef, type FixedMaterialRef } from '../materials/index.ts'
+import {
+  fixedMaterialRef,
+  type FixedMaterialRef,
+  type MaterialVersion,
+} from '../materials/index.ts'
 
 export const projectMaterialChange = z.strictObject({
   requestId: z.uuid(),
@@ -25,4 +29,9 @@ export type ProjectMaterialItem = FixedMaterialRef & {
   id: string
   title: string
   searchable: boolean
+}
+export type ProjectMaterialContent = MaterialVersion & {
+  projectId: string
+  shareId: string
+  body: string
 }

@@ -4,6 +4,7 @@ import { z } from 'zod'
 import {
   projectMaterialChange,
   type ProjectMaterialChange,
+  type ProjectMaterialContent,
   type ProjectMaterialItem,
   type WorkDirectoryPage,
 } from '@teloa/protocol'
@@ -194,17 +195,22 @@ export function registerProjectMaterials(ctx: Context, assignments: ProjectAssig
   })
   ctx.http.route(ctx, 'GET', path + '/:share', async ({ request, url, params }) => {
     const owner = await ctx.identity.require(request)
-    return ctx.database.transaction(async (c) => {
+    return ctx.database.transaction<ProjectMaterialContent>(async (c) => {
       const id = params.project!
       await authorizeReader(assignments, c, owner, id, url.searchParams.get('asEmployee'))
       const row = (
-        await c.query<{ document_id: string; version: number }>(
-          'SELECT s.document_id,s.version FROM project_material_shares s JOIN material_documents d ON d.id=s.document_id AND d.workspace_id=$3 AND d.owner_id=$4 WHERE s.id::text=$1 AND s.project_id=$2 AND s.removed_at IS NULL FOR SHARE OF s',
+        await c.query<{ id: string; project_id: string; document_id: string; version: number }>(
+          `SELECT s.id,s.project_id,s.document_id,s.version FROM project_material_shares s
+           JOIN material_documents d ON d.id=s.document_id AND d.workspace_id=$3 AND d.owner_id=$4
+           WHERE s.id::text=$1 AND s.project_id=$2 AND s.removed_at IS NULL FOR SHARE OF s`,
           [params.share, id, owner.workspace.id, owner.userId],
         )
       ).rows[0]
       if (!row) throw new HttpError(404, 'project_material_unavailable')
-      return ctx.materials.content(await ctx.materials.version(c, row.document_id, row.version))
+      const content = await ctx.materials.content(
+        await ctx.materials.version(c, row.document_id, row.version),
+      )
+      return { ...content, projectId: row.project_id, shareId: row.id }
     })
   })
 }

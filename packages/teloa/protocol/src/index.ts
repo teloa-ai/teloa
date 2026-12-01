@@ -363,6 +363,7 @@ export {
 export {
   projectStates,
   projectMaterialChange,
+  type ProjectMaterialContent,
   type ProjectMaterialItem,
   type ProjectMaterialChange,
   projectDefinition,

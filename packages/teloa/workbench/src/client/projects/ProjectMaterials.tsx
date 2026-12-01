@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, X } from 'lucide-react'
-import type { ProjectDetail, ProjectMaterialItem, MaterialVersion } from '@teloa/protocol'
+import type { ProjectDetail, ProjectMaterialItem, ProjectMaterialContent } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useDirectoryPages } from '../work/directory-data.ts'
 import { useProjectMaterialChange } from './use-project-material-change.tsx'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
+import { checkedBody } from '../library/checked-body.ts'
 import { openDialog } from '../dialog-focus.ts'
 import { useDialogDismiss } from '../use-dialog-dismiss.ts'
 import { projectLink, useProjectRoute } from './route.ts'
@@ -160,10 +161,18 @@ export function ProjectMaterials(props: Props) {
     revision,
     { preserveVisibleRange: true },
   )
-  const read = useBusinessRead<MaterialVersion & { body: string }>(
+  const read = useBusinessRead<ProjectMaterialContent>(
     route.material ? path + '/' + encodeURIComponent(route.material) : null,
     revision,
   )
+  const edition = useMemo(() => {
+    const row = read.data
+    if (row?.projectId === project.id && row.shareId === route.material && checkedBody(row))
+      return row
+  }, [project.id, read.data, route.material])
+  const readError =
+    read.error ??
+    (read.data !== undefined && !edition ? t('task.directory.responseMismatch') : undefined)
   const write = useProjectMaterialChange(project, scope, () => {
     pick(false)
     refresh()
@@ -260,7 +269,7 @@ export function ProjectMaterials(props: Props) {
       {route.material && (
         <ContextDrawer
           compact={false}
-          title={read.data ? read.data.title + ' · v' + read.data.version : t('project.resources')}
+          title={edition ? edition.title + ' · v' + edition.version : t('project.resources')}
           close={() => {
             location.hash = projectLink(
               project.id,
@@ -272,16 +281,16 @@ export function ProjectMaterials(props: Props) {
           }}
           padded
         >
-          {read.data ? (
-            read.data.format === 'markdown' ? (
-              <MarkdownPreview markdown={read.data.body} images={false} />
+          {edition ? (
+            edition.format === 'markdown' ? (
+              <MarkdownPreview markdown={edition.body} images={false} />
             ) : (
-              <pre>{read.data.body}</pre>
+              <pre>{edition.body}</pre>
             )
           ) : (
-            <RequestStatus error={read.error} />
+            <RequestStatus error={readError} />
           )}
-          {read.error && (
+          {readError && (
             <button type="button" onClick={refresh}>
               {t('project.refresh')}
             </button>

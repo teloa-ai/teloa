@@ -214,6 +214,28 @@ test(
     await page.keyboard.press('Enter')
     await page.getByRole('dialog').getByText('第一版：周一交付。', { exact: true }).waitFor()
     const address = page.url()
+    const anotherShare = (await f.json('GET', shares)).items.find((i) => i.version === 2)
+    const correctEdition = await f.json('GET', shares + '/' + share)
+    const secondEdition = await f.json('GET', shares + '/' + anotherShare.id)
+    const readEdition = (url) => url.pathname === shares + '/' + share
+    const preview = page.getByRole('dialog')
+    const mismatch = preview
+      .getByRole('alert')
+      .filter({ hasText: '收到的记录与当前选择不一致，请重试。' })
+    for (const unexpected of [secondEdition, { ...correctEdition, body: secondEdition.body }]) {
+      await page.route(readEdition, (route) => route.fulfill({ json: unexpected }))
+      try {
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        const foreign = preview.getByText(unexpected.body, { exact: true })
+        await mismatch.or(foreign).waitFor()
+        assert.equal(await foreign.count(), 0)
+        assert.equal(await preview.getByText(correctEdition.body, { exact: true }).count(), 0)
+      } finally {
+        await page.unroute(readEdition)
+      }
+      await preview.getByRole('button', { name: '刷新', exact: true }).press('Enter')
+      await preview.getByText(correctEdition.body, { exact: true }).waitFor()
+    }
     await page.reload()
     await page.getByRole('dialog').getByText('第一版：周一交付。', { exact: true }).waitFor()
     await page.keyboard.press('Escape')
