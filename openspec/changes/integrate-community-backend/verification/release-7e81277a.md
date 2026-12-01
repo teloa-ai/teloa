@@ -52,6 +52,8 @@ node --test --test-concurrency=1 --test-reporter=tap \
 
 含计时的诊断副本保持全部原断言和镜像，重新从空卷恢复，退出码 0。原安装检查点在 4.08 秒返回，恢复后首次读取在 8.80 秒返回同一摘要。复跑找回 11 个卷、三套 PostgreSQL 数据库及固定报告。拒绝的待批动作保持零写入，待核对及已完成的动作各一次写入、一次查询。除停写时间外，回执与 `cf92ae44` 的 14 个字段一致。首次失败保留，根因未确认。[实际断言](../../../../tests/community/recovery/acceptance.mjs) · [本轮回执](../evidence/cold-recovery-7e81277a.json) · [前一发行候选的恢复](cold-recovery.md#cf92ae44-的同版冷恢复)
 
+独立 Ubuntu 26.04.1 arm64 从本机已验证的正式包构建镜像，使用签署源码中的原冷恢复驱动，从同版源安装恢复到独立空安装。退出码 0，两端回执除停写时间外的 14 个字段逐一一致，包括原生会话、失败检查点、回滚及外部回执计数。[Ubuntu 回执](../evidence/cold-recovery-7e81277a-ubuntu.json)
+
 ## 员工交接的整轮超时复验
 
 上一候选 Ubuntu 的第 394 项在丢失响应后，等「重新提交原请求」超过 30 秒。用原测试及断言分别复跑，macOS 的 `7e81277a` 构建通过 1/1（约 44 秒），独立 Ubuntu 的原冻结构建通过 1/1（约 26 秒）。两端均核对查无回执前零次变更、按原请求重送、恢复同一条交接历史。复跑未重现超时，原失败保留，根因未确认。[原工作台操作](../../migrate-workbench-interface/evidence/employee-task-handoffs.md) · [浏览器回归](../../../../tests/community/task-succession.test.mjs)
