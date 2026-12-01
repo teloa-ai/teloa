@@ -68,6 +68,7 @@ export interface CallerIssue {
   signingSecret?: string
 }
 export interface ExternalTaskDetail {
+  taskId: string
   callerName: string
   workId: string
   version: number

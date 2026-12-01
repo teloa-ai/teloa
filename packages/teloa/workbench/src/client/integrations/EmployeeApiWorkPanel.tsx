@@ -8,6 +8,11 @@ import css from '../work/TaskPage.module.css'
 
 type FollowUp = { taskId: string; requestId: string; expectedVersion: number; input: string }
 
+function requireTask(row: ExternalTaskDetail, taskId: string) {
+  if (row?.taskId !== taskId) throw Error('unexpected_external_task')
+  return row
+}
+
 function latestDetail(known: ExternalTaskDetail | undefined, incoming: ExternalTaskDetail) {
   return known && known.version > incoming.version ? known : incoming
 }
@@ -39,7 +44,7 @@ export function EmployeeApiWorkPanel({
   session: string
   revision: number
 }) {
-  const { locale } = useI18n(),
+  const { locale, t } = useI18n(),
     c = (zh: string, en: string) => (locale.startsWith('zh') ? zh : en)
   const path = '/api/work/tasks/' + taskId + '/external',
     key = 'teloa:external-follow-up:' + session
@@ -68,6 +73,7 @@ export function EmployeeApiWorkPanel({
   useEffect(() => {
     const controller = new AbortController()
     void teamRequest<ExternalTaskDetail>(path, 'GET', undefined, controller.signal)
+      .then((row) => requireTask(row, taskId))
       .then((row) => {
         if (!controller.signal.aborted) {
           setView((known) => latestDetail(known, row))
@@ -81,7 +87,7 @@ export function EmployeeApiWorkPanel({
         }
       })
     return () => controller.abort()
-  }, [path, refresh, revision])
+  }, [path, refresh, revision, taskId])
   async function send(command: FollowUp) {
     if (locked.current || fault) return
     locked.current = true
@@ -96,6 +102,7 @@ export function EmployeeApiWorkPanel({
         'POST',
         body,
       )
+      requireTask(row, selected)
       sessionStorage.removeItem(key)
       if (live.current) {
         setView((known) => latestDetail(known, row))
@@ -129,7 +136,11 @@ export function EmployeeApiWorkPanel({
   return (
     <section className={css.block} aria-label={c('原 API 工作', 'Original API work')}>
       <h3>{c('原 API 工作', 'Original API work')}</h3>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert">
+          {error === 'unexpected_external_task' ? t('task.directory.responseMismatch') : error}
+        </p>
+      )}
       {view && (
         <>
           <p role="status">

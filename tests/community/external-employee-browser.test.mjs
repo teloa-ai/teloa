@@ -293,7 +293,7 @@ test(
     const attempts = []
     await page.route('**/external/inputs', async (route) => {
       attempts.push(route.request().postDataJSON())
-      if (attempts.length === 1) {
+      if (attempts.length <= 2) {
         // The browser resolves the named HTTP origin. Playwright replays this one request from Node.
         const request = route.request()
         const accepted = await route.fetch({
@@ -304,12 +304,18 @@ test(
           accepted.ok(),
           'The platform must accept the original follow-up before losing its receipt',
         )
-        return route.abort('failed')
+        if (attempts.length === 1) return route.abort('failed')
+        const latest = (await accepted.json()).currentTaskId
+        const otherRound = await json('GET', '/api/work/tasks/' + latest + '/external')
+        return route.fulfill({ json: otherRound })
       }
       await route.continue()
     })
     const isFollowUp = (request) =>
       request.method() === 'POST' && request.url().endsWith('/' + task.id + '/external/inputs')
+    const wrongTask = panel
+      .getByRole('alert')
+      .filter({ hasText: '收到的记录与当前选择不一致，请重试。' })
     await panel.getByLabel('继续原工作', { exact: true }).fill('再次核对第二项')
     await Promise.all([
       page.waitForEvent('requestfailed', isFollowUp),
@@ -419,14 +425,38 @@ test(
       releaseRead.resolve()
       await page.unroute(externalDetail)
     }
+    await wrongTask.waitFor()
+    assert.equal(await panel.getByLabel('上次续办输入').inputValue(), '再次核对第二项')
+    const verified = page.waitForResponse((value) => isFollowUp(value.request()))
+    await recovery.press('Enter')
+    assert.equal((await (await verified).json()).taskId, task.id)
     await recovery.waitFor({ state: 'detached' })
     await panel.getByText('当前查看第1轮的任务和成果。', { exact: true }).waitFor()
     await panel.getByRole('link', { name: '打开最新轮次任务' }).click()
     await page.waitForURL((url) => url.hash.includes('item=') && !url.hash.includes(task.id))
     await panel.getByText(work.id, { exact: true }).waitFor()
     assert.equal(await panel.getByRole('link', { name: '已交付版本 1' }).count(), 0)
-    assert.equal(attempts.length, 2)
-    assert.deepEqual(attempts[1], attempts[0])
+
+    const priorRound = await json('GET', externalPath)
+    const secondTaskId = new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('item')
+    assert.equal(priorRound.currentTaskId, secondTaskId)
+    const secondDetail = (url) => url.pathname === '/api/work/tasks/' + secondTaskId + '/external'
+    const priorReport = panel.getByRole('link', { name: '已交付版本 1' })
+    await page.route(secondDetail, (route) => route.fulfill({ json: priorRound }))
+    try {
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await wrongTask.or(priorReport).waitFor()
+      assert.equal(await priorReport.count(), 0, 'another round cannot supply this task’s report')
+      assert.equal(await panel.getByText(work.id, { exact: true }).count(), 0)
+      await wrongTask.waitFor()
+    } finally {
+      await page.unroute(secondDetail)
+    }
+    await panel.getByRole('button', { name: '重新读取' }).press('Enter')
+    await panel.getByText(work.id, { exact: true }).waitFor()
+    assert.equal(await priorReport.count(), 0)
+
+    assert.deepEqual(attempts, Array(3).fill(attempts[0]))
     assert.equal((await sdk.getWork(work.id)).round, 2)
     assert.equal(
       (await json('GET', '/api/work/tasks?team=' + team.id)).items.filter(
