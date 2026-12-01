@@ -719,7 +719,7 @@ macOS 和独立 Ubuntu arm64 各通过 11 项。验收覆盖原工具行、同�
 
 macOS 在 `cf92ae44` 冻结构建通过 7 项能力查询、原任务与批准、项目工具及回复卡复验。覆盖跨标签页、长参数、历史分页、两种 Node 连接方向及离线查看。[范围和命令](evidence/conversation-object-receipts.md#cf92ae44-的对话对象回执复验)
 
-在 Firefox 复现同一轮两笔项目调整的回执位置互换。工作台现在核对原工具记录和项目摘要中的对象编号，冲突时提供只读重试。macOS 上两种 Node 连接方向均通过。[复现与验证](evidence/conversation-object-receipts.md#同类调整申请的回执位置不一致)
+在 Firefox 复现同一轮两笔项目调整的回执位置互换。工作台现在核对原工具记录和项目摘要中的对象编号，冲突时提供只读重试。macOS 和独立 Ubuntu 上两种 Node 连接方向均通过。[复现与验证](evidence/conversation-object-receipts.md#同类调整申请的回执位置不一致)
 
 ## D1 同一发行包的桌面键盘与手机读屏 · 2026-12-01
 

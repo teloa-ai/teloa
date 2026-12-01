@@ -78,6 +78,10 @@
 
 macOS 构建及工作台类型检查通过。串行运行 `tests/community/project-milestone-node.test.mjs`，两种 Node 连接方向各通过一项，共 2/2，零失败、取消或跳过，用时 113.5 秒。用例从两个原工具行分别核对编号，发现冲突时检查两笔原业务记录仍可读，再用键盘重试并从原工具行打开指定申请。
 
+macOS 另外串行运行 `tool-activity-browser`、`tool-activity` 与 `node-protocol-versions`，15/15 通过，零失败、取消或跳过。包括暂挂页的历史、嵌套调用、原能力查询结果和协议降级后未确认的原回执。`pnpm test:repo` 25/25 通过。
+
+独立 Ubuntu 26.04.1 arm64 从已核验的 `a23fa69f` 源码包加入 `8868128a` 的代码和测试补丁，逐一核对补丁摘要，离线按锁文件安装并重新构建。工作台的 701 个文件路径及 SHA-256 与 macOS 一致。工作台类型检查通过，串行运行 `project-milestone-node`、`tool-activity-browser` 和 `tool-activity`，8/8 通过，零失败、取消或跳过，用时 174.9 秒。包含两种连接方向的回执换位、原回复保留和键盘重试。[项目回执测试](../../../../tests/community/project-milestone-node.test.mjs) · [浏览器相邻回归](../../../../tests/community/tool-activity-browser.test.mjs)
+
 ### 历史成果返回另一版时重试
 
 2026-12-01，独立 Ubuntu 的 `46ef030b` 整轮第 315 项已从工具卡进入原成果地址，等待正文时超时。原构建专项复验中，同一连接方向通过。另在两个真实验收版本间回放读取，从历史打开第 1 版时返回第 2 版。旧构建不显示正文，但一直提示读取中。新版提示关联不符并开放重试，期间不显示下一版的报告和验收入口。重试仍从原编号打开第 1 版，并核对它引用的原报告。[版本历史与回执测试](../../../../tests/community/project-milestone-delivery.test.mjs)
