@@ -85,7 +85,8 @@ export async function mcpActionTarget(t, inventoryToken, employeeToken) {
     if (name === names.write) {
       if (!tickets.has(key))
         tickets.set(key, { operationId: id, digest: args.digest, receipt: 'NOTE-' + id })
-      if (faults.get(id) !== 'hold') reply({ content: [{ type: 'text', text: 'accepted' }] })
+      if (faults.get(id) === 'drop') res.destroy()
+      else if (faults.get(id) !== 'hold') reply({ content: [{ type: 'text', text: 'accepted' }] })
       return
     }
     const record = tickets.get(key)

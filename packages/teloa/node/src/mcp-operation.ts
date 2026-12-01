@@ -1,15 +1,18 @@
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { McpActionPair } from '@teloa/protocol/node'
-import { operationReceipt, type OperationDriver, type ToolPermit } from './operations.ts'
+import { operationReceipt, type ToolPermit } from './operations.ts'
 import { withMcpInventory } from './mcp-tools.ts'
 
 export function mcpOperationDriver(
   url: URL,
   bearer: string | undefined,
   pair: McpActionPair,
-  recheck: (signal: AbortSignal) => Promise<void>,
-): OperationDriver {
-  async function call(permit: ToolPermit, mode: 'write' | 'inspect', parent: AbortSignal) {
+  recheck: (signal: AbortSignal, mode: 'write' | 'inspect') => Promise<void>,
+) {
+  type Operation = Pick<ToolPermit, 'operationId' | 'digest' | 'parameters'> & {
+    identity: Pick<ToolPermit['identity'], 'action'>
+  }
+  async function call(permit: Operation, mode: 'write' | 'inspect', parent: AbortSignal) {
     const signal = AbortSignal.any([parent, AbortSignal.timeout(15000)])
     return withMcpInventory(url.href, bearer, signal, async (client, tools) => {
       const needed = mode === 'write' ? [pair.write, pair.lookup] : [pair.lookup]
@@ -25,7 +28,7 @@ export function mcpOperationDriver(
         ...(mode === 'write' ? { parameters: permit.parameters } : {}),
       }
       const name = mode === 'write' ? pair.write.name : pair.lookup.name
-      await recheck(signal)
+      await recheck(signal, mode)
       const result = await client.request(
         { method: 'tools/call', params: { name, arguments: args } },
         CallToolResultSchema,
@@ -36,10 +39,10 @@ export function mcpOperationDriver(
     })
   }
   return {
-    async write(permit, signal) {
+    async write(permit: Operation, signal: AbortSignal) {
       await call(permit, 'write', signal)
     },
-    inspect(permit, signal) {
+    inspect(permit: Operation, signal: AbortSignal) {
       return call(permit, 'inspect', signal)
     },
   }

@@ -98,4 +98,10 @@ macOS 的 Docker Desktop 与独立 Ubuntu Docker 各通过 3/3 隔离用例。ma
 
 平台、Node、契约和执行器构建通过。macOS 和独立 Ubuntu arm64 串行运行 `skill-local-applications.test.mjs`、`skill-applications.test.mjs`、`paired-employee-cli.test.mjs`、`paired-employee-local-mcp.test.mjs` 及 `node-protocol-versions.test.mjs`，各通过 18/18、无跳过。随后调整回执字段的写法并重建 Node。两端真实本地脚本专项分别复验 2/2，工作台员工脚本设置另通过 2/2。Ubuntu 用相同构建产物和自己的 PostgreSQL、Docker 验收。
 
-远程 MCP 结果不确定后的通用读回入口及正式发行组合仍待独立验收。
+## 固定版脚本核对远程 MCP 写入回执
+
+2026-12-01，真实隔离容器执行固定版脚本，团队 Node 调用已声明写入与回查的远程 MCP 应用。缺少同账号的回查授权时，应用未收到工具调用。补齐授权后，合成应用实际写入一次并断开响应。原 Node 用原连接、账号、操作号和参数摘要查询一次，脚本拿到匹配回执。重试原脚本直接拿到同一结果。服务返回错误摘要时，原调用保持待核对，重试仍无第二次写入。两种连接方向的审批记录均为零。[脚本与实际回执](../../../../tests/community/executor/skill-applications.test.mjs)
+
+平台、Node、协议及执行器构建通过。首轮断言把业务字段误当成脚本的完整输入，修正断言后，macOS 和独立 Ubuntu arm64 分别运行 `skill-applications.test.mjs` 的 `via mcp-receipt` 两项，两端均 2/2 通过、无跳过，用时 152.3 秒、133.6 秒。Ubuntu 核对相同的构建和测试文件摘要，使用自己的 PostgreSQL 和 Docker。
+
+已声明的回查在原调用仍可运行时办理。未声明回查的远程 MCP 应用及原 Node 执行已经中断的调用，尚无通用的事后读回入口。

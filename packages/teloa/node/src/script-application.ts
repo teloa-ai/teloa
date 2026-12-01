@@ -12,6 +12,7 @@ import {
 } from '@teloa/protocol/node'
 import { withMcpInventory } from './mcp-tools.ts'
 import { httpOperationDriver } from './operations.ts'
+import { mcpOperationDriver } from './mcp-operation.ts'
 
 type HostRequest = ReturnType<typeof skillApplicationHostRequest.parse>
 export type LocalScriptApplication = NonNullable<
@@ -63,29 +64,31 @@ export async function callScriptApplication(
         ? process.env[authentication.variable]
         : undefined
   if (authentication.kind !== 'none' && !bearer) throw unavailable()
-  async function verifyPhase(phase: 'dispatch' | 'inspect') {
-    const reply = await authorize({ phase, call }, signal)
+  async function verifyPhase(phase: 'dispatch' | 'inspect', scope = signal) {
+    const reply = await authorize({ phase, call }, scope)
     if (reply.kind !== 'application' || reply.sealed || reply.local) throw unavailable()
-    signal.throwIfAborted()
+    scope.throwIfAborted()
   }
   const output = access.http
     ? await runHttp(access.http.operationId)
-    : await withMcpInventory(endpoint.href, bearer, signal, async (client, tools) => {
-        const current = tools.find(({ name }) => name === tool.name)
-        if (
-          current?.digest !== tool.digest ||
-          current.definition.readOnly !== (tool.action === 'read')
-        )
-          throw unavailable()
-        await verifyPhase('dispatch')
-        const result = await client.request(
-          { method: 'tools/call', params: { name: tool.name, arguments: parameters } },
-          CallToolResultSchema,
-          { signal },
-        )
-        if (result.isError) throw unavailable()
-        return JSON.stringify(result.structuredContent ?? result.content)
-      })
+    : access.mcpReceipt
+      ? await runMcpReceipt(access.mcpReceipt)
+      : await withMcpInventory(endpoint.href, bearer, signal, async (client, tools) => {
+          const current = tools.find(({ name }) => name === tool.name)
+          if (
+            current?.digest !== tool.digest ||
+            current.definition.readOnly !== (tool.action === 'read')
+          )
+            throw unavailable()
+          await verifyPhase('dispatch')
+          const result = await client.request(
+            { method: 'tools/call', params: { name: tool.name, arguments: parameters } },
+            CallToolResultSchema,
+            { signal },
+          )
+          if (result.isError) throw unavailable()
+          return JSON.stringify(result.structuredContent ?? result.content)
+        })
   if (Buffer.byteLength(output) > 8192) throw unavailable()
   const confirmed = await authorize(
     { phase: 'confirm', call, resultDigest: sha256(output) },
@@ -115,6 +118,32 @@ export async function callScriptApplication(
         signal.throwIfAborted()
       }
       await verifyPhase('inspect')
+    }
+    const receipt = await driver.inspect(request, signal)
+    if (!receipt) throw unavailable()
+    return JSON.stringify({ ...key, receipt })
+  }
+  async function runMcpReceipt(target: NonNullable<typeof access.mcpReceipt>) {
+    if (
+      access.http ||
+      tool.action !== 'write' ||
+      target.pair.write.name !== tool.name ||
+      target.pair.write.digest !== tool.digest ||
+      target.operationId !== skillApplicationOperationId(call.invocationId, call.index)
+    )
+      throw unavailable()
+    const key = { operationId: target.operationId, digest: call.parametersDigest }
+    const request = { ...key, parameters, identity: { action: tool.name } }
+    let dispatched = false
+    const driver = mcpOperationDriver(endpoint, bearer, target.pair, async (scope, mode) => {
+      await verifyPhase(mode === 'write' ? 'dispatch' : 'inspect', scope)
+      if (mode === 'write') dispatched = true
+    })
+    try {
+      await driver.write(request, signal)
+    } catch (error) {
+      if (!dispatched) throw error
+      signal.throwIfAborted()
     }
     const receipt = await driver.inspect(request, signal)
     if (!receipt) throw unavailable()

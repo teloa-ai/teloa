@@ -95,7 +95,14 @@ async function accounts(
         continue
       const http = definition.definition.transport === 'http'
       const pair = httpScriptTools(definition.definition)
-      if (pair?.write === input.operation) {
+      const remoteWrite =
+        definition.definition.mcpTransport === 'streamable-http' &&
+        definition.definition.tools.find(
+          (tool) => tool.action === 'write' && tool.key === input.operation,
+        )
+      const lookup =
+        pair?.write === input.operation ? pair.lookup : remoteWrite && remoteWrite.lookup
+      if (lookup) {
         await ctx.teamAccess.configuredGrant(
           client,
           owner,
@@ -103,7 +110,7 @@ async function accounts(
           employee,
           applicationId,
           candidate.accountId,
-          pair.lookup,
+          lookup,
         )
       }
       if (http || definition.definition.mcpTransport === 'streamable-http') {

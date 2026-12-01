@@ -30,6 +30,8 @@ for (const [dialer, transport] of [
   ['node', 'mcp'],
   ['platform', 'http'],
   ['node', 'http'],
+  ['platform', 'mcp-receipt'],
+  ['node', 'mcp-receipt'],
 ])
   test(
     'an authorized isolated script writes through the selected team Node without an approval via ' +
@@ -43,6 +45,7 @@ for (const [dialer, transport] of [
       const inventoryKey = randomUUID()
       const staffKeys = [randomUUID(), randomUUID()]
       const application = 'test-fixtures/script-notes'
+      const pairedMcp = transport === 'mcp-receipt'
       const http =
         transport === 'http'
           ? await actionTarget(join(f.dir, 'notes-http.sqlite'), staffKeys[0])
@@ -81,11 +84,16 @@ for (const [dialer, transport] of [
           key: 'script-notes',
           title: '合成备注应用',
           definition: {
-            transport,
+            transport: http ? 'http' : 'mcp',
             ...(remote ? { mcpTransport: 'streamable-http' } : {}),
             authentication: 'bearer',
             tools: [
-              { key: operation, title: '登记备注', action: 'write', ...(http ? { lookup } : {}) },
+              {
+                key: operation,
+                title: '登记备注',
+                action: 'write',
+                ...(http || pairedMcp ? { lookup } : {}),
+              },
               { key: lookup, title: '核对备注', action: 'read' },
             ],
           },
@@ -256,7 +264,7 @@ for (const [dialer, transport] of [
             : {}),
         })
       const first = await grant(0)
-      const firstLookup = remote ? await grantTool(first.accountId, lookup) : null
+      const firstLookup = remote && !pairedMcp ? await grantTool(first.accountId, lookup) : null
       const missingCredential = await f.json('POST', '/api/accounts', {
         teamId: adoption.team,
         name: '无访问凭据的账号',
@@ -337,6 +345,50 @@ for (const [dialer, transport] of [
         assert.deepEqual(
           http.calls(unknown.operationId).map((call) => call.method),
           ['POST', 'GET'],
+        )
+        assert.equal((await f.ctx.database.pool.query('SELECT id FROM work_approvals')).rowCount, 0)
+        return
+      }
+      if (pairedMcp) {
+        const denied = await makeCall('no-receipt-grant')
+        await assert.rejects(denied)
+        assert.deepEqual(remote.calls(denied.operationId), [])
+        await grantTool(first.accountId, lookup)
+        const write = await makeCall('receipt-recovery')
+        remote.fault(write.operationId, 'drop')
+        const completed = await write()
+        assert.equal(completed.body.state, 'confirmed')
+        assert.deepEqual(await write(), completed)
+        const result = JSON.parse(JSON.parse(completed.result))
+        const parameters = {
+          operationId: 'receipt-recovery',
+          digest: sha256('receipt-recovery'),
+          parameters: { subject: '合成备注' },
+        }
+        const identity = {
+          operationId: write.operationId,
+          digest: sha256(canonicalJson(parameters)),
+        }
+        assert.deepEqual(result, { ...identity, receipt: 'NOTE-' + write.operationId })
+        assert.deepEqual(
+          remote
+            .calls(write.operationId)
+            .map(({ path, name, account, args }) => [path, name, account, args]),
+          [
+            ['/original', operation, 0, { ...identity, parameters }],
+            ['/original', lookup, 0, identity],
+          ],
+        )
+        const unknown = await makeCall('wrong-receipt')
+        remote.fault(unknown.operationId, 'wrong-receipt')
+        await assert.rejects(unknown)
+        assert.equal((await unknown()).body.state, 'unconfirmed')
+        assert.deepEqual(
+          remote.calls(unknown.operationId).map(({ name, account }) => [name, account]),
+          [
+            [operation, 0],
+            [lookup, 0],
+          ],
         )
         assert.equal((await f.ctx.database.pool.query('SELECT id FROM work_approvals')).rowCount, 0)
         return

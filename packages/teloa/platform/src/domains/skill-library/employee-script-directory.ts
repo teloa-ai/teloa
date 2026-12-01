@@ -6,6 +6,7 @@ import {
   skillApplicationProtocolVersion,
   skillHttpApplicationProtocolVersion,
   skillLocalApplicationProtocolVersion,
+  skillMcpReceiptProtocolVersion,
   type EmployeeScriptPage,
   type EmployeeScriptQuery,
   type FileRef,
@@ -45,7 +46,14 @@ export async function availableProgramScripts(
         if (definition.mcpTransport === 'streamable-http') {
           operations.set(
             application,
-            definition.tools.map((tool) => tool.key),
+            definition.tools
+              .filter(
+                (tool) =>
+                  tool.action !== 'write' ||
+                  !tool.lookup ||
+                  version >= skillMcpReceiptProtocolVersion,
+              )
+              .map((tool) => tool.key),
           )
         } else if (
           version >= skillLocalApplicationProtocolVersion &&

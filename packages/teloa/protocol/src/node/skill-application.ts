@@ -5,10 +5,12 @@ import { canonicalJson } from '../canonical-json.ts'
 import { checkRequestProof, fileRefSchema, requestProof, sha256 } from './files.ts'
 import { scopedPublicKey } from './scoped-input.ts'
 import { scopedActionInput } from './action-input.ts'
+import { mcpActionPair } from './mcp.ts'
 
 export const skillApplicationProtocolVersion = 15
 export const skillHttpApplicationProtocolVersion = 16
 export const skillLocalApplicationProtocolVersion = 17
+export const skillMcpReceiptProtocolVersion = 18
 export const skillApplicationHostStatusPath = '/v1/skill-application-support'
 const hash = fileRefSchema.shape.digest
 const scope = z.strictObject({
@@ -47,6 +49,7 @@ export const skillApplicationAccess = z.strictObject({
   endpoint: scopedActionInput.shape.endpoint,
   authentication: scopedActionInput.shape.authentication,
   http: z.strictObject({ operationId: z.uuid() }).optional(),
+  mcpReceipt: z.strictObject({ operationId: z.uuid(), pair: mcpActionPair }).optional(),
   tool: z.strictObject({
     name: scope.shape.operation,
     digest: hash,

@@ -9,11 +9,13 @@ import {
   skillApplicationAccess,
   skillHttpApplicationProtocolVersion,
   skillLocalApplicationProtocolVersion,
+  skillMcpReceiptProtocolVersion,
   skillApplicationOperationId,
   type Binding,
   type SkillAuthorityRequest,
   type SkillApplicationAccess,
   type SkillRunClaim,
+  type McpActionPair,
 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import {
@@ -21,6 +23,7 @@ import {
   httpCredentialSource,
   mcpCredentialSource,
   observedMcpGrant,
+  requireMcpActionContract,
 } from '../mcp-tools/index.ts'
 import { selectedScriptAccount } from '../skill-library/index.ts'
 import type { TeamScope } from '../teams/index.ts'
@@ -107,8 +110,9 @@ export async function authorizeScriptApplication(
   if (!application) throw unavailable()
   const target = await applicationConnectionTarget(client, owner, team, application.id)
   const definition = target.definition.definition
-  const action = definition.tools.find((tool) => tool.key === call.operation)?.action
-  if (!action || target.nodeId !== binding.nodeId) throw unavailable()
+  const tool = definition.tools.find((tool) => tool.key === call.operation)
+  if (!tool || target.nodeId !== binding.nodeId) throw unavailable()
+  const { action } = tool
   if (definition.transport === 'cli' || definition.mcpTransport === 'stdio') {
     if (version < skillLocalApplicationProtocolVersion || phase !== 'prepare' || action !== 'read')
       throw unavailable()
@@ -143,39 +147,73 @@ export async function authorizeScriptApplication(
   const http = definition.transport === 'http'
   const pair = http && version >= skillHttpApplicationProtocolVersion && httpScriptTools(definition)
   let lookupGrant: string | null = null
+  let mcpReceipt: McpActionPair | undefined
   let toolDigest: string
+  const lookupAccess = async (name: string) => {
+    const lookup = await ctx.teamAccess.authorize(
+      client,
+      owner,
+      team,
+      claim.employeeId,
+      application.id,
+      option.accountId,
+      name,
+    )
+    if (lookup.environmentId !== binding.environmentId) throw unavailable()
+    return lookup.grantId
+  }
   if (http) {
     if (!pair || (action === 'write' ? pair.write : pair.lookup) !== call.operation)
       throw unavailable()
-    if (action === 'write') {
-      const lookup = await ctx.teamAccess.authorize(
-        client,
-        owner,
-        team,
-        claim.employeeId,
-        application.id,
-        option.accountId,
-        pair.lookup,
-      )
-      if (lookup.environmentId !== binding.environmentId) throw unavailable()
-      lookupGrant = lookup.grantId
-    }
+    if (action === 'write') lookupGrant = await lookupAccess(pair.lookup)
     toolDigest = sha256(canonicalJson([application.version, pair]))
   } else {
     if (definition.mcpTransport !== 'streamable-http') throw unavailable()
+    const remote = {
+      definition: target.definition,
+      connectionId: target.connectionId,
+      nodeId: target.nodeId,
+    }
     toolDigest = await observedTool(
       client,
       owner,
       team,
       application.id,
-      {
-        definition: target.definition,
-        connectionId: target.connectionId,
-        nodeId: target.nodeId,
-      },
+      remote,
       call.operation,
       action,
     )
+    if (action === 'write' && tool.lookup) {
+      if (
+        version < skillMcpReceiptProtocolVersion ||
+        !definition.tools.some((item) => item.key === tool.lookup && item.action === 'read')
+      )
+        throw unavailable()
+      await requireMcpActionContract(
+        client,
+        application.id,
+        remote.connectionId,
+        remote.nodeId,
+        call.operation,
+        tool.lookup,
+      )
+      lookupGrant = await lookupAccess(tool.lookup)
+      mcpReceipt = {
+        write: { name: call.operation, digest: toolDigest },
+        lookup: {
+          name: tool.lookup,
+          digest: await observedTool(
+            client,
+            owner,
+            team,
+            application.id,
+            remote,
+            tool.lookup,
+            'read',
+          ),
+        },
+      }
+    }
   }
   const connection = await ctx.teamAccess.requireAccount(
     client,
@@ -224,6 +262,7 @@ export async function authorizeScriptApplication(
       target.connectionId,
       toolDigest,
       lookupGrant,
+      ...(mcpReceipt ? [mcpReceipt] : []),
       connection.settings,
       account.settings,
       credentialVersion,
@@ -282,6 +321,14 @@ export async function authorizeScriptApplication(
       endpoint,
       ...(http
         ? { http: { operationId: skillApplicationOperationId(call.invocationId, call.index) } }
+        : {}),
+      ...(mcpReceipt
+        ? {
+            mcpReceipt: {
+              operationId: skillApplicationOperationId(call.invocationId, call.index),
+              pair: mcpReceipt,
+            },
+          }
         : {}),
       tool: { name: call.operation, digest: toolDigest, action },
       authentication,
