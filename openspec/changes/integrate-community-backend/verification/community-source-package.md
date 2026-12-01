@@ -351,3 +351,13 @@ macOS 的 pnpm 首装与 Compose 宿主配对 2/2 通过，用时 300.0 秒，�
 ## 431f597d 的草稿入口候选
 
 2026-11-30，从签署提交 `431f597d` 两次运行 `pnpm release:pack`，归档逐字节相同，SHA-256 为 `104db32133029212f41f107292939e9e2116ed297a18e3425950be4193cedeb2`。从空目录解包、离线冻结安装、`pnpm build` 均通过。供浏览器读取的 697 个工作台文件逐项与草稿专项验收使用的构建核对，路径及摘要一致。随包的维护指引已核对所有相对文件链接。[草稿验证](../../migrate-workbench-interface/evidence/first-work.md#草稿入口在鼠标按下后移位) · [迁移后的恢复](cold-recovery.md#数据库已迁移时恢复升级前的快照)
+
+### 发行镜像、三种安装与首次使用
+
+从该归档重建平台镜像，复用构建输入未变的 Node、Worker 和受管工具执行器。四个镜像在只读、断网的容器中通过 28 份许可及声明的摘要核对。实际 Worker 镜像的 Temporal 历史重放通过 5/5。独立 Ubuntu 导入前核对平台镜像归档摘要，导入后四个镜像 ID 与本机一致。两端的源码包构建与平台镜像里的 699 个工作台产物逐项一致，含两份构建清单。[发行检查](../../../../.github/workflows/ci.yml)
+
+macOS 和 Ubuntu 从空卷断网启动，首次使用回执一致。示例有 3 条记录，看板显示 1、1、0，同包另建的正式团队为 0 条记录和 0 个绑定。两端浏览器均发出 0 个外部请求。[断网首次使用](../../../../tests/community/example/release.mjs)
+
+macOS 的本机 pnpm 安装和 Compose 宿主配对通过 2/2，零跳过，用时 305.4 秒。读取本机 pnpm、本机 Compose、独立 Ubuntu Compose 的实际回执，组件与数据库结构一致。三处均为 PostgreSQL 16.15、业务结构 145、Node 日志结构 5 和 Temporal Server 1.32.2。本机与容器里的 Worker 程序逐文件匹配。[三种安装回执对照](../../../../tests/community/compare-release-modes.mjs)
+
+在 macOS 从相同源码包和镜像完成独立 Compose 冷恢复。找回 11 个卷、三个 PostgreSQL 库、70,016 字节已确认对话、原生会话、失败输入检查点、团队环境和第 1 版已验收报告。缺少主密钥时受保护入口返回 503，被拒的待批操作产生零查询和写入。两笔原操作均各核对一次，目标各有一条记录和一次写入。部分还原失败后成功清理已创建的恢复卷。[冷恢复用例](../../../../tests/community/recovery/acceptance.mjs)
