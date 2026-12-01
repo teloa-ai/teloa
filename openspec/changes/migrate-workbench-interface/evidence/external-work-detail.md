@@ -1,6 +1,6 @@
 # W08 外部派活的任务详情
 
-2026-11-26 已将轮次链接接入[任务详情的执行过程](task-process-visibility.md)。以下保留 11 月 25 日的界面与测试记录。
+轮次链接接入[任务详情的执行过程](task-process-visibility.md)。2026-12-01 从冻结构建 `389f0979` 重新截取桌面与窄屏的实际画面，显示同一轮次中的执行过程和已交付版本。以下保留原界面与先前测试的依据。
 
 2026-11-25。在 Firefox 里，由本人验收第一轮报告，再从桌面和手机宽度的任务详情打开已交付版本及本轮原会话。原界面取自本仓库 `61192a3b` 的 `EmployeeApiWorkPanel.tsx`，使用原主题、样式和中文翻译渲染一项合成工作。下表均截取「原 API 工作」面板，迁移后截图来自实际平台。[原页面要求](../../../../docs/architecture/entrypoints/workbench-migration/work.md#w08)
 
@@ -9,7 +9,7 @@
 | 1366 × 900 | [桌面原面板](skeleton-screens/original-external-work-desktop.png) | [桌面任务详情](skeleton-screens/current-external-work-desktop.png) |
 | 390 × 844  | [窄屏原面板](skeleton-screens/original-external-work-narrow.png)  | [窄屏任务详情](skeleton-screens/current-external-work-narrow.png)  |
 
-原有的刷新、打开会话和提交后续轮次保留在详情内。平台提供工作编号、调用方和可交付的固定版本。第一轮任务在第二轮开始后仍能打开原来的会话和成果，面板标明当前查看的轮次。窄屏上的工作编号可换行，页面和面板均无横向溢出。[平台交付契约](../../../../docs/architecture/entrypoints/d5-api-and-sdk.md)
+详情提供刷新、查看本轮执行过程和提交后续轮次。平台提供工作编号、调用方和可交付的固定版本。第二轮开始后，从第一轮任务仍能查看自己的执行过程和成果，面板标明当前查看的轮次。窄屏上的工作编号可换行，页面和面板均无横向溢出。[平台交付契约](../../../../docs/architecture/entrypoints/d5-api-and-sdk.md)
 
 - 本人签发合成调用凭据，选择由本人验收。报告提交后，SDK 暂时取不到该报告。本人验收后，浏览器和 SDK 读到同一份第一版正文，另一浏览器会话可从任务原链接打开它。
 - 续办请求已经受理时断开网页回包。刷新、核对后，共有两轮和两个任务。打开第二轮时，第一轮的版本链接留在第一轮任务中。撤销调用凭据后，SDK 读取原工作返回 401。[网页用例](../../../../tests/community/external-employee-browser.test.mjs)
@@ -32,3 +32,5 @@
 该用例现在会在失败时记录原按钮是否仍连接到页面、在按下和松开时的目标与指针捕获状态，以及平台交互中实际出现的续办请求次数和网络失败。用同一构建运行更新后的用例，1/1 通过，耗时 30.0 秒。另仅在测试页禁用该按钮的指针捕获，观察到松开落在段落、点击落在面板，续办请求次数仍为 1，随后超时。这验证了诊断能看到控制失效时的区别，原整轮的原因仍需要现场日志。[整轮记录](../../integrate-community-backend/verification/community-suite-release-candidates.md#389f0979-的续办核对超时) · [网页用例](../../../../tests/community/external-employee-browser.test.mjs)
 
 独立 Ubuntu 的 `687ae3df` 冻结构建使用同一产品源码。带诊断的续办用例与员工工作清单、执行协议、外部交付和回调去重一起运行，5/5 通过，耗时 98.3 秒，零失败、取消和跳过。Ubuntu 整轮的第 158 项也已通过。
+
+macOS 从表中的画面继续点击「查看本轮执行过程」和「已交付版本 1」，分别核对原任务与原报告。随后让首次续办已受理的响应丢失，刷新后用原请求查回同一笔续办，再打开第二轮。带两种视口截图的专项 1/1 通过，用时 26.8 秒。

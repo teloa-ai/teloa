@@ -179,6 +179,8 @@ R04 的团队审批改动另用 Compose 骨架复验，独立目标记录一次�
 
 另在 PostgreSQL 中把一份测试计划的核对位置设到纽约 2026 年 3 月 8 日前拨前，Worker 从真实 Temporal 服务读取该版日历。当天排定的 02:00 和 02:30 均未出现，有效计划合成一个补查任务，已过有效期的计划保留一条跳过记录。重复核对同一窗口保持原结果，两种配置均未产生对外操作。运行 `pnpm test:scheduled-plans` 可复验普通排期、回拨和前拨三个场景。额度、审批、业务轮次和看板的回归另见本页对应 R04 记录。
 
+2026-12-01，从 macOS `389f0979` 和独立 Ubuntu arm64 `687ae3df` 的冻结构建运行 `node --test --test-concurrency=1 --test-reporter=tap`，串行验证 `tests/community/` 下的 `scheduled-plans.test.mjs`、`plan-schedule-summary.test.mjs`、`daily-memory-schedule.test.mjs`、`node-collection.test.mjs` 和 `scripted-background.test.mjs`。两端各通过 9/9，零失败、取消和跳过。macOS 用时 313.7 秒，Ubuntu 用时 329.7 秒。本轮覆盖实际到点派活、按原时区回读旧期、Worker 重启后保留暂停、明确恢复后产生独立下一期，以及采集和不确定写入的核对。[规模下的暂停与重启](verification/capacity-administration.md#worker-停止时暂停一条计划)
+
 ## R05 补证、看板与调查单 · 2026-11-22
 
 发行目录中的安全运营包 1.1.0 固定了调查轮次、补证模板、调查单参数和三项指标，SHA-256 为 `86449a29f26db026caa0ffd1fd3bdbb9ad15d42aea5d873683cbf43bfb919225`。原 1.0.0 仍可按版本和原摘要读取。市场展示当前版本。平台按团队采用的包解析这些定义。

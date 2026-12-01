@@ -179,15 +179,28 @@ test(
     await next.waitFor()
     assert.equal(await next.getAttribute('datetime'), expectedSchedule)
 
-    await f.json('PUT', sample.changePath, { enabled: false })
     const described = () =>
       clock.temporal(['schedule', 'describe', '--schedule-id', 'plan-' + sample.id])
+    await clock.stopWorker()
+    await f.json('PUT', sample.changePath, { enabled: false })
+    assert.equal((await f.json('GET', sample.schedulePath)).state, 'paused')
+    assert.ok(!(await described()).schedule.state.paused)
+    await schedule.getByText('计划已暂停，没有下一次后台触发。', { exact: true }).waitFor()
+    clock.startWorker()
     await until(
       described,
       (actual) => actual.schedule.state.paused,
-      'selected Temporal schedule paused',
+      'the restarted Worker applies the selected pause',
     )
     assert.equal((await f.json('GET', sample.schedulePath)).nextAt, null)
+    const retained = await clock.temporal([
+      'schedule',
+      'describe',
+      '--schedule-id',
+      'plan-' + plans[0].id,
+    ])
+    assert.ok(!retained.schedule.state.paused)
+    assert.equal(new Date(retained.info.futureActionTimes[0]).toISOString(), expectedSchedule)
     assert.deepEqual(await counts(), { total: 240, observed: 239 })
     assert.equal((await f.json('GET', '/api/work/tasks?limit=1')).total, 0)
 
