@@ -18,4 +18,8 @@
 
 独立 Ubuntu 虚拟机中的真实 Node CLI 使用一次性配对身份，经宿主网关连接 macOS 上同一套平台的 HTTPS 入口。Node 未加载临时 CA 时，以状态码 1 返回证书错误，平台未收到 WebSocket 升级。仅为该 Node 进程加载临时 CA 后，配对上线，经 HTTPS 返回虚拟机文件，经终端收到实际操作系统名称 `Linux` 和相同的合成文件正文。测试通过 1/1，用时 10.9 秒。SSH 负责测试进程和配对文件，控制及文件流量使用虚拟机网关。
 
-冻结平台上复现了 `MaxListenersExceededWarning`，调用栈指向读取请求为同一控制连接重复注册的关闭监听。平台改为从既有断线和替换连接入口统一清理读取请求。同一跨主机用例以 `--trace-warnings` 复测通过 1/1，用时 9.2 秒，未出现该警告。更新的 WSS 用例在本机通过外层 1 项、内部 2 项，用时 23.1 秒。硬断开时，已经发出的目录读取返回 `503 node_offline`，重新配对连接后读取同一目录成功。[平台连接清理](../../../../packages/teloa/platform/src/domains/nodes/index.ts) · [断线读取回归](../../../../tests/community/working-file-tls.test.mjs)
+冻结平台上复现了 `MaxListenersExceededWarning`，调用栈指向读取请求为同一控制连接重复注册的关闭监听。平台改为从既有断线和替换连接入口统一清理读取请求。同一跨主机用例以 `--trace-warnings` 复测通过 1/1，用时 9.2 秒，未出现该警告。更新后的 WSS 用例在 macOS 和 Ubuntu 各通过外层 1 项、内部 2 项，用时 23.1 秒和 21.7 秒。硬断开时，已经发出的目录读取返回 `503 node_offline`，原配对身份重连后读取同一目录成功。[平台连接清理](../../../../packages/teloa/platform/src/domains/nodes/index.ts) · [断线读取回归](../../../../tests/community/working-file-tls.test.mjs)
+
+## Ubuntu 平台主动连接 macOS Node
+
+双端使用签署候选 `1ee7ae1f` 的构建。Ubuntu 平台地址配置指向 macOS 回环端口，经虚拟机宿主网关直接访问。Mac 端先提供不受信证书，至少收到两次 TLS 错误，未收到 WebSocket 升级或明文请求，Ubuntu 工作台接口仍返回离线。保持原配对和目标端口，用受信证书启动真实的 macOS Node CLI。平台随后完成配对，拉取原文件，经终端收到 `Darwin` 和合成文件正文。撤销后该设备离线，原环境文件接口返回 404。两端各通过 1/1，外层用时 17.9 秒，Ubuntu 测试用时 16.8 秒，零跳过。SSH 只协调测试与交换一次性配对文件，控制、文件和终端流量直接经过虚拟机网络。

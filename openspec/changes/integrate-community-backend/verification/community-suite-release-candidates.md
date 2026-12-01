@@ -443,3 +443,17 @@ macOS 整轮第 480 项等待待办计数响应超时，冻结候选的原用例
 ## 687ae3df 的私人偏好核对超时
 
 2026-12-01，独立 Ubuntu 整轮第 319 项在等待原保存的只读回执时超过 12 秒。原冻结构建单跑通过。两端另在打开抽屉时暂停记忆列表读取，核对已保存与未送达两种请求状态，各通过 1/1。保留整轮失败，超时原因尚未确认。[原请求复验](../../migrate-workbench-interface/evidence/project-context-memory.md#本人列表刷新期间核对原保存)
+
+## 389f0979 和 687ae3df 的整轮结果
+
+macOS `389f0979` 508 通过、3 失败、2 跳过、0 取消，共 513 项，退出码 1，用时 96 分 11 秒。续办回执和记忆版次比较的超时见上文；第 506 项在从超大 PDF 切回已打开的报告页签后，未看到原报告首页文字。
+
+独立 Ubuntu `687ae3df` 510 通过、1 失败、2 跳过、0 取消，共 513 项，退出码 1，用时 86 分 44 秒。唯一失败为上文的私人偏好保存回执。相同整轮中的 PDF、续办、记忆版次比较皆通过。
+
+两轮均跳过 Android 实机及本地 SenseVoice 模型用例，同版产品的独立实机与本地模型专项另有记录。原始 TAP 统计及失败不以专项通过替代。[实机和模型专项](release-browser-regression.md#389f0979-的手机录音与本地转写)
+
+## 1ee7ae1f 的跨平台整轮启动
+
+同一签署提交的源码归档分别在 macOS 和独立 Ubuntu 校验 SHA-256、3,666 个 Git 文件及权限。两边都以冻结锁文件离线安装并从源码构建，随后各自启动串行社区回归。新增的断线目录回归及两种跨主机连接方向的结果已有独立记录。整轮在此留档时尚未结束。[跨主机控制和文件](cross-host-node.md)
+
+两边分别串行复跑旧候选整轮遇到的四条浏览器路径，包括外部续办回执、跨项目记忆比较、私人偏好保存回执，以及从受损或超大 PDF 切回已打开的报告。macOS 4/4，用时 248.6 秒，独立 Ubuntu 4/4，用时 220.7 秒，均零跳过。PDF 用例通过原报告页签的标题切换，再逐项核对原正文和缩放状态。[外部续办](../../../../tests/community/external-employee-browser.test.mjs) · [记忆比较](../../../../tests/community/project-memory-sharing-browser.test.mjs) · [偏好保存](../../../../tests/community/project-private-preferences.test.mjs) · [PDF 原页签](../../../../tests/community/working-pdf-preview.test.mjs)
