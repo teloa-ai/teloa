@@ -43,6 +43,20 @@
 
 顺序运行工具回执、协议版本和监听团队 Node 三份测试，13/13 通过。覆盖两次同名调用逆序返回、矛盾结果撤下引用，以及版本 11 暂存、版本 12 可交付。监听团队 Node 后续单独复验 1/1 通过：即使该 Node 声称改的是另一份私有资料，工作台工具列表也读不到其编号，实际团队稿仍可从回复查阅。[回执匹配](../../../../tests/community/tool-activity.test.mjs) · [降级恢复](../../../../tests/community/node-protocol-versions.test.mjs) · [另一资料的错误回执](../../../../tests/community/listening-employee-dialogue.test.mjs)
 
+### 后台重读时保留原工具行的焦点
+
+2026-12-01，在 390 像素宽的 Firefox 中聚焦团队改稿卡，发布实际工作更新并暂扣新版回执。原发行构建收起卡片时焦点离开原工具行。改稿卡现在与项目回执共用原工具行的焦点处理。卡片待核对时先收起并把焦点还给该次调用，读回后可按 Tab 找回原卡，按 Enter 展开同一版团队稿。[工具行](../../../../packages/teloa/workbench/src/client/conversation/tool-activity/ChatToolGroup.tsx) · [改稿浏览器用例](../../../../tests/community/employee-dialogues.test.mjs)
+
+macOS 重建工作台后，按下列命令核对改稿及两种 Node 连接方向的项目回执，包含浏览器子用例共 4/4 通过，零失败、取消或跳过，用时 135.1 秒。工作台类型检查、生产构建与 53 项来源和前后截图检查通过，仓库用例 25/25 通过。[项目回执及原焦点](../../../../tests/community/project-milestone-node.test.mjs)
+
+独立 Ubuntu arm64 从冻结源码打入同一处工作台改动和浏览器用例，核对两个文件的摘要。离线安装固定依赖、重新构建并通过工作台类型检查。以下同一组测试 4/4 通过，用时 99.9 秒，零失败、取消或跳过。
+
+```sh
+node --test --test-concurrency=1 --test-reporter=tap \
+  --test-name-pattern 'pinned DSH|Firefox opens the saved edition|the project lead uses fixed reports' \
+  tests/community/employee-dialogues.test.mjs tests/community/project-milestone-node.test.mjs
+```
+
 ## 在原回复重试并读全片段
 
 2026-11-29，从一个项目员工的真实回复打开同一版本的 66 个已交付片段。让详情的第一页提前结束后，原工作台直接显示了前 16 段。另让原对话的来源清单返回 503，原消息下也找不到错误提示或重试入口。

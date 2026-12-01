@@ -1,7 +1,7 @@
 import { privateShellName, projectReceiptToolNames } from '@teloa/protocol'
 import { ShellToolDetail } from './ShellToolDetail.tsx'
 import { EmployeeMaterialEditCard } from '../../library/DialogueMaterialEdits.tsx'
-import { Fragment, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import type {
   ConversationToolCall,
@@ -71,7 +71,15 @@ const dots = {
   unconfirmed: 'warning',
 } as const
 
-function ProjectToolReceipt({ call, card }: { call: number; card: DialogueProjectReceiptCard }) {
+function ToolReceipt({
+  call,
+  kind,
+  children,
+}: {
+  call: number
+  kind: 'material' | 'project'
+  children: ReactNode
+}) {
   const root = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const receipt = root.current
@@ -84,8 +92,12 @@ function ProjectToolReceipt({ call, card }: { call: number; card: DialogueProjec
     }
   }, [call])
   return (
-    <div ref={root} data-tool-project-receipt={call}>
-      <DialogueProjectCard card={card} />
+    <div
+      ref={root}
+      data-tool-material-edit={kind === 'material' ? call : undefined}
+      data-tool-project-receipt={kind === 'project' ? call : undefined}
+    >
+      {children}
     </div>
   )
 }
@@ -259,19 +271,21 @@ export function ChatToolGroup({
                   )}
                 </div>
                 {open && saved && current && materialEditsCurrent && (
-                  <div data-tool-material-edit={call.id}>
+                  <ToolReceipt call={call.id} kind="material">
                     <EmployeeMaterialEditCard
                       card={saved}
                       current={current && materialEditsCurrent}
                       revision={revision}
                     />
-                  </div>
+                  </ToolReceipt>
                 )}
                 {open &&
                   current &&
                   projectCard &&
                   call.name === projectReceiptToolNames[projectCard.kind] && (
-                    <ProjectToolReceipt call={call.id} card={projectCard} />
+                    <ToolReceipt call={call.id} kind="project">
+                      <DialogueProjectCard card={projectCard} />
+                    </ToolReceipt>
                   )}
                 {showing && (
                   <RecordedCapabilityOutput

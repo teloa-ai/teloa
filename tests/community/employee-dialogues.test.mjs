@@ -8,6 +8,7 @@ import { firefox } from 'playwright'
 import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index.js'
 import { scopedKey } from '../../packages/teloa/protocol/lib/node/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { appendWorkbenchChange } from '../../packages/teloa/platform/lib/domains/events/index.js'
 import { employeeDialogueFixture as fixture } from './employee-dialogue-fixture.mjs'
 import { until } from './compose-project.mjs'
 
@@ -540,7 +541,14 @@ test(
         const editsPage = (url) => url.pathname === originalTurn + '/material-edits'
         const cursor = card.documentId + '.' + card.messageId
         let repeated = 0
+        let holdRefresh = false
+        const refreshStarted = Promise.withResolvers(),
+          releaseRefresh = Promise.withResolvers()
         await page.route(editsPage, async (route) => {
+          if (holdRefresh) {
+            refreshStarted.resolve()
+            await releaseRefresh.promise
+          }
           const response = await route.fetch()
           const data = await response.json()
           if (new URL(route.request().url()).searchParams.get('after') === cursor) {
@@ -571,7 +579,29 @@ test(
         const toggle = group.locator('button[aria-expanded]').first()
         await toggle.click()
         const inline = group.locator('[data-tool-material-edit="' + editedCall.call.id + '"]')
-        await inline.getByRole('button', { name: /Shared notes/ }).click()
+        const inlineButton = inline.getByRole('button', { name: /Shared notes/ })
+        const toolRow = group.locator('[data-tool-call="' + editedCall.call.id + '"]')
+        await inlineButton.focus()
+        holdRefresh = true
+        try {
+          const { workspace } = await f.json('GET', '/api/session')
+          await f.ctx.database.transaction((client) =>
+            appendWorkbenchChange(client, workspace.id, { kind: 'workChanged' }),
+          )
+          await refreshStarted.promise
+          await inline.waitFor({ state: 'hidden' })
+          assert.equal(await toolRow.evaluate((el) => el === el.ownerDocument.activeElement), true)
+        } finally {
+          holdRefresh = false
+          releaseRefresh.resolve()
+        }
+        await inlineButton.waitFor()
+        await page.keyboard.press('Tab')
+        assert.equal(
+          await inlineButton.evaluate((el) => el === el.ownerDocument.activeElement),
+          true,
+        )
+        await page.keyboard.press('Enter')
         await page.getByRole('dialog').getByText(saved.body, { exact: true }).waitFor()
         await page.keyboard.press('Escape')
         await toggle.click()
