@@ -70,7 +70,9 @@ export async function hasMilestoneDeliveries(client: PoolClient, project: string
   return rows[0]!.exists
 }
 
-type MilestoneDraft = ConfirmProjectMilestones['milestones'][number] & { id?: string }
+type MilestoneDraft = ConfirmProjectMilestones['milestones'][number] & {
+  id?: string | undefined
+}
 
 /** The caller locks the project and verifies there are no deliveries before replacing its plan. */
 export async function writeMilestonePlan(

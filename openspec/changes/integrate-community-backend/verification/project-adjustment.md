@@ -18,6 +18,8 @@ macOS 与独立 Ubuntu arm64 均重建平台、Teloa Node、DSH 适配器和工�
 
 2026-12-01，用现有调整申请提交按新顺序排列的阶段。平台在申请时保存原安排及任务归属，Firefox 的原审核入口显示调整前后对照。期间向原阶段追加任务后，旧申请无法采纳，重新提交的申请包含新增任务。本人采纳后，保留仍使用的阶段编号、验收标准的新值及已确认的任务归属。移除阶段后的任务仍属于原项目，归入待归类列表。还验证了拒绝其他项目的任务、未登记的阶段和重复归属，以及同一申请回执复用。
 
-运行 `node --test --test-concurrency=1 --test-reporter=tap tests/community/project-adjustment.test.mjs tests/community/project-milestones.test.mjs tests/community/project-milestone-delivery.test.mjs tests/community/project-milestone-node.test.mjs`。macOS 构建和 Ubuntu 上复用同一 TypeScript、工作台制品的运行均通过 7/7，零跳过。分别用时 275.4 秒和 248.2 秒。两种 Node 连接方向均由固定版 DSH 在原项目对话提交建议，提交阶段成果后普通设置申请仍可办理。增补原阶段任务保留的断言后，两端单独复跑调整用例均通过 1/1。[调整与回执](../../../../tests/community/project-adjustment.test.mjs) · [双向 Node 的实际提请](../../../../tests/community/project-milestone-node.test.mjs)
+运行 `node --test --test-concurrency=1 --test-reporter=tap tests/community/project-adjustment.test.mjs tests/community/project-milestones.test.mjs tests/community/project-milestone-delivery.test.mjs tests/community/project-milestone-node.test.mjs`。开发目录生成的 JavaScript 和工作台制品在 macOS 与 Ubuntu 均通过 7/7，零跳过。分别用时 275.4 秒和 248.2 秒。两种 Node 连接方向均由固定版 DSH 在原项目对话提交建议，提交阶段成果后普通设置申请仍可办理。增补原阶段任务保留的断言后，两端单独复跑调整用例均通过 1/1。[调整与回执](../../../../tests/community/project-adjustment.test.mjs) · [双向 Node 的实际提请](../../../../tests/community/project-milestone-node.test.mjs)
+
+此前开发目录的检查在 TypeScript 返回错误后仍运行了生成的 JavaScript。随后从 `1e0bfb2d` 的干净发行源码包构建时，平台的可选里程碑编号触发 `TS2345`，本机完整构建与 Worker 镜像构建均被拒绝。对齐可选编号类型后，带失败即停的 `pnpm --filter @teloa/platform... --filter @teloa/node... build` 通过。
 
 已有送审记录时的调整规则仍待产品确认。首份确认、独立成果验收和普通项目设置调整沿用各自的正式入口。
