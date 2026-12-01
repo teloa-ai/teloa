@@ -61,8 +61,18 @@ export function ProjectOutputs({
     revision,
     { preserveVisibleRange: true, cursorParameter: 'before' },
   )
-  const tasks = reports.error ? undefined : reports.page
-  const published = copies.error ? undefined : copies.page
+  const reportError =
+    reports.error ??
+    (reports.page?.items.some((row) => row?.projectId !== project)
+      ? t('task.directory.responseMismatch')
+      : undefined)
+  const copyError =
+    copies.error ??
+    (copies.page?.items.some((row) => row?.target?.kind !== 'project' || row.target.id !== project)
+      ? t('task.directory.responseMismatch')
+      : undefined)
+  const tasks = reportError ? undefined : reports.page
+  const published = copyError ? undefined : copies.page
   const count =
     counts && reports.fresh && copies.fresh && tasks && published
       ? counts.reports + counts.availableCopies + counts.withdrawnCopies
@@ -73,7 +83,7 @@ export function ProjectOutputs({
         <h3>{t('project.artifacts')}</h3>
         {count !== undefined && <span>{number(count)}</span>}
       </header>
-      {!tasks && <RequestStatus error={reports.error} retry={refresh} />}
+      {!tasks && <RequestStatus error={reportError} retry={refresh} />}
       {!!tasks?.items.length && (
         <ul>
           {tasks.items.map((row) => (
@@ -110,7 +120,7 @@ export function ProjectOutputs({
           {t('project.overview.loadMore')}
         </button>
       )}
-      {!published && <RequestStatus error={copies.error} retry={refresh} />}
+      {!published && <RequestStatus error={copyError} retry={refresh} />}
       {!!published?.items.length && (
         <ul aria-label={t('library.publications')}>
           {published.items.map((row) => (

@@ -114,10 +114,38 @@ test(
     assert.equal(await metric('需要你').innerText(), String(sourceDetail.progress.attention))
     const link = (name) => outputs.getByRole('link', { name, exact: true })
     const originalLink = link('交付安排')
+    const reportsUrl = base + root(origin)
+    const copiesUrl = (project) =>
+      '/api/publications?' +
+      new URLSearchParams({ kind: 'project', target: project.id, source: 'artifact' })
+    const mismatch = outputs
+      .getByRole('alert')
+      .filter({ hasText: '收到的记录与当前选择不一致，请重试。' })
+    for (const [url, response, foreign] of [
+      [reportsUrl, await json('GET', root(recipient)), link('接收方确认')],
+      [
+        base + copiesUrl(origin),
+        await json('GET', copiesUrl(recipient)),
+        outputs.locator('[data-project-item="' + published.id + '"]'),
+      ],
+    ]) {
+      await page.route(url, (route) => route.fulfill({ json: response }))
+      try {
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        await mismatch.or(foreign).waitFor()
+        assert.equal(await foreign.count(), 0, 'another project’s output must stay hidden')
+        assert.equal(await count.count(), 0)
+      } finally {
+        await page.unroute(url)
+      }
+      await outputs.getByRole('button', { name: '重试', exact: true }).press('Enter')
+      await mismatch.waitFor({ state: 'hidden' })
+      await count.filter({ hasText: /^2$/ }).waitFor()
+      await originalLink.waitFor()
+    }
     await originalLink.focus()
     const refreshStarted = Promise.withResolvers()
     const releaseRefresh = Promise.withResolvers()
-    const reportsUrl = base + root(origin)
     await page.route(reportsUrl, async (route) => {
       refreshStarted.resolve()
       await releaseRefresh.promise
@@ -205,13 +233,7 @@ test(
     assert.equal(await metric('工作成果').innerText(), '51')
     assert.equal(await count.innerText(), '52')
     assert.equal(await outputs.getByText(/已撤回/).count(), 0)
-    const copiesPath =
-      '/api/publications?' +
-      new URLSearchParams({
-        kind: 'project',
-        target: recipient.id,
-        source: 'artifact',
-      })
+    const copiesPath = copiesUrl(recipient)
     const firstCopies = await json('GET', copiesPath)
     assert.ok(firstCopies.next)
     const heldCopies = holdSuccessfulResponses(

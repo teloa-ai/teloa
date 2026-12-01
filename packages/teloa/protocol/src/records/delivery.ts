@@ -95,6 +95,7 @@ export interface ProjectTaskReport extends Pick<
   ReportHeader,
   'id' | 'title' | 'status' | 'version'
 > {
+  projectId: string
   taskId: string
   teamId: string
   teamName: string

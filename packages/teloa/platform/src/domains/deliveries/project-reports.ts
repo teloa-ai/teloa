@@ -9,7 +9,7 @@ const paging = z.strictObject({
 })
 
 /** Read projection for a project, workspace and owner in that order. Each task contributes its latest submitted edition. */
-export const ownedProjectReports = `SELECT r.id,r.title,r.status,r.version,t.id AS "taskId",d.id AS "teamId",d.name AS "teamName",r.created_at
+export const ownedProjectReports = `SELECT r.id,r.title,r.status,r.version,p.id AS "projectId",t.id AS "taskId",d.id AS "teamId",d.name AS "teamName",r.created_at
   FROM projects p JOIN work_briefs b ON b.project_id=p.id
   JOIN work_assignments a ON a.brief_id=b.id AND a.team_id=b.team_id
   JOIN work_tasks t ON t.id=a.task_id AND t.team_id=a.team_id
