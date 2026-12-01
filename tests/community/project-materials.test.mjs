@@ -223,18 +223,41 @@ test(
       .getByRole('alert')
       .filter({ hasText: '收到的记录与当前选择不一致，请重试。' })
     for (const unexpected of [secondEdition, { ...correctEdition, body: secondEdition.body }]) {
-      await page.route(readEdition, (route) => route.fulfill({ json: unexpected }))
+      let refreshedReads = 0
+      await page.route(readEdition, async (route) => {
+        const refreshRequested = await route
+          .request()
+          .frame()
+          .evaluate(() => globalThis.projectMaterialRefreshRequested === true)
+          .catch(() => false)
+        if (!refreshRequested) return route.fulfill({ json: unexpected })
+        refreshedReads++
+        return route.fallback()
+      })
       try {
         await page.reload({ waitUntil: 'domcontentloaded' })
         const foreign = preview.getByText(unexpected.body, { exact: true })
         await mismatch.or(foreign).waitFor()
         assert.equal(await foreign.count(), 0)
         assert.equal(await preview.getByText(correctEdition.body, { exact: true }).count(), 0)
+        // Let the real keyboard action, rather than a background refresh, release the fault.
+        await preview.evaluate((dialog) => {
+          dialog.addEventListener(
+            'click',
+            (event) => {
+              const button = event.target.closest('button')
+              if (button?.textContent?.trim() === '刷新')
+                globalThis.projectMaterialRefreshRequested = true
+            },
+            true,
+          )
+        })
+        await preview.getByRole('button', { name: '刷新', exact: true }).press('Enter')
+        await preview.getByText(correctEdition.body, { exact: true }).waitFor()
+        assert.ok(refreshedReads > 0)
       } finally {
         await page.unroute(readEdition)
       }
-      await preview.getByRole('button', { name: '刷新', exact: true }).press('Enter')
-      await preview.getByText(correctEdition.body, { exact: true }).waitFor()
     }
     await page.reload()
     await page.getByRole('dialog').getByText('第一版：周一交付。', { exact: true }).waitFor()
