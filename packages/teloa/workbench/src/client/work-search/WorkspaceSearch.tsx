@@ -25,6 +25,7 @@ import {
 } from '@teloa/protocol'
 import { openDialog } from '../dialog-focus.ts'
 import { useDialogDismiss } from '../use-dialog-dismiss.ts'
+import { useMousePress } from '../use-mouse-press.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import type { MessageKey } from '../i18n/messages.ts'
 import { EmployeeAvatar } from '../EmployeeAvatar.tsx'
@@ -147,6 +148,7 @@ export default function WorkspaceSearch({
     close()
   }
   const dismissEvents = useDialogDismiss(dismiss)
+  const messagePress = useMousePress()
   useLayoutEffect(() => openDialog(dialog.current, input.current), [])
   useLayoutEffect(() => {
     if (page && restoreScroll.current && scroller.current) {
@@ -417,6 +419,7 @@ export default function WorkspaceSearch({
           })}
           {messageSearch && (
             <button
+              {...messagePress}
               type="button"
               role="option"
               id={optionId('messages')}

@@ -7,6 +7,7 @@ import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
+import { clickAcrossTaskLayouts } from './pointer-fixture.mjs'
 
 async function setup(t) {
   const f = await protocolFixture(t, { pairAssistant: false })
@@ -343,7 +344,7 @@ test(
     )
     await input.fill('终端留言')
     await tabs.first().click()
-    await list.getByRole('option').filter({ hasText: '终端留言' }).click()
+    await clickAcrossTaskLayouts(page, list.getByRole('option').filter({ hasText: '终端留言' }))
     await page.waitForURL(/#conversations\?/)
     const directorySearch = page.getByRole('textbox', { name: '搜索对话目录' })
     await directorySearch.waitFor()
