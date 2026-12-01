@@ -134,21 +134,17 @@ test(
     await change('read')
     await search.fill('核对关键词')
     await available.waitFor()
+    await preview.setViewportSize({ width: 390, height: 844 })
     const hold = Promise.withResolvers()
     const holdSearch = async (route) => {
       await hold.promise
       await route.continue()
     }
     try {
-      const denied = preview.waitForResponse((r) => {
-        const url = new URL(r.url())
-        return (
-          url.pathname === root + '/' + allowed.documentId + '/versions/1' &&
-          url.searchParams.get('asEmployee') === employee.id &&
-          r.status() === 404
-        )
-      })
-      await clickDuringUpdate(preview, available, async () => {
+      const href = await available.getAttribute('href')
+      const down = await pressMouseOn(preview, available)
+      let denied
+      try {
         await preview.route(scopedSearch, holdSearch)
         const checking = preview.waitForRequest((r) => scopedSearch(new URL(r.url())))
         await preview.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
@@ -157,8 +153,25 @@ test(
         assert.equal(await preview.getByRole('row').count(), 0)
         assert.equal(await preview.getByText(/可见的原始片段|未共享的片段/).count(), 0)
         await change('none')
-      })
-      await denied
+        await preview.setViewportSize({ width: 1280, height: 880 })
+        await preview.waitForFunction(
+          ({ clientX, clientY, href }) => {
+            const hit = globalThis.document.elementFromPoint(clientX, clientY)
+            return hit?.closest('a')?.getAttribute('href') !== href
+          },
+          { clientX: down.clientX, clientY: down.clientY, href },
+        )
+        denied = preview.waitForResponse((r) => {
+          const url = new URL(r.url())
+          return (
+            url.pathname === root + '/' + allowed.documentId + '/versions/1' &&
+            url.searchParams.get('asEmployee') === employee.id &&
+            r.status() === 404
+          )
+        })
+      } finally {
+        await Promise.all([preview.mouse.up(), denied])
+      }
       await preview.getByRole('alert').waitFor()
       assert.equal(await excerpt.count(), 0)
     } finally {

@@ -548,6 +548,8 @@ macOS 的前轮结束后，启动程序从归档核对 3,681 个 Git 条目及�
 
 macOS 第 76 项的原始失败及同版复验见[原消息下的交办回执归并](../../migrate-workbench-interface/evidence/conversation-object-receipts.md#原消息下的交办回执归并)。
 
+Ubuntu 第 135 项未收到撤权后的原资料读取回执。原版复跑、控制鼠标位置的重现和两端修正验证见[按住资料标题后重新核对权限](../../migrate-workbench-interface/evidence/retrieval-excerpts.md#按住资料标题后重新核对权限)。
+
 ### Ubuntu 看板版本比较的浏览器超时
 
 独立 Ubuntu arm64 的 `46ef030b` 整轮第 94 项在窄屏点击「采用新版本」时超时。Firefox 找到了可见、可用的单选项，日志停在执行点击。使用同一冻结源码及依赖，在独立目录以 `node --test --test-reporter=tap --test-concurrency=1 tests/community/dashboard-review.test.mjs` 补跑三次。第一次在最初通过 Enter 打开面板时超时，接下来两次均通过，分别用时 7.8 秒和 8.2 秒。通过项仍覆盖窄屏选择、变更本地修订后清空旧选项、恢复候选及无网络请求。尚未定位原超时原因，原始整轮结果保留。[B06 范围和取样](../../migrate-workbench-interface/evidence/dashboard-template-review.md)

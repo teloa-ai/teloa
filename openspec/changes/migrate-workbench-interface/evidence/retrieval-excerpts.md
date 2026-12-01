@@ -33,3 +33,11 @@
 ```sh
 node --test --test-concurrency=1 tests/community/material-search-excerpts.test.mjs tests/community/employee-material-browser.test.mjs
 ```
+
+## 按住资料标题后重新核对权限
+
+2026-12-01，独立 Ubuntu 的 `46ef030b` 整轮第 135 项没等到原资料在撤权后返回 404。用同一冻结构建单独复验，1/1 通过，用时 19.7 秒。原日志缺少鼠标按压和松手的位置。
+
+另在 Firefox 窄屏确认鼠标确实按在资料标题上，扣住权限复核的列表读取。此时搜索结果正文和读屏行数均收起。本人在另一标签页撤回授权，再切换预览页宽度，让标题移出鼠标原坐标。旧构建在原处松手后没等到资料读取。新版把本次按压留在原链接，松手后仍从员工视角读取原资料第 1 版，平台按已撤销的权限返回 404，页面不显示原正文。[员工资料浏览器测试](../../../../tests/community/employee-material-browser.test.mjs)
+
+通过 `pnpm --filter @teloa/workbench typecheck` 和 `pnpm --filter @teloa/workbench build`。以 `node --test --test-reporter=tap --test-concurrency=1` 联跑 `employee-material-browser.test.mjs` 与 `material-search-excerpts.test.mjs`，macOS 和独立 Ubuntu arm64 各 2/2 通过，零跳过、取消和失败，用时 40.5 秒和 37.6 秒。Ubuntu 核对新工作台和测试文件的归档摘要，后端沿用 `46ef030b` 的冻结构建。

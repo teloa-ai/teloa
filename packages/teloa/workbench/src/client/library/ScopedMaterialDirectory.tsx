@@ -75,6 +75,7 @@ export function ScopedMaterialDirectory({
 }) {
   const { t } = useI18n()
   const { data, error } = useBusinessRead<{ items: Hit[]; next: string | null }>(path, revision)
+  const titleMouse = useMousePress()
   const body = useRef<HTMLTableSectionElement>(null)
   const pressed = useRef<string | null>(null)
   const [pendingRows, setPendingRows] = useState<PendingRow[]>([])
@@ -132,8 +133,10 @@ export function ScopedMaterialDirectory({
                           : undefined
                       }
                       tabIndex={data ? undefined : -1}
-                      onPointerDown={() => {
+                      {...titleMouse}
+                      onPointerDown={(event) => {
                         pressed.current = data ? key : null
+                        if (data) titleMouse.onPointerDown(event)
                       }}
                       onClick={(event) => {
                         if (!data && pressed.current !== key) event.preventDefault()
