@@ -107,3 +107,5 @@ macOS 以此提交离线源码包构建，使用 Firefox 纯键盘完成五项�
 ## 2026-11-30 · 389f0979 的桌面键盘复验
 
 macOS 上与发行镜像逐文件相同的工作台构建通过两项 Firefox 用例。本人只用键盘从原回复交办、查进度、批准一次登记、读固定证据、验收第 1 版报告。另验十种界面语言下应用目录均可用键盘刷新。两项用时 49.2 秒，零失败和跳过。[五项日常操作](../../../../tests/community/daily-work-keyboard.test.mjs) · [十种语言的应用目录](../../../../tests/community/market-installation-languages.test.mjs) · [同批首屏实测](first-screen.md#2026-11-30--389f0979-的发行包首屏)
+
+同一构建在专用只读 Android 15 模拟器完成 TalkBack 验收，1/1 通过，零跳过，用时 160.2 秒。通过触摸探索、双击、双指滚动和系统输入，沿原回复交办并找到同一任务，批准一次合成登记，读回固定证据，验收第 1 版报告。回执对应原任务、`awaiting-review` 进度、审批、外部操作、证据摘要和 `accepted` 决定。记录含 Android 无障碍焦点与文字。结束后移除转发与焦点观察程序，恢复设置并停止实例。[业务回执断言](../../../../tests/community/daily-work/flows.mjs)
