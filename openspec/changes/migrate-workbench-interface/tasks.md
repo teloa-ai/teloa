@@ -8,7 +8,7 @@
 
 - [x] 1.1 按[当前 UI 基准](../../../docs/architecture/entrypoints/d1-workbench-architecture.md#前端迁移基准)生成页面和动态插槽的可达源码清册，记录原入口、文件、依赖、条件及目标文件。为各行取桌面/窄屏原图和操作样本，核对 11 个视图键、设置和条件入口。[原入口索引](../../../docs/architecture/entrypoints/workbench-migration/index.md) · [可达源码、操作和两种视口的原图](evidence/source-inventory.md)
 - [x] 1.2 按[固定 DSH 源码](../../../docs/architecture/entrypoints/workbench-migration/dsh-sources.md)迁入各批实际使用的 TS/TSX、样式、素材、翻译和许可，逐项核对包版本和界面补丁。用构建输入和导入限制检查独立工作台的闭包，断开 DSH 宿主后能挂载对应页面。保留目的文件清册。[已核对的迁入去向](evidence/source-inventory.md#固定版-dsh-迁入文件的去向) · [独立构建和视图挂载](evidence/source-inventory.md#独立平台上挂载-11-个视图)
-- [ ] 1.3 按[平台接口分工](../../../docs/architecture/entrypoints/workbench-migration/platform-interfaces.md)为即将迁移的页面确定请求/响应、权限、版本、失败与重试。由各领域公开入口提供契约，旧前端调用只用于核对行为。用成功、越权和数据过程中的离线样本验证页面状态。[接口联验与回执](evidence/platform-contracts.md)
+- [x] 1.3 按[平台接口分工](../../../docs/architecture/entrypoints/workbench-migration/platform-interfaces.md)为即将迁移的页面确定请求/响应、权限、版本、失败与重试。由各领域公开入口提供契约，旧前端调用只用于核对行为。用成功、越权和数据过程中的离线样本验证页面状态。[接口联验与回执](evidence/platform-contracts.md#a7667f3b-的公开接口联验)
 
 ## 2. 接入工程骨架及首个可用里程碑
 
