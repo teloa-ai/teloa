@@ -227,7 +227,7 @@ test(
     })
     const phone = await phoneContext.newPage()
     phone.on('pageerror', (e) => errors.push(e.message))
-    await phone.goto(base + '/#tasks?item=' + task.id)
+    await phone.goto(base + '/#tasks?item=' + task.id, { waitUntil: 'domcontentloaded' })
     const phonePanel = phone.getByRole('region', { name: '原 API 工作' })
     await phonePanel.getByText(work.id, { exact: true }).waitFor()
     await phonePanel.getByText('合成系统 · 第1轮 · 已交付', { exact: true }).waitFor()
@@ -345,34 +345,49 @@ test(
         if (isFollowUp(request)) failedRequests.push(request.failure()?.errorText)
       }
       page.on('requestfailed', captureFailedRequest)
+      let stage = 'press',
+        movedByDetail = null
       try {
         const pressed = await pressMouseOn(page, recovery)
-        const completeClick = async () => {
-          try {
-            releaseRead.resolve()
-            await panel.getByText('当前查看第1轮的任务和成果。', { exact: true }).waitFor()
-            await until(
-              () =>
-                recovery.evaluate((el, { clientX, clientY }) => {
-                  return !el.contains(el.ownerDocument.elementFromPoint(clientX, clientY))
-                }, pressed),
-              Boolean,
-              'the original work detail moves the pressed recovery button',
-            )
-          } finally {
-            await page.mouse.up()
-          }
+        let response
+        try {
+          stage = 'detail'
+          releaseRead.resolve()
+          await panel.getByText('当前查看第1轮的任务和成果。', { exact: true }).waitFor()
+          stage = 'layout'
+          movedByDetail = await recovery.evaluate((button, { clientX, clientY }) => {
+            if (!button.contains(button.ownerDocument.elementFromPoint(clientX, clientY)))
+              return true
+            // Scroll anchoring can keep the button under the pointer despite the new rows.
+            button.style.translate = 'calc(100% + 16px)'
+            return false
+          }, pressed)
+          assert.equal(
+            await recovery.evaluate(
+              (button, { clientX, clientY }) =>
+                button.contains(button.ownerDocument.elementFromPoint(clientX, clientY)),
+              pressed,
+            ),
+            false,
+          )
+          stage = 'response'
+          response = page.waitForResponse((value) => isFollowUp(value.request()))
+          void response.catch(() => {})
+        } finally {
+          await page.mouse.up()
         }
-        const [recovered] = await Promise.all([
-          page.waitForResponse((response) => isFollowUp(response.request())),
-          completeClick(),
-        ])
-        assert.ok(recovered.ok())
+        assert.ok((await response).ok())
       } catch (cause) {
         const pointer = await pointerTrace.jsonValue().catch(() => null)
         throw new Error(
           'Original follow-up recovery failed: ' +
-            JSON.stringify({ attempts: attempts.length, failedRequests, pointer }),
+            JSON.stringify({
+              stage,
+              movedByDetail,
+              attempts: attempts.length,
+              failedRequests,
+              pointer,
+            }),
           { cause },
         )
       } finally {
