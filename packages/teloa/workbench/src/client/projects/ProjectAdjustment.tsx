@@ -11,6 +11,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import { useDirectoryPages } from '../work/directory-data.ts'
 import { directoryLink } from '../work/directory-route.ts'
 import { useProjectCommand } from './project-command.ts'
+import { projectReviewLink } from './route.ts'
 import css from './ProjectWorkspace.module.css'
 
 const fields = {
@@ -25,7 +26,6 @@ const status = {
   adopted: 'project.adjustment.adopted',
   returned: 'delivery.returned',
 }
-export const adjustmentLink = (id: string) => '#attention?' + new URLSearchParams({ item: id })
 
 export function ProjectAdjustments({
   project,
@@ -51,7 +51,7 @@ export function ProjectAdjustments({
       {history.error && <RequestStatus error={history.error} retry={refresh} />}
       {history.page?.items.map((item) => (
         <p key={item.id}>
-          <a href={adjustmentLink(item.id)}>{item.reason}</a> · {t(status[item.status])}
+          <a href={projectReviewLink(item.id)}>{item.reason}</a> · {t(status[item.status])}
         </p>
       ))}
       {history.page?.next && (

@@ -16,7 +16,7 @@ for (const listener of [false, true]) {
   test(
     'the project lead uses fixed reports, proposes settings and submits a retrospective when ' +
       direction,
-    { timeout: 160000 },
+    { timeout: 180000 },
     async (t) => {
       const f = await employeeDialogueFixture(t)
       const listTool = 'teloa_project_milestones'
@@ -29,6 +29,7 @@ for (const listener of [false, true]) {
         rework: '重新核对报告版次',
         nextTime: '先固定验收报告再送审',
       }
+      const revisedRetrospective = { ...retrospective, nextTime: '更新第二版的下一步' }
       const unexpected = []
       let staff,
         project,
@@ -38,6 +39,7 @@ for (const listener of [false, true]) {
         plain = false,
         completed = false
       let submitArgs
+      let retrospectiveBase = 0
       const body = '已核对项目报告第一版，阶段交付独立成文。'
       const server = createServer(async (request, response) => {
         try {
@@ -60,11 +62,11 @@ for (const listener of [false, true]) {
             else if (replies.length === 1) {
               const basis = JSON.parse(last)
               assert.equal(basis.kind, 'retrospective')
-              assert.equal(basis.version, 0)
+              assert.equal(basis.version, retrospectiveBase)
               action = {
                 tool: submitRetrospective,
                 args: {
-                  ...retrospective,
+                  ...(retrospectiveBase === 0 ? retrospective : revisedRetrospective),
                   expectedRevision: basis.revision,
                   baseVersion: basis.version,
                 },
@@ -216,13 +218,17 @@ for (const listener of [false, true]) {
       assert.ok((await f.json('GET', '/workbench/attention/' + saved.id)).projectId === project.id)
       const range = '?from=1&through=' + reply.cursor
       const collection = '/conversations/' + chat.id + '/milestone-deliveries'
-      const card = {
-        id: saved.id,
+      const projectReceipts = '/conversations/' + chat.id + '/project-receipts'
+      const source = {
         conversationId: chat.id,
         messageId: reply.id,
         executionId: r.executionId,
         projectId: project.id,
         employeeId: staff.employee.id,
+      }
+      const card = {
+        ...source,
+        id: saved.id,
         version: 1,
         title: submitArgs.title,
         status: 'submitted',
@@ -279,10 +285,8 @@ for (const listener of [false, true]) {
       assert.equal((await f.json('GET', projectPath)).state, 'completed')
       completed = true
       const reviewChat = await f.open(staff, project.id, 'new')
-      assert.equal(
-        (await f.send(reviewChat.id, '请提交项目复盘。')).reply.body,
-        '项目复盘已送交本人。',
-      )
+      const firstReview = await f.send(reviewChat.id, '请提交项目复盘。')
+      assert.equal(firstReview.reply.body, '项目复盘已送交本人。')
       const { items: versions } = await f.json('GET', projectPath + '/retrospectives')
       assert.equal(versions.length, 1)
       const summary = await f.json('GET', projectPath + '/retrospectives/' + versions[0].id)
@@ -292,6 +296,15 @@ for (const listener of [false, true]) {
         (await f.json('GET', '/workbench/attention/' + summary.id)).sourceKind,
         'project-retrospective',
       )
+      retrospectiveBase = 1
+      const newerChat = await f.open(staff, project.id, 'new')
+      assert.equal(
+        (await f.send(newerChat.id, '请保存第二版复盘。')).reply.body,
+        '项目复盘已送交本人。',
+      )
+      const revised = (await f.json('GET', projectPath + '/retrospectives')).items[0]
+      assert.equal(revised.version, 2)
+      assert.notEqual(revised.id, summary.id)
       assert.deepEqual(callbacks, [])
       if (!listener) assert.equal(submitRequests.length, 2)
       assert.ok(submitRequests.every((id) => id === submitRequests[0]))
@@ -316,6 +329,46 @@ for (const listener of [false, true]) {
       await staff.stop()
       const accepted = await f.json('GET', collection + range)
       assert.deepEqual(accepted.items, [{ ...card, status: 'accepted' }])
+      const submitted = await f.json('GET', projectReceipts + range)
+      const expected = [
+        { ...accepted.items[0], kind: 'milestone' },
+        ...[plan, proposal].map(({ id, reason, status }) => ({
+          ...source,
+          id,
+          kind: 'adjustment',
+          reason,
+          status,
+        })),
+      ]
+      assert.deepEqual(
+        submitted.items,
+        expected.sort((a, b) => a.id.localeCompare(b.id)),
+      )
+      const cursor = expected[0].id + '.' + reply.id
+      assert.deepEqual(
+        (await f.json('GET', projectReceipts + range + '&after=' + cursor)).items,
+        expected.slice(1),
+      )
+      const retrospectivePage =
+        '/conversations/' +
+        reviewChat.id +
+        '/project-receipts?from=1&through=' +
+        firstReview.reply.cursor
+      assert.deepEqual((await f.json('GET', retrospectivePage)).items, [
+        {
+          ...source,
+          id: summary.id,
+          kind: 'retrospective',
+          version: 1,
+          conversationId: reviewChat.id,
+          messageId: firstReview.reply.id,
+          executionId: firstReview.r.executionId,
+        },
+      ])
+      assert.equal(
+        (await f.api('GET', retrospectivePage + '&asEmployee=' + staff.employee.id)).status,
+        403,
+      )
       f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
       await f.ctx.lifecycle.flush()
       const browser = await firefox.launch({ firefoxUserPrefs: { 'network.proxy.type': 0 } })
@@ -332,20 +385,22 @@ for (const listener of [false, true]) {
         ).ok(),
       )
       const page = await context.newPage()
-      const collectionRoute = (url) => url.pathname === collection
+      const collectionRoute = (url) => url.pathname === projectReceipts
       let corrupt = true,
         corruptedReads = 0
-      const wrong = { ...accepted, items: [{ ...accepted.items[0], executionId: randomUUID() }] }
+      const wrong = { ...submitted, items: [{ ...submitted.items[0], executionId: randomUUID() }] }
       await page.route(collectionRoute, async (route) => {
         if (!corrupt) return route.continue()
         await route.fulfill({ json: wrong })
         corruptedReads++
       })
       await page.goto(f.base + '/#conversation=' + chat.id, { waitUntil: 'commit' })
-      const control = page.getByRole('log').locator('[data-object-id="' + saved.id + '"] button')
+      const cardButton = (id) =>
+        page.getByRole('log').locator('[data-object-id="' + id + '"] button')
+      const control = cardButton(saved.id)
       const retry = page
         .getByRole('alert')
-        .filter({ hasText: /成果版本/ })
+        .filter({ hasText: /项目/ })
         .getByRole('button', { name: '重试' })
       await retry.waitFor()
       assert.ok(corruptedReads > 0)
@@ -377,6 +432,27 @@ for (const listener of [false, true]) {
       const reportRoute = new URLSearchParams((await evidence.getAttribute('href')).split('?')[1])
       assert.equal(reportRoute.get('item'), task.taskId)
       assert.equal(reportRoute.get('report'), '1')
+
+      await page.goBack()
+      await cardButton(proposal.id).press('Enter')
+      const showsReview = (id) => (url) =>
+        url.hash.startsWith('#attention?') &&
+        new URLSearchParams(url.hash.split('?')[1]).get('item') === id
+      await page.waitForURL(showsReview(proposal.id))
+      const adjustment = page.locator('[data-project-adjustment="' + proposal.id + '"]')
+      await adjustment.getByText(proposal.reason, { exact: true }).waitFor()
+      await adjustment.getByText(/核对新增范围/).waitFor()
+
+      await page.goto(f.base + '/#conversation=' + reviewChat.id, { waitUntil: 'commit' })
+      await cardButton(summary.id).waitFor()
+      assert.equal(await cardButton(revised.id).count(), 0)
+      await cardButton(summary.id).press('Enter')
+      await page.waitForURL(showsReview(summary.id))
+      await page
+        .locator('[data-project-retrospective="' + summary.id + '"]')
+        .getByText(retrospective.nextTime)
+        .waitFor()
+      assert.equal((await f.json('GET', projectPath)).scope, '')
       await page.unrouteAll({ behavior: 'wait' })
     },
   )

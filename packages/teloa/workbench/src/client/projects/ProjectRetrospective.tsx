@@ -13,11 +13,11 @@ import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useDirectoryPages } from '../work/directory-data.ts'
 import { useProjectCommand } from './project-command.ts'
+import { projectReviewLink } from './route.ts'
 import css from './ProjectWorkspace.module.css'
 
 const blank = { wentWell: '', rework: '', nextTime: '' }
 const fields = Object.keys(blank) as (keyof typeof blank)[]
-const reviewLink = (id: string) => '#attention?' + new URLSearchParams({ item: id })
 const collection = (project: string) =>
   '/api/projects/' + encodeURIComponent(project) + '/retrospectives'
 
@@ -82,7 +82,7 @@ export function ProjectRetrospectives({
       <ul>
         {list.page?.items.map((item) => (
           <li key={item.id}>
-            <a href={reviewLink(item.id)}>
+            <a href={projectReviewLink(item.id)}>
               {t('project.retrospective.title')} · v{number(item.version)}
             </a>
           </li>

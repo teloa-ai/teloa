@@ -121,6 +121,7 @@ async function issueMilestoneResult(
         project.id,
         { kind: 'employee', id: run.employee, membership: project.membership },
         call.retrospective,
+        id,
       )
       result = { kind: 'retrospective-submitted', receipt }
     } else if (call.kind === 'list') {
@@ -160,6 +161,7 @@ async function issueMilestoneResult(
         project.id,
         { id: run.employee, membership: project.membership },
         call.adjustment,
+        id,
       )
       result = { kind: 'adjustment-proposed', receipt }
     } else {

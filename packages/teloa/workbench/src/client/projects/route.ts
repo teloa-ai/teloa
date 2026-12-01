@@ -1,6 +1,7 @@
 import { projectStates, type ProjectState } from '@teloa/protocol'
 import { useRouteQuery } from '../route-query.ts'
 export const isProjectRoute = (hash: string) => /^#projects(?:\?|$)/.test(hash)
+export const projectReviewLink = (id: string) => '#attention?' + new URLSearchParams({ item: id })
 type DirectoryFilters = { state?: ProjectState | undefined; query?: string }
 export function projectLink(
   id?: string | null,

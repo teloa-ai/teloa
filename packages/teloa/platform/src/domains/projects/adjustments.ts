@@ -275,6 +275,7 @@ export function proposeAdjustment(
   projectId: string,
   actor: { id: string; membership: string },
   { requestId, ...input }: SubmitProjectAdjustment,
+  executionId?: string,
 ): Promise<ProjectAdjustmentReceipt> {
   return commitProjectRequest(
     client,
@@ -311,8 +312,8 @@ export function proposeAdjustment(
       if (plan) previous.milestones = plan.previous
       const id = randomUUID()
       await client.query(
-        `INSERT INTO project_adjustments(id,project_id,project_revision,author_id,previous,settings,reason,impact,status)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,'proposed')`,
+        `INSERT INTO project_adjustments(id,project_id,project_revision,author_id,previous,settings,reason,impact,status,dialogue_execution_id)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,'proposed',$9)`,
         [
           id,
           project.id,
@@ -322,6 +323,7 @@ export function proposeAdjustment(
           JSON.stringify(plan ? { ...settings, milestones: plan.next } : settings),
           input.reason,
           JSON.stringify(input.impact),
+          executionId ?? null,
         ],
       )
       await client.query(

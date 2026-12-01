@@ -1,17 +1,17 @@
 import { useMemo, useState } from 'react'
 import {
-  dialogueMilestoneDeliveryCard,
+  dialogueProjectReceiptCard,
   type DialogueEmployee,
-  type DialogueMilestoneDeliveryCard,
-  type DialogueMilestoneDeliveryPage,
+  type DialogueProjectReceiptCard,
+  type DialogueProjectReceiptPage,
   type VisibleMessage,
 } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
-import { projectMilestoneLink } from '../projects/route.ts'
+import { projectMilestoneLink, projectReviewLink } from '../projects/route.ts'
 import { ConversationObjectCard } from './ConversationObjectCard.tsx'
 import { dialogueCardCursorAdvances, useConversationPages } from './use-conversation-pages.ts'
 
-export function useDialogueMilestoneCards(
+export function useDialogueProjectCards(
   conversation: string | undefined,
   employee: DialogueEmployee | null | undefined,
   messages: VisibleMessage[],
@@ -26,9 +26,9 @@ export function useDialogueMilestoneCards(
     from &&
     through &&
     messages.some((m) => m.role === 'assistant' && m.executionId)
-      ? 'milestone-deliveries?' + new URLSearchParams({ from, through })
+      ? 'project-receipts?' + new URLSearchParams({ from, through })
       : null
-  const read = useConversationPages<DialogueMilestoneDeliveryPage>(
+  const read = useConversationPages<DialogueProjectReceiptPage>(
     conversation,
     path,
     session,
@@ -39,10 +39,10 @@ export function useDialogueMilestoneCards(
     const replies = new Map(
       messages.filter((m) => m.role === 'assistant').map((m) => [m.id, m.executionId]),
     )
-    const byMessage = new Map<string, Map<string, DialogueMilestoneDeliveryCard>>()
+    const byMessage = new Map<string, Map<string, DialogueProjectReceiptCard>>()
     for (const page of read.pages ?? []) {
       for (const item of page.items) {
-        const checked = dialogueMilestoneDeliveryCard.safeParse(item)
+        const checked = dialogueProjectReceiptCard.safeParse(item)
         if (!checked.success) return null
         const card = checked.data
         if (
@@ -53,7 +53,7 @@ export function useDialogueMilestoneCards(
         )
           return null
         const perReply = byMessage.get(card.messageId) ?? new Map()
-        perReply.set(card.id, card)
+        perReply.set(card.kind + ':' + card.id, card)
         byMessage.set(card.messageId, perReply)
       }
     }
@@ -62,18 +62,44 @@ export function useDialogueMilestoneCards(
   return { cards, failed: read.failed || !cards, retry: () => retry((n) => n + 1) }
 }
 
-export function DialogueMilestoneCard({ card }: { card: DialogueMilestoneDeliveryCard }) {
+export function DialogueProjectCard({ card }: { card: DialogueProjectReceiptCard }) {
   const { t, number } = useI18n()
-  const kind = t('project.milestones.deliveries')
+  const kind = t(
+    {
+      milestone: 'project.milestones.deliveries',
+      adjustment: 'project.adjustment.title',
+      retrospective: 'project.retrospective.title',
+    }[card.kind],
+  )
+  const version = card.kind === 'adjustment' ? '' : 'v' + number(card.version)
+  const title =
+    card.kind === 'retrospective' ? kind : card.kind === 'milestone' ? card.title : card.reason
+  const state =
+    card.kind === 'milestone'
+      ? t('delivery.' + card.status)
+      : card.kind === 'adjustment'
+        ? t(
+            {
+              proposed: 'delivery.submitted',
+              adopted: 'project.adjustment.adopted',
+              returned: 'delivery.returned',
+            }[card.status],
+          )
+        : ''
   return (
     <ConversationObjectCard
       id={card.id}
-      label={kind + ' · ' + card.title}
-      title={card.title}
-      subtitle={kind + ' · v' + number(card.version)}
-      state={t('delivery.' + card.status)}
+      label={card.kind === 'retrospective' ? kind + ' · ' + version : kind + ' · ' + title}
+      title={title}
+      subtitle={
+        card.kind === 'retrospective' ? version : [kind, version].filter(Boolean).join(' · ')
+      }
+      state={state}
       open={() => {
-        location.hash = projectMilestoneLink(card.projectId, card.id)
+        location.hash =
+          card.kind === 'milestone'
+            ? projectMilestoneLink(card.projectId, card.id)
+            : projectReviewLink(card.id)
       }}
     />
   )

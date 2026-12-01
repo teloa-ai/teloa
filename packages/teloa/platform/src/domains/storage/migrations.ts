@@ -1288,6 +1288,12 @@ const migrations = [
   `ALTER TABLE project_milestone_deliveries ADD COLUMN dialogue_execution_id uuid REFERENCES executions ON DELETE SET NULL;
    CREATE INDEX project_milestone_deliveries_dialogue ON project_milestone_deliveries(dialogue_execution_id)
      WHERE dialogue_execution_id IS NOT NULL;`,
+  `ALTER TABLE project_adjustments ADD COLUMN dialogue_execution_id uuid REFERENCES executions ON DELETE SET NULL;
+   ALTER TABLE project_retrospectives ADD COLUMN dialogue_execution_id uuid REFERENCES executions ON DELETE SET NULL;
+   CREATE INDEX project_adjustments_dialogue ON project_adjustments(dialogue_execution_id)
+     WHERE dialogue_execution_id IS NOT NULL;
+   CREATE INDEX project_retrospectives_dialogue ON project_retrospectives(dialogue_execution_id)
+     WHERE dialogue_execution_id IS NOT NULL;`,
 ]
 
 export const businessSchemaVersion = migrations.length

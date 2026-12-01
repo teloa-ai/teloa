@@ -68,6 +68,7 @@ export function writeProjectRetrospective(
   projectId: string,
   actor: Author,
   { requestId, expectedRevision, baseVersion, ...content }: SubmitProjectRetrospective,
+  executionId?: string,
 ): Promise<ProjectRetrospectiveReceipt> {
   return commitProjectRequest(
     client,
@@ -98,8 +99,8 @@ export function writeProjectRetrospective(
       const id = randomUUID(),
         version = baseVersion + 1
       await client.query(
-        `INSERT INTO project_retrospectives(id,project_id,project_revision,version,author,content)
-         VALUES($1,$2,$3,$4,$5,$6)`,
+        `INSERT INTO project_retrospectives(id,project_id,project_revision,version,author,content,dialogue_execution_id)
+         VALUES($1,$2,$3,$4,$5,$6,$7)`,
         [
           id,
           project.id,
@@ -107,6 +108,7 @@ export function writeProjectRetrospective(
           version,
           JSON.stringify({ kind: actor.kind, id: actor.id }),
           JSON.stringify(content),
+          actor.kind === 'employee' ? (executionId ?? null) : null,
         ],
       )
       await client.query(
