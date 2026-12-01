@@ -70,3 +70,11 @@ node /path/to/checkout/tests/community/recovery/schema-replacement.mjs \
   --previous-platform teloa-platform:acceptance-8cb6055f \
   --platform teloa-platform:source-f71fa554
 ```
+
+## 960c338a 与 612b354d 之间的回退和恢复
+
+2026-11-30，用 `612b354d` 的发行包启动独立 Compose，在业务结构 145 下依次运行 `960c338a`、`612b354d`、`960c338a`、`612b354d` 四个平台实例。只替换平台容器，保持 PostgreSQL、Temporal、Worker 和助手 Node 的容器与数据卷。每次从浏览器入口核对该版摘要，重新登录并回读原助手会话、固定正文、审批及已验收报告。目标端原登记记录和写入计数在切换期间不变。[程序替换及业务断言](../../../../tests/community/recovery/acceptance.mjs) · [制品与安装](community-source-package.md#612b354d-的关键词试搜候选)
+
+macOS 随后从新镜像的停写快照恢复另一套空安装，找回 11 个卷、三套数据库、70,016 字节确认正文、DSH 原生会话、失败输入检查点、团队环境及已验收报告第 1 版。缺少主密钥时，受保护入口返回 503。拒绝的待批操作无外部写入或查询，结果待核对及此前已完成的两笔操作各保留原来的一次写入，分别查询一次完成核对。部分还原失败时回滚了已建卷。切换与恢复用例以 0 退出。
+
+独立 Ubuntu arm64 在同一发行包及镜像上完成相同过程，退出码为 0。两个回执除停写时间外的 15 个字段均一致，包含四次工作台摘要、业务结构、恢复结果及外部计数。Ubuntu 第一次启动验收驱动时缺少已编译的协议测试依赖，尚未启动 Compose。补齐同一协议源码的测试构建后复验通过。[使用与回退规则](../../../../docs/deployment/backup-and-recovery.md#升级后需要回到前版)
