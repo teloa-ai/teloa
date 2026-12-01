@@ -15,6 +15,8 @@ import {
   skillHostStatusProtocolVersion,
   skillApplicationProtocolVersion,
   skillApplicationAuthorityPath,
+  skillApplicationOperationId,
+  matchesMcpSession,
   ControlError,
   type ControlFrame,
   employeeScriptToolCall,
@@ -38,6 +40,8 @@ import {
   type SkillAuthorityRequest,
   type SkillGrantCheck,
   type TeamProgramPermit,
+  type LocalMcpSessionPermit,
+  type SkillRunClaim,
   type SkillReceiptBody,
   type SkillRunRequest,
 } from '@teloa/protocol/node'
@@ -46,7 +50,8 @@ import { readHostSkillReceipt, readHostStatus } from './host-skill-receipt.ts'
 import { hostSupportsScriptApplications, runOnSkillHost } from './host-skill-run.ts'
 import { localCliCredential, MissingCliCredential } from './local-cli-credential.ts'
 import { localMcpEmployeeTools } from './employee-local-mcp.ts'
-import { callScriptApplication } from './script-application.ts'
+import { openHostMcpSession } from './host-mcp-session.ts'
+import { callScriptApplication, type LocalScriptApplication } from './script-application.ts'
 
 const unavailable = () => Error('Team skill authorization unavailable')
 function invocationId(executionId: string, key: string, domain = 'teloa-skill-run') {
@@ -71,6 +76,7 @@ export class NodeSkillAuthority {
   private canInspectHost = false
   private scriptApplications = false
   private readonly pending = new Map<string, (reply?: SkillAuthorityReply) => void>()
+  private readonly mcpLeases = new Map<string, ReturnType<typeof openHostMcpSession>>()
   constructor(
     private readonly identity: KeyObject,
     private readonly pairing: Pairing,
@@ -96,7 +102,12 @@ export class NodeSkillAuthority {
     await this.recordReceipt(signed, result.body, result.proof, signal)
     return result
   }
-  async runProgram(permit: TeamProgramPermit, input: Record<string, unknown>, signal: AbortSignal) {
+  async runProgram(
+    permit: TeamProgramPermit,
+    input: Record<string, unknown>,
+    signal: AbortSignal,
+    taskLifetime = signal,
+  ) {
     const signed = teamProgramPermit.parse(permit)
     const digest = verifyTeamProgramPermit(this.pairing.platformKey, signed)
     if (!this.receiptDirectory || sha256(canonicalJson(input)) !== signed.claim.inputDigest)
@@ -105,6 +116,7 @@ export class NodeSkillAuthority {
     if (current.body.state !== 'absent') return current
     if ('credentialVariable' in signed.claim && signed.claim.credentialVariable)
       localCliCredential(signed.claim.credentialVariable)
+    const { claim } = signed
     const result = await runOnSkillHost(
       this.receiptDirectory,
       signed,
@@ -113,12 +125,14 @@ export class NodeSkillAuthority {
       (scope) => this.readArchive(signed, scope),
       (check, scope) => this.recheck(check, scope),
       signal,
-      this.scriptApplications && !('kind' in signed.claim)
+      this.scriptApplications && !('kind' in claim)
         ? (input, scope) =>
             callScriptApplication(
               input,
               (request, child) => this.authorizeApplication(request, child),
               scope,
+              (target, child) =>
+                this.runLocalScriptApplication(claim, input, target, child, taskLifetime),
             )
         : undefined,
     )
@@ -127,6 +141,7 @@ export class NodeSkillAuthority {
   }
   attach(socket?: WebSocket, version = 1, localMcp = false) {
     this.localMcpConnection?.abort()
+    this.mcpLeases.clear()
     this.localMcpConnection = socket && localMcp ? new AbortController() : undefined
     for (const settle of this.pending.values()) settle()
     this.socket = socket
@@ -220,7 +235,7 @@ export class NodeSkillAuthority {
         },
         scope,
       )
-      return this.employeeOutcome(permit, call.input, call.key, scope)
+      return this.employeeOutcome(permit, call.input, call.key, scope, signal)
     }
   }
   private async employeeOutcome(
@@ -228,9 +243,10 @@ export class NodeSkillAuthority {
     input: Record<string, unknown>,
     key: string,
     scope: AbortSignal,
+    taskLifetime = scope,
   ) {
     try {
-      const receipt = await this.runProgram(permit, input, scope)
+      const receipt = await this.runProgram(permit, input, scope, taskLifetime)
       if (receipt.body.state === 'confirmed' && typeof receipt.result === 'string')
         return { state: 'confirmed' as const, key, result: receipt.result }
     } catch (error) {
@@ -401,22 +417,64 @@ export class NodeSkillAuthority {
     if (!this.receiptDirectory || !this.localMcpConnection || command.action.kind !== 'teamWork')
       return
     const scope = AbortSignal.any([caller, this.localMcpConnection.signal])
-    const access = localMcpEmployeeTools(
-      this.identity,
-      this.pairing,
-      command,
-      this.receiptDirectory,
-      scope,
-      {
-        query: (request, signal) => this.request(request, signal),
-        recheck: (check, signal) => this.recheck(check, signal),
-        readFile: (file, signal) => this.readScopedFile(command.executionId, file, signal),
-        receipt: (permit, signal) => this.recoverReceipt(permit, signal),
-        run: (permit, input, signal) => this.runProgram(permit, input, signal),
-        invocation: (key) => invocationId(command.executionId, key, 'teloa-application-mcp-read'),
-      },
-    )
+    const access = localMcpEmployeeTools(this.identity, this.pairing, command, scope, {
+      query: (request, signal) => this.request(request, signal),
+      readFile: (file, signal) => this.readScopedFile(command.executionId, file, signal),
+      receipt: (permit, signal) => this.recoverReceipt(permit, signal),
+      run: (permit, input, signal) => this.runProgram(permit, input, signal),
+      invocation: (key) => invocationId(command.executionId, key, 'teloa-application-mcp-read'),
+      session: (permit) => this.ensureMcpSession(permit, scope),
+    })
     if (await this.hasOperations<string>(access.list, scope)) return access.invoke
+  }
+  private ensureMcpSession(permit: LocalMcpSessionPermit, lifetime: AbortSignal) {
+    if (!this.receiptDirectory || !this.localMcpConnection) throw unavailable()
+    const id = permit.claim.sessionId
+    const existing = this.mcpLeases.get(id)
+    if (existing) return existing
+    const entry = openHostMcpSession(
+      this.receiptDirectory,
+      this.pairing,
+      permit,
+      (check, signal) => this.recheck(check, signal),
+      AbortSignal.any([lifetime, this.localMcpConnection.signal]),
+    )
+    this.mcpLeases.set(id, entry)
+    const forget = () => {
+      if (this.mcpLeases.get(id) === entry) this.mcpLeases.delete(id)
+    }
+    void entry.then((lease) => lease.closed.then(forget), forget)
+    return entry
+  }
+  private async runLocalScriptApplication(
+    parent: SkillRunClaim,
+    input: Parameters<typeof callScriptApplication>[0],
+    target: LocalScriptApplication,
+    signal: AbortSignal,
+    lifetime: AbortSignal,
+  ) {
+    const { permit } = target
+    const { claim } = permit
+    const { call, parameters } = input
+    verifyTeamProgramPermit(this.pairing.platformKey, permit)
+    if (
+      !sameBinding(parent.binding, claim.binding) ||
+      claim.executionId !== parent.executionId ||
+      claim.taskId !== parent.taskId ||
+      claim.employeeId !== parent.employeeId ||
+      claim.executorKey !== parent.executorKey ||
+      claim.invocationId !== skillApplicationOperationId(parent.invocationId, call.index) ||
+      claim.operation !== call.operation ||
+      claim.inputDigest !== call.parametersDigest
+    )
+      throw unavailable()
+    if ('session' in target) {
+      if (!matchesMcpSession(target.session.claim, target.permit.claim)) throw unavailable()
+      await this.ensureMcpSession(target.session, lifetime)
+    }
+    const receipt = await this.runProgram(permit, parameters, signal)
+    if (receipt.body.state !== 'confirmed' || receipt.result === undefined) throw unavailable()
+    return receipt.result
   }
   private async readScopedFile(
     executionId: string,
@@ -473,7 +531,10 @@ export class NodeSkillAuthority {
     )
     const response = await this.request({ kind: 'application', input, nodeProof }, signal)
     if (response.kind !== 'application') throw unavailable()
-    const data = response.sealed === undefined ? {} : { sealed: response.sealed }
+    const data = {
+      ...(response.sealed === undefined ? {} : { sealed: response.sealed }),
+      ...(response.local === undefined ? {} : { local: response.local }),
+    }
     if (
       !checkRequestProof(
         this.pairing.platformKey,

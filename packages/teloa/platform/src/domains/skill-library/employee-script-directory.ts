@@ -5,6 +5,7 @@ import { httpScriptTools, type TeamResource } from '@teloa/protocol'
 import {
   skillApplicationProtocolVersion,
   skillHttpApplicationProtocolVersion,
+  skillLocalApplicationProtocolVersion,
   type EmployeeScriptPage,
   type EmployeeScriptQuery,
   type FileRef,
@@ -45,6 +46,19 @@ export async function availableProgramScripts(
           operations.set(
             application,
             definition.tools.map((tool) => tool.key),
+          )
+        } else if (
+          version >= skillLocalApplicationProtocolVersion &&
+          definition.program &&
+          (definition.transport === 'cli' || definition.mcpTransport === 'stdio')
+        ) {
+          operations.set(
+            application,
+            definition.tools
+              .filter(
+                (tool) => tool.action === 'read' && (definition.transport !== 'cli' || tool.cli),
+              )
+              .map((tool) => tool.key),
           )
         } else if (version >= skillHttpApplicationProtocolVersion) {
           const pair = httpScriptTools(definition)

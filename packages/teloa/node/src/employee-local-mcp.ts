@@ -19,14 +19,11 @@ import {
   type Pairing,
   type SkillAuthorityReply,
   type SkillAuthorityRequest,
-  type SkillGrantCheck,
   type SkillHostReceipt,
 } from '@teloa/protocol/node'
-import { openHostMcpSession } from './host-mcp-session.ts'
 
 interface Ports {
   query(request: SkillAuthorityRequest, signal: AbortSignal): Promise<SkillAuthorityReply>
-  recheck(check: SkillGrantCheck, signal: AbortSignal): Promise<string>
   readFile(file: FileRef, signal: AbortSignal): Promise<Buffer>
   receipt(permit: McpReadPermit, signal: AbortSignal): Promise<SkillHostReceipt>
   run(
@@ -35,13 +32,13 @@ interface Ports {
     signal: AbortSignal,
   ): Promise<SkillHostReceipt>
   invocation(key: string): string
+  session(permit: LocalMcpSessionPermit): Promise<unknown>
 }
 const denied = () => Error('Employee local MCP unavailable')
 export function localMcpEmployeeTools(
   key: KeyObject,
   pairing: Pairing,
   command: ExecutionCommand,
-  directory: string,
   lifetime: AbortSignal,
   ports: Ports,
 ) {
@@ -49,20 +46,6 @@ export function localMcpEmployeeTools(
     throw denied()
   const task = command.action.taskId,
     path = localMcpGrantPath(command.executionId)
-  const leases = new Map<string, ReturnType<typeof openHostMcpSession>>()
-  async function ensureSession(permit: LocalMcpSessionPermit) {
-    const id = permit.claim.sessionId
-    let entry = leases.get(id)
-    if (!entry) {
-      entry = openHostMcpSession(directory, pairing, permit, ports.recheck, lifetime)
-      leases.set(id, entry)
-      const forget = () => {
-        if (leases.get(id) === entry) leases.delete(id)
-      }
-      void entry.then((lease) => lease.closed.then(forget), forget)
-    }
-    return entry
-  }
   async function list(after: string | null, signal: AbortSignal) {
     const query = { executionId: command.executionId, after }
     const nodeProof = requestProof(
@@ -144,7 +127,7 @@ export function localMcpEmployeeTools(
     try {
       let receipt = await ports.receipt(reply.permit, signal)
       if (receipt.body.state === 'absent') {
-        await ensureSession(reply.session)
+        await ports.session(reply.session)
         receipt = await ports.run(reply.permit, call.input, signal)
       }
       if (receipt.body.state === 'confirmed' && typeof receipt.result === 'string')

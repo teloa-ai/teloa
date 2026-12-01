@@ -4,7 +4,7 @@ import {
   scopedKey,
   sha256,
   skillApplicationAccess,
-  skillHttpOperationId,
+  skillApplicationOperationId,
   skillHttpReceiptKey,
   type SkillAuthorityRequest,
   type SkillAuthorityReply,
@@ -14,6 +14,9 @@ import { withMcpInventory } from './mcp-tools.ts'
 import { httpOperationDriver } from './operations.ts'
 
 type HostRequest = ReturnType<typeof skillApplicationHostRequest.parse>
+export type LocalScriptApplication = NonNullable<
+  Extract<SkillAuthorityReply, { kind: 'application' }>['local']
+>
 type Authorize = (
   input: Extract<SkillAuthorityRequest, { kind: 'application' }>['input'],
   signal: AbortSignal,
@@ -25,12 +28,20 @@ export async function callScriptApplication(
   request: HostRequest,
   authorize: Authorize,
   caller: AbortSignal,
+  runLocal: (target: LocalScriptApplication, signal: AbortSignal) => Promise<string>,
 ) {
   const signal = AbortSignal.any([caller, AbortSignal.timeout(25_000)])
   const { call, parameters } = request
   const keys = await scopedKey()
   const reply = await authorize({ phase: 'prepare', call, publicKey: keys.publicKey }, signal)
-  if (reply.kind !== 'application' || !reply.sealed) throw unavailable()
+  if (reply.kind !== 'application') throw unavailable()
+  if (reply.local) {
+    if (reply.sealed) throw unavailable()
+    const value = await runLocal(reply.local, signal)
+    if (Buffer.byteLength(value) > 8192) throw unavailable()
+    return value
+  }
+  if (!reply.sealed) throw unavailable()
   const access = await openScopedInput(keys.privateKey, skillApplicationAccess, reply.sealed)
   const endpoint = new URL(access.endpoint)
   const { tool, authentication } = access
@@ -54,7 +65,7 @@ export async function callScriptApplication(
   if (authentication.kind !== 'none' && !bearer) throw unavailable()
   async function verifyPhase(phase: 'dispatch' | 'inspect') {
     const reply = await authorize({ phase, call }, signal)
-    if (reply.kind !== 'application' || reply.sealed) throw unavailable()
+    if (reply.kind !== 'application' || reply.sealed || reply.local) throw unavailable()
     signal.throwIfAborted()
   }
   const output = access.http
@@ -80,11 +91,14 @@ export async function callScriptApplication(
     { phase: 'confirm', call, resultDigest: sha256(output) },
     signal,
   )
-  if (confirmed.kind !== 'application' || confirmed.sealed) throw unavailable()
+  if (confirmed.kind !== 'application' || confirmed.sealed || confirmed.local) throw unavailable()
   return output
 
   async function runHttp(operationId: string) {
-    if (endpoint.search || operationId !== skillHttpOperationId(call.invocationId, call.index))
+    if (
+      endpoint.search ||
+      operationId !== skillApplicationOperationId(call.invocationId, call.index)
+    )
       throw unavailable()
     const key =
       tool.action === 'write'

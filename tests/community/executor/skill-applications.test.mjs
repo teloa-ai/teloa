@@ -13,7 +13,7 @@ import { registerTeamSkillHost } from '../../../packages/teloa/platform/lib/doma
 import {
   canonicalJson,
   sha256,
-  skillHttpOperationId,
+  skillApplicationOperationId,
 } from '../../../packages/teloa/protocol/lib/node/index.js'
 import { activateTeamEmployee } from '../business-fixture.mjs'
 import { actionTarget } from '../background/action-target.mjs'
@@ -307,7 +307,7 @@ for (const [dialer, transport] of [
         return Object.assign(
           (signal = t.signal) => node.skillAuthority.runProgram(permit, input, signal),
           {
-            operationId: skillHttpOperationId(invocationId, 1),
+            operationId: skillApplicationOperationId(invocationId, 1),
           },
         )
       }

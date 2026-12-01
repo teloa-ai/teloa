@@ -7,8 +7,6 @@ import {
   cliGrantListPath,
   cliGrantPermitPath,
   cliRunClaim,
-  packApplicationInput,
-  signCliRunPermit,
   checkRequestProof,
   employeeScriptListPath,
   requestProof,
@@ -35,9 +33,11 @@ import {
   permittedEmployeeScript,
   readProgramManifest,
   availableProgramScripts,
+  selectedScriptAccount,
 } from '../skill-library/index.ts'
 import { pairedToolTurn } from './tool-access.ts'
 import { authorizeScriptApplication } from './script-application.ts'
+import { issueCliRun } from './cli-permits.ts'
 import { employeeCliGrants, permittedCliOperation } from '../application-programs/index.ts'
 
 import {
@@ -70,6 +70,60 @@ async function signedTurn(
 }
 
 async function currentProgram(
+  ctx: Context,
+  client: PoolClient,
+  saved: StoredPermit,
+  binding: Binding,
+  purpose: 'continue' | 'receipt',
+) {
+  if ('kind' in saved.claim) {
+    const {
+      rows: [link],
+    } = await client.query<{ parent_id: string; application: string }>(
+      'SELECT parent_id,application FROM employee_skill_local_invocations WHERE child_id=$1',
+      [saved.claim.invocationId],
+    )
+    if (link) {
+      const parent = await savedPermit(client, link.parent_id, binding.nodeId)
+      const { claim } = saved
+      if (
+        !parent ||
+        'kind' in parent.claim ||
+        parent.claim.executionId !== claim.executionId ||
+        parent.claim.employeeId !== claim.employeeId ||
+        !binding.teamId
+      )
+        throw unavailable()
+      const artifact = await checkProgramGrant(ctx, client, parent, binding, 'continue')
+      const selected = await selectedScriptAccount(
+        ctx,
+        client,
+        {
+          userId: binding.userId,
+          workspace: { id: binding.workspaceId },
+        },
+        {
+          team: binding.teamId,
+          resource: parent.claim.resourceId,
+          employee: claim.employeeId,
+        },
+        artifact.id,
+        {
+          script: parent.claim.script,
+          versionId: parent.claim.versionId,
+          digest: parent.claim.artifact.digest,
+          application: link.application,
+          operation: claim.operation,
+        },
+      )
+      if (selected.grantId !== claim.grantId || selected.accountId !== claim.accountId)
+        throw unavailable()
+    }
+  }
+  return checkProgramGrant(ctx, client, saved, binding, purpose)
+}
+
+async function checkProgramGrant(
   ctx: Context,
   client: PoolClient,
   saved: StoredPermit,
@@ -204,12 +258,14 @@ export async function answerSkillAuthority(
       }
       const result = await authorizeScriptApplication(
         ctx,
+        key,
         client,
         binding,
         claim,
         artifact.id,
         input,
         version,
+        environmentCredentials,
       )
       return {
         kind: 'application',
@@ -264,66 +320,19 @@ export async function answerSkillAuthority(
         fingerprint,
         request.nodeProof,
       )
-      const host = await pinnedHost(client, binding.nodeId)
-      const grants = await permittedCliOperation(
-        ctx,
-        client,
-        binding,
-        row.employee_id,
-        call,
-        environmentCredentials,
-      )
-      if (
-        grants.versionId !== call.versionId ||
-        grants.definitionDigest !== call.definitionDigest ||
-        grants.installationRevision !== call.installationRevision
-      )
-        throw unavailable()
-      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
-        'skill-invocation:' + call.invocationId,
-      ])
-      const saved = await savedPermit(client, call.invocationId, binding.nodeId)
-      if (saved) {
-        if (
-          !('kind' in saved.claim) ||
-          saved.claim.kind !== 'application-cli' ||
-          saved.claim.credentialVariable !== grants.credentialVariable ||
-          saved.request_digest !== fingerprint ||
-          saved.host_revision !== host.revision ||
-          saved.claim.executorKey !== host.executor_key ||
-          saved.claim.employeeId !== row.employee_id ||
-          saved.claim.taskId !== row.task_id ||
-          saved.source_artifact_id !== grants.file.id
-        )
-          throw unavailable()
-        return { kind: 'cliPermit', permit: signCliRunPermit(key, saved.claim) }
+      return {
+        kind: 'cliPermit',
+        permit: await issueCliRun(
+          ctx,
+          key,
+          client,
+          { ...binding, teamId: team },
+          row,
+          call,
+          environmentCredentials,
+          call,
+        ),
       }
-      const bytes = packApplicationInput(grants.resource, await ctx.files.content.read(grants.file))
-      const now = Date.now()
-      const permit = signCliRunPermit(key, {
-        ...call,
-        executionId: row.execution_id,
-        kind: 'application-cli',
-        ...(grants.credentialVariable ? { credentialVariable: grants.credentialVariable } : {}),
-        binding: { ...binding, teamId: team },
-        executorKey: host.executor_key,
-        receiptId: randomUUID(),
-        taskId: row.task_id,
-        employeeId: row.employee_id,
-        artifact: { id: randomUUID(), bytes: bytes.length, digest: sha256(bytes) },
-        issuedAt: now,
-        expiresAt: now + skillPermitLifetimeMs,
-      })
-      await storeInvocation(
-        ctx,
-        client,
-        binding,
-        host.revision,
-        fingerprint,
-        grants.file.id,
-        permit,
-      )
-      return { kind: 'cliPermit', permit }
     }
     if (request.kind === 'list' || request.kind === 'cliList') {
       const { query } = request

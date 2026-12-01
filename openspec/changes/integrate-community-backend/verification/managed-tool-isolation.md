@@ -92,4 +92,10 @@ macOS 的 Docker Desktop 与独立 Ubuntu Docker 各通过 3/3 隔离用例。ma
 
 平台、Node、契约及执行器构建通过。macOS 串行运行脚本、员工授权和 Node 协议测试，14/14 通过。随后分别在 macOS 和独立 Ubuntu arm64 串行运行 `skill-applications.test.mjs`、`work-actions.test.mjs`、`application-oauth-work.test.mjs` 和 `remote-mcp-actions.test.mjs`，各 9/9 通过，分别用时 218.8 秒和 223.0 秒，零跳过。Ubuntu 核对了两端使用的 TypeScript 构建产物摘要，并用自己的 PostgreSQL 和 Docker 运行。原平台业务审批和 OAuth 调用均纳入回归。
 
-脚本内部调用受管 CLI 和本地 stdio MCP、远程 MCP 结果不确定后的通用读回入口及正式发行组合仍待独立验收。
+## 从隔离脚本调用受管 CLI 和本地 stdio MCP
+
+2026-12-01，从真实员工任务运行一个获准的固定版脚本。脚本调用 CLI 和本地 MCP 的读取操作。CLI 在独立容器中以 UID 1000 执行并使用所选账号配置的环境变量。脚本得到合成样品数量和凭据摘要，结果没有包含凭据原值。随后两次 MCP 读取的进程编号相同，计数从 1 增至 2。按原许可再次读取脚本回执，没有新增子调用。尝试从脚本调用本地 MCP 写入受到拒绝。子调用待查验时撤销父脚本授权，该子调用无法确认，原脚本也未收到结果。两种连接方向均检查独立许可、父子调用关系及零审批记录。[实际隔离用例](../../../../tests/community/executor/skill-local-applications.test.mjs)
+
+平台、Node、契约和执行器构建通过。macOS 和独立 Ubuntu arm64 串行运行 `skill-local-applications.test.mjs`、`skill-applications.test.mjs`、`paired-employee-cli.test.mjs`、`paired-employee-local-mcp.test.mjs` 及 `node-protocol-versions.test.mjs`，各通过 18/18、无跳过。随后调整回执字段的写法并重建 Node。两端真实本地脚本专项分别复验 2/2，工作台员工脚本设置另通过 2/2。Ubuntu 用相同构建产物和自己的 PostgreSQL、Docker 验收。
+
+远程 MCP 结果不确定后的通用读回入口及正式发行组合仍待独立验收。

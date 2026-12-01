@@ -1,4 +1,5 @@
 import type { Context } from 'cordis'
+import type { KeyObject } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { httpScriptTools, type TeamResource } from '@teloa/protocol'
 import {
@@ -7,7 +8,8 @@ import {
   sha256,
   skillApplicationAccess,
   skillHttpApplicationProtocolVersion,
-  skillHttpOperationId,
+  skillLocalApplicationProtocolVersion,
+  skillApplicationOperationId,
   type Binding,
   type SkillAuthorityRequest,
   type SkillApplicationAccess,
@@ -22,6 +24,7 @@ import {
 } from '../mcp-tools/index.ts'
 import { selectedScriptAccount } from '../skill-library/index.ts'
 import type { TeamScope } from '../teams/index.ts'
+import { issueScriptLocalApplication } from './script-local-application.ts'
 
 const unavailable = () => new HttpError(403, 'script_application_unavailable')
 
@@ -63,13 +66,15 @@ async function observedTool(
 /** Only the original paired Node receives a scoped target. This service never invokes the external tool. */
 export async function authorizeScriptApplication(
   ctx: Context,
+  key: KeyObject,
   client: PoolClient,
   binding: Binding,
   claim: SkillRunClaim,
   artifactId: string,
   input: Extract<SkillAuthorityRequest, { kind: 'application' }>['input'],
   version: number,
-): Promise<{ sealed?: string }> {
+  environmentCredentials: boolean,
+) {
   const team = claim.binding.teamId
   const owner = { userId: binding.userId, workspace: { id: binding.workspaceId } }
   const { call, phase } = input
@@ -100,6 +105,29 @@ export async function authorizeScriptApplication(
     [team, call.application],
   )
   if (!application) throw unavailable()
+  const target = await applicationConnectionTarget(client, owner, team, application.id)
+  const definition = target.definition.definition
+  const action = definition.tools.find((tool) => tool.key === call.operation)?.action
+  if (!action || target.nodeId !== binding.nodeId) throw unavailable()
+  if (definition.transport === 'cli' || definition.mcpTransport === 'stdio') {
+    if (version < skillLocalApplicationProtocolVersion || phase !== 'prepare' || action !== 'read')
+      throw unavailable()
+    return issueScriptLocalApplication(
+      ctx,
+      key,
+      client,
+      binding,
+      claim,
+      call,
+      {
+        resourceId: application.id,
+        grantId: option.grantId,
+        accountId: option.accountId,
+        cli: definition.transport === 'cli',
+      },
+      environmentCredentials,
+    )
+  }
   const allowed = await ctx.teamAccess.authorize(
     client,
     owner,
@@ -111,11 +139,7 @@ export async function authorizeScriptApplication(
   )
   if (allowed.grantId !== option.grantId || allowed.environmentId !== binding.environmentId)
     throw unavailable()
-  const target = await applicationConnectionTarget(client, owner, team, application.id)
-  if (!target.connectionId || target.nodeId !== binding.nodeId) throw unavailable()
-  const definition = target.definition.definition
-  const action = definition.tools.find((tool) => tool.key === call.operation)?.action
-  if (!action) throw unavailable()
+  if (!target.connectionId) throw unavailable()
   const http = definition.transport === 'http'
   const pair = http && version >= skillHttpApplicationProtocolVersion && httpScriptTools(definition)
   let lookupGrant: string | null = null
@@ -257,7 +281,7 @@ export async function authorizeScriptApplication(
       parametersDigest: call.parametersDigest,
       endpoint,
       ...(http
-        ? { http: { operationId: skillHttpOperationId(call.invocationId, call.index) } }
+        ? { http: { operationId: skillApplicationOperationId(call.invocationId, call.index) } }
         : {}),
       tool: { name: call.operation, digest: toolDigest, action },
       authentication,

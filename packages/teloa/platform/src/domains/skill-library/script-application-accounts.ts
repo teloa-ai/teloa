@@ -8,6 +8,7 @@ import type {
   TeamResource,
 } from '@teloa/protocol'
 import { httpScriptTools } from '@teloa/protocol'
+import { cliCredentialVariable } from '@teloa/protocol/node'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { HttpError } from '../http/index.ts'
 import { httpCredentialSource, mcpCredentialSource } from '../mcp-tools/index.ts'
@@ -84,6 +85,14 @@ async function accounts(
         input.operation,
       )
       if (grant.grantId !== candidate.grantId) continue
+      if (
+        definition.definition.transport === 'cli' &&
+        definition.definition.authentication !== 'none' &&
+        (definition.definition.authentication !== 'environment' ||
+          accountSettings.secret.mode !== 'environment' ||
+          !cliCredentialVariable.safeParse(accountSettings.secret.variable).success)
+      )
+        continue
       const http = definition.definition.transport === 'http'
       const pair = httpScriptTools(definition.definition)
       if (pair?.write === input.operation) {

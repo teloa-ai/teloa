@@ -1277,6 +1277,14 @@ const migrations = [
      CHECK((result_digest IS NULL)=(confirmed_at IS NULL)),
      PRIMARY KEY(invocation_id,position)
    );`,
+  `CREATE TABLE employee_skill_local_invocations (
+     parent_id uuid NOT NULL REFERENCES team_skill_invocations ON DELETE CASCADE,
+     position integer NOT NULL CHECK(position BETWEEN 1 AND 32),
+     child_id uuid NOT NULL UNIQUE REFERENCES team_skill_invocations ON DELETE CASCADE,
+     application text NOT NULL,
+     CHECK(parent_id<>child_id),
+     PRIMARY KEY(parent_id,position)
+   );`,
 ]
 
 export const businessSchemaVersion = migrations.length

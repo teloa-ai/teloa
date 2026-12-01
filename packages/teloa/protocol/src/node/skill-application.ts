@@ -8,6 +8,7 @@ import { scopedActionInput } from './action-input.ts'
 
 export const skillApplicationProtocolVersion = 15
 export const skillHttpApplicationProtocolVersion = 16
+export const skillLocalApplicationProtocolVersion = 17
 export const skillApplicationHostStatusPath = '/v1/skill-application-support'
 const hash = fileRefSchema.shape.digest
 const scope = z.strictObject({
@@ -55,7 +56,7 @@ export const skillApplicationAccess = z.strictObject({
 export type SkillApplicationCallScope = z.infer<typeof scope>
 export type SkillApplicationAccess = z.infer<typeof skillApplicationAccess>
 export type SignedSkillApplicationCall = z.infer<typeof checked>
-export function skillHttpOperationId(invocationId: string, index: number) {
+export function skillApplicationOperationId(invocationId: string, index: number) {
   const bytes = Buffer.from(sha256(canonicalJson([path, invocationId, index])).slice(0, 32), 'hex')
   bytes[6] = (bytes[6]! & 0x0f) | 0x80
   bytes[8] = (bytes[8]! & 0x3f) | 0x80

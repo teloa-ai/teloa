@@ -202,6 +202,12 @@ export const skillAuthorityResponse = z.strictObject({
         .min(1)
         .max(48 * 1024)
         .optional(),
+      local: z
+        .union([
+          z.strictObject({ permit: cliRunPermit }),
+          z.strictObject({ permit: mcpReadPermit, session: localMcpSessionPermit }),
+        ])
+        .optional(),
       proof,
     }),
     z.strictObject({ kind: z.literal('recheck'), proof }),

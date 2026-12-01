@@ -68,6 +68,7 @@ import { modelBackoff } from '../models/index.ts'
 import {
   skillApplicationProtocolVersion,
   skillHttpApplicationProtocolVersion,
+  skillLocalApplicationProtocolVersion,
 } from './skill-application.ts'
 import { modelAttempt } from './model-attempts.ts'
 import { workspaceOnline, directoryRequest, directoryResult, executionPlace } from './workspaces.ts'
@@ -88,10 +89,11 @@ export const toolActivityProtocolVersion = 5
 export const privateCapabilitiesProtocolVersion = 7
 export const savedMaterialProtocolVersion = 12
 export const projectRetrospectiveProtocolVersion = 14
-export const protocolVersion = skillHttpApplicationProtocolVersion
+export const protocolVersion = skillLocalApplicationProtocolVersion
 export const platformProtocolHeader = 'x-teloa-node-protocol'
 export const supportedProtocolVersions = [
   protocolVersion,
+  skillHttpApplicationProtocolVersion,
   skillApplicationProtocolVersion,
   projectRetrospectiveProtocolVersion,
   shellDetailProtocolVersion,
