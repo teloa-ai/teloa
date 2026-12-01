@@ -50,6 +50,8 @@
 
 [管理和调度规模](../../../openspec/changes/integrate-community-backend/verification/capacity-administration.md)覆盖 24 个团队、120 个员工和 240 条 Temporal 持续计划的实际登记、分页及排期核对。团队使用模拟 Node，计划在未来触发。
 
+[4 GiB 发行候选执行复验](../../../openspec/changes/integrate-community-backend/verification/capacity-execution.md)使用两个真实团队容器，在剩余工作排队时完成助手对话，再通过 DSH 和 Temporal 办完 30 项合成任务。
+
 ## Temporal 组合补充
 
 在安全运营之前的[骨架里程碑](a7-skeleton-milestone.md#同一步测默认部署内存)实测默认 Compose 就绪时的空闲内存和一次后台执行的峰值，包含数据库、Temporal 服务、Worker、平台及 Node/DSH，注明模型服务位置、机器和负载。4 GB 仍为探索目标。[B3 编排](../core/b3-execution/temporal-orchestration.md)
