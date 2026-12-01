@@ -520,7 +520,7 @@ macOS 和独立 Ubuntu arm64 串行运行 `fixture-cleanup.test.mjs`、`side-cha
 
 冻结归档的 SHA-256 及 3,680 个 Git 文件和权限通过核对，离线冻结安装成功。两次整仓构建都在 Vite 生成工作台产物时以 137 退出。虚拟机的内核日志各有一次工作台构建进程因内存不足被终止的记录。
 
-比较候选和 `e51f452d` 的产品源码、部署文件、三个根清单及工作台构建配置，均无差异。在独立 Ubuntu 的同版工作台产物中，699 个文件逐项核对了和 macOS 相同的 SHA-256。将该目录复用于冻结候选，并再次核对文件数和摘要。用 `pnpm --filter @teloa/tool-executor --filter @teloa/worker... --filter @teloa/node... build` 构建其余组件，清理旧的 TypeScript 输出后启动串行社区回归。此轮 Linux 前端使用已核验的同版产物，最初两次构建失败保留，整轮尚在运行。
+比较候选和 `e51f452d` 的产品源码、部署文件、三个根清单及工作台构建配置，均无差异。在独立 Ubuntu 的同版工作台产物中，699 个文件逐项核对了和 macOS 相同的 SHA-256。将该目录复用于冻结候选，并再次核对文件数和摘要。用 `pnpm --filter @teloa/tool-executor --filter @teloa/worker... --filter @teloa/node... build` 构建其余组件，清理旧的 TypeScript 输出后启动串行社区回归。此轮 Linux 前端使用已核验的同版产物，最初两次构建失败保留。
 
 ### 88434d87 的草稿与群图片复验
 
@@ -532,10 +532,16 @@ macOS 和独立 Ubuntu arm64 串行运行 `fixture-cleanup.test.mjs`、`side-cha
 
 ### 88434d87 的 macOS 整轮结果
 
-2026-12-01，冻结候选执行 `node tests/community/run-suite.mjs --serial` 以 0 退出，用时约 108 分钟。513 个顶层用例中 511 项通过、2 项按输入条件跳过，零失败或取消。TAP 的 514 项总数计入了一个已通过的嵌套用例。两项跳过分别为 Android Chrome 录音与需要提供合成 WAV 的 SenseVoice 识别。独立 Ubuntu 的同版整轮仍在运行，已有失败见上节。
+2026-12-01，冻结候选执行 `node tests/community/run-suite.mjs --serial` 以 0 退出，用时约 108 分钟。513 个顶层用例中 511 项通过、2 项按输入条件跳过，零失败或取消。TAP 的 514 项总数计入了一个已通过的嵌套用例。两项跳过分别为 Android Chrome 录音与需要提供合成 WAV 的 SenseVoice 识别。
+
+### 88434d87 的独立 Ubuntu 整轮结果
+
+2026-12-01，同一命令在独立 Ubuntu arm64 的退出码为 1，用时约 102 分 32 秒。513 个顶层用例中 508 项通过、3 项失败、2 项按上述条件跳过，零取消。原始 TAP 还包含一个已通过的嵌套用例。第 116、168 项的局部复验见上节。
+
+第 503 项打开大 HTML 后，切回原 `report.html` 标签页，在 12 秒内未见之前选择的纯文本预览。同一冻结目录、构建和原用例单跑 1/1 通过，用时 22.8 秒，未复现超时原因。原整轮仍保留该项失败。[静态 HTML 用例](../../../../tests/community/working-html-preview.test.mjs)
 
 ## 46ef030b 的跨平台整轮准备
 
-2026-12-01，从签署提交冻结完整 Git 源码，包括当前测试。归档 SHA-256 为 `dc9fd9df4a5855033cd94e5bcaa664498daad7d88122c728aa66227b85c33aa0`，macOS 和独立 Ubuntu 启动程序均已核对摘要，等待各自实际在运行的 `88434d87` 整轮退出。macOS 在空目录用冻结锁文件安装并构建，Ubuntu 将在核对根清单后复用固定依赖文件，重新离线安装并构建其余组件，工作台使用从同一源码包构建且已经逐文件核验的 699 个产物。两台的最新候选均尚未开始整轮。质量检查按 `88434d87` 比较基线，检查 17 个文件通过。OpenSpec 严格检查 7/7，仓库测试 25/25。[同版发行构建和安装](community-source-package.md#46ef030b-的工作台修复发行候选)
+2026-12-01，从签署提交冻结完整 Git 源码，包括当前测试。归档 SHA-256 为 `dc9fd9df4a5855033cd94e5bcaa664498daad7d88122c728aa66227b85c33aa0`，macOS 和独立 Ubuntu 启动程序均核对摘要，再等各自的 `88434d87` 整轮退出。质量检查按 `88434d87` 比较基线，检查 17 个文件通过。OpenSpec 严格检查 7/7，仓库测试 25/25。[同版发行构建和安装](community-source-package.md#46ef030b-的工作台修复发行候选)
 
-macOS 的前轮结束后，启动程序从归档核对 3,681 个 Git 条目及权限，在独立目录完成冻结离线安装和 `pnpm build`。随后用 `node tests/community/run-suite.mjs --serial` 启动整轮。Ubuntu 继续等待其前一轮。
+macOS 的前轮结束后，启动程序从归档核对 3,681 个 Git 条目及权限，在独立目录完成冻结离线安装和 `pnpm build`。随后用 `node tests/community/run-suite.mjs --serial` 启动整轮。Ubuntu 前轮退出后核对根清单，复用固定依赖文件，重新离线安装并构建其余组件。工作台使用从同一源码包构建且逐文件核验的 699 个产物。两端已各自启动新一轮回归。
