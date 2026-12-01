@@ -212,3 +212,9 @@ R09.3 已核对旧包和入口清理。清理后的两端主要流程、三种�
 同一检出的两种浏览器首屏测量均通过。市场本地包导入语言联验及工作台文案键合跑 2/2，通过十种语言下的导入和 2,396 个静态键检查。[实际首屏样本](../../migrate-workbench-interface/evidence/first-screen.md#2026-11-30--清理旧工程后的首屏实测) · [语言用例](../../../../tests/community/market-installation-languages.test.mjs)
 
 清理后在重构分支执行 `pnpm check:quality --base 0a13f393`，覆盖 3,230 个变更文件，退出码为 0。七项 OpenSpec 严格检查通过。随后补录的 Ubuntu 文件预览诊断也单独通过质量与规范检查。[Ubuntu 专项结果](release-browser-regression.md#a18112c1-的独立-ubuntu-专项)
+
+## f71fa554 的逐页制品与来源复核
+
+2026-11-30，使用当前工作台构建、固定版 DSH 的上游 Git 对象及逐页样本目录，运行 `pnpm check:workbench-sources --dsh <固定源目录> --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens --json`，退出码为 0。11 个原视图和 53 行都可定位到新包源码。53 行均有迁前和迁后截图。清单核对 1,254 个原宿主文件及 88 个已迁入的 DSH 文件，逐项保留使用、部分接入、只迁源码与发行条件。图片与源码检查对照的是已经留档的样本。[逐页样本和依据](../../migrate-workbench-interface/evidence/source-inventory.md#按页查实际验收)
+
+从 `f71fa554` 完整 Git 归档另行离线安装并执行 `pnpm build:community-native`。供浏览器读取的 697 个工作台文件逐项与发行包构建核对，路径与 SHA-256 一致。`89ce152b` 的分支质量检查以 `0a13f393` 为基线，覆盖 3,233 个变更文件，退出码为 0。OpenSpec 严格检查 7/7 通过。[发行归档和实际镜像核对](community-source-package.md#f71fa554-的窄屏资料候选)

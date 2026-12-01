@@ -89,3 +89,9 @@ Firefox，1280 × 880，简体中文。用 Tab 和 Shift+Tab 移动实际焦点�
 在与 `e613ff3e` 产品源码一致的工作台构建上，以只读 Android 15 实例运行。用 TalkBack 核对焦点并关闭 Chrome 原生提示，输入驱动等系统按键送完再核对实际输入框内容。通过触摸探索和双击从原回复交办，在目录找到同一个任务，批准唯一的合成调查单写入，读取报告所引用的原证据，最后验收报告第 1 版。实际回执保留任务、批准、证据摘要和验收决定，同一次测试核对 TalkBack 已开启触摸探索和语音反馈。通过 1/1，零跳过，用时 195.8 秒。[五项操作与回执](../../../../tests/community/daily-work/flows.mjs) · [前几次复验记录](../../integrate-community-backend/verification/release-browser-regression.md#cc858c08-的-android-复验)
 
 派活绑定原回复，任务从目录回读为 `awaiting-review`。批准前核对应用账号、参数和摘要，目标收到一次写入。读到固定版证据后填写验收意见，平台回读同一报告第 1 版为 `accepted`。手机证据来自 Android 无障碍焦点与文字，扬声器音频未采集。退出时移除转发和焦点观察程序，恢复模拟器原设置并停止实例。[同一构建的 Android 录音](../../integrate-community-backend/verification/release-browser-regression.md#7e28e29c-的专项复验)
+
+## 2026-11-30 · f71fa554 发行候选
+
+从 `f71fa554` 完整归档离线构建，实际产物与发行包逐项一致。桌面 Firefox 纯键盘用例以 0 退出，1/1 通过、零跳过，用时 48.3 秒。沿原回复派活、查进度、批准登记、读证据和验收固定报告，断言实际批准、证据摘要和验收回执，页面收到零次指针按下。[桌面用例](../../../../tests/community/daily-work-keyboard.test.mjs) · [同批首屏测量](first-screen.md#2026-11-30--f71fa554-发行候选首屏)
+
+Android 首次尝试中，模拟器已启动且 TalkBack 开启触摸探索。连接 Chrome 调试端口时收到 `socket hang up`，用例尚未进入工作台。原失败保留，独立复跑先核对调试端点就绪。
