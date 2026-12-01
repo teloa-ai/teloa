@@ -469,3 +469,11 @@ macOS 同版整轮结束，共 513 项，510 通过、1 失败、2 跳过，零�
 ## bb718a28 的独立 Ubuntu 整轮
 
 从 `bb718a28` 的完整 Git 归档以冻结锁文件安装和构建，独立 Ubuntu arm64 串行回归共 513 项，511 通过、0 失败、2 跳过，退出码 0，用时 87 分 1 秒。跳过项是 Android Chrome 录音和预置 SenseVoice WAV 识别，此轮没有覆盖。此构建覆盖私人偏好刷新及有界的复盘验收回执。[同版源码包与本机安装](community-source-package.md#bb718a28-的构建和本机安装复验) · [复盘采纳与断线](project-retrospective.md#目标重查与采纳回执)
+
+## 588f81ca 的回执专项与后续整轮
+
+2026-12-01，受管脚本协议 18 的写入回执在 macOS 和独立 Ubuntu 各通过 2/2。外部 API 工作的原请求续办和交付共各通过 2/2。macOS 首轮本地脚本在等待执行器时失败，原用例复跑 2/2 通过。Ubuntu 首轮已批准 MCP 业务动作超过测试时限，单独复跑 1/1 通过。两端均核对脚本执行无审批和平台业务动作保留原批准规则。[工具验收](managed-tool-isolation.md#固定版脚本核对远程-mcp-写入回执) · [续办实测](../../migrate-workbench-interface/evidence/external-work-detail.md#在原详情刷新之后松开鼠标)
+
+同一签署提交的完整归档已校验 SHA-256，两端整轮排在各自的旧候选之后。此前 `6c3b009b` 的 macOS 整轮已出现外部续办超时，原运行结果单独留存。新整轮及正式运行组合继续跟踪。[产品源码包构建](community-source-package.md#0c0e1b4d-的受管脚本回执候选)
+
+仓库回归 `pnpm test:repo` 25/25 通过。以 `0a13f393` 为基线的质量检查覆盖 3,251 个文件并通过。OpenSpec 严格校验通过 7 项，文档链接和锚点检查未发现失效。

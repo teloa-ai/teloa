@@ -479,3 +479,7 @@ macOS 用上述平台镜像及原 Node、Worker 镜像从空卷做断网首次�
 ## e2122829 的源码交付检查
 
 2026-12-01，从签署提交 `e2122829` 两次生成社区版源码包并逐字节比较，两个包的 SHA-256 均为 `4c4bd0fc5ef11fb57342549a30ec59726af11bb7844425db152e618daae309aa`。从解包目录执行 `pnpm install --offline --frozen-lockfile`、`pnpm build` 和 `docker compose config --quiet`，全部通过。实际安装、完整测试和恢复另行验收。[HTTP 业务接口与脚本实测](managed-tool-isolation.md#在团队-node-直接调用-http-业务应用)
+
+## 0c0e1b4d 的受管脚本回执候选
+
+2026-12-01，从签署提交 `0c0e1b4d` 独立生成两份社区源码包，逐字节相同。SHA-256 为 `764e2e2151cee93366bc32154271a841666a157cf967533eb40bdf4e33f5de9a`。解压至新目录，核对发行清单的完整源码提交号。依次执行 `pnpm install --offline --frozen-lockfile`、`pnpm build` 和 `docker compose config --quiet`，全部通过。工作台构建仍有大资源块提示。工作台源码包构建与同提交工作区重新构建的文件逐项一致。固定版 DSH 清册核对了 53 行，全部有迁入目标和前后截图，66 处原宿主注册中 42 处已接入、14 处部分接入、8 处仅迁源码，旧宿主内部和其他版本各 1 处。业务操作继续查逐页回执。[远程 MCP 回执实测](managed-tool-isolation.md#固定版脚本核对远程-mcp-写入回执)
