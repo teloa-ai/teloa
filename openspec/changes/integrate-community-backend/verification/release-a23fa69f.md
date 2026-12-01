@@ -13,6 +13,8 @@
 
 独立 Ubuntu 26.04.1 arm64 从该正式源码包离线安装冻结依赖并构建，核对 701 个工作台文件与 macOS 提供的摘要一致。另从同一包构建平台、Node、Worker 和工具执行器四个 Linux arm64 镜像，逐镜像读回并校验 28 份许可与声明。干净安装的回执随本轮独立执行记录。
 
+禁网运行实际镜像，再次校验平台镜像中的 701 个工作台文件。平台加载上游 Cordis `3.18.1`，镜像没有 DSH 包或 DSH 配套 Cordis。Node 镜像使用 DSH `0.2.1-rc.2` 和配套 Cordis `4.0.5`。在同版 Worker 镜像中，五项 Temporal 历史重放也全部通过，零失败、取消或跳过。
+
 macOS 的整轮启动程序校验 Git 归档及工作台文件摘要，等待仍在运行的 `2062c129` 退出后再启动。已将尚未开始的 `7e81277a` macOS 队列替换为本候选。正在运行的 macOS `2062c129` 和 Ubuntu `7e81277a` 整轮各自保留。[整轮状态与原始结果](community-suite-release-candidates.md#2062c129-的整轮测试源码)
 
 ## 工作台专项
@@ -27,3 +29,5 @@ macOS 从 `a23fa69f` 冻结检出串行执行五份测试，9/9 通过，零失�
 分支质量检查 `pnpm check:quality --base 0a13f393` 覆盖 3,267 个变更文件，退出码 0。
 
 在同一候选完成已登录首屏实测。Firefox 回环直连和 Chrome 各测三组冷热缓存，冷缓存首次有效按键的中位数分别为 1.77 秒与 1.04 秒。Firefox 的已安装应用目录另在十种工作台语言下验证键盘刷新，1/1 通过，用时 39.5 秒。[首屏记录](../../migrate-workbench-interface/evidence/first-screen.md#2026-12-01--a23fa69f-的首屏) · [十种语言](../../../../tests/community/market-installation-languages.test.mjs)
+
+从该冻结源码单独复验旧整轮出现过问题的两项原操作。员工授权表单核对受管脚本、应用动作与实际账号，交接表单在响应丢失后按原请求恢复同一决定。两项均通过，零失败、取消或跳过，用时 67.4 秒。[脚本授权表单](../../../../tests/community/employee-script-grants.test.mjs) · [员工交接](../../../../tests/community/task-succession.test.mjs)
