@@ -66,32 +66,58 @@ test(
     const unrelated = handoffs.getByRole('button', { name: foreignTitle, exact: true })
     const mismatch = '收到的记录与当前选择不一致'
     const listError = handoffs.getByRole('alert').filter({ hasText: mismatch })
+    const allowedReads = new Set()
+    await page.exposeFunction('allowHandoffRetry', (scope) => {
+      allowedReads.add(scope)
+    })
+    async function retryRead(button, scope) {
+      await button.evaluate((element, scope) => {
+        element.addEventListener(
+          'click',
+          (event) => {
+            if (event.isTrusted) void globalThis.allowHandoffRetry(scope)
+          },
+          { capture: true, once: true },
+        )
+      }, scope)
+      await button.click()
+    }
     await page.route(base + listPath, (route) =>
-      route.fulfill({ json: { items: [foreignDetail.handoff] } }),
+      allowedReads.has('list')
+        ? route.continue()
+        : route.fulfill({ json: { items: [foreignDetail.handoff] } }),
     )
     await page.reload({ waitUntil: 'domcontentloaded' })
     await listError.or(unrelated).first().waitFor()
     assert.equal(await unrelated.count(), 0)
-    await page.unroute(base + listPath)
-    await handoffs.getByRole('button', { name: '重试', exact: true }).click()
+    // A focus refresh must not release the fixture before the browser activates Retry.
+    await Promise.all([
+      page.waitForResponse(base + listPath),
+      page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event('focus'))),
+    ])
+    await listError.waitFor()
+    await retryRead(handoffs.getByRole('button', { name: '重试', exact: true }), 'list')
     await original.waitFor()
+    await page.unroute(base + listPath)
 
     const readPath = base + '/api/handoffs/' + h.id
     const wrongBody = dialog.getByText('另一任务的合成报告正文。', { exact: true })
     const detailError = dialog.getByRole('alert').filter({ hasText: mismatch })
     await page.route(readPath, (route) =>
-      route.fulfill({
-        json: { ...foreignDetail, handoff: { ...foreignDetail.handoff, id: h.id } },
-      }),
+      allowedReads.has('detail')
+        ? route.continue()
+        : route.fulfill({
+            json: { ...foreignDetail, handoff: { ...foreignDetail.handoff, id: h.id } },
+          }),
     )
     await original.click()
     await detailError.or(wrongBody).first().waitFor()
     assert.equal(await wrongBody.count(), 0)
     assert.equal(await dialog.getByRole('link', { name: '交接任务', exact: true }).count(), 0)
     assert.equal(await dialog.getByRole('button', { name: '撤回共享', exact: true }).count(), 0)
-    await page.unroute(readPath)
-    await dialog.getByRole('button', { name: '重试', exact: true }).click()
+    await retryRead(dialog.getByRole('button', { name: '重试', exact: true }), 'detail')
     await dialog.getByText('以这个版本作复核。', { exact: true }).waitFor()
+    await page.unroute(readPath)
     assert.equal(await dialog.getByText('仅本队可读的合成说明').count(), 0)
     assert.equal(await dialog.getByRole('link', { name: /原团队的其他材料/ }).count(), 0)
     const file = dialog
