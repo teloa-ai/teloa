@@ -557,3 +557,15 @@ macOS 的正式安装 2/2 通过，用时 252.3 秒。断网示例有 3 条虚�
 从同一签署源码包构建四个正式镜像并核对许可。平台镜像内的 701 个工作台文件与冻结构建逐项一致。平台在只读、禁网容器中独立载入 Cordis 3.18.1，DSH 运行依赖为零。Node 载入固定版 DSH 0.2.1-rc.2 与配套 Cordis 4.0.5。Worker 的只读、禁网历史回放 5/5 通过。[归档及摘要](community-suite-release-candidates.md#87fa892a-的冻结构建与复验准备)
 
 macOS 本机 pnpm 和 Compose 正式安装 2/2 通过，用时 275.5 秒。断网示例有 3 条虚构记录、看板为 1/1/0。同包另建的正式团队有 0 条记录、0 个连接绑定，浏览器对外请求为零。两种安装的运行组件、数据库版本和 Worker 程序比对通过。[正式安装用例](../../../../tests/community/run-suite.mjs) · [断网开箱](../../../../tests/community/example/release.mjs)
+
+## cf92ae44 的发行包复验
+
+从核对过 SHA-256 的同一正式源码包构建平台、Node、Worker 和执行器镜像，逐项比对 28 份许可和声明。平台镜像内 701 个工作台文件与冻结发行构建一致。平台在禁网容器内独立载入上游 Cordis 3.18.1，DSH 相关运行依赖为零。Node 独立载入固定的 DSH 0.2.1-rc.2 和配套 Cordis 4.0.5。同版 Worker 镜像在只读、禁网容器内执行 Temporal 历史回放，5/5 通过。[源码包与构建摘要](community-suite-release-candidates.md#cf92ae44-的冻结构建与复验准备)
+
+在 macOS 运行 `node tests/community/run-suite.mjs --installers --release-dir <解包目录>`，本机 pnpm 和 Compose 2/2 通过，用时 201.3 秒。pnpm 保留重新启动前的数据库、Node 身份和团队环境。Compose 完成宿主核对、配对、选用与解除配对。两套安装的运行组件、数据库结构及 Worker 程序比对一致。[本机 pnpm](../../../../tests/community/native-installation.test.mjs) · [Compose](../../../../tests/community/personal-node-compose.test.mjs) · [运行结果比对](../../../../tests/community/compare-release-modes.mjs)
+
+断网开箱从无团队、无缓存的安装进入。随包示例有 3 条虚构记录，看板为 1/1/0。用同包另建的正式团队有 0 条业务记录和 0 个连接绑定，浏览器对外请求为零。[断网开箱](../../../../tests/community/example/release.mjs)
+
+用同版镜像在独立 Compose 部署执行 `tests/community/background/acceptance.mjs`，退出码为 0。合成外部登记保留 1 次写入、1 次查询和 1 条记录，关联的 Temporal 历史有 35 个事件。过期、拒绝、撤权和收回授权均保持零写入，另核对同一预览但不同摘要的请求被拒。此次记录的 Compose 服务与测试目标内存合计为空闲约 506 MiB、采样峰值约 665 MiB。未启用 `--model`，该轮覆盖审批和后台恢复。[后台用例](../../../../tests/community/background/acceptance.mjs)
+
+同版冷恢复通过，详见[恢复场景与核对结果](cold-recovery.md#cf92ae44-的同版冷恢复)。

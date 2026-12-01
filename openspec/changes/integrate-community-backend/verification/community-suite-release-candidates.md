@@ -611,3 +611,11 @@ macOS 和 Ubuntu 的启动程序均核对了新候选归档，仍等待各自正
 冻结工作台沿用独立 Git 对象核对 53 行的新旧桌面和窄屏样本、迁入目标及 74 个固定上游包。66 处原宿主注册的分类与上一候选一致。干净 Git 工作区执行 `pnpm test:repo` 通过 25/25。无 Git 元数据的裸归档试跑缺少三项仓库检查所需的 Git 索引，仓库检查结果采用干净工作区。按包运行的桌面浏览器结果见[日常工作验收](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#2026-12-01--87fa892a-的正式包桌面复验)。
 
 同一源码包的四个镜像、两种正式安装及离线开箱见[发行包复验](community-source-package.md#87fa892a-的发行包复验)。
+
+## cf92ae44 的冻结构建与复验准备
+
+从签署提交 `cf92ae44` 冻结包含 Office 预览重试修复的候选。Git 归档核对 3,683 个条目的内容及权限，SHA-256 为 `4f63327fda4e60db4d348ec36f4a55bd495ff99e8ecc4b755f727b0ef472dca2`。`pnpm community:pack` 生成的正式源码包 SHA-256 为 `89f3f05a5909a12fe24076393dfc85bbab5a4f0f9b7d610c999846cde64e9aa6`。发行清单提交、九个组件、锁文件和随包团队目录摘要均吻合。两份归档在分开的目录执行 `pnpm install --offline --frozen-lockfile` 和 `pnpm build`，重建的 701 个工作台文件逐一吻合，也与 Ubuntu 的 Office 专项工作台产物一致。
+
+干净 Git 工作区执行 `pnpm test:repo` 通过 25/25，`pnpm check:quality --base 0a13f393` 检查 3,259 个分支改动文件并通过。从冻结源码运行平台测试 8/8、Node 协议和 SDK 共 12/12。与原 Teloa 和固定 DSH Git 对象比对，53 行均有迁入目标与新旧两种视口的截图。66 处原宿主注册中 42 处接入、14 处部分接入、8 处仅迁源码，旧宿主内部和其他版本各 1 处。逐页真实交互仍按[前端任务](../../migrate-workbench-interface/tasks.md)验收。
+
+macOS 和独立 Ubuntu 的启动程序已核对新候选归档，两端各自等待上一轮 `509a8173` 结束。只替换了两端尚未启动的 `87fa892a` 等待任务，保留其安装证据与 `509a8173` 在途运行。`cf92ae44` 两端整轮结果待记录。[正式发行包复验](community-source-package.md#cf92ae44-的发行包复验) · [与两版真实 DSH 对照](dsh-engine-upgrade.md#cf92ae44-的两版引擎复验)
