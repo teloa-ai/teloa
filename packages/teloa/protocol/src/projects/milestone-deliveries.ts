@@ -48,6 +48,23 @@ export const milestoneDeliveryReceipt = z.strictObject({
   version,
 })
 export type MilestoneDeliveryReceipt = z.infer<typeof milestoneDeliveryReceipt>
+export const dialogueMilestoneDeliveryCard = z.strictObject({
+  id: z.uuid(),
+  conversationId: z.uuid(),
+  messageId: z.uuid(),
+  executionId: z.uuid(),
+  projectId: z.uuid(),
+  employeeId: z.uuid(),
+  version,
+  title: text(160),
+  status: z.enum(['submitted', 'accepted', 'returned']),
+})
+export type DialogueMilestoneDeliveryCard = z.infer<typeof dialogueMilestoneDeliveryCard>
+export interface DialogueMilestoneDeliveryPage {
+  conversationId: string
+  items: DialogueMilestoneDeliveryCard[]
+  next: string | null
+}
 export interface MilestoneDeliveryHistory {
   items: Pick<MilestoneDelivery, 'id' | 'version' | 'title' | 'final' | 'status' | 'createdAt'>[]
   next: number | null

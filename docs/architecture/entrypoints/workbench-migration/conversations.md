@@ -24,6 +24,8 @@ C03 沿用原标题栏里的「执行小组」。打开面板可以查看本次�
 
 ## 逐轮查看执行结果
 
+项目负责人在项目对话提交阶段成果时，平台在同一事务保存原执行和成果版本。在原回复下打开成果卡会进入同一项目的该版成果，核对正文、验收状态和固定版依据。卡片只读取与本轮已确认回复相符的成果，原 Node 离线也能核对。[C6 阶段成果](../../modules/c6-projects.md#直接对话和项目调整) · [原回复验收](../../../../openspec/changes/migrate-workbench-interface/evidence/conversation-object-receipts.md#从项目原回复打开已送审成果)
+
 主聊的当前执行在输入框上方显示状态。后续提问有了自己的执行后，先前失败、已取消或仍待核对的执行在原提问下显示。平台根据本人当前可见的对话、消息和执行编号读取结果。Node 离线时可以查历史，原 Node 后来补交结果时更新对应的那一轮。
 
 工作台按已加载消息的序号范围分页读取 `GET /conversations/{id}/turn-outcomes`。每项含原提问编号、执行编号、当前状态和可公开的原因。未识别的故障显示通用提示。页面读取失败时可以重读记录，重新执行须经原工作的入口。[公开契约](../../../../packages/teloa/protocol/src/workbench/turn-outcomes.ts) · [浏览器及接口验收](../../../../openspec/changes/migrate-workbench-interface/evidence/conversation-diagnostics.md#逐轮执行结果)

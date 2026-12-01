@@ -8,6 +8,7 @@ import { executionPlaceFor, selection } from '../environments/index.ts'
 import { activeMember, dialogue, openDialogue } from './store.ts'
 import { registerDialogueMaterialSources } from './sources.ts'
 import { registerDialogueMaterialEdits } from './edited-materials.ts'
+import { registerDialogueMilestoneCards } from './milestone-cards.ts'
 import { issueEmployeeInput, serveInput } from './input.ts'
 import { receiveListeningMaterial, serveDialogueMaterials } from './materials.ts'
 import { dialogueMilestonePath } from '@teloa/protocol/node'
@@ -31,6 +32,7 @@ export const employeeDialoguesPlugin = {
   apply(ctx: Context, options: { key?: KeyObject }) {
     registerDialogueMaterialSources(ctx)
     registerDialogueMaterialEdits(ctx)
+    registerDialogueMilestoneCards(ctx)
     const key = options.key
     if (key)
       ctx.nodes.registerEmployeeDialogue(

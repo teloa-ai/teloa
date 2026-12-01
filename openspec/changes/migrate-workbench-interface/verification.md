@@ -656,3 +656,7 @@ Firefox 从群输入框发送已发布的报告，分别在桌面和窄屏打开
 [项目详情中的里程碑安排](../integrate-community-backend/verification/project-milestone-plan.md#从项目详情确认和交办)覆盖窄屏确认、丢失回执后重读以及指定阶段交办。
 
 [项目阶段成果和「需要你」](../integrate-community-backend/verification/project-milestone-delivery.md#工作台打开原成果和验收)覆盖固定报告版本、逐条核对，以及刷新后找回原验收回执。
+
+## C03 原回复打开阶段成果 · 2026-12-01
+
+阶段成果沿用项目域的固定版本和验收入口。[原回复、固定依据和验收结果](evidence/conversation-object-receipts.md#从项目原回复打开已送审成果)

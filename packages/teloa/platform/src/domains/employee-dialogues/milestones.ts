@@ -170,22 +170,31 @@ async function issueMilestoneResult(
         call.milestoneId,
         { kind: 'employee', id: run.employee },
         call.delivery,
-        async () => {
-          const membership = await c.query(
-            'SELECT 1 FROM project_members WHERE project_id=$1 AND employee_id=$2 AND membership_id=$3',
-            [project.id, run.employee, project.membership],
-          )
-          if (!membership.rowCount) throw new HttpError(403, 'milestone_leader_required')
-          for (const { taskId, version } of call.delivery.reports) {
-            const { rows } = await c.query<{ team: string }>(
-              `SELECT a.team_id AS team FROM work_assignments a JOIN work_briefs b ON b.id=a.brief_id AND b.team_id=a.team_id
-               WHERE a.task_id=$1 AND b.project_id=$2`,
-              [taskId, project.id],
+        {
+          executionId: id,
+          async authorizeEvidence() {
+            const membership = await c.query(
+              'SELECT 1 FROM project_members WHERE project_id=$1 AND employee_id=$2 AND membership_id=$3',
+              [project.id, run.employee, project.membership],
             )
-            if (!rows[0]) throw new HttpError(404, 'milestone_report_not_found')
-            const task = await ctx.workDeliveries.task(c, owner, rows[0].team, taskId, run.employee)
-            await ctx.workDeliveries.detail(c, owner, task, run.employee, version)
-          }
+            if (!membership.rowCount) throw new HttpError(403, 'milestone_leader_required')
+            for (const { taskId, version } of call.delivery.reports) {
+              const { rows } = await c.query<{ team: string }>(
+                `SELECT a.team_id AS team FROM work_assignments a JOIN work_briefs b ON b.id=a.brief_id AND b.team_id=a.team_id
+               WHERE a.task_id=$1 AND b.project_id=$2`,
+                [taskId, project.id],
+              )
+              if (!rows[0]) throw new HttpError(404, 'milestone_report_not_found')
+              const task = await ctx.workDeliveries.task(
+                c,
+                owner,
+                rows[0].team,
+                taskId,
+                run.employee,
+              )
+              await ctx.workDeliveries.detail(c, owner, task, run.employee, version)
+            }
+          },
         },
       )
       result = { kind: 'submitted', receipt }

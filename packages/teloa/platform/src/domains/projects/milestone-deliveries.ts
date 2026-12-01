@@ -114,7 +114,7 @@ export function submitProjectMilestone(
   milestone: string,
   actor: MilestoneDelivery['author'],
   { requestId, ...input }: SubmitMilestoneDelivery,
-  authorizeEvidence?: () => Promise<void>,
+  dialogue?: { executionId: string; authorizeEvidence: () => Promise<void> },
 ): Promise<MilestoneDeliveryReceipt> {
   return commitProjectRequest(
     client,
@@ -141,7 +141,7 @@ export function submitProjectMilestone(
       ).rows[0]
       if ((prior?.version ?? 0) !== input.baseVersion || (prior && prior.status !== 'returned'))
         throw new HttpError(409, 'milestone_delivery_changed')
-      await authorizeEvidence?.()
+      await dialogue?.authorizeEvidence()
       const deliveryId = randomUUID(),
         version = input.baseVersion + 1
       const criteria = stage.acceptance
@@ -149,8 +149,8 @@ export function submitProjectMilestone(
         .map((line) => line.trim())
         .filter(Boolean)
       await client.query(
-        `INSERT INTO project_milestone_deliveries(id,project_id,milestone_id,stage_id,version,title,body,criteria,author,final,status)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'submitted')`,
+        `INSERT INTO project_milestone_deliveries(id,project_id,milestone_id,stage_id,version,title,body,criteria,author,final,status,dialogue_execution_id)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'submitted',$11)`,
         [
           deliveryId,
           project.id,
@@ -162,6 +162,7 @@ export function submitProjectMilestone(
           JSON.stringify(criteria),
           JSON.stringify(actor),
           stage.final,
+          dialogue?.executionId ?? null,
         ],
       )
       if (input.reports.length) {

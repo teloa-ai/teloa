@@ -6,6 +6,7 @@ import { RecordPreparation, selectedRecord } from './references/RecordPreparatio
 import { ConversationPlanCard, type useConversationPlans } from './ConversationPlanCard.tsx'
 import { ConversationResourceRecovery } from './recovery/ConversationResourceRecovery.tsx'
 import { useDialogueTaskCards, DialogueTaskCardView } from './DialogueTaskCards.tsx'
+import { DialogueMilestoneCard, useDialogueMilestoneCards } from './DialogueMilestoneCards.tsx'
 import { TurnOutcome, useTurnOutcomes } from './TurnOutcome.tsx'
 import { ChatToolGroup } from './tool-activity/ChatToolGroup.tsx'
 import { useConversationTools } from './tool-activity/use-conversation-tools.ts'
@@ -180,6 +181,13 @@ export function ConversationPane({
   )
   const draftCards = useReplyDraftCards(
     !home && assistantConversation ? chat.id : undefined,
+    chat.messages,
+    chat.owner.sessionId,
+    chat.workRevision,
+  )
+  const milestones = useDialogueMilestoneCards(
+    home ? undefined : chat.id,
+    chat.place.data?.employee,
     chat.messages,
     chat.owner.sessionId,
     chat.workRevision,
@@ -552,6 +560,9 @@ export function ConversationPane({
                             {taskCards.byMessage.get(item.id)?.map((card) => (
                               <DialogueTaskCardView key={card.id} card={card} />
                             ))}
+                            {[...(milestones.cards?.get(item.id)?.values() ?? [])].map((card) => (
+                              <DialogueMilestoneCard key={card.id} card={card} />
+                            ))}
                             {item.role === 'assistant' && sources.links(item.id)}
                             {item.role === 'assistant' &&
                               chat.id &&
@@ -616,6 +627,14 @@ export function ConversationPane({
                         <p role="alert">
                           {t('resourceDraft.reviewedVersion')} · {t('business.records.readError')}{' '}
                           <button type="button" onClick={draftCards.retry}>
+                            {t('common.retry')}
+                          </button>
+                        </p>
+                      )}
+                      {milestones.failed && (
+                        <p role="alert">
+                          {t('project.milestones.deliveries')} · {t('business.records.readError')}{' '}
+                          <button type="button" onClick={milestones.retry}>
                             {t('common.retry')}
                           </button>
                         </p>

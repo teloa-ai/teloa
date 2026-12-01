@@ -1285,6 +1285,9 @@ const migrations = [
      CHECK(parent_id<>child_id),
      PRIMARY KEY(parent_id,position)
    );`,
+  `ALTER TABLE project_milestone_deliveries ADD COLUMN dialogue_execution_id uuid REFERENCES executions ON DELETE SET NULL;
+   CREATE INDEX project_milestone_deliveries_dialogue ON project_milestone_deliveries(dialogue_execution_id)
+     WHERE dialogue_execution_id IS NOT NULL;`,
 ]
 
 export const businessSchemaVersion = migrations.length

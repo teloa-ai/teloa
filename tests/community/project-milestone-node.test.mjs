@@ -2,9 +2,11 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { test } from 'node:test'
+import { firefox } from 'playwright'
 import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index.js'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
 import { answer } from './model-response.mjs'
 import { openProjectReportTask } from './project-report-fixture.mjs'
@@ -14,7 +16,7 @@ for (const listener of [false, true]) {
   test(
     'the project lead uses fixed reports, proposes settings and submits a retrospective when ' +
       direction,
-    { timeout: 100000 },
+    { timeout: 160000 },
     async (t) => {
       const f = await employeeDialogueFixture(t)
       const listTool = 'teloa_project_milestones'
@@ -212,6 +214,33 @@ for (const listener of [false, true]) {
         [report.reportId],
       )
       assert.ok((await f.json('GET', '/workbench/attention/' + saved.id)).projectId === project.id)
+      const range = '?from=1&through=' + reply.cursor
+      const collection = '/conversations/' + chat.id + '/milestone-deliveries'
+      const card = {
+        id: saved.id,
+        conversationId: chat.id,
+        messageId: reply.id,
+        executionId: r.executionId,
+        projectId: project.id,
+        employeeId: staff.employee.id,
+        version: 1,
+        title: submitArgs.title,
+        status: 'submitted',
+      }
+      assert.deepEqual(await f.json('GET', collection + range), {
+        conversationId: chat.id,
+        items: [card],
+        next: null,
+      })
+      assert.equal(
+        (await f.api('GET', collection + range + '&asEmployee=' + staff.employee.id)).status,
+        403,
+      )
+      assert.equal((await f.api('GET', collection + range + '&after=broken')).status, 400)
+      assert.deepEqual(
+        (await f.json('GET', collection + range + '&after=' + saved.id + '.' + reply.id)).items,
+        [],
+      )
       const projectPath = '/api/projects/' + project.id
       const { items: adjustments } = await f.json('GET', projectPath + '/adjustments')
       assert.equal(adjustments.length, 2)
@@ -269,7 +298,86 @@ for (const listener of [false, true]) {
       plain = true
       const direct = await f.open(staff)
       assert.equal((await f.send(direct.id, '直接询问项目。')).reply.body, '只办理员工直聊。')
+      for (const unrelated of [direct.id, reviewChat.id]) {
+        assert.deepEqual(
+          (
+            await f.json(
+              'GET',
+              '/conversations/' +
+                unrelated +
+                '/milestone-deliveries?from=1&through=9223372036854775807',
+            )
+          ).items,
+          [],
+        )
+      }
       assert.deepEqual(unexpected, [])
+
+      await staff.stop()
+      const accepted = await f.json('GET', collection + range)
+      assert.deepEqual(accepted.items, [{ ...card, status: 'accepted' }])
+      f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+      await f.ctx.lifecycle.flush()
+      const browser = await firefox.launch({ firefoxUserPrefs: { 'network.proxy.type': 0 } })
+      t.after(() => browser.close())
+      const context = await browser.newContext({
+        locale: 'zh-CN',
+        viewport: listener ? { width: 390, height: 844 } : { width: 1366, height: 900 },
+      })
+      assert.ok(
+        (
+          await context.request.post(f.base + '/api/session/login', {
+            data: { password: 'synthetic owner' },
+          })
+        ).ok(),
+      )
+      const page = await context.newPage()
+      const collectionRoute = (url) => url.pathname === collection
+      let corrupt = true,
+        corruptedReads = 0
+      const wrong = { ...accepted, items: [{ ...accepted.items[0], executionId: randomUUID() }] }
+      await page.route(collectionRoute, async (route) => {
+        if (!corrupt) return route.continue()
+        await route.fulfill({ json: wrong })
+        corruptedReads++
+      })
+      await page.goto(f.base + '/#conversation=' + chat.id, { waitUntil: 'commit' })
+      const control = page.getByRole('log').locator('[data-object-id="' + saved.id + '"] button')
+      const retry = page
+        .getByRole('alert')
+        .filter({ hasText: /成果版本/ })
+        .getByRole('button', { name: '重试' })
+      await retry.waitFor()
+      assert.ok(corruptedReads > 0)
+      assert.equal(await control.count(), 0)
+      corrupt = false
+      await retry.click()
+      await control.waitFor()
+      assert.equal(await control.count(), 1)
+      assert.equal(
+        await control.evaluate((button, messageId) => {
+          const original = button.ownerDocument.querySelector(
+            '[data-message-id="' + messageId + '"]',
+          )
+          if (!original) return false
+          return Boolean(
+            original.compareDocumentPosition(button) &
+            button.ownerDocument.defaultView.Node.DOCUMENT_POSITION_FOLLOWING,
+          )
+        }, reply.id),
+        true,
+      )
+      await control.press('Enter')
+      await page.waitForURL(
+        (url) => new URLSearchParams(url.hash.split('?')[1]).get('delivery') === saved.id,
+      )
+      const delivered = page.locator('[data-milestone-delivery="' + saved.id + '"]')
+      await delivered.getByText(body).waitFor()
+      const evidence = delivered.getByRole('link', { name: /自己的报告/ })
+      const reportRoute = new URLSearchParams((await evidence.getAttribute('href')).split('?')[1])
+      assert.equal(reportRoute.get('item'), task.taskId)
+      assert.equal(reportRoute.get('report'), '1')
+      await page.unrouteAll({ behavior: 'wait' })
     },
   )
 }
