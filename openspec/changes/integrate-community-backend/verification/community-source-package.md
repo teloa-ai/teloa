@@ -459,3 +459,11 @@ macOS 用上述平台镜像及原 Node、Worker 镜像从空卷做断网首次�
 从同一归档在 macOS 串行运行两项正式安装用例，2/2 通过，零跳过，用时 258.2 秒。独立 Ubuntu 核对收到的源码包和平台镜像归档摘要，导入的镜像 ID 与本机一致。本机 pnpm、本机 Compose 与该服务器冷恢复后实际读取的安装回执比对通过。三处组件、数据库版本和 Worker 程序一致，PostgreSQL 为 16.15，业务库结构为 145，Node 日志结构为 5，Temporal 为 1.32.2，流程和可见性结构分别为 1.19 和 1.14。[实际安装比对](../../../../tests/community/compare-release-modes.mjs) · [发行候选冷恢复](cold-recovery.md#389f0979-的跨-node-版本冷恢复)
 
 当前候选所在分支以 `0a13f393` 为基线执行 `pnpm check:quality`，覆盖 3,235 个变更文件，退出码为 0。[工作台来源复核](../../migrate-workbench-interface/evidence/source-inventory.md#389f0979-的来源与逐页样本复核)
+
+## 1ee7ae1f 的 Node 断线处理候选
+
+两次运行 `node scripts/release/community-package.mjs --output <归档>`，从同一签署提交生成的归档完全一致，SHA-256 为 `e960386451e91291cc5917d66e0e631af9b73dedcafd5337da489f0dde16d71b`。从解包目录冻结离线安装并构建，默认 Compose 配置检查通过。重新构建的 Linux arm64 平台镜像、本机源码包和完整 Git 归档内的工作台构建均为 699 个相同文件，逐文件对照也与 `389f0979` 一致。[已复测的浏览器路径](community-suite-release-candidates.md#1ee7ae1f-的跨平台整轮启动)
+
+首次断网验收误用上版 Worker，安装回执发现其内置平台库哈希与新平台镜像不同并终止验收。从同一签署源码包重建 Worker 后，断网首用通过。随发行示例包含 3 条记录，看板为 1、1、0。另建的正式团队无业务记录和资源绑定，浏览器外部请求为零。平台、Worker、Node、执行器的镜像许可证摘要检查均通过。正式 Worker 镜像内的 Temporal 历史回放通过 5/5。[断网首用](../../../../tests/community/example/release.mjs) · [安装回执中的共享库校验](../../../../tests/community/release-versions.mjs)
+
+使用同一源码包运行 `node tests/community/run-suite.mjs --installers --release-dir <解包目录>` 的两项安装用例，macOS 通过 2/2，用时 222.3 秒，零跳过。实际读取 pnpm 和 Compose 的安装回执后，组件、数据库版本和 Worker 程序逐项一致。[两种安装的回执比较](../../../../tests/community/compare-release-modes.mjs)
