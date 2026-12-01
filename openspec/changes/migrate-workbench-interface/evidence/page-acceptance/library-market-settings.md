@@ -21,6 +21,17 @@
 
 ## 设置
 
+本轮复验沿 S01–S10 的正式入口核对已开放功能。已保留的条件组件用合成状态核对界面和交互，再通过真实平台入口核对默认安装的开放状态。原 IM、实时通话、硬件配对、员工桌面接管及完整插件面板按各自条件启用。开发者开关在当前工作台控制诊断字段。本机设置文件和允许 HTML 预览执行脚本仍按已登记事项处理。[实施条件](../../../../../docs/architecture/implementation-conditions.md) · [本地设置文件](../../design.md#本地设置文件) · [开发者开关与预览](../../design.md#开发者工具和-html-文件预览)
+
+2026-12-01，以签署提交 `ed1449ee` 的测试代码串行执行以下用例。用例文件均在 `tests/community/` 下，扩展名为 `.test.mjs`。两端的 699 个工作台文件逐项比较均相同。Ubuntu 归档还包含 macOS 写入的传输元数据，专项结束后移除这些元数据并重新比对，两个目录完全一致。按固定基准检查时，53 行均有迁入目标和前后两种视口的截图。[源码与样图清册](../source-inventory.md)
+
+- macOS。用 `node --test --test-concurrency=1 --test-reporter=tap` 运行 `workbench-login`、`owner-profile`、`workbench-display`、`credential-connections`、`application-oauth-browser`、`market-categories`、`optional-settings`、`optional-im-settings`、`minimax-recognition` 的九个测试文件。18/18 通过，用时 460.5 秒。网页转写的 MiniMax 测试请求走合成服务。
+- Ubuntu arm64。用相同命令运行 `private-preset-settings`、`local-model-inventory`、`registered-project-folders`、`optional-web-access-settings`、`daily-memory-settings`、`retrieval-model-settings`、`component-status`、`local-settings-controls`、`employee-computer-browser`、`personal-environment-tools` 的十个测试文件。17/17 通过，用时 411.5 秒。用例归档通过摘要核对。
+
+两组均为零失败、跳过或取消。默认安装下，硬件、实时通话和 IM 深链可刷新查看状态，没有触发其后台服务。网页录音保持本地识别默认值，使用已保存专用凭据并明确选用后，才将该次录音发至 MiniMax。员工档案的电脑与邮箱入口分别保留所属员工，打开页面未授予桌面会话。[关闭条件](../optional-voice-and-device-interfaces.md) · [网页识别](../minimax-recognition.md) · [员工入口](../employee-device-entries.md)
+
+macOS 再用相同命令串行运行 `workbench-shortcuts` 和 `model-receipts`，7/7 通过，零失败、跳过或取消，用时 163.9 秒。核对十种语言的快捷键、真实终端和会话入口，以及跨设备切换诊断字段后原请求和用量保持可查。[快捷键](../workbench-shortcuts.md) · [开发者开关](../local-settings-controls.md#在两台设备查看同一份诊断)
+
 - [S01 首次登录与访客外壳](../../../../../docs/architecture/entrypoints/workbench-migration/settings.md#s01)。首次设密、登录、刷新和退出均由独立平台处理。关闭 Node 后可继续从原访客页登录。 [原访客界面](../skeleton-pages.md) · [访客菜单和登录的两种视口](../companion-and-guest.md) · [登录及私有访问](../../../../../tests/community/workbench-login.test.mjs) · [原桌面](../skeleton-screens/original-guest-shell-desktop.png) · [新桌面](../skeleton-screens/current-guest-shell-desktop.png) · [原窄屏](../skeleton-screens/original-guest-shell-narrow.png) · [新窄屏](../skeleton-screens/current-guest-shell-narrow.png)
 - [S02 个人设置、外观和快捷键](../../../../../docs/architecture/entrypoints/workbench-migration/settings.md#s02)。称呼和偏好由本人保存，网页保留主题、字体、语言和关于；编辑快捷键后在浏览器实际触发。 [显示设置与关于](../display-settings.md) · [快捷键与冲突](../workbench-shortcuts.md) · [原桌面](../skeleton-screens/original-shortcut-reference.png) · [新桌面](../skeleton-screens/current-shortcut-reference.png) · [原窄屏](../skeleton-screens/original-shortcut-mobile.png) · [新窄屏](../skeleton-screens/current-shortcut-mobile.png)
 - [S03 模型、预设和用量](../../../../../docs/architecture/entrypoints/workbench-migration/settings.md#s03)。核对私人助手、员工和平台辅助请求的账号、模型和用量，修改配置后重试仍指向原执行。 [员工实际 DSH 路由](../../../../../tests/community/team-model.test.mjs) · [辅助模型和退避设置](../../../../../tests/community/auxiliary-browser.test.mjs) · [所选 Node 的本地模型清单](../local-model-environments.md) · [原预设界面与补接进度](../preset-settings.md) · [原桌面](../skeleton-screens/original-preset-builtin-desktop.png) · [新桌面](../skeleton-screens/current-preset-builtin-desktop.png) · [原窄屏](../skeleton-screens/original-preset-builtin-narrow.png) · [新窄屏](../skeleton-screens/current-preset-builtin-narrow.png)
