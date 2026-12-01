@@ -487,3 +487,11 @@ macOS 用上述平台镜像及原 Node、Worker 镜像从空卷做断网首次�
 ## 5a71c133 的阶段成果回执候选
 
 2026-12-01，从签署提交 `5a71c133` 两次生成源码包，字节一致。SHA-256 为 `823e4af2c679951675165b5541b0eb51baa2aa51b83e7f86aff78059c609dc0d`。解包后 `pnpm install --offline --frozen-lockfile`、`pnpm build`、`docker compose config --quiet` 均通过。工作区和源码包的工作台构建逐文件一致，产物报告业务 schema 149。[真实数据库升级和原版本回读](../../migrate-workbench-interface/evidence/conversation-object-receipts.md#从项目原回复打开已送审成果)
+
+## 424b74e1 的项目回执候选安装
+
+2026-12-01，从签署提交 `424b74e1` 独立生成两次源码包，逐字节一致。SHA-256 为 `4aca41ffe8f68224f43212bf161d2634e2bf5644bee773f6ddbda552c817ec96`。解包后以冻结锁离线安装并构建。用该包生成平台、Node、Worker 和执行器四个 Docker arm64 镜像，逐一核对各镜像随附的许可与声明摘要。
+
+在 macOS 的临时安装中，断网开箱从零条目录缓存和零个团队开始。示例显示 3 条虚构记录，三张看板卡片分别为 1、1、0。用同一份包另建的正式团队有 0 条记录、0 个来源绑定。浏览器向外发送了 0 个请求。用 `run-suite.mjs --installers --release-dir` 验本机 pnpm 和 Compose 两个正式入口，通过 2/2，用时 169.1 秒，零失败和跳过。组件、Worker 程序与数据库回执逐项一致。PostgreSQL 为 16.15，业务 schema 为 150，Temporal 为 1.32.2，Node 日志 schema 为 5。[取回实际版本组合](../../../../tests/community/compare-release-modes.mjs)
+
+实际打包的 Worker 在断网和只读约束下回放五份 Temporal 历史，5/5 通过。解包目录运行 `pnpm community:check-tool-isolation` 验证隔离进程 UID 1000、输入只读、临时目录可写、无容器网络并完整回收。以 `0a13f393` 为基线的质量检查覆盖 3,254 个文件并通过。[项目原回复专项](../../migrate-workbench-interface/evidence/conversation-object-receipts.md#从项目原回复打开申请和复盘)
