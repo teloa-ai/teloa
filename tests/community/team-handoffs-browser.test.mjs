@@ -48,7 +48,49 @@ test(
     await dialog.getByRole('checkbox', { name: /high/ }).check()
     await dialog.getByRole('checkbox', { name: /准许交接的材料/ }).check()
     await dialog.getByRole('button', { name: '交给另一团队', exact: true }).click()
-    await page.getByRole('button', { name: '网页交接复核', exact: true }).click()
+    const handoffs = page.getByRole('region', { name: '跨团队交接', exact: true })
+    const original = handoffs.getByRole('button', { name: '网页交接复核', exact: true })
+    await original.waitFor()
+    const listPath = sourceTask + '/handoffs'
+    const [h] = (await json('GET', listPath)).items
+    const other = await sourceReport(ctx, json, a, '另一任务的合成报告正文。')
+    const foreignTitle = '另一任务的交接'
+    const foreign = await send(other.sourceTask + '/handoffs', {
+      employeeId: b.employees[0].id,
+      title: foreignTitle,
+      goal: '核对另一任务',
+      criteria: '记录版本',
+      share: { report: { id: other.submitted.reportId, version: 1, includeBody: true } },
+    })
+    const foreignDetail = await json('GET', '/api/handoffs/' + foreign.id)
+    const unrelated = handoffs.getByRole('button', { name: foreignTitle, exact: true })
+    const mismatch = '收到的记录与当前选择不一致'
+    const listError = handoffs.getByRole('alert').filter({ hasText: mismatch })
+    await page.route(base + listPath, (route) =>
+      route.fulfill({ json: { items: [foreignDetail.handoff] } }),
+    )
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await listError.or(unrelated).first().waitFor()
+    assert.equal(await unrelated.count(), 0)
+    await page.unroute(base + listPath)
+    await handoffs.getByRole('button', { name: '重试', exact: true }).click()
+    await original.waitFor()
+
+    const readPath = base + '/api/handoffs/' + h.id
+    const wrongBody = dialog.getByText('另一任务的合成报告正文。', { exact: true })
+    const detailError = dialog.getByRole('alert').filter({ hasText: mismatch })
+    await page.route(readPath, (route) =>
+      route.fulfill({
+        json: { ...foreignDetail, handoff: { ...foreignDetail.handoff, id: h.id } },
+      }),
+    )
+    await original.click()
+    await detailError.or(wrongBody).first().waitFor()
+    assert.equal(await wrongBody.count(), 0)
+    assert.equal(await dialog.getByRole('link', { name: '交接任务', exact: true }).count(), 0)
+    assert.equal(await dialog.getByRole('button', { name: '撤回共享', exact: true }).count(), 0)
+    await page.unroute(readPath)
+    await dialog.getByRole('button', { name: '重试', exact: true }).click()
     await dialog.getByText('以这个版本作复核。', { exact: true }).waitFor()
     assert.equal(await dialog.getByText('仅本队可读的合成说明').count(), 0)
     assert.equal(await dialog.getByRole('link', { name: /原团队的其他材料/ }).count(), 0)
@@ -62,7 +104,8 @@ test(
     await dialog.getByRole('link', { name: '交接任务', exact: true }).click()
     await page.getByRole('heading', { name: '网页交接复核', exact: true }).waitFor()
     await page.getByText('记录所用版本', { exact: true }).waitFor()
-    const [h] = (await json('GET', sourceTask + '/handoffs')).items
+    await original.click()
+    await dialog.getByText('以这个版本作复核。', { exact: true }).waitFor()
     const target = '/api/teams/' + b.id + '/assignments/' + h.childTask + '/delivery/commands'
     await send(target, { action: 'take-over' })
     await page.setViewportSize({ width: 390, height: 844 })

@@ -29,9 +29,21 @@ export function CrossTeamHandoffs({
 }) {
   const { t } = useI18n(),
     root = '/api/teams/' + task.teamId + '/assignments/' + task.id + '/handoffs'
-  const list = useBusinessRead<{ items: HandoffSummary[] }>(root, revision, true)
-  const [selected, setSelected] = useState<string | null>(initialHandoff),
+  const [attempt, retry] = useState(0),
+    [selected, setSelected] = useState<string | null>(initialHandoff),
     [create, setCreate] = useState(false)
+  const list = useBusinessRead<{ items: HandoffSummary[] }>(root, revision + attempt, true)
+  const items = list.data?.items
+  const handoffs =
+    Array.isArray(items) &&
+    items.every(
+      (item) =>
+        (item?.sourceTask === task.id && item.sourceTeam === task.teamId) ||
+        (item?.childTask === task.id && item.targetTeam === task.teamId),
+    )
+      ? items
+      : undefined
+  const chosen = handoffs?.find((item) => item.id === selected)
   const startPress = useMousePress()
   const finalReview = task.state === 'completed'
   const canAssign = !['cancelled', 'paused'].includes(task.state)
@@ -45,11 +57,9 @@ export function CrossTeamHandoffs({
           </button>
         )}
       </header>
-      {list.error ? (
-        <RequestStatus error={list.error} />
-      ) : (
+      {handoffs ? (
         <ul>
-          {list.data?.items.map((h) => (
+          {handoffs.map((h) => (
             <li key={h.id}>
               <button type="button" onClick={() => setSelected(h.id)}>
                 {h.title}
@@ -58,6 +68,14 @@ export function CrossTeamHandoffs({
             </li>
           ))}
         </ul>
+      ) : (
+        <RequestStatus
+          error={
+            list.error ??
+            (list.data !== undefined ? t('task.directory.responseMismatch') : undefined)
+          }
+          retry={() => retry((n) => n + 1)}
+        />
       )}
       {create && (
         <HandoffForm
@@ -69,10 +87,10 @@ export function CrossTeamHandoffs({
           close={() => setCreate(false)}
         />
       )}
-      {selected && list.data?.items.some((h) => h.id === selected) && (
+      {chosen && (
         <HandoffReader
-          key={selected}
-          id={selected}
+          key={chosen.id}
+          summary={chosen}
           revision={revision}
           refresh={refresh}
           close={() => setSelected(null)}
@@ -98,24 +116,34 @@ const activityLabels: Record<string, string> = {
   'take-over': 'delivery.take',
 }
 function HandoffReader({
-  id,
+  summary,
   revision,
   refresh,
   close,
 }: {
-  id: string
+  summary: HandoffSummary
   revision: number
   refresh: () => void
   close: () => void
 }) {
-  const [before, setBefore] = useState<string | null>(null)
+  const { id } = summary
+  const [before, setBefore] = useState<string | null>(null),
+    [attempt, retry] = useState(0)
   const { t, dateTime } = useI18n(),
     read = useBusinessRead<HandoffDetail>(
       '/api/handoffs/' + id + (before ? '?before=' + before : ''),
-      revision,
+      revision + attempt,
       true,
     ),
-    data = read.data
+    received = read.data?.handoff,
+    data =
+      received?.id === id &&
+      received.sourceTask === summary.sourceTask &&
+      received.sourceTeam === summary.sourceTeam &&
+      received.childTask === summary.childTask &&
+      received.targetTeam === summary.targetTeam
+        ? read.data
+        : undefined
   const write = useWorkbenchWrite(id, 'handoff'),
     [action, setAction] = useState<HandoffChange['action'] | null>(null),
     [reason, setReason] = useState(''),
@@ -159,7 +187,13 @@ function HandoffReader({
       padded
     >
       {!data ? (
-        <RequestStatus error={read.error} />
+        <RequestStatus
+          error={
+            read.error ??
+            (read.data !== undefined ? t('task.directory.responseMismatch') : undefined)
+          }
+          retry={() => retry((n) => n + 1)}
+        />
       ) : (
         <>
           <div className={css.buttons}>

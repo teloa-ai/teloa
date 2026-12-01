@@ -123,6 +123,12 @@ Firefox 从正常导航导入一份 UTF-8 文本，用两个标签页制造并�
 
 任务详情接入跨团队交接表单，可勾选共享字段、固定版报告正文及附件，从交接详情返回原任务或打开接手任务。原记录页展示接手方提交的版本、当前授权内的证据、验收决定和原因。Firefox 已验证从任务页交办、撤回附件、跳到接手任务，以及在窄屏原记录页接收新成果并在撤权后收起正文。[浏览器用例](../../../tests/community/team-handoffs-browser.test.mjs) · [R06 验收](../integrate-community-backend/verification.md#r06-本人发起跨团队交接--2026-11-23)
 
+### 交接详情返回另一任务
+
+2026-12-01，在同一派出团队建立两笔实际交接。旧构建读取第一笔交接的列表时，若收到另一任务的清单，会显示另一笔交接的标题。新版在列表核对当前任务与团队，在详情核对交接号和双方的任务、团队。用相同交接号回放另一任务的详情时，也要拦住其材料、链接和撤回操作。重试后仍打开原交接，可从派出任务和接手任务两侧查同一固定版材料。[Firefox 回归](../../../tests/community/team-handoffs-browser.test.mjs)
+
+通过 `pnpm --filter @teloa/workbench typecheck` 和 `pnpm --filter @teloa/workbench build`。以 `node --test --test-reporter=tap --test-concurrency=1` 串行运行 `tests/community/` 下的 `team-handoffs-browser`、`final-report-review` 和 `task-succession`。macOS 和独立 Ubuntu arm64 各通过 6/6，零失败、跳过和取消，用时 102.3 秒和 110.8 秒。Ubuntu 核对工作台构建及三个测试文件的归档摘要后，在 `46ef030b` 的后端构建上复验。两次都是本次交接相关的专项检查。
+
 ## W02、W05 从需要你处理交接补证 · 2026-11-23
 
 Firefox 从补证待办进入原任务的指定交接，按版本和文件选择补充材料。来源提醒可打开具体版本、保留已共享版或选择新版的一部分补充，派出方的内部理由只保存在该提醒。工作台分别显示交接的共享次数和来源的实际版次。[补证与来源变化](../integrate-community-backend/verification.md#r06-接手员工申请补证与来源变化--2026-11-23)
