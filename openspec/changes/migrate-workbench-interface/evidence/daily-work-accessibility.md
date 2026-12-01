@@ -113,3 +113,5 @@ macOS 上与发行镜像逐文件相同的工作台构建通过两项 Firefox �
 ## 2026-12-01 · a7667f3b 的发行包复验
 
 从 `a7667f3b` 解出的正式源码包安装并构建，以独立用例目录读取这套工作台、平台、Node 与 Worker 产物。macOS 上串行运行 `daily-work-keyboard.test.mjs` 和 `market-installation-languages.test.mjs`，2/2 通过，零失败、跳过或取消，用时 103.7 秒。五项工作沿原回复、任务、批准、固定证据到报告验收，仍验证只发生一次外部登记。十种语言的应用目录分别使用键盘刷新。[五项日常工作](../../../../tests/community/daily-work-keyboard.test.mjs) · [十种语言](../../../../tests/community/market-installation-languages.test.mjs) · [同一发行包首屏](first-screen.md#2026-12-01--a7667f3b-的发行包首屏)
+
+同一发行包的 Android 复验首先遇到 Chrome 活动尚未注册。等待活动就绪后能打开空白标签页，调试转发仍一直返回空响应。第三次先启动 TalkBack 及焦点观察，再等待浏览器调试端口。临近截止时通过模拟器开发者选项重新启动 Chrome，最后一次诊断才看到其调试套接字。三次都结束在工作台打开之前，暂以先前的 Android 操作记录为依据，本候选仍待实际操作。检查仅在专用只读模拟器中进行，结束后已移除临时转发和焦点观察程序，并关闭模拟器。
