@@ -507,3 +507,9 @@ macOS 用上述平台镜像及原 Node、Worker 镜像从空卷做断网首次�
 断网 Compose 实测在空目录和零团队的安装中，从随包定义打开示例并另建正式团队。示例为 3 条记录、三张卡片 1/1/0，正式团队为 0 条记录和 0 个绑定，浏览器外部请求为 0。两种安装的运行组件、数据库版本和去除构建路径后的 Worker 程序逐项相同。实际版本为 PostgreSQL 16.15、Temporal 1.32.2、业务 schema 151 和 Node 日志 schema 5。发布镜像中的 Worker 在断网和只读约束下回放历史 5/5 通过。[版本比对](../../../../tests/community/compare-release-modes.mjs) · [断网开箱](../../../../tests/community/example/release.mjs)
 
 包内平台镜像在禁网、只读容器中可载入平台入口。实际安装上游 Cordis 3.18.1，DSH 和 dsh-context 依赖为零。Node 镜像单独载入适配器并报告协议 19，安装 DSH 0.2.1-rc.2 与配套 Cordis 4.0.5。解包目录执行 `pnpm community:check-tool-isolation` 通过，核对执行进程 UID 1000、输入只读、临时区可写、网络关闭及回收。[同版冷恢复](cold-recovery.md#a7667f3b-的同版冷恢复)
+
+## b2ab284d 的可重复发行构建
+
+2026-12-01，从签署提交 `b2ab284d` 两次运行 `node scripts/release/community-package.mjs --output <归档>`，归档逐字节一致，SHA-256 为 `ecdc67b0dfd33774131ba88ff4815d083a3b622254f6af5c2297a23b04d65a80`。解包后按清单核对源码提交和九个包。冻结离线安装、`pnpm build:community-native` 和 `docker compose config --quiet` 均通过。
+
+从同一解包目录构建平台、Node、Worker 和执行器四个镜像。逐文件比较平台镜像实际携带的工作台与本机发行构建，699 个工作台文件的 SHA-256 均一致。发行 Worker 在禁网、只读容器中运行 Temporal 历史回放，5/5 通过，零失败或跳过。[历史回放用例](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
