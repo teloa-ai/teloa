@@ -491,3 +491,7 @@ macOS 同版整轮结束，共 513 项，510 通过、1 失败、2 跳过，零�
 第 464 项 Firefox 录音用例在测试 PostgreSQL 启动前失败。锁定版 Testcontainers 抛出 `Expected Reaper to map exposed port 8080`，用例尚未进入浏览器。数据库夹具沿用既有的至多三次尝试，仅对这条精确错误清理本次命名容器后重试。注入一次及连续三次该错误，分别验证恢复和原错误保留。macOS 串行运行夹具和网页录音两份用例，4 项通过，Android Chrome 按环境条件跳过 1 项，用时 39.7 秒。[夹具回归](../../../../tests/community/fixture-cleanup.test.mjs) · [实际 Firefox 录音](../../../../tests/community/web-voice-browser.test.mjs)
 
 独立 Ubuntu arm64 使用相同夹具文件复验，三项夹具检查和 Firefox 录音均通过。Android Chrome 仍按未接入测试设备跳过。
+
+## 424b74e1 的交接撤回专项
+
+2026-12-01，macOS 整轮第 185 项达到 90 秒测试上限。按原用例名称从冻结构建独立复验，macOS 1/1 通过，用时 12.1 秒，Ubuntu arm64 1/1 通过，用时 27.4 秒，均无跳过。已核对分块之间撤回后，未收齐的文件没有进入接收员工的执行。整轮仍保留原超时，专项结果尚不能定位超时原因。[交接撤回用例](../../../../tests/community/handoff-material.test.mjs)

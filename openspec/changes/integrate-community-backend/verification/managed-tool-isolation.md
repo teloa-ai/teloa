@@ -109,3 +109,5 @@ macOS 的 Docker Desktop 与独立 Ubuntu Docker 各通过 3/3 隔离用例。ma
 ### Node 协议 19 的回归
 
 2026-12-01，使用 `a7667f3b` 的业务构建验了受管脚本的两种连接方向。macOS 九项串行检查中，HTTP 与带回查的 MCP 写入、本地 CLI 和 stdio MCP 读取、另走平台的 MCP 审批共 7 项通过。普通 MCP 的两项检查在并行构建发行镜像时达到 125 秒上限；镜像构建完成后，按名称单独重跑，两项均通过。独立 Ubuntu arm64 先通过 HTTP、普通 MCP、本地工具及平台审批的 7 项，再用同摘要的当前编译产物和用例验证带回查的 MCP 2/2。写入仍走原团队 Node，平台审批入口独立验证。[脚本用例](../../../../tests/community/executor/skill-applications.test.mjs) · [平台审批用例](../../../../tests/community/remote-mcp-actions.test.mjs)
+
+另对本地 CLI、stdio MCP、制品准备和应用详情串行检查 13 项。macOS 首轮通过 11 项，固定版 DSH 通过两种连接方向调用本地 CLI 的两项达到 120 秒测试上限而取消，未定位到具体步骤。两项在 macOS 单独重跑 2/2 通过，用时 82.8 秒。独立 Ubuntu arm64 从 `424b74e1` 冻结代码运行同两项，2/2 通过，用时 152.3 秒。两次复跑均无跳过，核对了原授权下的调用和同号回执。[员工 CLI 用例](../../../../tests/community/paired-employee-cli.test.mjs)
