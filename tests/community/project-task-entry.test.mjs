@@ -179,6 +179,41 @@ test(
     assert.equal(await member.inputValue(), other.employee.id)
     await button(dlg, '取消').click()
     assert.equal((await f.json('GET', '/api/work/tasks?project=' + project.id)).total, 2)
+
+    const capacity = '/api/work-capacity'
+    async function setQueueLimit(queueLimit) {
+      const { version, concurrent, perNode, totalRounds } = await f.json('GET', capacity)
+      await f.json('PUT', capacity, {
+        expectedVersion: version,
+        concurrent,
+        perNode,
+        totalRounds,
+        queueLimit,
+      })
+    }
+    await setQueueLimit(1)
+    await create()
+    await goal.fill('满载时暂存的交接单')
+    await criteria.fill('核对当前版本')
+    const rejected = page.waitForResponse(
+      (rsp) => new URL(rsp.url()).pathname === tasks && rsp.request().method() === 'POST',
+    )
+    await button(dlg, '创建任务').click()
+    const overflow = await rejected
+    assert.equal(overflow.status(), 429)
+    assert.equal((await overflow.json()).error, 'work_queue_full')
+    await dlg.getByText('工作队列已满。请等有空位后再提交。', { exact: true }).waitFor()
+    assert.equal(await goal.inputValue(), '满载时暂存的交接单')
+    assert.equal(await criteria.inputValue(), '核对当前版本')
+    assert.equal(await member.inputValue(), other.employee.id)
+    assert.equal(await button(dlg, '核对未完成交办').count(), 0)
+    assert.equal((await f.json('GET', '/api/work/tasks?project=' + project.id)).total, 2)
+    await goal.fill('腾出空位后交办')
+    await setQueueLimit(256)
+    await button(dlg, '创建任务').click()
+    await page.getByRole('heading', { name: '腾出空位后交办', exact: true }).waitFor()
+    assert.equal((await f.json('GET', '/api/work/tasks?project=' + project.id)).total, 3)
+    assert.equal(reads.length, 2)
     assert.deepEqual(errors, [])
   },
 )

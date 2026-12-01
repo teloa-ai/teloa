@@ -11,7 +11,7 @@ import { contentDigest } from '../content-digest.ts'
 import { ResubmitTaskCommand } from './use-task-command.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useMousePress } from '../use-mouse-press.ts'
-import { teamRequest, TeamRequestError } from '../teams-client.ts'
+import { isWorkQueueFull, teamRequest, TeamRequestError } from '../teams-client.ts'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { businessLink } from '../business/route.ts'
 import { directoryLink } from './directory-route.ts'
@@ -158,7 +158,7 @@ export function PlanCatchupPanel({
       }
       if (mode === 'check' && left.length) setCanResubmit(true)
     } catch (e) {
-      setError((e as Error).message)
+      setError(isWorkQueueFull(e) ? t('task.queueFull') : (e as Error).message)
     } finally {
       setBusy(false)
       refresh()

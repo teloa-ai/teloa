@@ -11,7 +11,7 @@ import {
   type RecordAssignment,
 } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
-import { teamRequest, TeamRequestError } from '../teams-client.ts'
+import { isWorkQueueFull, teamRequest, TeamRequestError } from '../teams-client.ts'
 import { BusinessTaskList } from './BusinessTaskList.tsx'
 import { TaskCompletion } from '../work/TaskCompletion.tsx'
 import { WorkBudgetFields } from '../work/WorkBudgetFields.tsx'
@@ -102,7 +102,7 @@ function ActionForm({
       setRevision((r) => r + 1)
     } catch (e) {
       if (e instanceof TeamRequestError && e.status >= 400 && e.status < 500) remember(undefined)
-      setError((e as Error).message)
+      setError(isWorkQueueFull(e) ? t('task.queueFull') : (e as Error).message)
     } finally {
       setBusy(false)
     }

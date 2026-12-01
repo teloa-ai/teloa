@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { hash } from 'fast-sha256'
-import { teamRequest, TeamRequestError } from './teams-client.ts'
+import { isWorkQueueFull, teamRequest, TeamRequestError } from './teams-client.ts'
+import { useI18n } from './i18n/provider.tsx'
 
 export function useWorkbenchWrite(
   scope: string,
@@ -38,6 +39,7 @@ export function useWorkbenchWrite(
     | 'mcp-connection'
     | 'publication-rule',
 ) {
+  const { t } = useI18n()
   const lock = useRef(false),
     mounted = useRef(true),
     fallback = useRef<{ key: string; value: string }>()
@@ -106,7 +108,7 @@ export function useWorkbenchWrite(
       if (mounted.current) return result
     } catch (reason) {
       if (mounted.current) {
-        setError((reason as Error).message)
+        setError(isWorkQueueFull(reason) ? t('task.queueFull') : (reason as Error).message)
         setStatus(reason instanceof TeamRequestError ? reason.status : undefined)
       }
     } finally {

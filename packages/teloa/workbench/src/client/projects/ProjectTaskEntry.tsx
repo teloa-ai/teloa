@@ -10,7 +10,7 @@ import {
 import { ProjectAssignmentDialog } from './ProjectAssignmentDialog.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useLightDraft } from '../light-dialog-drafts.ts'
-import { teamRequest, TeamRequestError } from '../teams-client.ts'
+import { isWorkQueueFull, teamRequest, TeamRequestError } from '../teams-client.ts'
 import { useRequiredFieldFeedback } from '../use-required-field-feedback.ts'
 import { useMousePress } from '../use-mouse-press.ts'
 import feedbackCss from '../form-feedback.module.css'
@@ -183,25 +183,27 @@ export function ProjectTaskEntry({
       if (mounted.current) success(receipt)
     } catch (e) {
       if (!mounted.current) return
+      const queueFull = isWorkQueueFull(e)
       if (action === 'check' && e instanceof TeamRequestError && e.status === 404) {
         setMissing(true)
         setError(t('project.task.receiptMissing'))
       } else {
         if (
           action === 'send' &&
-          e instanceof TeamRequestError &&
-          [403, 404, 409, 422].includes(e.status)
+          (queueFull || (e instanceof TeamRequestError && [403, 404, 409, 422].includes(e.status)))
         ) {
           if (prior) edit({ ...command, titleEdited: true })
           remember(null)
-          refresh()
+          if (!queueFull) refresh()
         }
         setError(
-          e instanceof TeamRequestError && e.message === 'project_required_context_too_large'
-            ? t('project.rules.tooLarge')
-            : e instanceof TeamRequestError && e.status === 409
-              ? t('error.conflict')
-              : (e as Error).message,
+          queueFull
+            ? t('task.queueFull')
+            : e instanceof TeamRequestError && e.message === 'project_required_context_too_large'
+              ? t('project.rules.tooLarge')
+              : e instanceof TeamRequestError && e.status === 409
+                ? t('error.conflict')
+                : (e as Error).message,
         )
       }
     } finally {

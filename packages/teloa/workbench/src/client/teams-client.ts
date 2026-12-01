@@ -16,6 +16,12 @@ export class TeamRequestError extends Error {
   }
 }
 
+export function isWorkQueueFull(error: unknown) {
+  return (
+    error instanceof TeamRequestError && error.status === 429 && error.message === 'work_queue_full'
+  )
+}
+
 export async function teamRequest<T>(
   path: string,
   method = 'GET',
