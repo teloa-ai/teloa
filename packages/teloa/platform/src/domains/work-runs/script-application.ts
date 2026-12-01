@@ -1,20 +1,64 @@
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
+import { httpScriptTools, type TeamResource } from '@teloa/protocol'
 import {
   canonicalJson,
   sealScopedInput,
   sha256,
   skillApplicationAccess,
+  skillHttpApplicationProtocolVersion,
+  skillHttpOperationId,
   type Binding,
   type SkillAuthorityRequest,
   type SkillApplicationAccess,
   type SkillRunClaim,
 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
-import { mcpCredentialSource, mcpTarget, observedMcpGrant } from '../mcp-tools/index.ts'
+import {
+  applicationConnectionTarget,
+  httpCredentialSource,
+  mcpCredentialSource,
+  observedMcpGrant,
+} from '../mcp-tools/index.ts'
 import { selectedScriptAccount } from '../skill-library/index.ts'
+import type { TeamScope } from '../teams/index.ts'
 
 const unavailable = () => new HttpError(403, 'script_application_unavailable')
+
+async function observedTool(
+  client: PoolClient,
+  owner: TeamScope,
+  team: string,
+  application: string,
+  target: {
+    definition: Extract<TeamResource, { kind: 'application' }>
+    connectionId: string
+    nodeId: string
+  },
+  operation: string,
+  action: 'read' | 'write',
+) {
+  const observed = await observedMcpGrant(
+    client,
+    team,
+    application,
+    target.definition,
+    operation,
+    owner,
+  )
+  if (!observed || observed.connectionId !== target.connectionId) throw unavailable()
+  const report = (
+    await client.query<{ readOnly: boolean | null }>(
+      `SELECT item#>'{definition,readOnly}' AS "readOnly"
+       FROM team_mcp_catalogs c CROSS JOIN LATERAL jsonb_array_elements(c.tools) item
+       WHERE application_id=$1 AND connection_id=$2 AND node_id=$3
+         AND item->>'name'=$4 AND item->>'digest'=$5`,
+      [application, target.connectionId, target.nodeId, operation, observed.digest],
+    )
+  ).rows[0]
+  if (!report || report.readOnly !== (action === 'read')) throw unavailable()
+  return observed.digest
+}
 
 /** Only the original paired Node receives a scoped target. This service never invokes the external tool. */
 export async function authorizeScriptApplication(
@@ -24,6 +68,7 @@ export async function authorizeScriptApplication(
   claim: SkillRunClaim,
   artifactId: string,
   input: Extract<SkillAuthorityRequest, { kind: 'application' }>['input'],
+  version: number,
 ): Promise<{ sealed?: string }> {
   const team = claim.binding.teamId
   const owner = { userId: binding.userId, workspace: { id: binding.workspaceId } }
@@ -66,29 +111,48 @@ export async function authorizeScriptApplication(
   )
   if (allowed.grantId !== option.grantId || allowed.environmentId !== binding.environmentId)
     throw unavailable()
-  const target = await mcpTarget(client, owner, team, application.id)
+  const target = await applicationConnectionTarget(client, owner, team, application.id)
   if (!target.connectionId || target.nodeId !== binding.nodeId) throw unavailable()
   const definition = target.definition.definition
   const action = definition.tools.find((tool) => tool.key === call.operation)?.action
-  const observed = await observedMcpGrant(
-    client,
-    team,
-    application.id,
-    target.definition,
-    call.operation,
-    owner,
-  )
-  if (!action || !observed || observed.connectionId !== target.connectionId) throw unavailable()
-  const report = (
-    await client.query<{ readOnly: boolean | null }>(
-      `SELECT item#>'{definition,readOnly}' AS "readOnly"
-       FROM team_mcp_catalogs c CROSS JOIN LATERAL jsonb_array_elements(c.tools) item
-       WHERE application_id=$1 AND connection_id=$2 AND node_id=$3
-         AND item->>'name'=$4 AND item->>'digest'=$5`,
-      [application.id, target.connectionId, binding.nodeId, call.operation, observed.digest],
+  if (!action) throw unavailable()
+  const http = definition.transport === 'http'
+  const pair = http && version >= skillHttpApplicationProtocolVersion && httpScriptTools(definition)
+  let lookupGrant: string | null = null
+  let toolDigest: string
+  if (http) {
+    if (!pair || (action === 'write' ? pair.write : pair.lookup) !== call.operation)
+      throw unavailable()
+    if (action === 'write') {
+      const lookup = await ctx.teamAccess.authorize(
+        client,
+        owner,
+        team,
+        claim.employeeId,
+        application.id,
+        option.accountId,
+        pair.lookup,
+      )
+      if (lookup.environmentId !== binding.environmentId) throw unavailable()
+      lookupGrant = lookup.grantId
+    }
+    toolDigest = sha256(canonicalJson([application.version, pair]))
+  } else {
+    if (definition.mcpTransport !== 'streamable-http') throw unavailable()
+    toolDigest = await observedTool(
+      client,
+      owner,
+      team,
+      application.id,
+      {
+        definition: target.definition,
+        connectionId: target.connectionId,
+        nodeId: target.nodeId,
+      },
+      call.operation,
+      action,
     )
-  ).rows[0]
-  if (!report || report.readOnly !== (action === 'read')) throw unavailable()
+  }
   const connection = await ctx.teamAccess.requireAccount(
     client,
     owner,
@@ -111,7 +175,9 @@ export async function authorizeScriptApplication(
     connection: target.connectionId,
     identity: option.accountId,
   }
-  const secret = mcpCredentialSource(target.definition, account.settings)
+  const secret = http
+    ? httpCredentialSource(target.definition, account.settings, connection.settings)
+    : mcpCredentialSource(target.definition, account.settings)
   let credentialVersion: number | null = null
   if (definition.authentication === 'oauth') {
     if (!(await ctx.applicationOAuth.ready(client, oauth, endpoint))) throw unavailable()
@@ -131,7 +197,9 @@ export async function authorizeScriptApplication(
   const fingerprint = sha256(
     canonicalJson([
       application,
-      observed,
+      target.connectionId,
+      toolDigest,
+      lookupGrant,
       connection.settings,
       account.settings,
       credentialVersion,
@@ -152,6 +220,17 @@ export async function authorizeScriptApplication(
       params,
     )
     if (!dispatched.rowCount) throw unavailable()
+    return {}
+  }
+  if (phase === 'inspect') {
+    if (!lookupGrant) throw unavailable()
+    const sent = await client.query(
+      `SELECT 1 FROM employee_skill_application_calls
+       WHERE invocation_id=$1 AND position=$2 AND call_digest=$3 AND target_digest=$4 AND grant_id=$5
+         AND dispatched_at IS NOT NULL`,
+      params,
+    )
+    if (!sent.rowCount) throw unavailable()
     return {}
   }
   if (phase === 'confirm') {
@@ -177,7 +256,10 @@ export async function authorizeScriptApplication(
       index: call.index,
       parametersDigest: call.parametersDigest,
       endpoint,
-      tool: { name: call.operation, digest: observed.digest, action },
+      ...(http
+        ? { http: { operationId: skillHttpOperationId(call.invocationId, call.index) } }
+        : {}),
+      tool: { name: call.operation, digest: toolDigest, action },
       authentication,
     })
   let sealed: string

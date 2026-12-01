@@ -7,6 +7,7 @@ import { scopedPublicKey } from './scoped-input.ts'
 import { scopedActionInput } from './action-input.ts'
 
 export const skillApplicationProtocolVersion = 15
+export const skillHttpApplicationProtocolVersion = 16
 export const skillApplicationHostStatusPath = '/v1/skill-application-support'
 const hash = fileRefSchema.shape.digest
 const scope = z.strictObject({
@@ -25,7 +26,7 @@ const checked = scope.extend({
 export const skillApplicationHostRequest = z.strictObject({
   kind: z.literal('skillApplication'),
   call: checked,
-  parameters: z.record(z.string(), z.unknown()),
+  parameters: z.record(z.string(), z.json()),
 })
 export const skillApplicationHostReply = z.strictObject({
   kind: z.literal('skillApplicationResult'),
@@ -35,6 +36,7 @@ export const skillApplicationHostReply = z.strictObject({
 export const skillApplicationAuthority = z.discriminatedUnion('phase', [
   z.strictObject({ phase: z.literal('prepare'), call: checked, publicKey: scopedPublicKey }),
   z.strictObject({ phase: z.literal('dispatch'), call: checked }),
+  z.strictObject({ phase: z.literal('inspect'), call: checked }),
   z.strictObject({ phase: z.literal('confirm'), call: checked, resultDigest: hash }),
 ])
 export const skillApplicationAccess = z.strictObject({
@@ -43,6 +45,7 @@ export const skillApplicationAccess = z.strictObject({
   parametersDigest: hash,
   endpoint: scopedActionInput.shape.endpoint,
   authentication: scopedActionInput.shape.authentication,
+  http: z.strictObject({ operationId: z.uuid() }).optional(),
   tool: z.strictObject({
     name: scope.shape.operation,
     digest: hash,
@@ -52,6 +55,20 @@ export const skillApplicationAccess = z.strictObject({
 export type SkillApplicationCallScope = z.infer<typeof scope>
 export type SkillApplicationAccess = z.infer<typeof skillApplicationAccess>
 export type SignedSkillApplicationCall = z.infer<typeof checked>
+export function skillHttpOperationId(invocationId: string, index: number) {
+  const bytes = Buffer.from(sha256(canonicalJson([path, invocationId, index])).slice(0, 32), 'hex')
+  bytes[6] = (bytes[6]! & 0x0f) | 0x80
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80
+  const hex = bytes.toString('hex')
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join('-')
+}
+export const skillHttpReceiptKey = z.strictObject({ operationId: z.uuid(), digest: hash })
 export function signSkillApplicationCall(key: KeyObject, call: SkillApplicationCallScope) {
   const scopeHash = sha256(canonicalJson(scope.parse(call)))
   const proof = requestProof(key, call.invocationId, 'CALL', path, scopeHash)

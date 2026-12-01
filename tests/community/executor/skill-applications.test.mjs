@@ -10,8 +10,13 @@ import {
   listenForPlatform,
 } from '../../../packages/teloa/node/lib/index.js'
 import { registerTeamSkillHost } from '../../../packages/teloa/platform/lib/domains/nodes/index.js'
-import { canonicalJson, sha256 } from '../../../packages/teloa/protocol/lib/node/index.js'
+import {
+  canonicalJson,
+  sha256,
+  skillHttpOperationId,
+} from '../../../packages/teloa/protocol/lib/node/index.js'
 import { activateTeamEmployee } from '../business-fixture.mjs'
+import { actionTarget } from '../background/action-target.mjs'
 import { mcpActionTarget } from '../background/mcp-action-target.mjs'
 import { teamTurnWorker } from '../background/team-turn-worker.mjs'
 import { until } from '../compose-project.mjs'
@@ -20,9 +25,16 @@ import { sampleProgramArchive, sampleProgramManifest } from '../skill-program-sa
 import { adoptSkillProgram } from '../skill-program-team.mjs'
 import { startSkillHost } from './receipt-process.mjs'
 
-for (const dialer of ['platform', 'node'])
+for (const [dialer, transport] of [
+  ['platform', 'mcp'],
+  ['node', 'mcp'],
+  ['platform', 'http'],
+  ['node', 'http'],
+])
   test(
-    'an authorized isolated script writes through the selected team Node without an approval with ' +
+    'an authorized isolated script writes through the selected team Node without an approval via ' +
+      transport +
+      ' with ' +
       dialer +
       ' dialing',
     { timeout: 125000 },
@@ -31,9 +43,14 @@ for (const dialer of ['platform', 'node'])
       const inventoryKey = randomUUID()
       const staffKeys = [randomUUID(), randomUUID()]
       const application = 'test-fixtures/script-notes'
-      const remote = await mcpActionTarget(t, inventoryKey, staffKeys)
-      const operation = remote.names.write
-      const lookup = remote.names.lookup
+      const http =
+        transport === 'http'
+          ? await actionTarget(join(f.dir, 'notes-http.sqlite'), staffKeys[0])
+          : null
+      if (http) t.after(() => http.close())
+      const remote = http ? null : await mcpActionTarget(t, inventoryKey, staffKeys)
+      const operation = remote?.names.write ?? 'append'
+      const lookup = remote?.names.lookup ?? 'find'
       const archive = sampleProgramArchive({
         stockProgram:
           'export default (input, tools) => tools.callApplication(' +
@@ -64,11 +81,11 @@ for (const dialer of ['platform', 'node'])
           key: 'script-notes',
           title: '合成备注应用',
           definition: {
-            transport: 'mcp',
-            mcpTransport: 'streamable-http',
+            transport,
+            ...(remote ? { mcpTransport: 'streamable-http' } : {}),
             authentication: 'bearer',
             tools: [
-              { key: operation, title: '登记备注', action: 'write' },
+              { key: operation, title: '登记备注', action: 'write', ...(http ? { lookup } : {}) },
               { key: lookup, title: '核对备注', action: 'read' },
             ],
           },
@@ -190,19 +207,25 @@ for (const dialer of ['platform', 'node'])
         teamId: adoption.team,
         kind: 'connection',
         name: '备注服务',
-        settings: { url: remote.url('original'), secret: await secret('目录凭据', inventoryKey) },
+        settings: {
+          url: (http ?? remote).url('original'),
+          secret: http ? { mode: 'none' } : await secret('目录凭据', inventoryKey),
+        },
       })
       await f.json('PUT', root + '/resources/' + app + '/bindings', {
         type: 'connection',
         reference: connectionAccount.id,
       })
       const catalogPath = root + '/applications/' + app + '/mcp-tools'
-      const probe = await f.json('POST', catalogPath + '/checks', { requestId: randomUUID() })
-      const catalog = await until(
-        () => f.json('GET', catalogPath),
-        (r) => r.lastCheck?.id === probe.id && r.lastCheck.state === 'complete',
-        'remote MCP registration',
-      )
+      let catalog
+      if (remote) {
+        const probe = await f.json('POST', catalogPath + '/checks', { requestId: randomUUID() })
+        catalog = await until(
+          () => f.json('GET', catalogPath),
+          (r) => r.lastCheck?.id === probe.id && r.lastCheck.state === 'complete',
+          'remote MCP registration',
+        )
+      }
       const grantPath = root + '/employees/' + employee.id + '/grants'
       const grant = async (index) => {
         const name = '经办账号 ' + index
@@ -222,14 +245,18 @@ for (const dialer of ['platform', 'node'])
           applicationId: app,
           accountId,
           tool,
-          mcp: {
-            nodeId: catalog.nodeId,
-            connectionId: catalog.connectionId,
-            digest: catalog.tools.find((observed) => observed.name === tool).digest,
-          },
+          ...(catalog
+            ? {
+                mcp: {
+                  nodeId: catalog.nodeId,
+                  connectionId: catalog.connectionId,
+                  digest: catalog.tools.find((observed) => observed.name === tool).digest,
+                },
+              }
+            : {}),
         })
       const first = await grant(0)
-      const firstLookup = await grantTool(first.accountId, lookup)
+      const firstLookup = remote ? await grantTool(first.accountId, lookup) : null
       const missingCredential = await f.json('POST', '/api/accounts', {
         teamId: adoption.team,
         name: '无访问凭据的账号',
@@ -256,17 +283,18 @@ for (const dialer of ['platform', 'node'])
         page.items.map((item) => item.script),
         ['stock'],
       )
-      const makeCall = async (id, read = false) => {
+      const makeCall = async (id, read = false, receiptDigest = sha256(id)) => {
         const input = {
           operationId: id,
-          digest: sha256(id),
+          digest: receiptDigest,
           ...(read ? {} : { parameters: { subject: '合成备注' } }),
         }
+        const invocationId = randomUUID()
         const permit = await node.skillAuthority.permit(
           command,
           {
             executionId,
-            invocationId: randomUUID(),
+            invocationId,
             resourceId: adoption.resource,
             versionId: fixed.versionId,
             artifactDigest: digest,
@@ -276,7 +304,42 @@ for (const dialer of ['platform', 'node'])
           },
           t.signal,
         )
-        return (signal = t.signal) => node.skillAuthority.runProgram(permit, input, signal)
+        return Object.assign(
+          (signal = t.signal) => node.skillAuthority.runProgram(permit, input, signal),
+          {
+            operationId: skillHttpOperationId(invocationId, 1),
+          },
+        )
+      }
+      if (http) {
+        const denied = await makeCall('no-receipt-grant')
+        await assert.rejects(denied)
+        assert.deepEqual(http.calls(denied.operationId), [])
+        await grantTool(first.accountId, lookup)
+        const write = await makeCall('first')
+        http.fault(write.operationId, 'drop')
+        const completed = await write()
+        assert.equal(completed.body.state, 'confirmed')
+        assert.deepEqual(await write(), completed)
+        const result = JSON.parse(JSON.parse(completed.result))
+        assert.equal(result.operationId, write.operationId)
+        assert.equal(result.receipt, 'CASE-' + write.operationId)
+        assert.deepEqual(
+          http.calls(write.operationId).map((call) => call.method),
+          ['POST', 'GET'],
+        )
+        const read = await (await makeCall(result.operationId, true, result.digest))()
+        assert.deepEqual(JSON.parse(JSON.parse(read.result)), result)
+        const unknown = await makeCall('unknown')
+        http.fault(unknown.operationId, 'unknown')
+        await assert.rejects(unknown)
+        assert.equal((await unknown()).body.state, 'unconfirmed')
+        assert.deepEqual(
+          http.calls(unknown.operationId).map((call) => call.method),
+          ['POST', 'GET'],
+        )
+        assert.equal((await f.ctx.database.pool.query('SELECT id FROM work_approvals')).rowCount, 0)
+        return
       }
       const once = await makeCall('first')
       const result = await once()

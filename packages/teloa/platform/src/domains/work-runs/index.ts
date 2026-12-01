@@ -92,17 +92,8 @@ export const workRunsPlugin = {
       ctx.files.registerHandoffFileReader(ctx, handoffFileReader(ctx))
       ctx.files.registerProgramFileReader(ctx, skillProgramFileReader(ctx))
       ctx.files.registerSchemaFileReader(ctx, localSchemaReader(ctx))
-      ctx.nodes?.skillAuthority.register(
-        ctx,
-        (binding, request, environmentCredentials, scriptApplications) =>
-          answerSkillAuthority(
-            ctx,
-            key,
-            binding,
-            request,
-            environmentCredentials,
-            scriptApplications,
-          ),
+      ctx.nodes?.skillAuthority.register(ctx, (binding, request, environmentCredentials, version) =>
+        answerSkillAuthority(ctx, key, binding, request, environmentCredentials, version),
       )
       ctx.nodes?.registerAssignedInput(
         ctx,

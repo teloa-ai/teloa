@@ -65,7 +65,10 @@ import {
   localMcpCatalogProtocolVersion,
 } from './local-mcp-catalog.ts'
 import { modelBackoff } from '../models/index.ts'
-import { skillApplicationProtocolVersion } from './skill-application.ts'
+import {
+  skillApplicationProtocolVersion,
+  skillHttpApplicationProtocolVersion,
+} from './skill-application.ts'
 import { modelAttempt } from './model-attempts.ts'
 import { workspaceOnline, directoryRequest, directoryResult, executionPlace } from './workspaces.ts'
 import { workAnswer, turnUsage, turnMeter } from './team-work.ts'
@@ -85,10 +88,11 @@ export const toolActivityProtocolVersion = 5
 export const privateCapabilitiesProtocolVersion = 7
 export const savedMaterialProtocolVersion = 12
 export const projectRetrospectiveProtocolVersion = 14
-export const protocolVersion = skillApplicationProtocolVersion
+export const protocolVersion = skillHttpApplicationProtocolVersion
 export const platformProtocolHeader = 'x-teloa-node-protocol'
 export const supportedProtocolVersions = [
   protocolVersion,
+  skillApplicationProtocolVersion,
   projectRetrospectiveProtocolVersion,
   shellDetailProtocolVersion,
   savedMaterialProtocolVersion,

@@ -9,6 +9,7 @@ import type {
 } from '@teloa/protocol'
 import type { McpDiscoveryResult } from '@teloa/protocol/node'
 import { compareMcpTools } from '@teloa/protocol'
+import { canonicalJson } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import { requireFormalTeam, type TeamScope } from '../teams/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
@@ -34,7 +35,19 @@ export function mcpCredentialSource(
     return null
   return secret
 }
-export async function mcpTarget(
+export function httpCredentialSource(
+  app: Target['definition'],
+  account: AccountDescriptor['settings'],
+  connection?: AccountDescriptor['settings'],
+) {
+  if (app.definition.authentication === 'none') return { mode: 'none' } as const
+  if (app.definition.authentication !== 'bearer') return null
+  const secrets = [account.secret, connection?.secret].filter(
+    (secret) => secret && secret.mode !== 'none',
+  )
+  return new Set(secrets.map((secret) => canonicalJson(secret))).size === 1 ? secrets[0]! : null
+}
+export async function applicationConnectionTarget(
   c: PoolClient,
   owner: TeamScope,
   team: string,
@@ -53,6 +66,10 @@ export async function mcpTarget(
     )
   ).rows[0]
   if (!row) throw new HttpError(404, 'application_not_found')
+  return row
+}
+export async function mcpTarget(c: PoolClient, owner: TeamScope, team: string, app: string) {
+  const row = await applicationConnectionTarget(c, owner, team, app)
   if (
     row.definition.definition.transport !== 'mcp' ||
     row.definition.definition.mcpTransport === 'stdio'

@@ -86,4 +86,10 @@ macOS 的 Docker Desktop 与独立 Ubuntu Docker 各通过 3/3 隔离用例。ma
 
 平台、Node、契约和执行器构建通过。依次运行 `skill-applications.test.mjs`、`paired-skill-authority.test.mjs`、`employee-scripts.test.mjs`、`remote-mcp-actions.test.mjs` 及 `node-protocol-versions.test.mjs`，macOS 和独立 Ubuntu arm64 各通过 15/15，分别用时 236.6 秒、283.4 秒。后续加验读取与账号凭据条件，使用实际脚本、员工授权页面及团队权限三个测试文件，两端各通过 5/5，分别用时 85.5 秒、86.7 秒。两轮都无跳过。Ubuntu 使用已核验摘要的相同 TypeScript 构建产物和自己的 PostgreSQL、Docker、Firefox。
 
-本节应用调用覆盖远程 MCP。脚本内部调用其他应用传输、外部结果不确定后的通用读回入口与正式发行组合仍待独立验收。
+## 在团队 Node 直接调用 HTTP 业务应用
+
+2026-12-01，脚本在实际隔离容器中请求固定 HTTP 接口。缺少同账号的回查授权时，合成应用收到零次请求。同一账号获得回查权后，服务写入并断开响应，团队 Node 只查询同一操作号一次，核对参数摘要后返回回执。重试原脚本返回原结果。另一次写入的查询返回失败时，原脚本维持待核对，实际调用仍只有一次写入和一次回查。随后运行新脚本，通过独立声明的读取操作按操作号和摘要读回原回执。真实写入过程没有创建审批记录。[两种配对方向的实际用例](../../../../tests/community/executor/skill-applications.test.mjs)
+
+平台、Node、契约及执行器构建通过。macOS 串行运行脚本、员工授权和 Node 协议测试，14/14 通过。随后分别在 macOS 和独立 Ubuntu arm64 串行运行 `skill-applications.test.mjs`、`work-actions.test.mjs`、`application-oauth-work.test.mjs` 和 `remote-mcp-actions.test.mjs`，各 9/9 通过，分别用时 218.8 秒和 223.0 秒，零跳过。Ubuntu 核对了两端使用的 TypeScript 构建产物摘要，并用自己的 PostgreSQL 和 Docker 运行。原平台业务审批和 OAuth 调用均纳入回归。
+
+脚本内部调用受管 CLI 和本地 stdio MCP、远程 MCP 结果不确定后的通用读回入口及正式发行组合仍待独立验收。

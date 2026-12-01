@@ -4,6 +4,7 @@ import { toolIdentity } from '@teloa/protocol'
 import { canonicalJson, type ControlFrame } from '@teloa/protocol/node'
 
 export type ToolPermit = Extract<ControlFrame, { type: 'operationPermit' }>
+type HttpOperation = Pick<ToolPermit, 'operationId' | 'digest' | 'parameters'>
 export interface OperationDriver {
   write(request: ToolPermit, signal: AbortSignal): Promise<void>
   inspect(request: ToolPermit, signal: AbortSignal): Promise<string | undefined>
@@ -14,7 +15,7 @@ type Target = {
   credentialFile?: string
   credentialEnvironment?: string
 }
-async function receipt(response: Response, request: ToolPermit) {
+async function receipt(response: Response, request: Pick<HttpOperation, 'operationId' | 'digest'>) {
   if (!response.ok || !response.body) {
     await response.body?.cancel()
     return
@@ -38,7 +39,10 @@ async function receipt(response: Response, request: ToolPermit) {
   }
   return operationReceipt(JSON.parse(Buffer.concat(parts).toString('utf8')), request)
 }
-export function operationReceipt(value: unknown, request: ToolPermit) {
+export function operationReceipt(
+  value: unknown,
+  request: Pick<HttpOperation, 'operationId' | 'digest'>,
+) {
   if (!value || typeof value !== 'object') return
   const parsed = value as Record<string, unknown>
   if (
@@ -81,7 +85,7 @@ export async function loadOperationTargets(file: string): Promise<OperationDrive
       credentialEnvironment: value.credentialEnvironment,
     })
   }
-  return httpOperationDriver(async (request) => {
+  return httpOperationDriver(async (request: ToolPermit) => {
     const target = targets.get(canonicalJson(request.identity))
     if (!target) throw new Error('Tool target unavailable')
     let bearer: string | undefined
@@ -96,14 +100,14 @@ export async function loadOperationTargets(file: string): Promise<OperationDrive
   })
 }
 
-export function httpOperationDriver(
+export function httpOperationDriver<Operation extends HttpOperation>(
   resolve: (
-    request: ToolPermit,
+    request: Operation,
     mode: 'write' | 'inspect',
     signal: AbortSignal,
   ) => Promise<{ url: URL; bearer?: string | undefined }>,
-): OperationDriver {
-  async function call(request: ToolPermit, method: 'GET' | 'POST', signal: AbortSignal) {
+) {
+  async function call(request: Operation, method: 'GET' | 'POST', signal: AbortSignal) {
     const target = await resolve(request, method === 'POST' ? 'write' : 'inspect', signal)
     const url = new URL(target.url),
       headers: Record<string, string> = { accept: 'application/json' }
@@ -131,12 +135,12 @@ export function httpOperationDriver(
     })
   }
   return {
-    async write(request, signal) {
+    async write(request: Operation, signal: AbortSignal) {
       const response = await call(request, 'POST', signal)
       await response.body?.cancel()
       if (!response.ok) throw new Error('Tool write response is unconfirmed')
     },
-    async inspect(request, signal) {
+    async inspect(request: Operation, signal: AbortSignal) {
       return receipt(await call(request, 'GET', signal), request)
     },
   }

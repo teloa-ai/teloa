@@ -29,7 +29,8 @@ export async function actionTarget(path, token) {
         database
           .prepare('INSERT OR IGNORE INTO tickets VALUES(?,?,?,?,?)')
           .run(destination, operationId, digest, JSON.stringify(parameters), reference)
-        if (faults.get(operationId) !== 'hold') reply(res, 201, { reference })
+        if (faults.get(operationId) === 'drop') res.destroy()
+        else if (faults.get(operationId) !== 'hold') reply(res, 201, { reference })
       } else if (req.method === 'GET' && id) {
         database.prepare('INSERT INTO calls VALUES(?,?,?)').run(destination, id, 'GET')
         if (faults.get(id) === 'unknown') return reply(res, 503, {})

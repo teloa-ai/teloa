@@ -20,7 +20,7 @@ import type { TeamResource } from '@teloa/protocol'
 import { lockOperation, freshDigest } from '../approvals/index.ts'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { checkActionRecord } from './conditions.ts'
-import { mcpCredentialSource } from '../mcp-tools/index.ts'
+import { httpCredentialSource, mcpCredentialSource } from '../mcp-tools/index.ts'
 
 export async function actionAccess(
   ctx: Context,
@@ -163,17 +163,10 @@ export function issueActionInput(
       )
       sealed = await seal({ kind: 'bearer', value })
     } else {
-      const secrets = [account.settings.secret, connection.settings.secret].filter(
-        (s) => s.mode !== 'none',
-      )
-      const secret = remoteMcp ? mcpCredentialSource(target.app, account.settings) : secrets[0]
-      if (
-        !secret ||
-        secret.mode === 'none' ||
-        (!remoteMcp &&
-          (target.app.definition.authentication !== 'bearer' ||
-            new Set(secrets.map((v) => canonicalJson(v))).size !== 1))
-      )
+      const secret = remoteMcp
+        ? mcpCredentialSource(target.app, account.settings)
+        : httpCredentialSource(target.app, account.settings, connection.settings)
+      if (!secret || secret.mode === 'none')
         throw new HttpError(409, 'action_credential_unavailable')
       sealed =
         secret.mode === 'environment'

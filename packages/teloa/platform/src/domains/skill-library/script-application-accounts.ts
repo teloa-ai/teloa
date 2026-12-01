@@ -7,9 +7,10 @@ import type {
   ScriptApplicationAccounts,
   TeamResource,
 } from '@teloa/protocol'
+import { httpScriptTools } from '@teloa/protocol'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { HttpError } from '../http/index.ts'
-import { mcpCredentialSource } from '../mcp-tools/index.ts'
+import { httpCredentialSource, mcpCredentialSource } from '../mcp-tools/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { programDeclaration, programManifest, requireFixedProgram } from './programs.ts'
 
@@ -43,12 +44,14 @@ async function accounts(
       applicationId: string
       definition: Extract<TeamResource, { kind: 'application' }>
       accountSettings: AccountDescriptor['settings']
+      connectionSettings: AccountDescriptor['settings'] | null
       connectionId: string | null
       endpoint: string | null
     }
   >(
     `SELECT g.id AS "grantId",g.account_id AS "accountId",a.name,r.id AS "applicationId",
-       v.definition,a.settings AS "accountSettings",b.account_id AS "connectionId",c.settings->>'url' AS endpoint
+       v.definition,a.settings AS "accountSettings",b.account_id AS "connectionId",
+       c.settings AS "connectionSettings",c.settings->>'url' AS endpoint
      FROM employee_tool_grants g JOIN team_resources r ON r.id=g.application_id
      JOIN team_versions v ON v.id=r.version_id JOIN team_accounts a ON a.id=g.account_id
      LEFT JOIN team_resource_bindings b ON b.resource_id=r.id AND b.kind='connection'
@@ -65,6 +68,7 @@ async function accounts(
     applicationId,
     definition,
     accountSettings,
+    connectionSettings,
     connectionId,
     endpoint,
     ...candidate
@@ -80,7 +84,20 @@ async function accounts(
         input.operation,
       )
       if (grant.grantId !== candidate.grantId) continue
-      if (definition.definition.mcpTransport === 'streamable-http') {
+      const http = definition.definition.transport === 'http'
+      const pair = httpScriptTools(definition.definition)
+      if (pair?.write === input.operation) {
+        await ctx.teamAccess.configuredGrant(
+          client,
+          owner,
+          team,
+          employee,
+          applicationId,
+          candidate.accountId,
+          pair.lookup,
+        )
+      }
+      if (http || definition.definition.mcpTransport === 'streamable-http') {
         if (definition.definition.authentication === 'oauth') {
           if (
             !connectionId ||
@@ -92,7 +109,11 @@ async function accounts(
             ))
           )
             continue
-        } else if (!mcpCredentialSource(definition, accountSettings)) {
+        } else if (
+          !(http
+            ? httpCredentialSource(definition, accountSettings, connectionSettings ?? undefined)
+            : mcpCredentialSource(definition, accountSettings))
+        ) {
           continue
         }
       }

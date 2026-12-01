@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { TeamApplicationEntry } from './workbench.ts'
 import { mcpToolName } from './mcp.ts'
+import type { TeamResource } from './definitions.ts'
 import {
   skillProgramPermissionRequest,
   validSkillPath,
@@ -94,4 +95,21 @@ export interface ScriptApplicationAccounts {
   revision: number
   grantId: string | null
   options: { grantId: string; accountId: string; name: string }[]
+}
+
+/** The existing HTTP adapter has one write endpoint and a receipt lookup on that endpoint. */
+export function httpScriptTools(
+  definition: Extract<TeamResource, { kind: 'application' }>['definition'],
+) {
+  if (
+    definition.transport !== 'http' ||
+    !['none', 'bearer', 'oauth'].includes(definition.authentication)
+  )
+    return
+  const writes = definition.tools.filter((tool) => tool.action === 'write')
+  if (writes.length !== 1) return
+  const lookup = definition.tools.find(
+    (tool) => tool.action === 'read' && tool.key === writes[0]!.lookup,
+  )
+  return lookup && { write: writes[0]!.key, lookup: lookup.key }
 }

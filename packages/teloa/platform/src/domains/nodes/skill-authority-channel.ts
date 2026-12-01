@@ -17,7 +17,7 @@ type Answer = (
   binding: Binding,
   request: SkillAuthorityRequest,
   environmentCredentials: boolean,
-  scriptApplications: boolean,
+  version: number,
 ) => Promise<SkillAuthorityReply>
 /** Small signed control messages share the already paired socket in either connection direction. */
 export class SkillAuthorityChannel {
@@ -76,12 +76,7 @@ export class SkillAuthorityChannel {
     try {
       send(
         await (this.catalogCheck?.(socket, frame.request) ??
-          this.answer(
-            binding,
-            frame.request,
-            version >= cliEnvironmentProtocolVersion,
-            scriptApplications,
-          )),
+          this.answer(binding, frame.request, version >= cliEnvironmentProtocolVersion, version)),
       )
     } catch {
       send({ kind: 'unavailable' })

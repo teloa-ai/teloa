@@ -4,11 +4,14 @@ import {
   scopedKey,
   sha256,
   skillApplicationAccess,
+  skillHttpOperationId,
+  skillHttpReceiptKey,
   type SkillAuthorityRequest,
   type SkillAuthorityReply,
   type skillApplicationHostRequest,
 } from '@teloa/protocol/node'
 import { withMcpInventory } from './mcp-tools.ts'
+import { httpOperationDriver } from './operations.ts'
 
 type HostRequest = ReturnType<typeof skillApplicationHostRequest.parse>
 type Authorize = (
@@ -49,26 +52,58 @@ export async function callScriptApplication(
         ? process.env[authentication.variable]
         : undefined
   if (authentication.kind !== 'none' && !bearer) throw unavailable()
-  return withMcpInventory(endpoint.href, bearer, signal, async (client, tools) => {
-    const current = tools.find(({ name }) => name === tool.name)
-    if (current?.digest !== tool.digest || current.definition.readOnly !== (tool.action === 'read'))
-      throw unavailable()
-    const dispatch = await authorize({ phase: 'dispatch', call }, signal)
-    if (dispatch.kind !== 'application' || dispatch.sealed) throw unavailable()
+  async function verifyPhase(phase: 'dispatch' | 'inspect') {
+    const reply = await authorize({ phase, call }, signal)
+    if (reply.kind !== 'application' || reply.sealed) throw unavailable()
     signal.throwIfAborted()
-    const result = await client.request(
-      { method: 'tools/call', params: { name: tool.name, arguments: parameters } },
-      CallToolResultSchema,
-      { signal },
-    )
-    if (result.isError) throw unavailable()
-    const output = JSON.stringify(result.structuredContent ?? result.content)
-    if (Buffer.byteLength(output) > 8192) throw unavailable()
-    const confirmed = await authorize(
-      { phase: 'confirm', call, resultDigest: sha256(output) },
-      signal,
-    )
-    if (confirmed.kind !== 'application' || confirmed.sealed) throw unavailable()
-    return output
-  })
+  }
+  const output = access.http
+    ? await runHttp(access.http.operationId)
+    : await withMcpInventory(endpoint.href, bearer, signal, async (client, tools) => {
+        const current = tools.find(({ name }) => name === tool.name)
+        if (
+          current?.digest !== tool.digest ||
+          current.definition.readOnly !== (tool.action === 'read')
+        )
+          throw unavailable()
+        await verifyPhase('dispatch')
+        const result = await client.request(
+          { method: 'tools/call', params: { name: tool.name, arguments: parameters } },
+          CallToolResultSchema,
+          { signal },
+        )
+        if (result.isError) throw unavailable()
+        return JSON.stringify(result.structuredContent ?? result.content)
+      })
+  if (Buffer.byteLength(output) > 8192) throw unavailable()
+  const confirmed = await authorize(
+    { phase: 'confirm', call, resultDigest: sha256(output) },
+    signal,
+  )
+  if (confirmed.kind !== 'application' || confirmed.sealed) throw unavailable()
+  return output
+
+  async function runHttp(operationId: string) {
+    if (endpoint.search || operationId !== skillHttpOperationId(call.invocationId, call.index))
+      throw unavailable()
+    const key =
+      tool.action === 'write'
+        ? { operationId, digest: call.parametersDigest }
+        : skillHttpReceiptKey.parse(parameters)
+    const driver = httpOperationDriver(async () => ({ url: endpoint, bearer }))
+    const request = { ...key, parameters }
+    await verifyPhase('dispatch')
+    if (tool.action === 'write') {
+      // A lost write response still permits a lookup of the same operation.
+      try {
+        await driver.write(request, signal)
+      } catch {
+        signal.throwIfAborted()
+      }
+      await verifyPhase('inspect')
+    }
+    const receipt = await driver.inspect(request, signal)
+    if (!receipt) throw unavailable()
+    return JSON.stringify({ ...key, receipt })
+  }
 }

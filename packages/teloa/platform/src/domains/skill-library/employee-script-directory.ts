@@ -1,7 +1,14 @@
 import { buffer } from 'node:stream/consumers'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
-import type { EmployeeScriptPage, EmployeeScriptQuery, FileRef } from '@teloa/protocol/node'
+import { httpScriptTools, type TeamResource } from '@teloa/protocol'
+import {
+  skillApplicationProtocolVersion,
+  skillHttpApplicationProtocolVersion,
+  type EmployeeScriptPage,
+  type EmployeeScriptQuery,
+  type FileRef,
+} from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import { readProgramManifest } from './programs.ts'
 
@@ -10,7 +17,7 @@ export async function availableProgramScripts(
   client: PoolClient,
   team: string,
   file: FileRef,
-  scriptApplications: boolean,
+  version: number,
 ) {
   try {
     const stream = await ctx.files.content.verifiedStream(file)
@@ -19,24 +26,37 @@ export async function availableProgramScripts(
     const refs = manifest.scripts.flatMap((script) =>
       script.applications.map((item) => item.application),
     )
-    const remote = new Map<string, string[]>()
-    if (scriptApplications && refs.length) {
-      const { rows } = await client.query<{ application: string; operations: string[] }>(
-        `SELECT r.source || '/' || r.resource_key AS application,
-          ARRAY(SELECT d->>'key' FROM jsonb_array_elements(v.definition#>'{definition,tools}') d) AS operations
+    const operations = new Map<string, string[]>()
+    if (version >= skillApplicationProtocolVersion && refs.length) {
+      const { rows } = await client.query<{
+        application: string
+        definition: Extract<TeamResource, { kind: 'application' }>
+      }>(
+        `SELECT r.source || '/' || r.resource_key AS application, v.definition
           FROM team_resources r JOIN team_versions v ON v.id=r.version_id
-          WHERE r.team_id=$1 AND r.kind='application' AND (r.source || '/' || r.resource_key)=ANY($2::text[])
-          AND v.definition#>>'{definition,transport}'='mcp'
-          AND v.definition#>>'{definition,mcpTransport}'='streamable-http'`,
+          WHERE r.team_id=$1 AND r.kind='application' AND (r.source || '/' || r.resource_key)=ANY($2::text[])`,
         [team, refs],
       )
-      for (const { application, operations } of rows) remote.set(application, operations)
+      for (const {
+        application,
+        definition: { definition },
+      } of rows) {
+        if (definition.mcpTransport === 'streamable-http') {
+          operations.set(
+            application,
+            definition.tools.map((tool) => tool.key),
+          )
+        } else if (version >= skillHttpApplicationProtocolVersion) {
+          const pair = httpScriptTools(definition)
+          if (pair) operations.set(application, [pair.write, pair.lookup])
+        }
+      }
     }
     return new Set(
       manifest.scripts
         .filter((script) =>
           script.applications.every((item) =>
-            remote.get(item.application)?.includes(item.operation),
+            operations.get(item.application)?.includes(item.operation),
           ),
         )
         .map((script) => script.id),
@@ -59,7 +79,7 @@ export async function employeeScriptDirectory(
   team: string,
   employee: string,
   after: EmployeeScriptQuery['after'],
-  scriptApplications: boolean,
+  version: number,
 ): Promise<EmployeeScriptPage> {
   type Row = EmployeeScriptPage['items'][number] & { artifactId: string; bytes: number }
   const { rows } = await client.query<Row>(
@@ -93,7 +113,7 @@ export async function employeeScriptDirectory(
         client,
         team,
         { id: artifactId, digest: item.artifactDigest, bytes },
-        scriptApplications,
+        version,
       )
       manifests.set(artifactId, scripts)
     }

@@ -17,6 +17,7 @@ import {
   signSkillRecheck,
   skillInvocationPath,
   skillApplicationAuthorityPath,
+  skillApplicationProtocolVersion,
   skillPermitLifetimeMs,
   skillRunClaim,
   sameBinding,
@@ -156,13 +157,13 @@ export async function answerSkillAuthority(
   binding: Binding,
   request: SkillAuthorityRequest,
   environmentCredentials: boolean,
-  scriptApplications = false,
+  version = 1,
 ): Promise<SkillAuthorityReply> {
   if (!binding.teamId) throw unavailable()
   const team = binding.teamId
   return ctx.database.retryRolledBackTransaction(async (client) => {
     if (request.kind === 'application') {
-      if (!scriptApplications) throw unavailable()
+      if (version < skillApplicationProtocolVersion) throw unavailable()
       const { input } = request
       const saved = await savedPermit(client, input.call.invocationId, binding.nodeId)
       if (
@@ -208,6 +209,7 @@ export async function answerSkillAuthority(
         claim,
         artifact.id,
         input,
+        version,
       )
       return {
         kind: 'application',
@@ -359,7 +361,7 @@ export async function answerSkillAuthority(
         team,
         row.employee_id,
         request.query.after,
-        scriptApplications && request.query.applications === true,
+        request.query.applications === true ? version : 1,
       )
       return { kind: 'list', page, proof: pageProof(page) }
     }
@@ -467,7 +469,7 @@ export async function answerSkillAuthority(
             client,
             team,
             grants.artifact,
-            scriptApplications && applications === true,
+            applications === true ? version : 1,
           )
         ).has(call.script)
       )
