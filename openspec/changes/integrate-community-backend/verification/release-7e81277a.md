@@ -25,6 +25,15 @@
 
 该签署提交的 `pnpm check:quality --base 0a13f393` 检查 3,262 个文件并通过，`pnpm test:repo` 通过 25/25，`openspec validate --all --strict` 通过 7/7。构建仍有资源块体积提示，工作台内容和首屏验收基线可按摘要对照。[首屏记录](../../migrate-workbench-interface/evidence/first-screen.md#2026-12-01--cf92ae44-的正式包首屏)
 
+## 隔离执行器
+
+macOS 从 `7e81277a` 独立检出运行 CI 的执行器套件，包含真实隔离容器。45 项通过，零失败、取消或跳过，退出码 0，用时 952.6 秒。核对了应用回调缺失时停止、员工授权与账号隔离、两种 Node 连接方向、调用和读回原回执，以及撤权后停止回传且不重投。早期候选的失败仍保留在[预检修复记录](environment-release-audit.md#执行器套件与预检修复)。
+
+```sh
+node --test --test-concurrency=1 --test-reporter=tap \
+  packages/teloa/tool-executor/tests/*.test.mjs tests/community/executor/*.test.mjs
+```
+
 ## 员工交接的整轮超时复验
 
 上一候选 Ubuntu 的第 394 项在丢失响应后，等「重新提交原请求」超过 30 秒。用原测试及断言分别复跑，macOS 的 `7e81277a` 构建通过 1/1（约 44 秒），独立 Ubuntu 的原冻结构建通过 1/1（约 26 秒）。两端均核对查无回执前零次变更、按原请求重送、恢复同一条交接历史。复跑未重现超时，原失败保留，根因未确认。[原工作台操作](../../migrate-workbench-interface/evidence/employee-task-handoffs.md) · [浏览器回归](../../../../tests/community/task-succession.test.mjs)
