@@ -469,3 +469,9 @@ macOS 用上述平台镜像及原 Node、Worker 镜像从空卷做断网首次�
 使用同一源码包运行 `node tests/community/run-suite.mjs --installers --release-dir <解包目录>` 的两项安装用例，macOS 通过 2/2，用时 222.3 秒，零跳过。实际读取 pnpm 和 Compose 的安装回执后，组件、数据库版本和 Worker 程序逐项一致。[两种安装的回执比较](../../../../tests/community/compare-release-modes.mjs)
 
 独立 Ubuntu arm64 收到并核对发行包及镜像归档的 SHA-256，导入的三个镜像 ID 与本机逐项相同。该端冻结源码构建的 699 个工作台文件与发行镜像逐项同摘要。服务器从解包目录通过 Compose 配置检查和断网首用，示例和正式队伍数据的结果与本机一致。三种实际安装回执的组件组合、数据库版本和 Worker 程序比对通过。[三种安装的回执比较](../../../../tests/community/compare-release-modes.mjs) · [当前候选冷恢复](cold-recovery.md#1ee7ae1f-的发行包冷恢复)
+
+## bb718a28 的构建和本机安装复验
+
+两次从签署提交 `bb718a28` 生成的归档逐字节相同，SHA-256 为 `680a478c08f12e0d11265de67bfba3dbe52b527a9df2fb5b45de84231e7e6218`。从解包目录冻结离线安装后，`pnpm build` 成功。Compose 配置和 Linux arm64 的平台、Node、Worker 镜像构建均通过，平台镜像和本机安装的 699 个工作台文件逐项同摘要。发行包断网首用通过，示例 3 条记录，另建正式团队没有记录和绑定，浏览器外部请求为零。
+
+两项本机安装用例通过 2/2，零跳过，用时 253.7 秒。pnpm 与 Compose 的安装回执所列组件、数据库结构和 Worker 程序一致。发行 Worker 镜像的历史回放通过 5/5。[两种安装的回执比较](../../../../tests/community/compare-release-modes.mjs)
