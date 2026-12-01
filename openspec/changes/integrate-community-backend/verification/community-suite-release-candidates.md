@@ -566,8 +566,18 @@ Ubuntu 第 315 项在原成果地址等待里程碑正文超时，第 320 项未
 
 独立 Ubuntu arm64 的 `46ef030b` 整轮第 94 项在窄屏点击「采用新版本」时超时。Firefox 找到了可见、可用的单选项，日志停在执行点击。使用同一冻结源码及依赖，在独立目录以 `node --test --test-reporter=tap --test-concurrency=1 tests/community/dashboard-review.test.mjs` 补跑三次。第一次在最初通过 Enter 打开面板时超时，接下来两次均通过，分别用时 7.8 秒和 8.2 秒。通过项仍覆盖窄屏选择、变更本地修订后清空旧选项、恢复候选及无网络请求。尚未定位原超时原因，原始整轮结果保留。[B06 范围和取样](../../migrate-workbench-interface/evidence/dashboard-template-review.md)
 
+### 46ef030b 的 macOS 整轮结果
+
+`node tests/community/run-suite.mjs --serial` 运行完毕，退出码 1，用时约 103 分钟。513 个顶层用例中 508 项通过、3 项失败、2 项按条件跳过、零取消。TAP 的 514 项总数包括一个已通过的嵌套用例，两个跳过项为 Android Chrome 录音和需另供合成 WAV 的 SenseVoice 识别。
+
+失败为上文第 76、302 项，以及再次发生在第 503 项的 HTML 标签切回超时。第 503 项在验证大文件不可直接预览后，点击原 `report.html` 标签，12 秒内未读到原先选择的纯文本。将原用例复制到独立目录，只增加失败时的指针事件、面板状态和文件请求诊断，从同一冻结后端和工作台构建独立运行三次，各通过 1/1，耗时约 58、37、31 秒。未复现超时，原始整轮结果保留。[HTML 文件预览流程](../../migrate-workbench-interface/evidence/environment-html-preview.md)
+
 ## 509a8173 的冻结构建与整轮准备
 
 从签署提交 `509a8173` 冻结包含测试的 Git 归档，源码归档 SHA-256 为 `7bf4f9e0ce790665cb9427b7d8d23369fe686a41cf94bfbb4eec3dc1fe953026`。macOS 核对 3,682 个 Git 条目的内容和权限后，从新目录执行 `pnpm install --offline --frozen-lockfile` 和 `pnpm build`，均成功。Ubuntu 已核对源码归档、工作台产物归档及解包后 701 个工作台文件的 SHA-256。两端各自等 `46ef030b` 的串行进程退出后，再用本候选运行 `node tests/community/run-suite.mjs --serial`。
 
-同一提交用 `pnpm community:pack` 生成正式源码包，SHA-256 为 `2d81593c0dd9c5b601e1f8171959d46af816851601311c15a263ea51cbe54605`。包内九个组件清单齐全，发行清单中的提交号、锁文件和团队目录摘要均吻合。将正式源码包解到另一个目录，离线冻结安装和构建均成功。重建的 701 个工作台文件与 Git 归档构建逐文件一致。正式安装启动和两端整轮结果待记录。
+同一提交用 `pnpm community:pack` 生成正式源码包，SHA-256 为 `2d81593c0dd9c5b601e1f8171959d46af816851601311c15a263ea51cbe54605`。包内九个组件清单齐全，发行清单中的提交号、锁文件和团队目录摘要均吻合。将正式源码包解到另一个目录，离线冻结安装和构建均成功。重建的 701 个工作台文件与 Git 归档构建逐文件一致。两端整轮结果待记录。
+
+macOS 上一轮退出后，启动程序核对归档和工作台文件摘要，已从冻结目录启动 `509a8173` 的整轮回归。仓库回归 `pnpm test:repo` 25/25。使用冻结工作台构建、原版 `61192a3b` 的 Git 对象和固定 DSH Git 对象执行带新旧截图的来源检查，53 行均有新旧桌面与窄屏样本及迁入目标。66 处宿主注册中 42 处接入、14 处部分接入、8 处仅迁源码，旧宿主内部与其他版本各 1 处。[实际操作另见逐页证据](../../migrate-workbench-interface/evidence/source-inventory.md)
+
+从同一正式源码包构建的镜像及正式启动结果见[按版本记录的发行包复验](community-source-package.md#509a8173-的发行镜像与正式启动)。

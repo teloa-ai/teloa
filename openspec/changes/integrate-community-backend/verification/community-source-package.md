@@ -533,3 +533,13 @@ macOS 用仓库中的 `node tests/community/run-suite.mjs --installers --release
 同一发行包的 macOS 本机 pnpm 与 Compose 两种正式入口均通过，2/2，零失败和跳过，用时 162.4 秒。断网 Compose 从零个团队和零条目录数据启动，随包示例产生三条虚构记录，看板为 1/1/0。同包另建的正式团队有零条记录和零个连接绑定，浏览器对外请求为零。完成两种安装后，比对实测运行组件、数据库版本和 Worker 程序，逐项一致。[正式安装用例](../../../../tests/community/run-suite.mjs) · [运行版本比对](../../../../tests/community/compare-release-modes.mjs)
 
 用同版源与目标运行冷恢复，退出码为 0，恢复及外部操作回执与上一候选逐项一致。[冷恢复实测](cold-recovery.md#46ef030b-的同版冷恢复)
+
+## 509a8173 的发行镜像与正式启动
+
+2026-12-01，从已核对 SHA-256 的正式源码包在 macOS Docker Desktop 构建平台、Node、Worker 和执行器四个镜像。四个镜像分别比对 28 份许可和声明，平台镜像内的 701 个工作台文件与本机离线发行构建逐文件一致。首次手动摘要探针使用了错误的容器目录。改在镜像声明的 `/opt/teloa/workbench` 后通过，镜像未重建。[源码归档与回归](community-suite-release-candidates.md#509a8173-的冻结构建与整轮准备)
+
+平台在只读、禁网容器中加载公开入口，使用上游 Cordis 3.18.1，DSH 与 dsh-context 运行依赖均为零。Node 在独立只读、禁网容器中加载适配器，使用 DSH 0.2.1-rc.2 和配套 Cordis 4.0.5。正式 Worker 镜像在只读、禁网容器中执行 Temporal 历史回放，5/5 通过，零失败或跳过。
+
+以 `node tests/community/run-suite.mjs --installers --release-dir <解包目录>` 运行两项正式安装，2/2 通过，用时 203.5 秒。pnpm 从空状态启动宿主助手和两支独立团队，重启后保留原数据库、Node 身份和团队文件。Compose 安装从工作台核对真实宿主，完成配对、明确选用、文件与终端核对和解除配对。[本机 pnpm](../../../../tests/community/native-installation.test.mjs) · [Compose](../../../../tests/community/personal-node-compose.test.mjs)
+
+另从空库运行断网开箱。随包安全运营示例有 3 条虚构记录，看板为 1/1/0。同包另建的正式团队有 0 条记录、0 个连接绑定，浏览器对外请求为 0。两种正式安装报告的组件、数据库结构和 Worker 程序比对一致。实测 PostgreSQL 16.15、业务库修订 151、Node 日志库修订 5、Temporal Server 1.32.2。[断网开箱](../../../../tests/community/example/release.mjs) · [安装结果比对](../../../../tests/community/compare-release-modes.mjs)
