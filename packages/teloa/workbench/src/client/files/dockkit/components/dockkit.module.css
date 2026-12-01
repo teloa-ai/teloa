@@ -281,8 +281,8 @@
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
-  /* The scroll to a newly active chip glides rather than jumps. */
-  scroll-behavior: smooth;
+  /* Reveal the active tab before the next press can land on a moving close button. */
+  scroll-behavior: auto;
   scrollbar-width: none;
   touch-action: none;
 }

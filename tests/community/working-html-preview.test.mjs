@@ -110,8 +110,17 @@ test(
     await open('large.html')
     await panel.getByText('HTML 预览需要完整文件内容', { exact: true }).waitFor()
     assert.equal(await iframe.count(), 0)
-    await panel.getByRole('tab', { name: 'report.html', exact: true }).click()
-    assert.equal(await panel.locator('[data-file-plain]').textContent(), sample)
+    const report = panel.getByRole('tab', { name: 'report.html', exact: true })
+    const large = panel.getByRole('tab', { name: 'large.html', exact: true })
+    for (let visit = 0; visit < 8; visit++) {
+      if (visit > 0) {
+        await large.click()
+        await panel.getByText('HTML 预览需要完整文件内容', { exact: true }).waitFor()
+      }
+      await report.click()
+      assert.equal(await panel.locator('[data-file-plain]').textContent(), sample)
+      assert.equal(await report.getAttribute('aria-selected'), 'true')
+    }
     await choice.click()
     await page.getByRole('menuitem', { name: 'HTML', exact: true }).click()
     await heading.waitFor()

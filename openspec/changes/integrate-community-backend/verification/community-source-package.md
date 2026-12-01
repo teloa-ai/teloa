@@ -543,3 +543,5 @@ macOS 用仓库中的 `node tests/community/run-suite.mjs --installers --release
 以 `node tests/community/run-suite.mjs --installers --release-dir <解包目录>` 运行两项正式安装，2/2 通过，用时 203.5 秒。pnpm 从空状态启动宿主助手和两支独立团队，重启后保留原数据库、Node 身份和团队文件。Compose 安装从工作台核对真实宿主，完成配对、明确选用、文件与终端核对和解除配对。[本机 pnpm](../../../../tests/community/native-installation.test.mjs) · [Compose](../../../../tests/community/personal-node-compose.test.mjs)
 
 另从空库运行断网开箱。随包安全运营示例有 3 条虚构记录，看板为 1/1/0。同包另建的正式团队有 0 条记录、0 个连接绑定，浏览器对外请求为 0。两种正式安装报告的组件、数据库结构和 Worker 程序比对一致。实测 PostgreSQL 16.15、业务库修订 151、Node 日志库修订 5、Temporal Server 1.32.2。[断网开箱](../../../../tests/community/example/release.mjs) · [安装结果比对](../../../../tests/community/compare-release-modes.mjs)
+
+同版镜像恢复到独立空安装通过，核对结果和外部回执与上一候选一致。[冷恢复实测](cold-recovery.md#509a8173-的同版冷恢复)
