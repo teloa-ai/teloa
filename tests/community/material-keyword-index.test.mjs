@@ -232,7 +232,48 @@ test(
         }
       } else await summary.click()
       await drawer.getByRole('textbox', { name: '试搜内容' }).fill('封面日期')
-      await drawer.getByRole('button', { name: '开始试搜' }).click()
+      const submit = drawer.getByRole('button', { name: '开始试搜' })
+      if (scoped) await submit.press('Enter')
+      else {
+        const statusPath = root + '/search-status'
+        const match = (url) =>
+          url.pathname === statusPath && url.searchParams.get('asEmployee') === employee.id
+        const checking = Promise.withResolvers()
+        const release = Promise.withResolvers()
+        const held = async (route) => {
+          checking.resolve()
+          await release.promise
+          await route.continue().catch(() => {})
+        }
+        const searches = []
+        const observe = (request) => {
+          const url = new URL(request.url())
+          if (url.pathname === root + '/search') searches.push(url.searchParams.get('q'))
+        }
+        await pressMouseOn(page, submit)
+        page.on('request', observe)
+        await page.route(match, held)
+        try {
+          await drawer.getByRole('button', { name: '刷新', exact: true }).press('Enter')
+          await checking.promise
+          await until(() => submit.isDisabled(), Boolean, 'trial disabled during access check')
+          await page.mouse.up()
+          assert.deepEqual(searches, [])
+          release.resolve()
+          await until(
+            () => searches.length,
+            (count) => count > 0,
+            'pressed trial search',
+            5000,
+          )
+          assert.deepEqual(searches, ['封面日期'])
+        } finally {
+          release.resolve()
+          await page.mouse.up()
+          await page.unroute(match, held)
+          page.off('request', observe)
+        }
+      }
       await drawer.getByRole('region').filter({ hasText: '交接前核对封面日期。' }).last().waitFor()
     }
     let drawer = await openDrawer('#materials')
@@ -344,7 +385,8 @@ test(
     await page.unroute(target)
 
     const beforeChange = writes.length
-    await drawer.getByText('更多', { exact: true }).press('Enter')
+    // Wait for the menu to be actionable after any status read triggered by the previous operation.
+    await drawer.getByText('更多', { exact: true }).click()
     await pressMouseOn(page, rebuild)
     try {
       await adopt(json, root, later.documentId, 0, true)

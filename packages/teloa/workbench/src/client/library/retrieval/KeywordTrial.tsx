@@ -25,6 +25,7 @@ export function KeywordTrial({
 }) {
   const { t } = useI18n()
   const disclosure = useSurfacePress<HTMLDetailsElement>(team + '/' + (employee ?? 'owner'))
+  const searchPress = useSurfacePress<HTMLFormElement>(team + '/' + (employee ?? 'owner'))
   const [query, setQuery] = useState('')
   const [submitted, setSubmitted] = useState<{
     term: string
@@ -44,6 +45,9 @@ export function KeywordTrial({
     revision + (active?.attempt ?? 0),
   )
   const busy = !!active && !data && !error
+  function submit(term: string) {
+    setSubmitted((previous) => ({ term, cursors: [null], attempt: (previous?.attempt ?? 0) + 1 }))
+  }
   function page(cursors: (string | null)[]) {
     if (active) setSubmitted({ ...active, cursors })
   }
@@ -63,15 +67,11 @@ export function KeywordTrial({
       </summary>
       <p>{t('retrieval.keyword.trialScope')}</p>
       <form
+        {...searchPress.surface}
         className={css.trialForm}
         onSubmit={(event) => {
           event.preventDefault()
-          if (enabled && !busy && query.trim())
-            setSubmitted({
-              term: query.trim(),
-              cursors: [null],
-              attempt: (submitted?.attempt ?? 0) + 1,
-            })
+          if (enabled && !busy && query.trim()) submit(query.trim())
         }}
       >
         <label>
@@ -87,7 +87,18 @@ export function KeywordTrial({
             }}
           />
         </label>
-        <button className={css.button} type="submit" disabled={!enabled || busy || !query.trim()}>
+        <button
+          className={css.button}
+          type="submit"
+          disabled={!enabled || busy || !query.trim()}
+          onPointerDown={(event) => {
+            const term = query.trim()
+            // Keep the pressed query while scope is checked. The read still waits for enabled.
+            searchPress.begin(event, () => {
+              if (input.current?.value.trim() === term) submit(term)
+            })
+          }}
+        >
           {t(busy ? 'retrieval.trial.searching' : 'retrieval.trial.search')}
         </button>
         {busy && (
