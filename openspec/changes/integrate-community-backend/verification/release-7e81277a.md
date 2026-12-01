@@ -57,3 +57,7 @@ node --test --test-concurrency=1 --test-reporter=tap \
 ## 员工交接的整轮超时复验
 
 上一候选 Ubuntu 的第 394 项在丢失响应后，等「重新提交原请求」超过 30 秒。用原测试及断言分别复跑，macOS 的 `7e81277a` 构建通过 1/1（约 44 秒），独立 Ubuntu 的原冻结构建通过 1/1（约 26 秒）。两端均核对查无回执前零次变更、按原请求重送、恢复同一条交接历史。复跑未重现超时，原失败保留，根因未确认。[原工作台操作](../../migrate-workbench-interface/evidence/employee-task-handoffs.md) · [浏览器回归](../../../../tests/community/task-succession.test.mjs)
+
+## 恢复团队的整轮超时复验
+
+本候选的独立 Ubuntu 常规整轮第 428 项，在确认恢复后等待「归档团队」按钮超过 12 秒，在核对本次写入记录之前结束。保留原失败。冻结源码和同一构建单独串行复验 `tests/community/team-resume-preview.test.mjs`，1/1 通过，零失败、取消或跳过，用时 35.4 秒。核对只有所选团队产生一次恢复请求，另一团队仍归档，工作空间仍暂停后台工作，原来源游标和任务数未变化。单跑尚未确定整轮超时的原因。[恢复操作与回执](../../../../tests/community/team-resume-preview.test.mjs)
