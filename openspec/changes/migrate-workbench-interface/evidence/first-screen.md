@@ -218,3 +218,14 @@ macOS 从 `46ef030b` 源码发行包运行，Ubuntu 的 699 个工作台文件�
 ## 2026-12-01 · 87fa892a 的正式包首屏
 
 macOS 从离线构建的签署源码包，以 `TELOA_MEASURE_BROWSER=firefox-direct` 测量已登录首页到首次有效按键。Firefox 155.0 使用回环直连，三组冷缓存为 3,003、1,448、1,162 毫秒，热缓存为 2,331、1,331、1,709 毫秒。每次到可输入时均完成 90 项 HTML 和静态资源请求，冷缓存传输 1,758,928 字节，热缓存传输 888 字节。本轮与现有 macOS 回归同时运行，覆盖回环直连配置。[测量程序](../../../../tests/community/daily-work/measure-first-screen.mjs) · [冻结构建](../../integrate-community-backend/verification/community-suite-release-candidates.md#87fa892a-的冻结构建与复验准备)
+
+## 2026-12-01 · cf92ae44 的正式包首屏
+
+macOS 从 `cf92ae44` 离线发行包构建运行，使用同一提交的 `tests/community/daily-work/measure-first-screen.mjs`，以 `TELOA_MEASURE_BROWSER=firefox-direct` 和 `chrome` 分别测量已登录首页至首次有效按键。HTTP/1.1 回环测试数据为两支合成团队、一名员工、两段对话、两项任务和两条待办。与旧候选整轮回归同时运行。两份测量均通过。
+
+| 浏览器                  | 冷缓存三次（毫秒） | 冷中位数 | 热缓存三次（毫秒） | 热中位数 |
+| ----------------------- | ------------------ | -------: | ------------------ | -------: |
+| Firefox 155.0，回环直连 | 1,770、958、1,051  |    1,051 | 541、501、1,108    |      541 |
+| Chrome 158.0.8127.37    | 1,112、500、498    |      500 | 1,067、454、472    |      472 |
+
+十二个样本各载入 90 项 HTML 或静态资源，冷缓存传输 1,758,971 字节，热缓存传输 888 字节。同期计入数据接口后，冷缓存全部传输量为 1,765,827 至 1,776,880 字节，热缓存为 7,744 至 14,182 字节。[测量程序](../../../../tests/community/daily-work/measure-first-screen.mjs) · [正式包核对](../../integrate-community-backend/verification/community-source-package.md#cf92ae44-的发行包复验)

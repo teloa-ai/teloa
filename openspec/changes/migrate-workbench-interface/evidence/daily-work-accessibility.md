@@ -131,3 +131,7 @@ macOS 从 `46ef030b` 源码发行包串行执行 `daily-work-keyboard.test.mjs` 
 ## 2026-12-01 · 87fa892a 的正式包桌面复验
 
 从签署源码包独立离线构建，串行运行 `daily-work-keyboard.test.mjs` 和 `market-installation-languages.test.mjs`。macOS Firefox 两项均通过，零失败、跳过或取消，用时约 64 秒。五项日常工作过程中指针按下事件为零，验收决定与证据摘要回读一致。另用键盘在十种工作台语言下核对已安装应用目录的刷新入口。该轮覆盖桌面浏览器。[工作台及回执断言](../../../../tests/community/daily-work-keyboard.test.mjs) · [应用目录](../../../../tests/community/market-installation-languages.test.mjs)
+
+## 2026-12-01 · cf92ae44 的正式包桌面复验
+
+macOS 在 `cf92ae44` 的离线发行包构建目录，使用同一提交的两份测试文件串行复验，Firefox 2/2 通过，零失败、跳过或取消，用时 47.9 秒。五项日常操作由键盘完成，实际指针按下次数为零，并校验原任务、证据摘要、审批和验收回执。十种工作台语言下可用键盘刷新已安装应用目录。本轮覆盖桌面浏览器，同版手机读屏仍待复验。[五项操作](../../../../tests/community/daily-work-keyboard.test.mjs) · [应用目录](../../../../tests/community/market-installation-languages.test.mjs) · [同版首屏](first-screen.md#2026-12-01--cf92ae44-的正式包首屏)
