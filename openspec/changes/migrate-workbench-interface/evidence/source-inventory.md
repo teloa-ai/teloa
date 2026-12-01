@@ -130,6 +130,14 @@ pnpm check:workbench-sources --dsh .runtime/upstream/dsh --package @deepseek-ai/
 
 2026-11-30，在签署提交 `4023ec56` 运行本节的来源与截图校验，53 行均有迁入目标和两种视口的前后图，固定的 74 个上游包、66 处原注册均可追溯。单独运行 `--slots`，得到 42 处已接入、14 处部分接入、8 处仅迁源码、原宿主内部及其他版本各一处。11 处仍需实施或复验，14 处带产品决策，5 处带开放条件，分类可以重叠。`pnpm test:repo` 25 项通过。真实操作和启用条件见[逐页验收任务](../tasks.md)。
 
+### 从页面查原宿主的目录和回执处理
+
+2026-12-01，按基准 `61192a3b` 中的实际调用，补齐四行的原源码入口。[C01 对话目录](../../../../docs/architecture/entrypoints/workbench-migration/conversations.md#c01)包括目录分页与连接恢复后的刷新。[W05 任务详情](../../../../docs/architecture/entrypoints/workbench-migration/work.md#w05)包括从原任务发起后续核验时对原请求和回执的检查。[T02 项目详情](../../../../docs/architecture/entrypoints/workbench-migration/teams-and-projects.md#t02)包括成员列表、修改回执及成果发布规则。[L04 成果面板](../../../../docs/architecture/entrypoints/workbench-migration/library.md#l04)包括从原会话选取消息以及保存、发布的恢复记录。各行的新版实际操作以平台回执验收。
+
+带固定 DSH 源码和两种视口的新旧截图重跑清册。增加七个主要源文件和相应依赖，1,254 个原宿主文件中归到页面的从 1,133 个增加至 1,141 个，页面外且没有直接类型引用的从 31 个减至 23 个。其余页面的运行时来源逐行核对一致。全部 53 行仍有构建目标和前后截图，74 个上游包、66 处原注册均通过。仓库工具测试 `pnpm test:repo` 25/25 通过。
+
+在独立 Ubuntu 的 `a23fa69f` 冻结构建串行复验四行的已有操作。共 10/10 通过，零失败、取消或跳过，退出码 0，用时 254.1 秒。目录核对了离线定位、读取中切换和原创建回执。项目核对成员移出后交回负责人、只发布验收定稿，以及按原规则版次重试。任务测试从原看板下钻补证并核对各轮结果，成果测试在 Firefox 查回原发布、撤下指定副本及恢复阅读器。[目录用例](../../../../tests/community/conversation-directory.test.mjs) · [成员用例](../../../../tests/community/project-members.test.mjs) · [发布规则](../../../../tests/community/project-publication-rules.test.mjs) · [报告补证](../../../../tests/community/report-follow-up.test.mjs) · [成果发布](../../../../tests/community/artifact-publications-browser.test.mjs)
+
 ## 工作台构建随附的第三方声明
 
 2026-11-27，以 `--dsh .runtime/upstream/dsh --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens` 运行 `pnpm check:workbench-sources`，核对了 74 个固定版上游包。随工作台分发的 DeepSeek MIT 许可逐行等于固定提交的 `LICENSE`。构建目录中实际存在 DeepSeek、DOMPurify、PDF、表格四份许可文件。发行声明中的六个本地链接均能打开。原有 641 行依赖表和收录的许可原文与改动前逐一相同，表中 `0.2.1-alpha.1` 的记录来自 10 月 8 日的扫描。[社区版工作台与 Node 的第三方声明](../../../../THIRD_PARTY_NOTICES.md#community-workbench-and-teloa-node)
