@@ -21,6 +21,8 @@
 
 在同一候选回归了员工脚本授权、项目资料、项目复盘和团队交接四份此前修订的浏览器用例，5/5 通过，零失败、跳过或取消，用时约 152 秒。常规整轮分别在上一进程结束后启动。隔离执行器套件、在途审批与同版冷恢复单独记录。[浏览器原用例](../../../../tests/community/project-materials.test.mjs) · [隔离执行器验收](environment-release-audit.md#执行器套件与预检修复)
 
+工作台专项另有 11/11 通过。已重新核对同版的 53 行迁移目标和截图，实际验收范围与仍缺的操作见[工作台验收](../../migrate-workbench-interface/evidence/release-7e81277a-workbench.md)。
+
 该签署提交的 `pnpm check:quality --base 0a13f393` 检查 3,262 个文件并通过，`pnpm test:repo` 通过 25/25，`openspec validate --all --strict` 通过 7/7。构建仍有资源块体积提示，工作台内容和首屏验收基线可按摘要对照。[首屏记录](../../migrate-workbench-interface/evidence/first-screen.md#2026-12-01--cf92ae44-的正式包首屏)
 
 ## 员工交接的整轮超时复验

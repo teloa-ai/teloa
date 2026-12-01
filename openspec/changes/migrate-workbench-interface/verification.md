@@ -720,3 +720,7 @@ macOS 在 `cf92ae44` 冻结构建通过 7 项能力查询、原任务与批准�
 ## D1 同一发行包的桌面键盘与手机读屏 · 2026-12-01
 
 在 `cf92ae44` 的正式源码包构建验证五项日常操作。macOS Firefox 纯键盘用例与十种语言目录联跑 2/2，专用 Android 15 实例以 Chrome 和 TalkBack 实测 1/1。两端均核对任务、审批、证据和验收回执。同一包另测 Chrome 和 Firefox 已登录首页的首次有效按键。[电脑键盘](evidence/daily-work-accessibility.md#2026-12-01--cf92ae44-的正式包桌面复验) · [手机读屏](evidence/daily-work-accessibility.md#2026-12-01--cf92ae44-的正式包手机读屏) · [首屏样本](evidence/first-screen.md#2026-12-01--cf92ae44-的正式包首屏)
+
+## 7e81277a 同版工作台复验 · 2026-12-01
+
+独立检出与正式包的 701 个工作台文件一致。macOS 复验 11/11 通过，涵盖独立登录、桌面纯键盘、跨标签页原审批、报告版本、项目原工具回执和十种语言的已装应用。重新检查了 53 行来源与截图，逐页接入和独立整轮继续跟踪。[运行命令、结果和剩余入口](evidence/release-7e81277a-workbench.md)
