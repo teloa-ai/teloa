@@ -33,3 +33,9 @@
 ## macOS 同位置超时复查
 
 2026-12-01，`d23a687b` 的 macOS 整轮也在切回报告后等待第一页文字超时。使用原构建和原限时，在同一动作临时记录指针、被选页签和已绘制文字。三次独立运行均通过，零跳过，分别用时 26.5、32.8 和 26.5 秒。每次按下和松开均落在报告页签，五个页签均保留，报告页签被选中，第一页和第二页都有文字。原失败缺少同类事件记录，超时原因仍待定位。[macOS 整轮](../../integrate-community-backend/verification/community-suite-release-candidates.md#d23a687b-的-macos-整轮) · [原测试](../../../../tests/community/working-pdf-preview.test.mjs)
+
+## 两处切回报告的诊断
+
+2026-12-01，独立 Ubuntu 的 `d23a687b` 整轮通过该用例。随后使用同版发行工作台复验，另一次在从第二份 PDF 切回报告时等待第一页文字超时。390 像素视口下，报告页签最初完全在滚动区外。macOS 单独复验滚动到原页签、点选后读取报告，1/1 通过，用时 27.8 秒。[Ubuntu 整轮](../../integrate-community-backend/verification/community-suite-release-candidates.md#d23a687b-的独立-ubuntu-整轮)
+
+测试现在在从第二份和超限 PDF 切回报告的两处均捕获超时现场。记录实际点击落在页签或关闭按钮、当前选中的页签、各页的隐藏标记与宽度、文字长度、Worker 数量及错误。两处都核对原 150% 缩放。单独在夹具中遮住文字层时，报告仍显示为选中，诊断记录到两页已生成的文字和存活的 Worker，测试按预期失败。清除故障注入后，以同一测试在 macOS 通过 1/1，独立 Ubuntu 连续通过 3/3，均无跳过。自然超时的原因仍待定位。[真实预览及诊断](../../../../tests/community/working-pdf-preview.test.mjs)

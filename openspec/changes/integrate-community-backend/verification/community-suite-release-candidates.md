@@ -423,3 +423,11 @@ macOS 整轮第 480 项等待待办计数响应超时，冻结候选的原用例
 - 第 506 项从超限文件回到报告时，报告第一页的可选文字在 12 秒内未出现。与此前 Ubuntu 失败的等待位置相同。本轮日志未记录当时选中的页签或 Worker 状态。[PDF 原用例](../../../../tests/community/working-pdf-preview.test.mjs) · [上次独立复查](../../migrate-workbench-interface/evidence/environment-pdf-preview.md#ubuntu-页签超时复查)
 
 随后在 macOS 从 `389f0979` 归档核对 3,660 个 Git 文件及权限，冻结离线安装并构建通过，该归档的串行测试已启动。`687ae3df` 使用同版产品源码并含显示设置的测试调整，独立 Ubuntu 已校验该归档，待原轮结束后接续。[同版发行候选](community-source-package.md#389f0979-的员工工具授权候选) · [手机与本地转写](release-browser-regression.md#389f0979-的手机录音与本地转写)
+
+## d23a687b 的独立 Ubuntu 整轮
+
+2026-12-01，从冻结 Git 归档在独立 Ubuntu arm64 串行运行 513 项。通过 509 项，两项失败，零取消，Android Chrome 录音和固定版 SenseVoice 各按条件跳过一项。用时 1 小时 56 分 32 秒，退出码为 1。第 158 项的外部续办和第 273 项的计划交接均已有后续专项复验。该轮第 506 项 PDF 回到原报告、保留缩放及撤销原环境配对通过。[原外部续办](#d23a687b-的原-api-工作续办复验) · [计划交接](#d23a687b-的计划交接复验) · [PDF 复查](../../migrate-workbench-interface/evidence/environment-pdf-preview.md#macos-同位置超时复查)
+
+## 687ae3df 的独立 Ubuntu 构建恢复
+
+完成 `687ae3df` 的冻结离线安装后，首次构建在 Vite 生成分块时退出 137。Ubuntu 内核记录系统内存不足并终止构建进程，该轮测试尚未开始。保留首次构建日志及上轮的完整源码包和 TAP，清理已结束候选可重建的依赖目录，再用同一检出及冻结依赖重建。此次构建通过，OOM 计数保持为 1。启动前重新核对 3,660 个 Git 文件和权限，并逐项核对 699 个工作台文件与本机发行包一致。随后开始串行社区回归。[同版组件的发行验收](community-source-package.md#389f0979-的员工工具授权候选)

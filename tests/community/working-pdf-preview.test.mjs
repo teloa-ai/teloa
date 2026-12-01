@@ -88,6 +88,20 @@ test(
     await page.addInitScript(() => {
       const NativeIntersectionObserver = globalThis.IntersectionObserver
       globalThis.pdfObservationCount = 0
+      globalThis.document.addEventListener(
+        'click',
+        (event) => {
+          const target = event.target
+          if (!(target instanceof globalThis.Element)) return
+          const tab = target.closest('[data-dockkit-tab]')
+          if (!tab) return
+          globalThis.pdfTabClick = {
+            name: tab.getAttribute('aria-label'),
+            close: Boolean(target.closest('[data-dockkit-tab-close]')),
+          }
+        },
+        true,
+      )
       globalThis.IntersectionObserver = class extends NativeIntersectionObserver {
         observe(target) {
           if (target.closest('[data-pdf-page]')) globalThis.pdfObservationCount++
@@ -162,6 +176,47 @@ test(
       await page.setViewportSize({ width: 1366, height: 900 })
     }
     const menu = reader.getByRole('button', { name: '选择缩放比例' })
+    const returnToReport = async (from) => {
+      await panel.getByRole('tab', { name: 'report.pdf', exact: true }).click()
+      try {
+        await title.waitFor()
+      } catch (cause) {
+        const state = await panel
+          .evaluate(
+            (element) => ({
+              click: globalThis.pdfTabClick,
+              tabs: Array.from(element.querySelectorAll('[role="tab"]'), (tab) => ({
+                name: tab.getAttribute('aria-label'),
+                selected: tab.getAttribute('aria-selected') === 'true',
+              })),
+              alerts: Array.from(element.querySelectorAll('[role="alert"]'), (alert) =>
+                alert.textContent.trim(),
+              ),
+              pages: Array.from(element.querySelectorAll('[data-pdf-page]'), (page) => {
+                const surface = page.querySelector('[data-document-zoom-surface]')
+                return {
+                  number: page.getAttribute('data-pdf-page'),
+                  hidden: surface?.hasAttribute('hidden'),
+                  width: surface?.getBoundingClientRect().width,
+                  text: page.querySelector('[data-pdf-text]')?.textContent.length,
+                }
+              }),
+            }),
+            null,
+            { timeout: 1000 },
+          )
+          .catch(() => ({ panel: 'unavailable' }))
+        throw new Error(
+          'Report preview after returning from ' +
+            from +
+            ' ' +
+            JSON.stringify({ ...state, workers: workers.length, closed: closed.length, errors }),
+          { cause },
+        )
+      }
+      assert.equal(await reader.getAttribute('data-document-zoom-mode'), 'fixed')
+      assert.equal(await menu.textContent(), '150%')
+    }
     await menu.focus()
     await menu.click()
     await page.getByRole('menuitem', { name: '150%', exact: true }).click()
@@ -173,10 +228,7 @@ test(
     await open('second.pdf')
     await reader.locator('[data-pdf-text]').getByText('Other document', { exact: true }).waitFor()
     assert.equal(await reader.getAttribute('data-document-zoom-mode'), 'fit-width')
-    await panel.getByRole('tab', { name: 'report.pdf', exact: true }).click()
-    await title.waitFor()
-    assert.equal(await reader.getAttribute('data-document-zoom-mode'), 'fixed')
-    assert.equal(await menu.textContent(), '150%')
+    await returnToReport('second.pdf')
     await open('damaged.pdf')
     await panel
       .getByRole('alert')
@@ -193,8 +245,7 @@ test(
     await open('large.pdf')
     await panel.getByText('PDF 预览需要完整文件内容', { exact: true }).waitFor()
     assert.equal(workers.length, after)
-    await panel.getByRole('tab', { name: 'report.pdf', exact: true }).click()
-    await title.waitFor()
+    await returnToReport('large.pdf')
     await json('DELETE', '/api/nodes/' + personal.nodeId)
     await panel
       .getByRole('tabpanel', { name: 'report.pdf', exact: true })
