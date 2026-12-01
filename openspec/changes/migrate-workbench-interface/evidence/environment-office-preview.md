@@ -15,6 +15,10 @@ Firefox 实测能读取 Word 和 PowerPoint 正文、查看缺失字体、用 Es
 
 2026-11-25，Office、PDF、Excel、HTML 及分块读文件联验 9/9 通过，耗时 1 分 23 秒。另用仓库的 `deploy/community/Node.Dockerfile` 构建正式 Node 镜像，在禁用网络的 Linux arm64 容器里直接调用镜像自带的适配器。DOC 和 PPT 分别生成 10,911 和 13,846 字节的 PDF。此处验证的是镜像里的转换能力，完整安装回归另行记录。[正式安装记录](../../integrate-community-backend/verification/release-versions.md)
 
+## Ubuntu 的转换响应诊断
+
+用 `eca63fac` 的 701 个已核对工作台产物复验，监听 Node 的 Office 源文件和签名分块读取通过。浏览器在常规 100 秒总限时内未完成整组操作。另只延长观测时限并记录各步，在约 9 秒内拿到第一份 Word 的 200 响应，读到正文和字体信息。下一份 `slides.pptx` 在原有 87 秒响应观察窗内没有返回匹配的响应。保留两次失败，继续区分实际发出的文件请求与 Node 转换用时。[虚拟机内存与整轮记录](../../integrate-community-backend/verification/community-suite-release-candidates.md#eca63fac-的冻结构建与整轮准备)
+
 ## 分步核对转换和渲染
 
 2026-11-30，Ubuntu 整组诊断捕获 `draft.docx` 修复后的浏览器重试。所选 Node 用 11.4 秒完成并返回 200，浏览器随后启动 PDF Worker。原来一个 14 秒的正文等待同时包含了转换和渲染，失败时已经找到隐藏的文字层，采集诊断时正文已经可见。

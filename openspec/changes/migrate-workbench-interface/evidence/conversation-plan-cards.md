@@ -51,6 +51,14 @@
 
 本机重建工作台后运行 `node --test --test-concurrency=1 tests/community/conversation-plans.test.mjs tests/community/plan-schedule-summary.test.mjs`，3/3 通过，零跳过，用时 39 秒。
 
+### 重读期间保留同一计划的重试入口
+
+`509a8173` 的独立 Ubuntu 整轮在等待原卡显示排期状态时超时。该用例独立复跑时，Firefox 在按 Enter 重试前记录到原按钮从页面移除。控制复现使用真实工作变更通知，在收到另一计划的结果之后暂扣该计划的最新读取。原构建在最新读取完成前移除重试入口，浏览器实际数到零个按钮。
+
+同一个计划的错误和重试入口保留至当前读取完成。刷新期间只显示已核对的定时状态，另一计划的结果和已过时的预测时间都不会显示。浏览器回归暂扣后台读取，在原卡按 Enter，释放读取后核对待生效状态及同一个计划编号。[排期读取](../../../../packages/teloa/workbench/src/client/work/use-plan-schedule.ts) · [实际回归](../../../../tests/community/conversation-plans.test.mjs)
+
+修复后从同一个工作台构建在 macOS 与独立 Ubuntu 串行运行 `conversation-plans`、`plan-schedule-summary` 和 `plan-handoffs`，两端各 7/7 通过，分别耗时约 171 和 134 秒。工作台类型检查与构建通过。
+
 ## 按住时钟期间团队被归档
 
 2026-11-30，用两支团队的同名计划打开原对话。在按下时钟并准备打开列表后，通过真实团队接口归档第一支团队，等时钟上只剩一项计划，再在原控件松开鼠标。`6255e60a` 的工作台直接跳到了第二支团队的计划，第二支团队从未被选中。

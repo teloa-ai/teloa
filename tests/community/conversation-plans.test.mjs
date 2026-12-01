@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { TeloaNode } from '../../packages/teloa/node/lib/index.js'
+import { appendWorkbenchChange } from '../../packages/teloa/platform/lib/domains/events/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
 import { teamTurnWorker } from './background/team-turn-worker.mjs'
@@ -270,7 +271,27 @@ test(
     await originalCard.getByText(/暂时无法核对下一次触发时间/).waitFor()
     assert.equal(await originalCard.locator('time').count(), 0)
     await page.unroute(f.base + scheduleUrl)
-    await originalCard.getByRole('button', { name: '重试读取调度状态' }).press('Enter')
+    const refreshStarted = Promise.withResolvers()
+    const releaseRefresh = Promise.withResolvers()
+    await page.route(f.base + scheduleUrl, async (route) => {
+      refreshStarted.resolve()
+      await releaseRefresh.promise
+      await route.continue().catch(() => {})
+    })
+    try {
+      const { workspace } = await f.json('GET', '/api/session')
+      await f.ctx.database.transaction((client) =>
+        appendWorkbenchChange(client, workspace.id, { kind: 'workChanged' }),
+      )
+      await refreshStarted.promise
+      const retry = originalCard.getByRole('button', { name: '重试读取调度状态' })
+      assert.equal(await retry.count(), 1)
+      assert.equal(await originalCard.locator('time').count(), 0)
+      await retry.press('Enter')
+    } finally {
+      releaseRefresh.resolve()
+      await page.unroute(f.base + scheduleUrl)
+    }
     await originalCard.getByText(/正在等待调度服务应用配置/).waitFor()
     const worker = await teamTurnWorker(f.ctx.database.pool.options.connectionString)
     f.closePeers(() => worker.close())

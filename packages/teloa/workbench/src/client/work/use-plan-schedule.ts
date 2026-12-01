@@ -21,14 +21,15 @@ export function usePlanSchedule(
   const { t } = useI18n()
   const [attempt, setAttempt] = useState(0)
   const path = plan ? '/api/teams/' + plan.teamId + '/plans/' + plan.id + '/schedule' : null
-  const read = useBusinessRead<PlanScheduleSummary>(path, revision + attempt)
-  const data =
-    plan && read.data?.planId === plan.id && read.data.teamId === plan.teamId
-      ? read.data
-      : undefined
+  const requested = revision + attempt
+  const read = useBusinessRead<PlanScheduleSummary>(path, requested, true)
+  const matches = plan && read.data?.planId === plan.id && read.data.teamId === plan.teamId
+  const current = 'revision' in read && read.revision === requested
+  // Keep the same plan's retry available during a refresh. Only a current response supplies dates.
+  const data = current && matches ? read.data : undefined
   const error =
     read.error ??
-    (read.data !== undefined && !data ? t('task.directory.responseMismatch') : undefined)
+    (read.data !== undefined && !matches ? t('task.directory.responseMismatch') : undefined)
   useEffect(() => {
     if (!data || !['scheduled', 'pending', 'unverified', 'no-next'].includes(data.state)) return
     const interval = data.nextAt
