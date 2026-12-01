@@ -32,3 +32,11 @@ Firefox 打开六个正式工作台标签页，接收同一条流式回复。临
 2026-11-27，`da379f54` 全量中的注册重试超过了 20 秒的测试等待时间，同一提交单独重跑通过。验收现在先让 Firefox 的时钟走过 12 秒的登记期限，再分别核对平台真实 HTTP 重试答复中的对话号、浏览器打开 SSE 后收到的快照、服务器看到的取消以及数据库中剩余的订阅。注册生命周期文件共 3 项通过，用时 18.3 秒。[首轮和原提交复验](../../integrate-community-backend/verification/community-suite-and-workbench-receipts.md#冻结版本-da379f54) · [Firefox 用例](../../../../tests/community/workbench-stream-lifecycle.test.mjs)
 
 2026-11-28，在只打开一个 Firefox 标签页时，测试 HTTP 服务省略了一个持久更新。持有连接的页面随后发现游标不连续，向其他标签页广播了同步请求，五秒内仍未取得新快照。现在持有连接的页面会直接重新订阅。复验收到第二份快照及其后的一条更新，旧流缺少前序的更新没有交给页面。包含订阅替换、过期心跳、拒绝迟到和注册超时的四项测试全部通过，用时 44 秒。[单标签页断点复验](../../../../tests/community/workbench-stream-lifecycle.test.mjs)
+
+## 慢终端期间重新读取已确认的回复
+
+2026-12-01，在 `caed1686` 的 macOS 工作台复现历史补读丢失。六个 Firefox 标签页共用一条 SSE，手动终端已经因浏览器持有输出额度而暂停。暂扣发送页的一次历史读取，确认 POST 已成功，再让 Node 完成。平台历史只有一次提问和一次回复，均属于原执行。发送页收到回复和执行完成两条持久通知，再让其暂扣的历史请求返回 503。
+
+修复前，两条通知已经登记的补读随失败的历史请求一并结束，页面 12 秒内未显示原回复。独立 Ubuntu 的第一次基线复跑在早先的终端键入步骤超时，未达到注入 503 的步骤。修复后，如果失败期间又收到更新，工作台按当前会话和游标重新读取；登录失效或访问被拒时仍沿用原清除逻辑。测试只以实际出现在持久历史里的回复作为成功条件，并核对 Node 只执行了一次。审批和终端的原有回执检查仍在同一次用例内完成。[Firefox、Node 和平台用例](../../../../tests/community/interactive-terminal-browser.test.mjs)
+
+macOS 的类型检查和生产构建通过。串行执行 `interactive-terminal-browser`、`workbench-chat`、`workbench-stream-lifecycle` 和 `workbench-stream-recovery` 四份测试，macOS 通过 8/8，用时 160.4 秒。独立 Ubuntu 核对同一构建的 699 个文件和用例归档后联跑，6 项通过，1 项因首次打开六页中的页面在 12 秒内未到达导航提交而失败，1 项连接接手用例超过总时限。将慢终端测试的首次导航等待与其上下文请求已有的 45 秒对齐，保留对聊天回复的原等待时限。macOS 用最终测试文件单跑慢终端通过，Ubuntu 用同一构建和最终文件单独串行复跑慢终端及连接接手，两项均通过，用时 60.3 秒。Ubuntu 首次联跑的结果保留。[事件流复验](../../../../tests/community/workbench-stream-recovery.test.mjs)

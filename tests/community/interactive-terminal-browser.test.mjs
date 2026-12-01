@@ -50,10 +50,15 @@ test(
       if (phase) t.diagnostic('Last terminal check: ' + phase)
     })
     const questions = []
-    const f = await pairedEnvironments(t, undefined, async (turn) => {
-      questions.push(JSON.parse(turn.text))
-      return 'A private explanation.'
-    })
+    const releaseReply = Promise.withResolvers()
+    const f = await pairedEnvironments(
+      t,
+      () => releaseReply.promise,
+      async (turn) => {
+        questions.push(JSON.parse(turn.text))
+        return 'A private explanation.'
+      },
+    )
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
     const browser = await launchLoopbackFirefox()
@@ -65,12 +70,26 @@ test(
       const errors = []
       context.on('page', (page) => page.on('pageerror', (e) => errors.push(e.message)))
       await context.addInitScript(() => {
+        const changes = []
+        const observe = (notice) => {
+          if (notice?.type === 'change') changes.push(notice.change)
+        }
+        globalThis.receivedWorkbenchChanges = changes
+        const NativeChannel = globalThis.BroadcastChannel
+        globalThis.BroadcastChannel = class extends NativeChannel {
+          constructor(name) {
+            super(name)
+            if (name.startsWith('teloa-workbench:'))
+              this.addEventListener('message', ({ data }) => observe(data?.notice))
+          }
+        }
         const Native = globalThis.EventSource,
           active = new Set()
         globalThis.EventSource = class extends Native {
           constructor(...args) {
             super(...args)
             active.add(this)
+            this.addEventListener('change', (event) => observe(JSON.parse(event.data)))
           }
           close() {
             active.delete(this)
@@ -157,7 +176,10 @@ test(
           p.setDefaultTimeout(12000)
           const [placement] = await Promise.all([
             p.waitForResponse(f.base + f.root + '/context', { timeout: 45000 }),
-            p.goto(f.base + '/#conversation=' + f.conversation.id, { waitUntil: 'commit' }),
+            p.goto(f.base + '/#conversation=' + f.conversation.id, {
+              waitUntil: 'commit',
+              timeout: 45000,
+            }),
           ])
           assert.ok(placement.ok())
           assert.equal(placement.request().method(), 'GET')
@@ -233,14 +255,75 @@ test(
       phase = 'waiting for the terminal output window to fill'
       await page.waitForFunction(() => globalThis.terminalMeter.debt >= 60000)
       const bytes = await page.evaluate(() => globalThis.terminalMeter.bytes)
-      phase = 'sending a chat and approving work while terminal output is stalled'
-      await chat.locator('[data-composer-input]').fill('保持连接的合成对话')
-      await button(chat, '发送消息').click()
-      await chat
-        .locator('[role=log]')
-        .getByText('personal default', { exact: true })
-        .first()
-        .waitFor()
+      phase = 'sending a chat while terminal output is stalled'
+      const text = '保持连接的合成对话'
+      const releaseHistory = Promise.withResolvers()
+      let held = false
+      const historyPath = (url) =>
+        url.pathname === f.root + '/messages' && url.searchParams.has('after')
+      const holdHistory = async (route) => {
+        if (held || route.request().method() !== 'GET') return route.continue()
+        held = true
+        await releaseHistory.promise
+        await route.fulfill({ status: 503, json: { error: 'synthetic_history_unavailable' } })
+      }
+      await chat.route(historyPath, holdHistory)
+      try {
+        await chat.locator('[data-composer-input]').fill(text)
+        const [sent] = await Promise.all([
+          chat.waitForResponse(
+            (response) =>
+              response.url() === f.base + f.root + '/messages' &&
+              response.request().method() === 'POST',
+          ),
+          button(chat, '发送消息').click(),
+        ])
+        assert.ok(sent.ok(), 'the browser submits the message before waiting for its reply')
+        const { executionId } = await sent.json()
+        await until(() => held, Boolean, 'the sender starts reading history')
+        releaseReply.resolve()
+        const { messages } = await until(
+          () => f.json('GET', f.root + '/messages'),
+          ({ messages }) => messages.some((message) => message.body === 'personal default'),
+          'the platform stores the original Node reply before the history read fails',
+        )
+        const [prompt, reply] = messages
+        assert.equal(messages.length, 2)
+        assert.equal(prompt.body, text)
+        assert.equal(prompt.executionId, executionId)
+        assert.equal(reply.executionId, executionId)
+        await chat.waitForFunction(
+          ({ messageId, executionId }) => {
+            const changes = globalThis.receivedWorkbenchChanges
+            return (
+              changes.some(
+                (change) => change.kind === 'messageChanged' && change.messageId === messageId,
+              ) &&
+              changes.some(
+                (change) =>
+                  change.kind === 'executionChanged' &&
+                  change.executionId === executionId &&
+                  change.state === 'completed',
+              )
+            )
+          },
+          { messageId: reply.id, executionId },
+        )
+        phase = 'reconciling confirmed chat after its earlier history read fails'
+        releaseHistory.resolve()
+        await chat
+          .locator('[data-message-id="' + reply.id + '"]')
+          .filter({ hasNot: chat.locator('[data-streaming]') })
+          .locator('[data-message-body]')
+          .getByText('personal default', { exact: true })
+          .waitFor()
+        assert.equal(f.turns.length, 1)
+      } finally {
+        releaseHistory.resolve()
+        releaseReply.resolve()
+        await chat.unroute(historyPath, holdHistory)
+      }
+      phase = 'approving work while terminal output is stalled'
       const grant = await f.json('POST', '/api/tool-grants', {
         tool: 'synthetic',
         action: 'review',
@@ -358,6 +441,7 @@ test(
       )
       phase = ''
     } finally {
+      releaseReply.resolve()
       await browser.close()
     }
   },

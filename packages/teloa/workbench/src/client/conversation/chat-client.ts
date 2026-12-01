@@ -290,6 +290,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       return
     }
     current.fetching = true
+    let retry = false
     try {
       do {
         current.again = false
@@ -337,12 +338,16 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       } while (current.again)
     } catch (reason) {
       if (row.current === current) {
-        if (reason instanceof ApiError && (reason.status === 403 || reason.status === 404)) clear()
-        fail(reason)
+        const status = reason instanceof ApiError ? reason.status : undefined
+        if (status === 403 || status === 404) clear()
+        // A notice received during a failed read still calls for the next page.
+        retry = current.again && status !== 401 && status !== 403 && status !== 404
+        if (!retry) fail(reason)
       }
     } finally {
       current.fetching = false
     }
+    if (retry) await refresh()
   }
   const refreshWork = async (trigger: 'change' | 'poll' = 'change') => {
     const selection = row.current
