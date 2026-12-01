@@ -158,12 +158,7 @@ export function ConversationPlanCard({
 }) {
   const { t, dateTime } = useI18n()
   const active = plan.state === 'active' && !plan.teamArchived && !plan.backgroundPaused
-  const schedule = usePlanSchedule(
-    active && plan.trigger === 'schedule'
-      ? '/api/teams/' + plan.teamId + '/plans/' + plan.id + '/schedule'
-      : null,
-    revision,
-  )
+  const schedule = usePlanSchedule(active && plan.trigger === 'schedule' ? plan : null, revision)
   const next = schedule.data?.state === 'scheduled' ? schedule.data.nextAt : null
   let timing = t('conversation.plans.paused')
   if (plan.teamArchived) timing = t('teamWork.archived.detail')

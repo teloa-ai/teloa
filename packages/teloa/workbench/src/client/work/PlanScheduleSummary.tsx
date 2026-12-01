@@ -17,10 +17,7 @@ export function PlanScheduleSummary({
   revision: number
 }) {
   const { t, dateTime } = useI18n()
-  const { data, error, retry } = usePlanSchedule(
-    '/api/teams/' + plan.teamId + '/plans/' + plan.id + '/schedule',
-    revision,
-  )
+  const { data, error, retry } = usePlanSchedule(plan, revision)
   const stamp = (at: string, zone: string) =>
     dateTime(at, {
       year: 'numeric',

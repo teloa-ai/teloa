@@ -51,7 +51,8 @@ export async function readScheduleSummary(
   // Read the rule, its forecast and its latest business records in a single database snapshot.
   const row = (
     await client.query<PlanScheduleSummary>(
-      `SELECT statement_timestamp() AS "asOf",s.timezone,s.forecast_checked_at AS "checkedAt",slot.at AS "nextAt",
+      `SELECT r.id AS "planId",r.team_id AS "teamId",
+       statement_timestamp() AS "asOf",s.timezone,s.forecast_checked_at AS "checkedAt",slot.at AS "nextAt",
        CASE WHEN t.archived_at IS NOT NULL THEN 'team-archived' WHEN NOT r.enabled THEN 'paused'
          WHEN w.background_paused THEN 'background-paused' WHEN s.problem IS NOT NULL THEN 'invalid'
          WHEN s.revision IS DISTINCT FROM s.applied_revision OR s.forecast_checked_at IS NULL THEN 'pending'

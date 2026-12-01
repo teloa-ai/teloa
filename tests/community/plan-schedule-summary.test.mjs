@@ -9,6 +9,7 @@ import { PlanSchedules } from '../../packages/teloa/platform/lib/domains/plan-sc
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { teamTurnWorker } from './background/team-turn-worker.mjs'
 import { until } from './compose-project.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { schedulePackage } from './schedule-package-fixture.mjs'
 
@@ -41,26 +42,44 @@ test(
   { timeout: 120000 },
   async (t) => {
     const date = new Date(Date.now() + 15 * 86400000)
-    const f = await prepared(
-      t,
-      `30 9 ${date.getUTCDate()} ${date.getUTCMonth() + 1} * ${date.getUTCFullYear()}`,
-    )
+    const expression = `30 9 ${date.getUTCDate()} ${date.getUTCMonth() + 1} * ${date.getUTCFullYear()}`
+    const f = await prepared(t, expression)
     const { ctx, team, plan, path } = f
     ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await ctx.lifecycle.flush()
     const clock = await teamTurnWorker(ctx.database.pool.options.connectionString)
-    let browser
+    let browser, otherPeer
     f.closePeers(async () => {
       try {
         await browser?.close()
         await f.peer.stop()
+        await otherPeer?.stop()
       } finally {
         await clock.close()
       }
     })
     const read = () => f.json('GET', path)
     assert.equal((await read()).state, 'paused')
-    const other = await recordTeam(f.json, '另一团队')
+    const other = await recordTeam(f.json, '另一团队', schedulePackage(expression))
+    otherPeer = (await activateTeamEmployee(f.json, other, f.endpoint)).peer
+    const otherId = other.resources.find((r) => r.resource.kind === 'plan').id
+    const otherRoot = '/api/teams/' + other.id
+    const otherPlan = otherRoot + '/plans/' + otherId
+    const otherSetting = otherRoot + '/resources/' + otherId + '/enabled'
+    await f.json('PUT', otherSetting, { enabled: true, timezone: 'Asia/Seoul' })
+    const otherSlot = new Date(Date.now() + 60000).toISOString()
+    await new PlanSchedules(ctx.database).fire(
+      otherId,
+      1,
+      randomUUID(),
+      randomUUID(),
+      otherSlot,
+      new Date(Date.now() + 120000).toISOString(),
+    )
+    await f.json('PUT', otherSetting, { enabled: false })
+    const foreignSummary = await f.json('GET', otherPlan + '/schedule')
+    const foreignHistory = await f.json('GET', otherPlan + '/occurrences')
+    assert.equal(foreignHistory.items[0].timezone, 'Asia/Seoul')
     assert.equal(
       (await f.api('GET', '/api/teams/' + other.id + '/plans/' + plan + '/schedule')).status,
       404,
@@ -85,11 +104,31 @@ test(
     await page.request.post(f.base + '/api/session/login', {
       data: { password: 'synthetic owner' },
     })
-    await page.goto(f.base + '/#plans?team=' + team.id + '&item=' + plan)
+    const historyPath = f.root + '/plans/' + plan + '/occurrences'
+    await page.route(f.base + path, (route) => route.fulfill({ json: foreignSummary }))
+    await page.route(f.base + historyPath, (route) => route.fulfill({ json: foreignHistory }))
+    await openWorkbenchPage(page, f.base + '/#plans?team=' + team.id + '&item=' + plan, 'signed-in')
     const summary = page.getByRole('region', { name: '计划调度状态' }),
-      next = summary.getByText(/下次触发.*Asia\/Kathmandu/)
+      next = summary.getByText(/下次触发.*Asia\/Kathmandu/),
+      history = page.getByRole('region', { name: '计划触发记录', exact: true })
+    for (const region of [summary, history]) {
+      const mismatch = region.getByRole('alert').filter({ hasText: '收到的记录与当前选择不一致' })
+      const foreign = region.getByText(/Asia\/Seoul/)
+      await mismatch.or(foreign).first().waitFor()
+      assert.equal(await foreign.count(), 0)
+      await mismatch.waitFor()
+    }
+    await page.unroute(f.base + path)
+    await page.unroute(f.base + historyPath)
+    await summary.getByRole('button', { name: '重试读取调度状态' }).press('Enter')
+    await history.getByRole('button', { name: '重试', exact: true }).press('Enter')
+    await history.getByText('还没有补跑批次。', { exact: true }).waitFor()
     await summary.getByText(/下次触发.*09:30:00.*Asia\/Kathmandu/).waitFor()
     assert.equal(await next.getAttribute('datetime'), first.nextAt)
+    for (const result of [first, await f.json('GET', historyPath)]) {
+      assert.equal(result.planId, plan)
+      assert.equal(result.teamId, team.id)
+    }
     if (process.env.TELOA_UI_EVIDENCE) {
       await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
       for (const [name, width] of [

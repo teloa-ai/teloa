@@ -29,7 +29,8 @@ export function PlanScheduleHistory({
   revision: number
 }) {
   const { t } = useI18n(),
-    [pages, setPages] = useState<(string | null)[]>([null])
+    [pages, setPages] = useState<(string | null)[]>([null]),
+    [attempt, retry] = useState(0)
   const before = pages.at(-1)
   const runs = useBusinessRead<PlanOccurrencePage>(
     '/api/teams/' +
@@ -38,16 +39,22 @@ export function PlanScheduleHistory({
       plan.id +
       '/occurrences' +
       (before ? '?before=' + encodeURIComponent(before) : ''),
-    revision,
+    revision + attempt,
     true,
   )
+  const page =
+    runs.data?.planId === plan.id &&
+    runs.data.teamId === plan.teamId &&
+    Array.isArray(runs.data.items)
+      ? runs.data
+      : undefined
   return (
     <section className={css.panel} aria-label={t('work.planActivity')}>
       <h3>{t('work.planActivity')}</h3>
-      {runs.data ? (
+      {page ? (
         <>
           <ul className={css.items}>
-            {runs.data.items.map((item) => (
+            {page.items.map((item) => (
               <li key={item.id}>
                 <time dateTime={item.scheduledAt}>
                   {item.localTime} · {item.timezone}
@@ -69,20 +76,26 @@ export function PlanScheduleHistory({
               </li>
             ))}
           </ul>
-          {!runs.data.items.length && <p>{t('plan.catchup.noHistory')}</p>}
+          {!page.items.length && <p>{t('plan.catchup.noHistory')}</p>}
           {pages.length > 1 && (
             <button type="button" onClick={() => setPages((p) => p.slice(0, -1))}>
               {t('continuous.detail.back')}
             </button>
           )}
-          {runs.data.next && (
-            <button type="button" onClick={() => setPages((p) => [...p, runs.data!.next])}>
+          {page.next && (
+            <button type="button" onClick={() => setPages((p) => [...p, page.next])}>
               {t('plan.catchup.older')}
             </button>
           )}
         </>
       ) : (
-        <RequestStatus error={runs.error} />
+        <RequestStatus
+          error={
+            runs.error ??
+            (runs.data !== undefined ? t('task.directory.responseMismatch') : undefined)
+          }
+          retry={() => retry((n) => n + 1)}
+        />
       )}
     </section>
   )

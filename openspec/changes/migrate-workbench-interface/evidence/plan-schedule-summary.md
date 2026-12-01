@@ -14,3 +14,13 @@
 `pnpm test:scheduled-plans` 覆盖排期查询、真实定时派活、Worker 重启、夏令时回拨及前拨。该面板展示已经保存并生效的安排，创建表单中未保存规则的预演仍单独验收。[排期测试](../../../../tests/community/plan-schedule-summary.test.mjs) · [派活和夏令时测试](../../../../tests/community/scheduled-plans.test.mjs)
 
 2026-11-24，定时计划 5 项通过。用 `node --test --test-concurrency=2` 联跑 `team-archive`、`background-control`、`work-directory` 三个测试文件，4 项通过。Worker 的 4 份历史重放通过。工作台类型检查、`pnpm check:workbench-sources --row W06`、`pnpm check:quality` 和 OpenSpec 严格校验均通过。
+
+## 定时计划的所属团队和计划编号
+
+2026-12-01，从同一份包另建两个团队，分别使用加德满都和首尔时区。将首尔计划实际产生的调度摘要和历史交给加德满都计划页，旧构建会显示另一计划的最近触发。平台现在从业务库返回真实团队和计划编号。工作台核对两个编号后才显示时间、历史和任务链接。计划详情可分开重试两类读取，对话里的原计划卡遇到此情况显示下次时间待核对。[计划详情与历史](../../../../tests/community/plan-schedule-summary.test.mjs) · [原对话计划卡](../../../../tests/community/conversation-plans.test.mjs)
+
+平台依赖构建、工作台类型检查和构建通过。以 `node --test --test-reporter=tap --test-concurrency=1` 串行运行 `conversation-plans`、`plan-schedule-summary`、`scheduled-plans`。macOS 首轮 5/6 通过，对话卡用例的全文匹配遗漏了同一行的员工名。改为定位该行的错误提示，再用 Enter 重读，对话卡单项 1/1 通过，用时 47.1 秒。其余五项仍是同一产物。
+
+独立 Ubuntu arm64 核对工作台、计划路由和调度编译产物及测试文件的归档摘要，在冻结版 `46ef030b` 的其余组件上联跑。5/6 通过，零跳过或取消。错返回后的原详情和对话卡重试已完成。失败发生在随后调整为东京时区时，服务端已返回正确 UTC 时刻，Firefox 等页面显示该时刻 30 秒超时。原报告保留。
+
+使用相同构建单独重跑调度摘要两项，仅加入失败时读取页面文字和调度响应的诊断，未改变交互、时限或断言。2/2 通过，用时 48.1 秒，本次未复现东京时区的超时。

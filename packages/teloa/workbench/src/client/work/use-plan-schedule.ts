@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import type { PlanScheduleSummary } from '@teloa/protocol'
+import type { PlanDirectoryRow, PlanScheduleSummary } from '@teloa/protocol'
 import { useBusinessRead } from '../business/read.tsx'
+import { useI18n } from '../i18n/provider.tsx'
 
 export const planScheduleStateLabels = {
   'team-archived': 'teamWork.archived.detail',
@@ -13,9 +14,21 @@ export const planScheduleStateLabels = {
 } as const
 
 /** The platform owns the forecast. Refresh when the confirmed slot has passed. */
-export function usePlanSchedule(path: string | null, revision: number) {
+export function usePlanSchedule(
+  plan: Pick<PlanDirectoryRow, 'id' | 'teamId'> | null,
+  revision: number,
+) {
+  const { t } = useI18n()
   const [attempt, setAttempt] = useState(0)
-  const { data, error } = useBusinessRead<PlanScheduleSummary>(path, revision + attempt)
+  const path = plan ? '/api/teams/' + plan.teamId + '/plans/' + plan.id + '/schedule' : null
+  const read = useBusinessRead<PlanScheduleSummary>(path, revision + attempt)
+  const data =
+    plan && read.data?.planId === plan.id && read.data.teamId === plan.teamId
+      ? read.data
+      : undefined
+  const error =
+    read.error ??
+    (read.data !== undefined && !data ? t('task.directory.responseMismatch') : undefined)
   useEffect(() => {
     if (!data || !['scheduled', 'pending', 'unverified', 'no-next'].includes(data.state)) return
     const interval = data.nextAt

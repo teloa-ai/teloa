@@ -61,8 +61,9 @@ export async function readPlanOccurrences(
 ): Promise<PlanOccurrencePage> {
   await requireTeam(client, owner, team)
   const rule = (
-    await client.query<{ applied: boolean; problem: string | null }>(
-      `SELECT COALESCE(s.applied_revision=s.revision,false) AS applied,s.problem
+    await client.query<Omit<PlanOccurrencePage, 'items' | 'next'>>(
+      `SELECT r.id AS "planId",r.team_id AS "teamId",
+      COALESCE(s.applied_revision=s.revision,false) AS applied,s.problem
     FROM team_resources r JOIN team_versions v ON r.version_id=v.id LEFT JOIN work_plan_schedules s ON s.plan_id=r.id
     WHERE r.team_id=$1 AND r.id::text=$2 AND r.kind='plan' AND v.definition->'definition'->>'trigger'='schedule'`,
       [team, plan],

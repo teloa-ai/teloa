@@ -43,6 +43,8 @@ export interface PlanOccurrence {
   localTime: string
 }
 export interface PlanOccurrencePage {
+  planId: string
+  teamId: string
   applied: boolean
   problem: string | null
   items: (PlanOccurrence & {
@@ -53,6 +55,8 @@ export interface PlanOccurrencePage {
   next: string | null
 }
 export interface PlanScheduleSummary {
+  planId: string
+  teamId: string
   state:
     | 'scheduled'
     | 'paused'

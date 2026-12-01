@@ -261,6 +261,17 @@ test(
     await page.goto(original)
     await originalCard.getByText(/正在等待调度服务应用配置/).waitFor()
     assert.equal(await originalCard.locator('time').count(), 0)
+    const otherSchedule = await f.json(
+      'GET',
+      '/api/teams/' + second.id + '/plans/' + secondId + '/schedule',
+    )
+    await page.route(f.base + scheduleUrl, (route) => route.fulfill({ json: otherSchedule }))
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await originalCard.getByText(/暂时无法核对下一次触发时间/).waitFor()
+    assert.equal(await originalCard.locator('time').count(), 0)
+    await page.unroute(f.base + scheduleUrl)
+    await originalCard.getByRole('button', { name: '重试读取调度状态' }).press('Enter')
+    await originalCard.getByText(/正在等待调度服务应用配置/).waitFor()
     const worker = await teamTurnWorker(f.ctx.database.pool.options.connectionString)
     f.closePeers(() => worker.close())
     const schedule = await until(
