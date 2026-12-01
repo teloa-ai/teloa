@@ -65,6 +65,7 @@ export function PlanCatchupPanel({
     [selected, setSelected] = useState<string[]>([])
   const [period, setPeriod] = useState(() => readPlanActivityPeriod(key))
   const [periodEdited, setPeriodEdited] = useState(false)
+  const [readAttempt, retryRead] = useState(0)
   const confirmPress = useMousePress()
   const [pending, setPending] = useState(() => savedBatch(key, plan.id)),
     [canResubmit, setCanResubmit] = useState(false),
@@ -81,9 +82,10 @@ export function PlanCatchupPanel({
   const root = '/api/teams/' + plan.teamId
   const read = useBusinessRead<PlanInputPage>(
     root + '/plans/' + plan.id + '/activity?' + query,
-    revision,
+    revision + readAttempt,
     true,
   )
+  const canSend = read.data !== undefined && !periodEdited && plan.state === 'active'
   function remember(rest: RecordAssignment[]) {
     setPending(rest)
     try {
@@ -108,7 +110,12 @@ export function PlanCatchupPanel({
     return parsed.data
   }
   async function confirm(mode: 'send' | 'check' | 'resubmit') {
-    if (busy || (mode === 'resubmit' && (!canResubmit || plan.state !== 'active'))) return
+    if (
+      busy ||
+      (mode === 'send' && !canSend) ||
+      (mode === 'resubmit' && (!canResubmit || plan.state !== 'active'))
+    )
+      return
     const batch = pending.length
       ? pending
       : selected.map((factId) => ({
@@ -270,14 +277,14 @@ export function PlanCatchupPanel({
           )}
         </>
       ) : (
-        <RequestStatus error={read.error} />
+        <RequestStatus error={read.error} retry={() => retryRead((n) => n + 1)} />
       )}
       {plan.state !== 'active' && <p>{t('plan.catchup.inactive')}</p>}
       {(selected.length > 0 || pending.length > 0) && (
         <button
           type="button"
           {...confirmPress}
-          disabled={busy || (!pending.length && plan.state !== 'active')}
+          disabled={busy || (!pending.length && !canSend)}
           onClick={() => void confirm(pending.length ? 'check' : 'send')}
         >
           {t(pending.length ? 'plan.catchup.recover' : 'plan.catchup.confirm', {

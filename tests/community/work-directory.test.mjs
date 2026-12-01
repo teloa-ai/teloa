@@ -227,17 +227,31 @@ test(
     }
     await previewLimit.fill('1')
     assert.equal(await activity.locator('li').first().getByRole('checkbox').isDisabled(), true)
-    const preview = page.waitForResponse((response) => {
-      const u = new URL(response.url())
-      return (
-        u.pathname === planPath + '/activity' &&
-        u.searchParams.get('fromAt') === '2026-01-04T09:00:00.000Z' &&
-        response.ok()
-      )
-    })
+    const rangeRead = (url) =>
+      url.pathname === planPath + '/activity' &&
+      url.searchParams.get('fromAt') === '2026-01-04T09:00:00.000Z'
+    let failedPreview
+    await page.route(
+      rangeRead,
+      (route) => {
+        failedPreview = route.request().url()
+        return route.fulfill({ status: 503, json: { error: 'temporarily_unavailable' } })
+      },
+      { times: 1 },
+    )
     await activity.getByRole('button', { name: '预览可补跑项' }).click()
+    await activity.getByRole('alert').waitFor()
+    assert.equal(await activity.locator('li').count(), 0)
+    assert.equal(await previewLimit.inputValue(), '1')
+    assert.deepEqual((await json('GET', '/api/work/tasks?team=' + left.id)).items, [])
+    const retryPreview = activity.getByRole('button', { name: '重试', exact: true })
+    await retryPreview.waitFor()
+    const [preview] = await Promise.all([
+      page.waitForResponse((q) => q.url() === failedPreview && q.ok()),
+      retryPreview.press('Enter'),
+    ])
     assert.deepEqual(
-      (await (await preview).json()).inputs.map((row) => row.factId),
+      (await preview.json()).inputs.map((row) => row.factId),
       [candidate.factId],
     )
     await activity.locator('li').filter({ hasText: 'first' }).getByRole('checkbox').waitFor()
