@@ -247,3 +247,16 @@ R09.3 已核对旧包和入口清理。清理后的两端主要流程、三种�
 2026-12-01，在 macOS `389f0979` 和独立 Ubuntu arm64 `687ae3df` 的冻结构建上，`pnpm --filter @teloa/platform test` 各通过 8/8，`pnpm --filter @teloa/worker replay` 各通过 5/5。直接运行 `node --test tests/community/node-protocol-versions.test.mjs packages/teloa/sdk/tests/*.test.mjs`，两端各通过 11/11。三组测试均零失败、取消和跳过。两份检出的产品源码与锁文件相同。
 
 在两端同一构建另运行 `node tests/community/run-node-offline.mjs`，各自新建无 DSH 和模型凭据的环境，均通过 5/5，零失败、取消和跳过。仓库级工具测试首次在无 Git 元数据的归档目录运行时，两端各有三项因需要 Git 索引或对象而失败。转到带 Git 元数据的 macOS `f5a3f062` 工作树后，`pnpm test:repo` 通过 25/25，零跳过。里程碑专项另有两端各 6/6 的记录。[阶段成果验收](project-milestone-delivery.md#389f0979-发行候选复验) · [发行候选](community-source-package.md#389f0979-的员工工具授权候选)
+
+## a7667f3b 的运行证据与归档条件
+
+2026-12-01，使用 `openspec status` 和 `openspec instructions apply` 读取两项活动变更。后端任务 29/32，工作台任务 8/16。五份后端增量和一份工作台增量共 39 项要求、229 个场景，按规范原文计数。独立检查通过 OpenSpec 严格校验 7/7 和仓库工具测试 25/25。
+
+| 核对项                | 本轮证据                                                                                                                                                                                                                                                                                      |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 工作台逐页来源        | 固定上游源码及留档样本检查通过，11 个原视图、53 行均有新包源码去向及原版和迁入版截图。66 处原宿主注册仍按实际接入状态记录。[逐页来源](../../migrate-workbench-interface/evidence/source-inventory.md#按页查实际验收)                                                                          |
+| 工作台发行入口        | 源码包的桌面键盘和十种语言联验、两个浏览器各六次首屏测量均通过。[桌面与语言](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#2026-12-01--a7667f3b-的发行包复验) · [首屏](../../migrate-workbench-interface/evidence/first-screen.md#2026-12-01--a7667f3b-的发行包首屏) |
+| 平台、Node 与两版 DSH | 分别读取实际镜像依赖。固定平台上用两种方向交换两版 DSH，工作台摘要一致，升级前的失败输入可以接续。[引擎与协议](dsh-engine-upgrade.md#a7667f3b-的协议-19-复验)                                                                                                                                 |
+| 发行安装与停写恢复    | 包内实际安装和版本、Worker 历史回放、隔离探针和同版冷恢复均有回执。[发行包](community-source-package.md#a7667f3b-的项目工具回执候选) · [冷恢复](cold-recovery.md#a7667f3b-的同版冷恢复)                                                                                                       |
+
+R07.3、R08.3、R09.4 仍以[后端任务](../tasks.md)的完整条件核验。工作台剩余的逐页接口、操作及独立验收继续按[迁移任务](../../migrate-workbench-interface/tasks.md)记录，已暂缓的入口按原条件查验。新候选整轮回归及未通过的样本保留各自记录。
