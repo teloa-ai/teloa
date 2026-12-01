@@ -87,3 +87,5 @@
 ```sh
 node --test --test-concurrency=1 --test-reporter=tap tests/community/{project-milestone-node,conversation-task-cards,capability-tool-card}.test.mjs
 ```
+
+同类用例在独立 Ubuntu 的新发行候选上与私人 Shell、无工具侧聊和过程组一起复验。[a23fa69f 的 9 项结果](../../integrate-community-backend/verification/release-a23fa69f.md#原对话中的工具和任务回执)

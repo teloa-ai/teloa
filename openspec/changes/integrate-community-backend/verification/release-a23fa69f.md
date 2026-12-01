@@ -23,6 +23,8 @@ macOS 的整轮启动程序校验 Git 归档及工作台文件摘要。尚未开
 
 同版镜像的离线开箱与两种安装对照均以 0 退出。空缓存和内部网络下，示例有 3 条合成记录，正式团队有 0 条记录和 0 个外部绑定，浏览器外部请求数为零。两套安装的实际组件、数据库版本和 Worker 程序一致。[离线开箱](../../../../tests/community/example/release.mjs) · [安装对照](../../../../tests/community/compare-release-modes.mjs)
 
+在同一 Ubuntu 上从正式包运行 `node deploy/community/check-tool-isolation.mjs`，退出码 0。实际隔离进程为 UID 1000，输入只读、临时目录可写、容器网络为 `none`，清理验证通过。[隔离预检](../../../../deploy/community/check-tool-isolation.mjs)
+
 ## 审批断线与冷恢复
 
 独立 Ubuntu 用正式镜像和实际 Temporal 运行 `node tests/community/background/acceptance.mjs --evidence <测试目录>`，退出码 0。审批后中断 Worker 与 Node，再连接并核对原请求。合成业务目标确认一次写入、一次查询和一条记录，Temporal 流程历史有 35 条事件。自批和错误参数摘要均被拒，拒绝、撤回、过期及权限收回均产生零次写入。平台、Node、数据库、Temporal 和 Worker 的空闲及高峰内存分别为 548.4 MiB 和 586.5 MiB。此次无团队容器，未启用模型调用，内存统计排除了合成目标、浏览器和宿主测试进程。[后台验收](../../../../tests/community/background/acceptance.mjs) · [内存采样](../../../../tests/community/background/memory.mjs)
@@ -45,3 +47,13 @@ macOS 从 `a23fa69f` 冻结检出串行执行五份测试，9/9 通过，零失�
 在同一候选完成已登录首屏实测。Firefox 回环直连和 Chrome 各测三组冷热缓存，冷缓存首次有效按键的中位数分别为 1.77 秒与 1.04 秒。Firefox 的已安装应用目录另在十种工作台语言下验证键盘刷新，1/1 通过，用时 39.5 秒。[首屏记录](../../migrate-workbench-interface/evidence/first-screen.md#2026-12-01--a23fa69f-的首屏) · [十种语言](../../../../tests/community/market-installation-languages.test.mjs)
 
 从该冻结源码单独复验旧整轮出现过问题的两项原操作。员工授权表单核对受管脚本、应用动作与实际账号，交接表单在响应丢失后按原请求恢复同一决定。两项均通过，零失败、取消或跳过，用时 67.4 秒。[脚本授权表单](../../../../tests/community/employee-script-grants.test.mjs) · [员工交接](../../../../tests/community/task-succession.test.mjs)
+
+同一正式包的手机网页使用 TalkBack 完成五项日常工作，核对原任务、一次目标写入、固定证据及报告验收。1/1 通过，零失败、取消或跳过。[手机读屏验收](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#2026-12-01--a23fa69f-的正式包手机读屏)
+
+### 原对话中的工具和任务回执
+
+独立 Ubuntu 26.04.1 arm64 校验两份归档及工作台文件摘要后，从 `a23fa69f` 冻结源码串行执行下列五份测试。9/9 通过，零失败、取消或跳过，用时 456.5 秒。核对了历史能力查询、主聊任务卡翻页、跨标签页的原审批和长参数、私人 Shell 输出的按需读取及无工具侧聊。两种 Node 连接方向都从原回复或原工具行打开了项目成果和指定报告。原 Node 离线时可查已确认的工具状态和项目回执。[逐项交接范围](../../migrate-workbench-interface/evidence/conversation-object-receipts.md) · [私人 Shell 与过程组操作](../../migrate-workbench-interface/evidence/tool-process-outcomes.md)
+
+```sh
+node --test --test-concurrency=1 --test-reporter=tap tests/community/{project-milestone-node,conversation-task-cards,capability-tool-card,tool-activity-browser,personal-environment-tools}.test.mjs
+```
