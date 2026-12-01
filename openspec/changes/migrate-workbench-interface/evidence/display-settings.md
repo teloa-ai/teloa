@@ -43,3 +43,7 @@ DSH 源码取固定提交中的 `packages/client/ui-theme/src/client`、`locale/
 同一基准中的 `packages/client/ui-workbench/src/brand/teloa-mark.svg` 共 329 字节，与当前构建的 HTML 图标入口实际指向的 SVG 逐字节相同。[图标入口](../../../../packages/teloa/workbench/index.html)
 
 `node --test tests/community/workbench-display.test.mjs` 在 Ubuntu 和显式使用 IPv4 的本机测试环境各通过 5/5，无跳过。此前本机一次启动遇到测试数据库连接重置，另一次出现外观用例超时。验证覆盖浏览器收到的元数据；各浏览器及操作系统对地址栏的绘制由客户端决定。
+
+## 直接核对设置读取的完成
+
+2026-12-01，`d23a687b` 的 macOS 整轮第 480 项等待待办计数响应超时。冻结候选原用例单独复跑通过，用时 22.9 秒。改进后的用例在待办数响应暂扣时两次切回前台，直接核对显示设置和个人资料各只有一个在途读取。放行后检查这两次原始请求已收到完整响应，再保存一版深色设置并确认原页面接到新修订。改动仅在测试。macOS 和独立 Ubuntu 的整份显示设置回归各通过 5/5，零跳过，分别用时 60.4 秒和 214.3 秒。[显示设置回归](../../../../tests/community/workbench-display.test.mjs)

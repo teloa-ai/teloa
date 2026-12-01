@@ -117,35 +117,49 @@ test('foreground checks let slow owner settings finish and still receive a later
   const general = page.locator('[data-teloa-settings-page="general"]')
   await general.getByRole('button', { name: '深色', exact: true }).waitFor()
   const foreground = () =>
-    page.evaluate(() => globalThis.document.dispatchEvent(new Event('visibilitychange')))
+    page.evaluate(() => {
+      if (globalThis.document.hidden) return false
+      globalThis.document.dispatchEvent(new Event('visibilitychange'))
+      return true
+    })
+  await page.bringToFront()
+  const profilePath = '/api/settings/profile'
   const display = f.holdSuccessfulResponses('GET', path)
-  const profile = f.holdSuccessfulResponses('GET', '/api/settings/profile')
+  const profile = f.holdSuccessfulResponses('GET', profilePath)
+  const attention = f.holdSuccessfulResponses('GET', '/workbench/attention/count')
   try {
-    await foreground()
-    await Promise.all([display.received, profile.received])
-    for (let i = 0; i < 2; i++) {
-      await Promise.all([
-        page.waitForResponse((r) => r.url() === f.base + '/workbench/attention/count' && r.ok()),
-        foreground(),
-      ])
-    }
+    const [displayRequest, profileRequest] = await Promise.all([
+      page.waitForRequest((r) => r.url() === f.base + path && r.method() === 'GET'),
+      page.waitForRequest((r) => r.url() === f.base + profilePath && r.method() === 'GET'),
+      foreground().then((visible) => assert.equal(visible, true)),
+    ])
+    await Promise.all([display.received, profile.received, attention.received])
+    for (let i = 0; i < 2; i++) assert.equal(await foreground(), true)
     assert.equal(display.count(), 1)
     assert.equal(profile.count(), 1)
+    display.release()
+    profile.release()
+    for (const request of [displayRequest, profileRequest]) {
+      const response = await request.response()
+      assert.ok(response?.ok(), request.failure()?.errorText ?? 'settings response missing')
+      assert.equal(await response.finished(), null)
+    }
+    const current = await f.json('GET', path)
+    await f.json('PUT', path, {
+      requestId: randomUUID(),
+      expectedRevision: current.revision,
+      preferences: { ...current.preferences, theme: 'dark' },
+    })
+    await until(
+      () => page.locator('[data-guest-workbench]').getAttribute('data-theme'),
+      (value) => value === 'dark',
+      'saved owner theme after delayed foreground reads',
+    )
   } finally {
     display.release()
     profile.release()
+    attention.release()
   }
-  const current = await f.json('GET', path)
-  await f.json('PUT', path, {
-    requestId: randomUUID(),
-    expectedRevision: current.revision,
-    preferences: { ...current.preferences, theme: 'dark' },
-  })
-  await until(
-    () => page.locator('[data-guest-workbench]').getAttribute('data-theme'),
-    (value) => value === 'dark',
-    'saved owner theme after delayed foreground reads',
-  )
 })
 
 test(
