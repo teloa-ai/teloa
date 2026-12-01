@@ -11,6 +11,21 @@ const uniqueIds = (limit: number) =>
     .array(z.uuid())
     .max(limit)
     .refine((ids) => new Set(ids).size === ids.length)
+const proposedMilestones = z
+  .array(
+    z.strictObject({
+      id: z.uuid().optional(),
+      title: projectText(160).refine(Boolean),
+      acceptance: projectText(4000).refine(Boolean),
+      taskIds: uniqueIds(200).optional(),
+    }),
+  )
+  .min(1)
+  .max(50)
+  .refine((stages) => {
+    const ids = stages.flatMap((stage) => (stage.id ? [stage.id] : []))
+    return new Set(ids).size === ids.length
+  })
 export const projectAdjustmentSettings = z
   .strictObject({
     goal: projectText(8000).refine(Boolean).optional(),
@@ -18,6 +33,7 @@ export const projectAdjustmentSettings = z
     outOfScope: projectText(4000).optional(),
     dueDate: z.iso.date().nullable().optional(),
     employeeIds: uniqueIds(200).optional(),
+    milestones: proposedMilestones.optional(),
   })
   .refine((settings) => Object.values(settings).some((value) => value !== undefined))
 export const submitProjectAdjustment = z.strictObject({
@@ -60,6 +76,7 @@ export interface ProjectAdjustment {
 
 export interface ProjectAdjustmentDetail extends ProjectAdjustment {
   currentRevision: number
+  milestonePlanChanged?: boolean
   members: { id: string; name: string }[]
   tasks: { id: string; teamId: string; title: string }[]
 }

@@ -122,7 +122,7 @@ export function registerProjectMilestoneTools(
       defineTool({
         name: proposeAdjustmentTool,
         description:
-          'Propose project settings for the owner to review. Read the current project revision with teloa_project_milestones. Include only changed fields and describe affected tasks and budget. An empty dueDate clears it. Member changes specify the entire intended employeeIds list. The proposal does not apply the changes.',
+          'Propose project settings for the owner to review. Read the current project revision with teloa_project_milestones. Include only changed fields and describe affected tasks and budget. An empty dueDate clears it. Member changes specify the entire intended employeeIds list. Before any delivery, propose an ordered milestone plan. Use each retained milestone ID and omit taskIds to retain its tasks. Submit new milestones without an ID. The proposal does not apply the changes.',
         parameters: {
           expectedRevision: { type: 'integer', required: true },
           goal: { type: 'string' },
@@ -130,6 +130,19 @@ export function registerProjectMilestoneTools(
           outOfScope: { type: 'string' },
           dueDate: { type: 'string' },
           employeeIds: { type: 'array', items: { type: 'string' } },
+          milestones: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                id: { type: 'string' },
+                title: { type: 'string', required: true },
+                acceptance: { type: 'string', required: true },
+                taskIds: { type: 'array', items: { type: 'string' } },
+              },
+            },
+          },
           reason: { type: 'string', required: true },
           taskIds: { type: 'array', required: true, items: { type: 'string' } },
           budget: { type: 'string', required: true },

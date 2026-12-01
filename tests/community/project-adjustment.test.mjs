@@ -6,6 +6,7 @@ import { resolve } from 'node:path'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { submitProjectAdjustment } from '../../packages/teloa/protocol/lib/index.js'
 import { proposeAdjustment } from '../../packages/teloa/platform/lib/domains/projects/adjustments.js'
+import { submitProjectMilestone } from '../../packages/teloa/platform/lib/domains/projects/milestone-deliveries.js'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { openProjectReportTask } from './project-report-fixture.mjs'
@@ -156,4 +157,107 @@ test('only the owner adopts an exact project adjustment and a changed project re
   })
   assert.equal(returned.revision, 1)
   assert.equal((await f.json('GET', root)).scope, '原范围')
+
+  const planPath = root + '/milestones'
+  const assign = (title, expectedRevision, milestoneId) =>
+    f.json('POST', root + '/tasks', {
+      requestId: randomUUID(),
+      expectedRevision,
+      employeeId: employee.id,
+      milestoneId,
+      title,
+      goal: '补齐一期依据',
+      criteria: '核对完整',
+    })
+  const unsorted = await assign('移除阶段后仍留在项目的任务', 1)
+  await f.json('POST', planPath, {
+    requestId: randomUUID(),
+    expectedRevision: 1,
+    milestones: [
+      { title: '初审', acceptance: '比对原记录', taskIds: [task.taskId] },
+      { title: '原定稿阶段', acceptance: '保存定稿', taskIds: [unsorted.taskId] },
+    ],
+  })
+  const originalPlan = await f.json('GET', planPath)
+  const originalStage = originalPlan.milestones[0]
+  const stageProposal = (milestones, expectedRevision = originalPlan.revision) =>
+    proposal({ expectedRevision, settings: { milestones }, reason: '按新顺序完成阶段核对' })
+  const replacement = [
+    { title: '新增交接', acceptance: '核对交接人' },
+    { id: originalStage.id, title: '复核阶段', acceptance: '写明复核依据' },
+  ]
+  await assert.rejects(
+    submit(stageProposal([{ ...replacement[1], id: randomUUID() }])),
+    /project_milestone_not_found/,
+  )
+  await assert.rejects(
+    submit(stageProposal([{ ...replacement[0], taskIds: [external.taskId] }])),
+    /project_task_not_found/,
+  )
+  await assert.rejects(
+    submit(stageProposal([{ ...replacement[0], taskIds: [task.taskId] }, replacement[1]])),
+    /project_task_multiple_milestones/,
+  )
+  const outdated = await submit(stageProposal(replacement))
+  assert.deepEqual(await f.json('GET', planPath), originalPlan)
+  const later = await assign('期间交办的任务', originalPlan.revision, originalStage.id)
+  const outdatedPath = root + '/adjustments/' + outdated.adjustmentId
+  assert.equal((await f.json('GET', outdatedPath)).milestonePlanChanged, true)
+  assert.equal(
+    (await f.api('POST', outdatedPath + '/review', { ...approve, requestId: randomUUID() })).status,
+    409,
+  )
+  const planCommand = stageProposal(replacement)
+  const planRequest = await submit(planCommand)
+  assert.deepEqual(await submit(planCommand), planRequest)
+  const planReview = root + '/adjustments/' + planRequest.adjustmentId
+  const planDetail = await f.json('GET', planReview)
+  assert.equal(planDetail.milestonePlanChanged, false)
+  assert.deepEqual(
+    new Set(planDetail.settings.milestones[1].taskIds),
+    new Set([task.taskId, later.taskId]),
+  )
+  await page.goto(f.base + '/#attention?item=' + planRequest.adjustmentId)
+  const planCard = page.locator('[data-project-adjustment="' + planRequest.adjustmentId + '"]')
+  const comparison = planCard.getByRole('group', { name: '里程碑' })
+  await comparison.getByText('初审', { exact: true }).waitFor()
+  await comparison.getByText('复核阶段', { exact: true }).waitFor()
+  await comparison.getByText('写明复核依据', { exact: true }).waitFor()
+  assert.equal(await comparison.getByRole('link', { name: '期间交办的任务' }).count(), 2)
+  await planCard.getByRole('textbox', { name: '验收意见' }).fill('确认新顺序与任务归属')
+  await planCard.getByRole('button', { name: '采用这份修改' }).press('Enter')
+  await planCard.getByText(/已采纳/).waitFor()
+  const acceptedPlan = await f.json('GET', planPath)
+  assert.equal(acceptedPlan.revision, originalPlan.revision + 1)
+  assert.deepEqual(
+    acceptedPlan.milestones.map((stage) => stage.title),
+    ['新增交接', '复核阶段'],
+  )
+  assert.equal(acceptedPlan.milestones[1].id, originalStage.id)
+  assert.deepEqual(acceptedPlan.unassignedTaskIds, [unsorted.taskId])
+  assert.deepEqual(
+    new Set(acceptedPlan.milestones[1].taskIds),
+    new Set([task.taskId, later.taskId]),
+  )
+  assert.equal((await f.json('GET', root)).goal, '修订目标')
+  assert.equal((await f.json('GET', planReview)).review.appliedRevision, acceptedPlan.revision)
+  const sent = await f.ctx.database.transaction((client) =>
+    submitProjectMilestone(
+      client,
+      owner,
+      current.id,
+      acceptedPlan.milestones[0].id,
+      { kind: 'employee', id: employee.id },
+      {
+        requestId: randomUUID(),
+        expectedRevision: acceptedPlan.revision,
+        baseVersion: 0,
+        title: '交接成果',
+        body: '已按要求核对交接人。',
+        reports: [],
+      },
+    ),
+  )
+  await assert.rejects(submit(stageProposal(replacement, sent.revision)), /project_changed/)
+  assert.equal((await f.json('GET', planPath)).revision, sent.revision)
 })

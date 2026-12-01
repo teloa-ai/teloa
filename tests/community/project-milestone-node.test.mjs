@@ -87,16 +87,34 @@ for (const listener of [false, true]) {
               body,
             }
             action = {
+              tool: adjustmentTool,
+              args: {
+                expectedRevision: snapshot.revision,
+                milestones: [
+                  {
+                    title: '计划中的核对阶段',
+                    acceptance: '核对固定版依据',
+                    taskIds: [task.taskId],
+                  },
+                ],
+                reason: '先提请更改阶段安排',
+                taskIds: [task.taskId],
+                budget: '沿用额度',
+              },
+            }
+          } else if (replies.length === 2) {
+            assert.equal(JSON.parse(last).kind, 'adjustment-proposed')
+            action = {
               tool: submitTool,
               args: { ...submitArgs, reports: [{ taskId: otherTask.taskId, version: 1 }] },
             }
-          } else if (replies.length === 2) {
+          } else if (replies.length === 3) {
             assert.doesNotMatch(last, /"kind":"submitted"/)
             action = {
               tool: submitTool,
               args: { ...submitArgs, reports: [{ taskId: task.taskId, version: 1 }] },
             }
-          } else if (replies.length === 3) {
+          } else if (replies.length === 4) {
             const delivery = JSON.parse(last)
             assert.equal(delivery.kind, 'submitted')
             action = {
@@ -110,7 +128,7 @@ for (const listener of [false, true]) {
               },
             }
           } else {
-            assert.equal(replies.length, 4)
+            assert.equal(replies.length, 5)
             assert.equal(JSON.parse(last).kind, 'adjustment-proposed')
             action = '已提交给本人验收。'
           }
@@ -196,11 +214,22 @@ for (const listener of [false, true]) {
       assert.ok((await f.json('GET', '/workbench/attention/' + saved.id)).projectId === project.id)
       const projectPath = '/api/projects/' + project.id
       const { items: adjustments } = await f.json('GET', projectPath + '/adjustments')
-      assert.equal(adjustments.length, 1)
+      assert.equal(adjustments.length, 2)
       const proposal = await f.json('GET', projectPath + '/adjustments/' + adjustments[0].id)
       assert.deepEqual(proposal.settings, { scope: '核对新增范围' })
       assert.deepEqual(proposal.impact, { taskIds: [task.taskId], budget: '沿用额度' })
       assert.equal(proposal.authorId, staff.employee.id)
+      const plan = await f.json('GET', projectPath + '/adjustments/' + adjustments[1].id)
+      assert.deepEqual(
+        plan.settings.milestones.map(({ title, acceptance, taskIds }) => ({
+          title,
+          acceptance,
+          taskIds,
+        })),
+        [{ title: '计划中的核对阶段', acceptance: '核对固定版依据', taskIds: [task.taskId] }],
+      )
+      assert.equal(plan.previous.milestones[0].id, project.id)
+      assert.equal((await f.json('GET', projectPath + '/milestones')).milestones[0].implicit, true)
       assert.equal((await f.json('GET', projectPath)).scope, '')
       const unsigned = await fetch(
         f.base + '/node/employee-dialogues/' + r.executionId + '/milestones',

@@ -19,7 +19,7 @@ const fields = {
   outOfScope: 'project.staffing.outOfScope',
   dueDate: 'project.dueDate',
   employeeIds: 'collaboration.form.selectMembers',
-} satisfies Record<keyof ProjectAdjustmentSettings, string>
+} satisfies Record<Exclude<keyof ProjectAdjustmentSettings, 'milestones'>, string>
 const status = {
   proposed: 'delivery.submitted',
   adopted: 'project.adjustment.adopted',
@@ -104,7 +104,7 @@ function Review({
   const { t, number } = useI18n()
   const [reason, setReason] = useState('')
   const [settled, setSettled] = useState(false)
-  const stale = item.projectRevision !== item.currentRevision
+  const stale = item.projectRevision !== item.currentRevision || item.milestonePlanChanged === true
   const { book, pending, busy, error, missing, check, send } = useProjectCommand({
     schema: reviewProjectAdjustment,
     receiptSchema: projectAdjustmentReceipt,
@@ -142,6 +142,43 @@ function Review({
       )
     return raw || '—'
   }
+  function plan(stages: ProjectAdjustmentSettings['milestones']) {
+    if (!stages?.length) return <p>—</p>
+    return (
+      <ol>
+        {stages.map((stage, position) => (
+          <li key={stage.id ?? position}>
+            <strong>{stage.title}</strong>
+            <p>{stage.acceptance}</p>
+            {!!stage.taskIds?.length && (
+              <ul>
+                {stage.taskIds.map((id) => {
+                  const task = item.tasks.find((entry) => entry.id === id)
+                  return (
+                    <li key={id}>
+                      {task ? (
+                        <a
+                          href={directoryLink('tasks', {
+                            team: task.teamId,
+                            item: id,
+                            project: item.projectId,
+                          })}
+                        >
+                          {task.title}
+                        </a>
+                      ) : (
+                        id
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ol>
+    )
+  }
   const author = item.members.find((member) => member.id === item.authorId)
   return (
     <section
@@ -159,7 +196,7 @@ function Review({
       <p>
         {t('project.staffing.saved')} · {number(item.projectRevision)}
       </p>
-      {(Object.keys(fields) as (keyof ProjectAdjustmentSettings)[])
+      {(Object.keys(fields) as (keyof typeof fields)[])
         .filter((field) => field in item.settings)
         .map((field) => (
           <fieldset key={field}>
@@ -172,25 +209,36 @@ function Review({
             </p>
           </fieldset>
         ))}
+      {item.settings.milestones && (
+        <fieldset>
+          <legend>{t('project.milestones.title')}</legend>
+          <p>{t('project.adjustment.before')}</p>
+          {plan(item.previous.milestones)}
+          <p>{t('project.adjustment.after')}</p>
+          {plan(item.settings.milestones)}
+        </fieldset>
+      )}
       <div>
         {item.impact.budget && (
           <p>
             {t('project.adjustment.budget')} · {item.impact.budget}
           </p>
         )}
-        {item.tasks.map((task) => (
-          <p key={task.id}>
-            <a
-              href={directoryLink('tasks', {
-                team: task.teamId,
-                item: task.id,
-                project: item.projectId,
-              })}
-            >
-              {task.title}
-            </a>
-          </p>
-        ))}
+        {item.tasks
+          .filter((task) => item.impact.taskIds.includes(task.id))
+          .map((task) => (
+            <p key={task.id}>
+              <a
+                href={directoryLink('tasks', {
+                  team: task.teamId,
+                  item: task.id,
+                  project: item.projectId,
+                })}
+              >
+                {task.title}
+              </a>
+            </p>
+          ))}
       </div>
       {item.review && (
         <p>

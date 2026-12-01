@@ -36,7 +36,7 @@ export async function projectMilestones(
   const canArrange =
     (project.state === 'planning' || project.state === 'running') &&
     !definitions.length &&
-    !(await hasDeliveries(client, id))
+    !(await hasMilestoneDeliveries(client, id))
   return {
     projectId: project.id,
     revision: project.revision,
@@ -62,12 +62,61 @@ export async function projectMilestones(
   }
 }
 
-async function hasDeliveries(client: PoolClient, project: string) {
+export async function hasMilestoneDeliveries(client: PoolClient, project: string) {
   const { rows } = await client.query<{ exists: boolean }>(
     'SELECT EXISTS(SELECT 1 FROM project_milestone_deliveries WHERE project_id=$1)',
     [project],
   )
   return rows[0]!.exists
+}
+
+type MilestoneDraft = ConfirmProjectMilestones['milestones'][number] & { id?: string }
+
+/** The caller locks the project and verifies there are no deliveries before replacing its plan. */
+export async function writeMilestonePlan(
+  client: PoolClient,
+  owner: TeamScope,
+  id: string,
+  milestones: MilestoneDraft[],
+) {
+  const stages = milestones.map((stage, position) => ({
+    ...stage,
+    id: stage.id ?? randomUUID(),
+    position,
+  }))
+  await client.query('DELETE FROM project_milestones WHERE project_id=$1', [id])
+  await client.query(
+    `INSERT INTO project_milestones(id,project_id,position,title,acceptance)
+     SELECT id,$1,position,title,acceptance FROM jsonb_to_recordset($2::jsonb)
+       AS s(id uuid,position integer,title text,acceptance text)`,
+    [id, JSON.stringify(stages)],
+  )
+  const links = stages.flatMap((stage) =>
+    stage.taskIds.map((taskId) => ({ stage: stage.id, task: taskId })),
+  )
+  if (!links.length) return
+  const result = await client.query(
+    `INSERT INTO project_milestone_tasks(project_id,milestone_id,task_id)
+     SELECT b.project_id,link.stage,a.task_id FROM jsonb_to_recordset($2::jsonb) AS link(stage uuid,task uuid)
+     JOIN work_assignments a ON a.task_id=link.task JOIN work_briefs b ON b.id=a.brief_id AND b.team_id=a.team_id
+     JOIN visible_teams t ON t.id=a.team_id AND t.workspace_id=$3 WHERE b.project_id=$1`,
+    [id, JSON.stringify(links), owner.workspace.id],
+  )
+  if (result.rowCount !== links.length) throw new HttpError(404, 'project_task_not_found')
+}
+
+export async function recordMilestonePlanChange(
+  client: PoolClient,
+  owner: TeamScope,
+  project: Awaited<ReturnType<typeof projectRecord>>,
+) {
+  const revision = project.revision + 1
+  await client.query('UPDATE projects SET revision=$2,updated_at=clock_timestamp() WHERE id=$1', [
+    project.id,
+    revision,
+  ])
+  await recordChange(client, owner, project.id, revision, 'milestones', project.title)
+  return revision
 }
 
 export function confirmMilestones(
@@ -89,41 +138,11 @@ export function confirmMilestones(
       if (
         (await client.query('SELECT 1 FROM project_milestones WHERE project_id=$1 LIMIT 1', [id]))
           .rowCount ||
-        (await hasDeliveries(client, id))
+        (await hasMilestoneDeliveries(client, id))
       )
         throw new HttpError(409, 'project_milestones_require_adjustment')
-      const stages = input.milestones.map(({ title, acceptance, taskIds }, position) => ({
-        id: randomUUID(),
-        position,
-        title,
-        acceptance,
-        taskIds,
-      }))
-      await client.query(
-        `INSERT INTO project_milestones(id,project_id,position,title,acceptance)
-       SELECT id,$1,position,title,acceptance FROM jsonb_to_recordset($2::jsonb)
-        AS s(id uuid,position integer,title text,acceptance text)`,
-        [id, JSON.stringify(stages)],
-      )
-      const links = stages.flatMap((stage) =>
-        stage.taskIds.map((taskId) => ({ stage: stage.id, task: taskId })),
-      )
-      if (links.length) {
-        const result = await client.query(
-          `INSERT INTO project_milestone_tasks(project_id,milestone_id,task_id)
-         SELECT b.project_id,link.stage,a.task_id FROM jsonb_to_recordset($2::jsonb) AS link(stage uuid,task uuid)
-         JOIN work_assignments a ON a.task_id=link.task JOIN work_briefs b ON b.id=a.brief_id AND b.team_id=a.team_id
-         JOIN visible_teams t ON t.id=a.team_id AND t.workspace_id=$3 WHERE b.project_id=$1`,
-          [id, JSON.stringify(links), owner.workspace.id],
-        )
-        if (result.rowCount !== links.length) throw new HttpError(404, 'project_task_not_found')
-      }
-      const revision = project.revision + 1
-      await client.query(
-        'UPDATE projects SET revision=$2,updated_at=clock_timestamp() WHERE id=$1',
-        [id, revision],
-      )
-      await recordChange(client, owner, id, revision, 'milestones', project.title)
+      await writeMilestonePlan(client, owner, id, input.milestones)
+      const revision = await recordMilestonePlanChange(client, owner, project)
       return { projectId: id, receipt: { id, revision } }
     },
   )

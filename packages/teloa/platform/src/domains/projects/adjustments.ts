@@ -12,11 +12,73 @@ import type {
 import { appendWorkbenchChange } from '../events/index.ts'
 import { HttpError } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
+import {
+  hasMilestoneDeliveries,
+  projectMilestones,
+  recordMilestonePlanChange,
+  writeMilestonePlan,
+} from './milestones.ts'
 import { applyProjectChange } from './settings.ts'
 import { candidates, commitProjectRequest, projectRecord } from './store.ts'
 
 const adjustmentColumns = `id,project_id AS "projectId",project_revision AS "projectRevision",author_id AS "authorId",
   previous,settings,reason,impact,status,created_at AS "createdAt",review`
+
+type Project = Awaited<ReturnType<typeof projectRecord>>
+type MilestoneDrafts = NonNullable<ProjectAdjustmentSettings['milestones']>
+
+function planSnapshot(stages: MilestoneDrafts) {
+  return stages.map(({ id, title, acceptance, taskIds }) => ({ id, title, acceptance, taskIds }))
+}
+
+async function sameMilestonePlan(
+  client: PoolClient,
+  owner: TeamScope,
+  project: string,
+  previous: MilestoneDrafts | undefined,
+) {
+  const { milestones } = await projectMilestones(client, owner, project)
+  return (
+    !!previous &&
+    JSON.stringify(planSnapshot(previous)) === JSON.stringify(planSnapshot(milestones))
+  )
+}
+
+async function requireUndeliveredPlan(client: PoolClient, project: Project) {
+  if (project.state !== 'planning' && project.state !== 'running')
+    throw new HttpError(409, 'project_closed')
+  if (await hasMilestoneDeliveries(client, project.id)) throw new HttpError(409, 'project_changed')
+}
+
+async function draftPlan(
+  client: PoolClient,
+  owner: TeamScope,
+  project: Project,
+  drafts: MilestoneDrafts,
+) {
+  await requireUndeliveredPlan(client, project)
+  const { milestones } = await projectMilestones(client, owner, project.id)
+  const existing = new Map(
+    milestones.filter((stage) => !stage.implicit).map((stage) => [stage.id, stage]),
+  )
+  const next = drafts.map(({ id, title, acceptance, taskIds }) => {
+    const stage = id ? existing.get(id) : undefined
+    if (id && !stage) throw new HttpError(404, 'project_milestone_not_found')
+    return { id: id ?? randomUUID(), title, acceptance, taskIds: taskIds ?? stage?.taskIds ?? [] }
+  })
+  const ids = next.flatMap((stage) => stage.taskIds)
+  if (ids.length !== new Set(ids).size) throw new HttpError(409, 'project_task_multiple_milestones')
+  if (ids.length) {
+    const available = await client.query(
+      `SELECT a.task_id FROM work_assignments a JOIN work_briefs b ON b.id=a.brief_id AND b.team_id=a.team_id
+       JOIN visible_teams t ON t.id=a.team_id AND t.workspace_id=$3
+       WHERE b.project_id=$1 AND a.task_id=ANY($2::uuid[])`,
+      [project.id, ids, owner.workspace.id],
+    )
+    if (available.rowCount !== ids.length) throw new HttpError(404, 'project_task_not_found')
+  }
+  return { previous: planSnapshot(milestones), next }
+}
 
 async function projectFields(
   client: PoolClient,
@@ -62,11 +124,29 @@ export async function projectAdjustment(
     `SELECT t.id,t.team_id AS "teamId",t.title FROM work_tasks t JOIN work_assignments a ON a.task_id=t.id AND a.team_id=t.team_id
      JOIN work_briefs b ON b.id=a.brief_id AND b.team_id=a.team_id
      WHERE b.project_id=$1 AND t.id=ANY($2::uuid[])`,
-    [project.id, adjustment.impact.taskIds],
+    [
+      project.id,
+      [
+        ...adjustment.impact.taskIds,
+        ...[adjustment.previous.milestones, adjustment.settings.milestones].flatMap(
+          (stages) => stages?.flatMap((stage) => stage.taskIds ?? []) ?? [],
+        ),
+      ],
+    ],
   )
   return {
     ...adjustment,
     currentRevision: project.revision,
+    ...(adjustment.status === 'proposed' && adjustment.settings.milestones
+      ? {
+          milestonePlanChanged: !(await sameMilestonePlan(
+            client,
+            owner,
+            project.id,
+            adjustment.previous.milestones,
+          )),
+        }
+      : {}),
     members: members.rows,
     tasks: tasks.rows,
   }
@@ -126,20 +206,38 @@ export function decideAdjustment(
           throw new HttpError(409, 'project_changed')
         if (project.state === 'completed' || project.state === 'archived')
           throw new HttpError(409, 'project_closed')
-        const fields = await projectFields(client, project)
-        const settings = adjustment.settings
-        fields.goal = settings.goal ?? fields.goal
-        fields.scope = settings.scope ?? fields.scope
-        fields.outOfScope = settings.outOfScope ?? fields.outOfScope
-        if (settings.dueDate !== undefined) fields.dueDate = settings.dueDate
-        fields.employeeIds = settings.employeeIds ?? fields.employeeIds
-        // Removing the former lead hands the project back to the owner through the normal settings path.
-        if (fields.leaderId && !fields.employeeIds.includes(fields.leaderId)) fields.leaderId = null
-        const result = await applyProjectChange(client, owner, project.id, {
-          expectedRevision: adjustment.projectRevision,
-          change: { kind: 'settings', fields },
-        })
-        applied = result.revision
+        const { milestones, ...settings } = adjustment.settings
+        if (Object.keys(settings).length) {
+          const fields = await projectFields(client, project)
+          fields.goal = settings.goal ?? fields.goal
+          fields.scope = settings.scope ?? fields.scope
+          fields.outOfScope = settings.outOfScope ?? fields.outOfScope
+          if (settings.dueDate !== undefined) fields.dueDate = settings.dueDate
+          fields.employeeIds = settings.employeeIds ?? fields.employeeIds
+          // Removing the former lead hands the project back to the owner through the normal settings path.
+          if (fields.leaderId && !fields.employeeIds.includes(fields.leaderId))
+            fields.leaderId = null
+          const result = await applyProjectChange(client, owner, project.id, {
+            expectedRevision: adjustment.projectRevision,
+            change: { kind: 'settings', fields },
+          })
+          applied = result.revision
+        }
+        if (milestones) {
+          const current = await projectRecord(client, owner, project.id, true)
+          if (current.revision !== (applied ?? adjustment.projectRevision))
+            throw new HttpError(409, 'project_changed')
+          await requireUndeliveredPlan(client, current)
+          if (!(await sameMilestonePlan(client, owner, project.id, adjustment.previous.milestones)))
+            throw new HttpError(409, 'project_changed')
+          await writeMilestonePlan(
+            client,
+            owner,
+            project.id,
+            milestones.map((stage) => ({ ...stage, taskIds: stage.taskIds ?? [] })),
+          )
+          applied ??= await recordMilestonePlanChange(client, owner, current)
+        }
       }
       const status = input.decision === 'adopt' ? 'adopted' : 'returned'
       await client.query(
@@ -197,13 +295,13 @@ export function proposeAdjustment(
         if (tasks.rowCount !== input.impact.taskIds.length)
           throw new HttpError(404, 'project_task_not_found')
       }
+      const { milestones, ...settings } = input.settings
       const current = await projectFields(client, project)
-      const previous = Object.fromEntries(
-        Object.keys(input.settings).map((key) => [
-          key,
-          current[key as keyof ProjectAdjustmentSettings],
-        ]),
+      const previous: ProjectAdjustmentSettings = Object.fromEntries(
+        Object.keys(settings).map((key) => [key, current[key as keyof typeof settings]]),
       )
+      const plan = milestones ? await draftPlan(client, owner, project, milestones) : undefined
+      if (plan) previous.milestones = plan.previous
       const id = randomUUID()
       await client.query(
         `INSERT INTO project_adjustments(id,project_id,project_revision,author_id,previous,settings,reason,impact,status)
@@ -214,7 +312,7 @@ export function proposeAdjustment(
           project.revision,
           actor.id,
           JSON.stringify(previous),
-          JSON.stringify(input.settings),
+          JSON.stringify(plan ? { ...settings, milestones: plan.next } : settings),
           input.reason,
           JSON.stringify(input.impact),
         ],
