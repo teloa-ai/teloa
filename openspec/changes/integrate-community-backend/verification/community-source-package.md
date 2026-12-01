@@ -505,3 +505,5 @@ macOS 用上述平台镜像及原 Node、Worker 镜像从空卷做断网首次�
 同一候选的源码包生成平台、Node 和 Worker 三个 Docker 镜像。以 `node tests/community/run-suite.mjs --installers --release-dir` 在 macOS 跑发布目录的本机 pnpm 安装和 Compose 安装，2/2 通过，零失败和跳过，用时 331.6 秒。核对了本机助手、团队环境重连、原数据库和 Node 身份，以及 Compose 宿主配对、选择和解除配对。
 
 断网 Compose 实测在空目录和零团队的安装中，从随包定义打开示例并另建正式团队。示例为 3 条记录、三张卡片 1/1/0，正式团队为 0 条记录和 0 个绑定，浏览器外部请求为 0。两种安装的运行组件、数据库版本和去除构建路径后的 Worker 程序逐项相同。实际版本为 PostgreSQL 16.15、Temporal 1.32.2、业务 schema 151 和 Node 日志 schema 5。发布镜像中的 Worker 在断网和只读约束下回放历史 5/5 通过。[版本比对](../../../../tests/community/compare-release-modes.mjs) · [断网开箱](../../../../tests/community/example/release.mjs)
+
+包内平台镜像在禁网、只读容器中可载入平台入口。实际安装上游 Cordis 3.18.1，DSH 和 dsh-context 依赖为零。Node 镜像单独载入适配器并报告协议 19，安装 DSH 0.2.1-rc.2 与配套 Cordis 4.0.5。解包目录执行 `pnpm community:check-tool-isolation` 通过，核对执行进程 UID 1000、输入只读、临时区可写、网络关闭及回收。[同版冷恢复](cold-recovery.md#a7667f3b-的同版冷恢复)
