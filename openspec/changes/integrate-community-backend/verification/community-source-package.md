@@ -467,3 +467,5 @@ macOS 用上述平台镜像及原 Node、Worker 镜像从空卷做断网首次�
 首次断网验收误用上版 Worker，安装回执发现其内置平台库哈希与新平台镜像不同并终止验收。从同一签署源码包重建 Worker 后，断网首用通过。随发行示例包含 3 条记录，看板为 1、1、0。另建的正式团队无业务记录和资源绑定，浏览器外部请求为零。平台、Worker、Node、执行器的镜像许可证摘要检查均通过。正式 Worker 镜像内的 Temporal 历史回放通过 5/5。[断网首用](../../../../tests/community/example/release.mjs) · [安装回执中的共享库校验](../../../../tests/community/release-versions.mjs)
 
 使用同一源码包运行 `node tests/community/run-suite.mjs --installers --release-dir <解包目录>` 的两项安装用例，macOS 通过 2/2，用时 222.3 秒，零跳过。实际读取 pnpm 和 Compose 的安装回执后，组件、数据库版本和 Worker 程序逐项一致。[两种安装的回执比较](../../../../tests/community/compare-release-modes.mjs)
+
+独立 Ubuntu arm64 收到并核对发行包及镜像归档的 SHA-256，导入的三个镜像 ID 与本机逐项相同。该端冻结源码构建的 699 个工作台文件与发行镜像逐项同摘要。服务器从解包目录通过 Compose 配置检查和断网首用，示例和正式队伍数据的结果与本机一致。三种实际安装回执的组件组合、数据库版本和 Worker 程序比对通过。[三种安装的回执比较](../../../../tests/community/compare-release-modes.mjs) · [当前候选冷恢复](cold-recovery.md#1ee7ae1f-的发行包冷恢复)
