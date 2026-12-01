@@ -286,13 +286,20 @@ test(
     const savedImage = (await f.json('GET', root + '/files')).files.find(
       (v) => v.name === picture.name,
     )
-    const checking = f.holdNextResponse('GET', root + '/files/' + savedImage.id + '/content')
+    const checking = f.holdSuccessfulResponses('GET', root + '/files/' + savedImage.id + '/content')
     try {
       await f.json('POST', root + '/messages', {
         requestId: randomUUID(),
         body: '重新核对图片读权',
       })
       assert.equal(await checking.received, 200)
+      await shownImage.waitFor({ state: 'hidden' })
+      const previousChecks = checking.count()
+      await f.json('POST', root + '/messages', {
+        requestId: randomUUID(),
+        body: '上一次检查尚未返回时再核对图片读权',
+      })
+      await t.waitFor(() => assert.ok(checking.count() > previousChecks), { timeout: 12000 })
       await shownImage.waitFor({ state: 'hidden' })
     } finally {
       checking.release()
