@@ -481,3 +481,11 @@ macOS 同版整轮结束，共 513 项，510 通过、1 失败、2 跳过，零�
 ## 5a71c133 的阶段成果回执与排队整轮
 
 2026-12-01，macOS 和独立 Ubuntu arm64 分别核验同一份完整 Git 归档的 SHA-256，并用该候选替换仍在排队、尚未建立检出目录的 `588f81ca` 整轮。先前已经运行的 `6c3b009b` macOS 整轮和 `5cd18a31` Ubuntu 整轮继续运行。新候选按两端的当前进程编号顺序启动。源码包和最终阶段成果的两端专项已另验。[同版源码包](community-source-package.md#5a71c133-的阶段成果回执候选) · [原回复和固定报告](../../migrate-workbench-interface/evidence/conversation-object-receipts.md#从项目原回复打开已送审成果)
+
+## 6c3b009b 的 macOS 整轮结果
+
+2026-12-01，签署提交 `6c3b009b` 的 macOS 串行回归结束。513 项中 509 项通过，2 项失败，2 项按条件跳过，零取消，用时约 110 分 42 秒。第 158 项是已经单独定位的网页续办超时。[续办用例复验](../../migrate-workbench-interface/evidence/external-work-detail.md#在原详情刷新之后松开鼠标)
+
+第 464 项 Firefox 录音用例在测试 PostgreSQL 启动前失败。锁定版 Testcontainers 抛出 `Expected Reaper to map exposed port 8080`，用例尚未进入浏览器。数据库夹具沿用既有的至多三次尝试，仅对这条精确错误清理本次命名容器后重试。注入一次及连续三次该错误，分别验证恢复和原错误保留。macOS 串行运行夹具和网页录音两份用例，4 项通过，Android Chrome 按环境条件跳过 1 项，用时 39.7 秒。[夹具回归](../../../../tests/community/fixture-cleanup.test.mjs) · [实际 Firefox 录音](../../../../tests/community/web-voice-browser.test.mjs)
+
+独立 Ubuntu arm64 使用相同夹具文件复验，三项夹具检查和 Firefox 录音均通过。Android Chrome 仍按未接入测试设备跳过。

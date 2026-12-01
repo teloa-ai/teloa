@@ -8,12 +8,16 @@ import { startFixtureDatabase } from './database-fixture.mjs'
 test('transient Docker startup failures are retried only after cleaning up the named database attempt', async () => {
   const missing = new Error('No host port found for host IP')
   const disconnected = new Error('Failed to connect to Reaper')
+  const unmapped = new Error('Expected Reaper to map exposed port 8080')
   const unrelated = new Error('database initialization failed')
+  const retryable = new Set([missing, disconnected, unmapped])
   for (const { errors, expected } of [
     { errors: [missing, null] },
     { errors: [disconnected, null] },
+    { errors: [unmapped, null] },
     { errors: [disconnected, missing, disconnected], expected: disconnected },
     { errors: [missing, missing, missing], expected: missing },
+    { errors: [unmapped, unmapped, unmapped], expected: unmapped },
     { errors: [unrelated], expected: unrelated },
   ]) {
     const names = [],
@@ -35,7 +39,7 @@ test('transient Docker startup failures are retried only after cleaning up the n
     assert.equal(names.length, errors.length)
     assert.deepEqual(
       removed,
-      names.filter((_, i) => errors[i] === missing || errors[i] === disconnected),
+      names.filter((_, i) => retryable.has(errors[i])),
     )
   }
 })

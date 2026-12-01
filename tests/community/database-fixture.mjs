@@ -24,7 +24,11 @@ export async function startFixtureDatabase(start = startDatabase, remove = remov
     } catch (error) {
       // Another test process can exit while Testcontainers connects to its shared cleanup service.
       if (
-        !['No host port found for host IP', 'Failed to connect to Reaper'].includes(error.message)
+        ![
+          'No host port found for host IP',
+          'Failed to connect to Reaper',
+          'Expected Reaper to map exposed port 8080',
+        ].includes(error.message)
       )
         throw error
       await remove(name)
