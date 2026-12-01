@@ -475,3 +475,7 @@ macOS 用上述平台镜像及原 Node、Worker 镜像从空卷做断网首次�
 两次从签署提交 `bb718a28` 生成的归档逐字节相同，SHA-256 为 `680a478c08f12e0d11265de67bfba3dbe52b527a9df2fb5b45de84231e7e6218`。从解包目录冻结离线安装后，`pnpm build` 成功。Compose 配置和 Linux arm64 的平台、Node、Worker 镜像构建均通过，平台镜像和本机安装的 699 个工作台文件逐项同摘要。发行包断网首用通过，示例 3 条记录，另建正式团队没有记录和绑定，浏览器外部请求为零。
 
 两项本机安装用例通过 2/2，零跳过，用时 253.7 秒。pnpm 与 Compose 的安装回执所列组件、数据库结构和 Worker 程序一致。发行 Worker 镜像的历史回放通过 5/5。[两种安装的回执比较](../../../../tests/community/compare-release-modes.mjs)
+
+## e2122829 的源码交付检查
+
+2026-12-01，从签署提交 `e2122829` 两次生成社区版源码包并逐字节比较，两个包的 SHA-256 均为 `4c4bd0fc5ef11fb57342549a30ec59726af11bb7844425db152e618daae309aa`。从解包目录执行 `pnpm install --offline --frozen-lockfile`、`pnpm build` 和 `docker compose config --quiet`，全部通过。实际安装、完整测试和恢复另行验收。[HTTP 业务接口与脚本实测](managed-tool-isolation.md#在团队-node-直接调用-http-业务应用)
