@@ -67,11 +67,17 @@ test(
       ).ok(),
     )
     const button = (section, name) => section.getByRole('button', { name, exact: true })
-    async function replaceEdition(requested, returned) {
+    async function replaceEdition(requested, returned, gate) {
       const path = root + '/' + added.id + '/versions/' + requested
       const edition = await f.json('GET', returned)
       const matches = (url) => url.pathname === path
-      const replace = (route) => route.fulfill({ json: edition })
+      const replace = async (route) => {
+        if (gate) {
+          gate.requested.resolve()
+          await gate.release.promise
+        }
+        await route.fulfill({ json: edition })
+      }
       await page.route(matches, replace)
       return () => page.unroute(matches, replace)
     }
@@ -199,13 +205,26 @@ test(
     await compare.getByRole('alert').waitFor()
     assert.equal(await compare.getByText('独立项目第二版。', { exact: true }).count(), 0)
     assert.equal(await button(compare, '采用此版本').count(), 0)
+    const wrongVersion = { requested: Promise.withResolvers(), release: Promise.withResolvers() }
+    const restoreVersion = await replaceEdition(
+      2,
+      root + '/' + added.id + '/versions/1',
+      wrongVersion,
+    )
     await restoreSecond()
-    const restoreVersion = await replaceEdition(2, root + '/' + added.id + '/versions/1')
-    await button(compare, '重试').click()
-    await compare.getByRole('alert').waitFor()
-    assert.equal(await button(compare, '采用此版本').count(), 0)
-    assert.equal((await f.json('GET', received)).items[0].version, 1)
-    await restoreVersion()
+    try {
+      await button(compare, '重试').click()
+      await wrongVersion.requested.promise
+      const alert = compare.getByRole('alert')
+      await alert.waitFor({ state: 'hidden' })
+      wrongVersion.release.resolve()
+      await alert.waitFor()
+      assert.equal(await button(compare, '采用此版本').count(), 0)
+      assert.equal((await f.json('GET', received)).items[0].version, 1)
+    } finally {
+      wrongVersion.release.resolve()
+      await restoreVersion()
+    }
     await button(compare, '重试').click()
     await compare.getByText('第二版约定周四交付。', { exact: true }).waitFor()
     assert.equal(await page.getByRole('region', { name: '已保存记忆' }).count(), 0)
