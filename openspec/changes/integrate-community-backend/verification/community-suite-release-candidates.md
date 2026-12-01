@@ -530,6 +530,12 @@ macOS 和独立 Ubuntu arm64 串行运行 `fixture-cleanup.test.mjs`、`side-cha
 
 两端用 `46ef030b` 工作台与更新后的群图片用例联跑四份相关测试。macOS 和独立 Ubuntu 各通过 8/8，草稿预览使用与原整轮一致的用例。
 
+### 88434d87 的 macOS 整轮结果
+
+2026-12-01，冻结候选执行 `node tests/community/run-suite.mjs --serial` 以 0 退出，用时约 108 分钟。513 个顶层用例中 511 项通过、2 项按输入条件跳过，零失败或取消。TAP 的 514 项总数计入了一个已通过的嵌套用例。两项跳过分别为 Android Chrome 录音与需要提供合成 WAV 的 SenseVoice 识别。独立 Ubuntu 的同版整轮仍在运行，已有失败见上节。
+
 ## 46ef030b 的跨平台整轮准备
 
 2026-12-01，从签署提交冻结完整 Git 源码，包括当前测试。归档 SHA-256 为 `dc9fd9df4a5855033cd94e5bcaa664498daad7d88122c728aa66227b85c33aa0`，macOS 和独立 Ubuntu 启动程序均已核对摘要，等待各自实际在运行的 `88434d87` 整轮退出。macOS 在空目录用冻结锁文件安装并构建，Ubuntu 将在核对根清单后复用固定依赖文件，重新离线安装并构建其余组件，工作台使用从同一源码包构建且已经逐文件核验的 699 个产物。两台的最新候选均尚未开始整轮。质量检查按 `88434d87` 比较基线，检查 17 个文件通过。OpenSpec 严格检查 7/7，仓库测试 25/25。[同版发行构建和安装](community-source-package.md#46ef030b-的工作台修复发行候选)
+
+macOS 的前轮结束后，启动程序从归档核对 3,681 个 Git 条目及权限，在独立目录完成冻结离线安装和 `pnpm build`。随后用 `node tests/community/run-suite.mjs --serial` 启动整轮。Ubuntu 继续等待其前一轮。
