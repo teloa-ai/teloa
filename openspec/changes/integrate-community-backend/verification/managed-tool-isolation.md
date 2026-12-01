@@ -16,7 +16,7 @@ node --test --test-concurrency=1 --test-reporter=tap packages/teloa/tool-executo
 
 两种连接方向下，员工通过 DSH 调用已授权的 CLI 和本地 MCP，重复核对时取回原调用的回执。技能脚本在隔离容器中实际计算；应用调用进行中撤权，调用方收不到过期结果，执行器也没有再次发出调用。[CLI 两种连接方向](../../../../tests/community/executor/paired-employee-cli.test.mjs) · [MCP 清单与工作台](../../../../tests/community/executor/paired-local-mcp-catalog.test.mjs) · [技能调用与撤权](../../../../tests/community/executor/skill-program.test.mjs)
 
-2026-11-30，从 `af2611c4` 重建工作区，核对运行源码、部署、配置和锁文件与 `da4e3829` 发行镜像的输入一致。真实 Linux arm64 主机探针再次确认 UID 1000、输入只读、临时目录可写、网络关闭且退出后回收完毕。按上面的发行入口运行受管工具整组，37/37 通过，零跳过，用时约 375 秒。默认启用方式及普通脚本的账号选择仍按[待确认事项](../design.md#团队技能采用的程序)办理。
+2026-11-30，从 `af2611c4` 重建工作区，核对运行源码、部署、配置和锁文件与 `da4e3829` 发行镜像的输入一致。真实 Linux arm64 主机探针再次确认 UID 1000、输入只读、临时目录可写、网络关闭且退出后回收完毕。按上面的发行入口运行受管工具整组，37/37 通过，零跳过，用时约 375 秒。当时尚未决定默认启用方式和普通脚本的账号选择。[后续确认](../design.md#团队技能采用的程序)
 
 ## 复用范围
 
@@ -64,7 +64,7 @@ macOS 的 Docker Desktop 与独立 Ubuntu Docker 各通过 3/3 隔离用例。ma
 
 ## 2bb63756 的独立 Ubuntu 复验
 
-2026-11-30，独立 Ubuntu arm64 使用从 `2bb63756` 源码包构建并核对的四个发行镜像。`pnpm community:check-tool-isolation` 返回 UID 1000、输入只读、临时目录可写、网络关闭和清理完成。按本页的发行 CI 命令串行运行完整受管工具测试，37/37 通过，用时 652.2 秒，零跳过。覆盖两种连接方向的 CLI、本地 MCP、固定版技能、回执丢失与撤权回收。默认启用方式及普通脚本的应用账号选择沿用[待确认事项](../design.md#团队技能采用的程序)。[发行镜像与安装记录](community-source-package.md#2bb63756-的源码包复验)
+2026-11-30，独立 Ubuntu arm64 使用从 `2bb63756` 源码包构建并核对的四个发行镜像。`pnpm community:check-tool-isolation` 返回 UID 1000、输入只读、临时目录可写、网络关闭和清理完成。按本页的发行 CI 命令串行运行完整受管工具测试，37/37 通过，用时 652.2 秒，零跳过。覆盖两种连接方向的 CLI、本地 MCP、固定版技能、回执丢失与撤权回收。当时尚未决定默认启用方式和普通脚本的账号选择。[后续确认](../design.md#团队技能采用的程序) · [发行镜像与安装记录](community-source-package.md#2bb63756-的源码包复验)
 
 ## 社区版首装按需启用执行器
 
@@ -110,4 +110,4 @@ macOS 的 Docker Desktop 与独立 Ubuntu Docker 各通过 3/3 隔离用例。ma
 
 2026-12-01，使用 `a7667f3b` 的业务构建验了受管脚本的两种连接方向。macOS 九项串行检查中，HTTP 与带回查的 MCP 写入、本地 CLI 和 stdio MCP 读取、另走平台的 MCP 审批共 7 项通过。普通 MCP 的两项检查在并行构建发行镜像时达到 125 秒上限；镜像构建完成后，按名称单独重跑，两项均通过。独立 Ubuntu arm64 先通过 HTTP、普通 MCP、本地工具及平台审批的 7 项，再用同摘要的当前编译产物和用例验证带回查的 MCP 2/2。写入仍走原团队 Node，平台审批入口独立验证。[脚本用例](../../../../tests/community/executor/skill-applications.test.mjs) · [平台审批用例](../../../../tests/community/remote-mcp-actions.test.mjs)
 
-另对本地 CLI、stdio MCP、制品准备和应用详情串行检查 13 项。macOS 首轮通过 11 项，固定版 DSH 通过两种连接方向调用本地 CLI 的两项达到 120 秒测试上限而取消，未定位到具体步骤。两项在 macOS 单独重跑 2/2 通过，用时 82.8 秒。独立 Ubuntu arm64 从 `424b74e1` 冻结代码运行同两项，2/2 通过，用时 152.3 秒。两次复跑均无跳过，核对了原授权下的调用和同号回执。[员工 CLI 用例](../../../../tests/community/paired-employee-cli.test.mjs)
+另对本地 CLI、stdio MCP、制品准备和应用详情串行检查 13 项。macOS 首轮通过 11 项，固定版 DSH 通过两种连接方向调用本地 CLI 的两项达到 120 秒测试上限而取消，未定位到具体步骤。两项在 macOS 单独重跑 2/2 通过，用时 82.8 秒。独立 Ubuntu arm64 从 `424b74e1` 冻结代码运行同两项，2/2 通过，用时 152.3 秒。两次复跑均无跳过，核对了原授权下的调用和同号回执。[员工 CLI 用例](../../../../tests/community/executor/paired-employee-cli.test.mjs)

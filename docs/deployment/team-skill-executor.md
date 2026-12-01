@@ -61,7 +61,7 @@ pnpm community:skill-executor serve-scripts \
 
 主机先用固定镜像验证实际的 Docker 隔离和资源回收，成功后输出 `{"ready":true}`。自定义 Docker 套接字可通过 `--docker-socket` 指定，路径仅交给执行器。团队容器沿用上面的只读套接字目录挂载和环境变量。
 
-一次调用绑定一份程序、脚本和输入摘要。Node 转交宿主生成的查验请求，在原配对连接取得平台签名，再向宿主提交固定版 ZIP。主机目前可以执行独立计算。声明了应用操作的脚本还需对应的应用调用接口。已有结果可在 `serve-receipts` 下找回。[独立进程运行与回执恢复](../../openspec/changes/integrate-community-backend/verification/team-executor-receipts.md#通过同机执行器运行已授权的计算)
+一次调用绑定一份程序、脚本和输入摘要。Node 转交宿主生成的查验请求，在原配对连接取得平台签名，再向宿主提交固定版 ZIP。执行器可以运行独立计算，也可以在原团队环境调用脚本声明且员工已获准的应用操作。已有结果可在 `serve-receipts` 下找回。[独立进程运行与回执恢复](../../openspec/changes/integrate-community-backend/verification/team-executor-receipts.md#通过同机执行器运行已授权的计算) · [脚本的应用账号与操作范围](../architecture/modules/c9-capabilities/team-dependencies.md#受管技能的应用账号)
 
 ## 在员工任务中使用
 

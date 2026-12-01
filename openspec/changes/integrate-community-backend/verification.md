@@ -702,6 +702,19 @@ Node 先按本次交办的授权下载选定文件并核对长度和摘要。适
 
 在两种配对方向上，员工任务均已核对整版许可撤销、重新启用及本人重新授权后的工具与结果。[员工重新授权的实测](verification/team-executor-receipts.md#整版程序重新启用后的员工授权)
 
+### 团队受管工具交付核对
+
+| 验收范围                     | 实际核对                                                                                                                                                                                                                                                                                                                                           |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 应用定义与程序准备           | 两套部署导入同一固定版定义，各自核对依赖锁、运行许可和员工授权。部署者准备原件后，执行器按摘要离线安装。缺失或不匹配的原件不会启动程序，合成软件源未收到请求。[固定定义、离线准备与失败路径](verification/managed-application-programs.md)                                                                                                         |
+| 本地工具与撤权               | 固定版 DSH 的员工在两种连接方向调用真实隔离的 CLI 和 stdio MCP。用原编号取回一次调用的回执。本地 MCP 在同一获准会话保留状态，撤权后停止可用。隔离条件不满足时阻止启动，容器和卷回收经过实际 Docker 检查。[本地 MCP](verification/employee-local-mcp.md) · [隔离、CLI 与回收](verification/managed-tool-isolation.md)                               |
+| 脚本和平台各自按获准入口运行 | 受管技能按固定版、选中脚本、员工和所需账号授权，直接调用声明且获准的操作。声明了回查的写入缺少同账号的回查授权时不会发出。回执丢失后按原编号查回。另从平台的 MCP 业务动作入口验证本人批准、原目标回查和一次写入。[受管脚本](verification/managed-tool-isolation.md#node-协议-19-的回归) · [平台业务动作](verification/remote-mcp-actions.md)       |
+| 引擎替换和公开契约           | 固定同一平台，分别用 `0.2.1-rc.2` 与 `0.2.1-rc.3` 接回原会话，并核对两个连接方向的工作台入口、文件和协议兼容。另按正式入口复验工作台的公开查询、审批和回执契约。[引擎替换实测](verification/dsh-engine-upgrade.md#a7667f3b-的协议-19-复验) · [公开契约联验](../migrate-workbench-interface/evidence/platform-contracts.md#a7667f3b-的公开接口联验) |
+
+执行器由部署者按需启用。自动下载来源保留为待决事项，当前运行入口使用已核验的本地原件。[交付决定](design.md#团队应用采用的程序)
+
+2026-12-01，macOS 和独立 Ubuntu arm64 使用当前构建重跑五份用例。执行 `node --test --test-concurrency=1 --test-reporter=tap`，依次传入 `executor/application-cli-host.test.mjs`、`executor/paired-employee-cli.test.mjs`、`executor/paired-employee-local-mcp.test.mjs`、`employee-script-grants.test.mjs` 和 `node-protocol-versions.test.mjs`（均在 `tests/community/` 下）。两端各通过 16/16，零失败、取消或跳过，用时 323.6 秒和 314.9 秒。Ubuntu 在运行前核对了用例归档摘要，使用独立的 PostgreSQL、Firefox 和 Docker。整轮发行复验仍由 R09.4 记录。
+
 ## R06 群消息中的发布副本
 
 本人和员工预览使用同一套群历史和成果读取条件。已核对分页、固定版附件、并发重试、退群再入和撤回后的读取。[平台和 Firefox 验收](../migrate-workbench-interface/evidence/group-published-artifacts.md)
