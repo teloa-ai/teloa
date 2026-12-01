@@ -45,3 +45,5 @@
 工作台现在在原按钮按下时保留所选团队、员工和查询词。松手时如果仍在刷新，查询等待权限恢复。浏览器用例核对响应扣住时为零请求，放行后只发出一次原关键词查询，打开固定版片段。再次用键盘试搜后撤回授权，原结果和链接都会收起。另一次 Ubuntu 专项在已有「更多」操作处遇到准备时序问题，测试改用等待实际控件可操作的真实点击，再按住重建按钮。[试搜与撤权](../../../../tests/community/material-keyword-index.test.mjs)
 
 工作台生产构建和类型检查通过。两端使用同一份工作台构建，串行运行 `material-keyword-index.test.mjs` 和 `material-search-excerpts.test.mjs`，各 3/3 通过、零跳过。macOS 用时 65.1 秒，独立 Ubuntu 用时 51.9 秒。[固定版片段](../../../../tests/community/material-search-excerpts.test.mjs)
+
+从 `612b354d` 的发行包另行联验 Chrome 和 Firefox。首次 Chrome 运行在第二次试搜按键后未读到片段，这步直接对仍可能禁用的按钮发键。随后让测试先等「开始试搜」重新可用，再用原键盘操作。两浏览器各通过 1/1，分别用时 17.0 秒和 24.1 秒。第一轮仍按原条件验证暂扣查权与鼠标松手，后续仍核对固定版和撤权。[发行包及镜像](../../integrate-community-backend/verification/community-source-package.md#612b354d-的关键词试搜候选)

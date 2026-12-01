@@ -233,8 +233,11 @@ test(
       } else await summary.click()
       await drawer.getByRole('textbox', { name: '试搜内容' }).fill('封面日期')
       const submit = drawer.getByRole('button', { name: '开始试搜' })
-      if (scoped) await submit.press('Enter')
-      else {
+      if (scoped) {
+        // Keyboard presses do not wait for a disabled control to become actionable.
+        await until(() => submit.isEnabled(), Boolean, 'scope rechecked before keyboard search')
+        await submit.press('Enter')
+      } else {
         const statusPath = root + '/search-status'
         const match = (url) =>
           url.pathname === statusPath && url.searchParams.get('asEmployee') === employee.id
