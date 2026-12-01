@@ -212,3 +212,15 @@ macOS 另复验原回复取文件、两种连接方向、分块读取期间文�
 ## 389f0979 的手机录音与本地转写
 
 2026-12-01，在与发行平台镜像逐文件相同的工作台构建和该候选的 Node 代码上，使用专用只读 Android 15 模拟器的 Chrome 124.0.6367.219、桌面 Firefox、固定版 SenseVoice 及合成 WAV。串行运行网页录音与 Node 转写，共 5/5 通过，零跳过，耗时 204.7 秒。两种浏览器均把转写送回发起录音的草稿，保留之后的键入，并在取消时清除录音。Node 专项覆盖双向连接、未准备模型状态和固定模型本地识别。结束后停止专用模拟器。[网页录音](../../../../tests/community/web-voice-browser.test.mjs) · [Node 本地转写](../../../../tests/community/web-voice.test.mjs) · [同批 TalkBack](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#2026-11-30--389f0979-的桌面键盘复验)
+
+## 389f0979 的桌面 Chrome 操作复验
+
+2026-12-01，在 macOS 的冻结构建 `389f0979` 上，用 Google Chrome 158.0.8127.37 串行运行五份当前用例的临时副本。只替换浏览器启动和测试域名的回环配置，禁用代理，保留原断言。合计 11/11 通过，零失败、取消和跳过，用时 143.2 秒。测试副本在运行后删除。
+
+- [原 API 工作续办](../../../../tests/community/external-employee-browser.test.mjs)在非安全 HTTP 测试域名下查回原续办，保留第一轮报告。
+- [项目记忆比较](../../../../tests/community/project-memory-sharing-browser.test.mjs)分别拒绝其他项目内容和错误版次，重试后采用实际核对的版本。
+- [工具授权](../../../../tests/community/remote-mcp-inventory.test.mjs)从已配对的 Node 读取分页清单，保持无关授权，并在改绑事务回滚后查回原连接。
+- [显示设置](../../../../tests/community/workbench-display.test.mjs)核对十种语言、字体、迟到的读取、跨标签页退出及原终端仍连通。
+- [PDF 预览](../../../../tests/community/working-pdf-preview.test.mjs)在实际浏览器 Worker 读取正文，切换文件页签后保留原缩放，配对撤销后收起内容。
+
+这个结果包含五份用例所覆盖的操作。桌面 Firefox 的常规整轮和此前失败仍分别记录。[整轮及专项结果](community-suite-release-candidates.md)

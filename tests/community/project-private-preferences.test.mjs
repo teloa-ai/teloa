@@ -8,6 +8,7 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { openPeer } from './scripted-node.mjs'
+import { pressMouseOn } from './pointer-fixture.mjs'
 
 test(
   'the project preferences drawer opens only on request and edits the same private entry from two projects',
@@ -46,11 +47,14 @@ test(
     )
     const privateRoot = '/api/memories/private/self'
     const privateReads = [],
+      receiptReads = [],
       writes = [],
       writeIds = []
     page.on('request', (req) => {
       const path = new URL(req.url()).pathname
       if (req.method() === 'GET' && path === privateRoot) privateReads.push(path)
+      if (req.method() === 'GET' && path.startsWith(privateRoot + '/requests/'))
+        receiptReads.push(path)
       if (req.method() === 'POST' && path.startsWith('/api/memories/')) {
         writes.push(path)
         writeIds.push(req.postDataJSON().requestId)
@@ -197,12 +201,62 @@ test(
       await page.unroute(f.base + privateRoot)
       await page.reload({ waitUntil: 'domcontentloaded' })
       await openContext(committed ? first.id : second.id)
-      await manage.click()
-      const checked = page.waitForResponse(
-        (res) => res.url() === f.base + receiptPath(id) && res.request().method() === 'GET',
-      )
-      await check.click()
-      assert.equal((await checked).status(), committed ? 200 : 404)
+      const releaseList = Promise.withResolvers()
+      const privateList = (url) => url.origin === f.base && url.pathname === privateRoot
+      const holdList = async (route) => {
+        if (route.request().method() !== 'GET') return route.continue()
+        await releaseList.promise
+        await route.continue().catch(() => {})
+      }
+      await page.route(privateList, holdList)
+      const readsBeforeCheck = receiptReads.length
+      let releasePoint
+      try {
+        await Promise.all([
+          page.waitForRequest((req) => req.method() === 'GET' && privateList(new URL(req.url()))),
+          manage.press('Enter'),
+        ])
+        const pressedControl = await check.elementHandle()
+        const press = await pressMouseOn(page, check)
+        try {
+          releaseList.resolve()
+          await preferences.getByRole('article').getByText('保存后断线', { exact: true }).waitFor()
+          releasePoint = await pressedControl.evaluate((button, { clientX, clientY }) => {
+            const pointed = button.ownerDocument.elementFromPoint(clientX, clientY)
+            return {
+              connected: button.isConnected,
+              pointedAtButton: button.contains(pointed),
+              target: pointed?.tagName,
+            }
+          }, press)
+        } catch (error) {
+          await page.mouse.up()
+          throw error
+        } finally {
+          await pressedControl.dispose()
+        }
+        const [checked] = await Promise.all([
+          page.waitForResponse(
+            (res) => res.url() === f.base + receiptPath(id) && res.request().method() === 'GET',
+          ),
+          page.mouse.up(),
+        ])
+        assert.equal(checked.status(), committed ? 200 : 404)
+      } catch (cause) {
+        throw new Error(
+          'Preference receipt check: ' +
+            JSON.stringify({
+              reads: receiptReads.slice(readsBeforeCheck),
+              releasePoint,
+              error: cause.message,
+            }),
+          { cause },
+        )
+      } finally {
+        releaseList.resolve()
+        await page.unroute(privateList, holdList)
+      }
+      assert.deepEqual(receiptReads.slice(readsBeforeCheck), [receiptPath(id)])
       assert.equal(writes.length, before + 1)
       if (!committed) {
         await button(preferences, '重试原保存请求').click()
