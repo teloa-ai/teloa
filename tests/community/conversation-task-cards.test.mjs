@@ -540,12 +540,29 @@ test(
     const row = second.locator('[data-execution-id="' + item.executionId + '"]')
     const detail = second.locator('[data-execution-detail="' + item.executionId + '"]')
     const originalPath = f.base + '/api/approvals/' + item.approvalId
-    await second.route(originalPath, (route) => route.fulfill({ json: otherWork }), { times: 1 })
+    let approvalReads = 0
+    const sendWrongApproval = async (route) => {
+      if (++approvalReads === 1) {
+        // A refresh can discard the first read before the workbench examines its payload.
+        const refreshed = second.waitForRequest(
+          (request) => request.url() === originalPath && request !== route.request(),
+        )
+        await second.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+        await refreshed
+      }
+      await route.fulfill({ json: otherWork })
+    }
+    await second.route(originalPath, sendWrongApproval)
     await row.press('Enter')
     await detail.getByRole('alert').waitFor()
     assert.equal(await detail.getByText(otherWork.title, { exact: true }).count(), 0)
     assert.equal(await detail.getByText('完整参数', { exact: true }).count(), 0)
+    await second.unroute(originalPath, sendWrongApproval)
+    const recoveredApproval = second.waitForResponse(
+      (response) => response.ok() && response.url() === originalPath,
+    )
     await detail.getByRole('button', { name: '重试', exact: true }).press('Enter')
+    assert.equal((await (await recoveredApproval).json()).approvalId, item.approvalId)
     await detail.getByText('完整参数', { exact: true }).press('Enter')
     assert.deepEqual(JSON.parse(await detail.locator('pre').innerText()), parameters)
     await detail.getByText('SHA-256 ' + item.digest, { exact: true }).waitFor()

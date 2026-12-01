@@ -361,3 +361,17 @@ macOS 和 Ubuntu 从空卷断网启动，首次使用回执一致。示例有 3 
 macOS 的本机 pnpm 安装和 Compose 宿主配对通过 2/2，零跳过，用时 305.4 秒。读取本机 pnpm、本机 Compose、独立 Ubuntu Compose 的实际回执，组件与数据库结构一致。三处均为 PostgreSQL 16.15、业务结构 145、Node 日志结构 5 和 Temporal Server 1.32.2。本机与容器里的 Worker 程序逐文件匹配。[三种安装回执对照](../../../../tests/community/compare-release-modes.mjs)
 
 在 macOS 从相同源码包和镜像完成独立 Compose 冷恢复。找回 11 个卷、三个 PostgreSQL 库、70,016 字节已确认对话、原生会话、失败输入检查点、团队环境和第 1 版已验收报告。缺少主密钥时受保护入口返回 503，被拒的待批操作产生零查询和写入。两笔原操作均各核对一次，目标各有一条记录和一次写入。部分还原失败后成功清理已创建的恢复卷。[冷恢复用例](../../../../tests/community/recovery/acceptance.mjs)
+
+## 960c338a 的消息搜索候选
+
+2026-11-30，从签署提交 `960c338a` 两次打包得到逐字节一致的源码包，SHA-256 为 `5be8061d7118b714c3dcf1255e55001dad5d238c96c24f04e98aac9c171eaf92`。macOS 和独立 Ubuntu arm64 均从空目录解包、离线冻结安装并构建。以该包重建平台镜像，沿用构建输入未变的 Node、Worker 和受管工具执行器。Ubuntu 核对平台镜像归档摘要后导入，四个镜像 ID 一致。两端源码包构建及实际平台镜像的 699 个工作台产物逐项相同。
+
+同一提交的独立检出使用包内构建产物核对固定版 DSH 源码、11 个原视图和 53 项页面。53 项均可找到迁前与迁后的截图。四个镜像在只读、断网环境中均通过 28 份许可及声明校验。实际 Worker 镜像的重放通过 5/5。[工作台来源清册](../../migrate-workbench-interface/evidence/source-inventory.md#按页查实际验收) · [发行检查](../../../../.github/workflows/ci.yml)
+
+两端从空卷断网启动，首次使用得到同一份回执。示例 3 条记录、看板 1、1、0，另建正式团队 0 条记录和 0 个绑定。再放入一条已确认的合成消息，在实际发行工作台按住「搜索对话消息」并放宽窗口后松手。两端均进入带原关键词的目录，打开原消息，后退两次找回搜索。两端浏览器外部请求均为零。[断网启动用例](../../../../tests/community/example/release.mjs) · [消息搜索回归](../../migrate-workbench-interface/evidence/workspace-search.md#按下消息搜索时改变窗口宽度)
+
+macOS 本机 pnpm 安装与 Compose 宿主配对通过 2/2，零跳过，用时 222.1 秒。`compare-release-modes.mjs` 比对本机 pnpm、本机 Compose 和独立 Ubuntu Compose 的回执，组件、数据库结构及 Worker 程序一致。运行版本为 PostgreSQL 16.15、业务结构 145、Node 日志结构 5 和 Temporal Server 1.32.2。[安装验收](../../../../tests/community/run-suite.mjs) · [三种回执的核对入口](../../../../tests/community/compare-release-modes.mjs)
+
+独立 Ubuntu 从同一批发行镜像通过 Compose 冷恢复。11 个卷和三套数据库恢复后，找回 70,016 字节的已确认对话正文、原生会话、失败输入检查点、团队环境和第 1 版已验收报告。缺少主密钥时受保护入口返回 503。本人拒绝的待批操作在目标侧没有写入、查询或记录。待核对操作和此前已完成的操作分别核对一次，目标各只有一笔写入和一条记录。模拟部分恢复失败后成功回滚。[冷恢复用例](../../../../tests/community/recovery/acceptance.mjs)
+
+macOS 和 Ubuntu 已对最新完整测试归档校验摘要，并分别等候已经运行的 `f71fa554` 整轮结束。macOS 原先排队的 `431f597d` 套件尚未启动，已用包含搜索修复的 `960c338a` 替换该队列项。
