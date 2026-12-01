@@ -48,6 +48,8 @@
 
 [队列抽样](../../../openspec/changes/integrate-community-backend/verification/community-source-package.md#30-项任务的队列抽样)记录了 30 项工作分别以默认并发和两档显式提高的并发执行时的排队、拒绝反馈、助手响应和内存峰值。[4 GiB 独立虚拟机抽样](../../../openspec/changes/integrate-community-backend/verification/community-source-package.md#4-gib-虚拟机的默认并发)单独记录默认并发下的结果。
 
+[管理和调度规模](../../../openspec/changes/integrate-community-backend/verification/capacity-administration.md)覆盖 24 个团队、120 个员工和 240 条 Temporal 持续计划的实际登记、分页及排期核对。团队使用模拟 Node，计划在未来触发。
+
 ## Temporal 组合补充
 
 在安全运营之前的[骨架里程碑](a7-skeleton-milestone.md#同一步测默认部署内存)实测默认 Compose 就绪时的空闲内存和一次后台执行的峰值，包含数据库、Temporal 服务、Worker、平台及 Node/DSH，注明模型服务位置、机器和负载。4 GB 仍为探索目标。[B3 编排](../core/b3-execution/temporal-orchestration.md)

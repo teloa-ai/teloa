@@ -4,6 +4,8 @@
 
 九项决定的联合回归与同版安装见[工作台与发行复验](community-suite-workbench.md)。近期候选的整轮结果和手机录音复验见[发行候选的工作台回归](release-browser-regression.md)。原工作台全部 66 处注册的当前去向见[前端来源清册](../../migrate-workbench-interface/evidence/source-inventory.md#按页查实际验收)。
 
+A0 的团队、员工与计划规模已在两端按实际目录和 Temporal 排期复验。[规模验收](capacity-administration.md)
+
 ## R06 协作与工具代批
 
 2026-11-26，在冻结提交 `efde5dcd` 的社区版回归中，R06.1 对应的 9 个测试文件共 11 项通过。成员退群再入后按新的入群范围读取历史。项目负责人离岗或被移出时由本人接手。跨团队交接只交付选定字段、固定报告及已授权文件，来源变化先通知发送方，收件人与待办可从原任务核对。[成员与群历史](../../../../tests/community/discussion-groups.test.mjs) · [项目负责人](../../../../tests/community/project-members.test.mjs) · [跨团队交接](../../../../tests/community/team-handoffs.test.mjs) · [变更通知](../../../../tests/community/handoff-source-updates.test.mjs)
