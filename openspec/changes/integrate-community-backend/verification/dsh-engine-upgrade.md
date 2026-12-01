@@ -91,3 +91,9 @@ macOS 与独立 Ubuntu 在两个连接方向分别收到相同的工作台入口
 发行版 DSH `0.2.1-rc.2` 和候选版 `0.2.1-rc.3` 分别用两种方向连入同一个平台 `0.1.0`，共用已配对环境和原生会话。四次从实际平台端口读取的工作台入口摘要均为 `e3e2aeb46fcc786dcf73bb434f6a6fa9358d71482ef1fd197d931585e0a2c65f`。对照还核对了失败输入接续、本地合成文件及无工具侧聊。随后从不安装 DSH 或 Node 的独立平台包登录，依次访问 11 个工作台视图。[引擎对照用例](../../../../tests/community/engine-upgrade/compare.mjs) · [独立登录用例](../../../../tests/community/workbench-login.test.mjs) · [同批契约复验](pre-release-review.md#0898908f-的独立契约与仓库复验)
 
 串行运行引擎对照、私人执行环境和协议兼容三个文件，macOS 与 Ubuntu 各通过 12/12，零跳过，分别用时约 128 秒和 133 秒。已核对运行前后的发行基线与 pnpm 锁文件相同。[私人执行环境](../../../../tests/community/personal-environment-tools.test.mjs) · [协议兼容](../../../../tests/community/node-protocol-versions.test.mjs)
+
+## 389f0979 的引擎与平台复验
+
+2026-12-01，从 `389f0979` 的冻结归档构建。使用本机离线缓存为候选适配器单独安装 `0.2.1-rc.3`。macOS 串行运行引擎对照、私人执行环境与 Node 协议兼容，12/12 通过，零跳过，用时 67.0 秒。两种连接方向下，`0.2.1-rc.2` 和 `0.2.1-rc.3` 共用原平台及原生会话。四次经平台实际读取的工作台入口摘要均为 `dd3585ba8e2cf49f84a113ee0517e2199d01b22e2b453ab7f8ae55ac1ae8a062`。测试前后锁文件摘要一致，候选安装保留 peer 依赖提示。[发行候选](community-source-package.md#389f0979-的员工工具授权候选) · [两版实测](../../../../tests/community/engine-upgrade/compare.mjs)
+
+独立 Ubuntu arm64 使用同版产品源码的 `687ae3df` 冻结构建，从离线缓存另行准备候选适配器，串行执行同三份测试。12/12 通过，零跳过，用时 71.3 秒，两个连接方向和两个引擎版本读到的工作台入口摘要均与 macOS 一致。运行前后的发行锁文件摘要一致，结束后回收临时候选依赖目录。[私人执行环境](../../../../tests/community/personal-environment-tools.test.mjs) · [协议兼容](../../../../tests/community/node-protocol-versions.test.mjs)
