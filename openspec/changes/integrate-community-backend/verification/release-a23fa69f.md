@@ -35,9 +35,13 @@ macOS 的整轮启动程序校验 Git 归档及工作台文件摘要。尚未开
 
 ## 执行器套件
 
-独立 Ubuntu 用本候选的正式镜像串行运行 CI 执行器套件。已记录两项失败，分别是撤权与会话到期、由 Node 主动连接时员工调用固定版脚本。套件继续运行，保留原日志。第二项从相同冻结源码单跑 1/1 通过，用时 74.7 秒，整组失败原因待原日志收尾。[执行器 CI](../../../../.github/workflows/ci.yml) · [员工原用例](../../../../tests/community/executor/employee-scripts.test.mjs)
+独立 Ubuntu 用本候选的正式镜像串行运行 CI 执行器套件。45 项中 42 项通过、3 项失败、零取消或跳过，退出码 1，用时 848.1 秒。三项失败分别是 MCP 撤权与会话到期的计时断言、由 Node 主动连接时重新授予固定版脚本的执行结果，以及同一连接方向下远程 MCP 写入用例的宿主执行中断。[执行器 CI](../../../../.github/workflows/ci.yml)
 
-第一项在独立 Ubuntu 从原源码单跑仍失败。原断言测得墙钟经过 13,243 毫秒，单调时钟经过 15,244 毫秒，而授权时长为 15,000 毫秒。测试以单调时钟核对授权时长，仍检查撤权后零派发、到期自动回收和拒绝读取。用同样的产品构建给测试进程注入一次 5 秒墙钟回拨，原断言 0/1，修正后 1/1。macOS 和独立 Ubuntu 分别串行通过 MCP 会话文件中的 4 项，零失败、取消和跳过，用时 33.3 秒和 24.7 秒。[撤权及到期用例](../../../../tests/community/executor/application-mcp-session.test.mjs)
+到期用例的整组原断言测得墙钟经过 14,358 毫秒，单调时钟经过 15,354 毫秒。独立 Ubuntu 从原源码单跑仍失败，两种时钟分别为 13,243 和 15,244 毫秒，授权时长为 15,000 毫秒。测试以单调时钟核对授权时长，仍检查撤权后零派发、到期自动回收和拒绝读取。用同样的产品构建给测试进程注入一次 5 秒墙钟回拨，原断言 0/1，修正后 1/1。macOS 和独立 Ubuntu 分别串行通过 MCP 会话文件中的 4 项，零失败、取消和跳过，用时 33.3 秒和 24.7 秒。[撤权及到期用例](../../../../tests/community/executor/application-mcp-session.test.mjs)
+
+员工重新获得固定版脚本授权后，整组里工具返回 `unconfirmed`，用例期望确认结果为 `total: 11`。远程 MCP 写入用例在 Node 与同机执行器的连接中报告 `Team skill execution unavailable`，原日志没有进一步说明是哪条请求触发中断。两项从相同冻结源码分别单跑，各 1/1 通过，用时 74.7 秒和 56.8 秒。后一次复验期间，来宾墙钟五次各回拨约一秒，与 Lima 来宾服务的校时记录对应。写入用例在这些回拨中仍通过，两项原失败的根因待确认。[固定版脚本用例](../../../../tests/community/executor/employee-scripts.test.mjs) · [远程 MCP 写入用例](../../../../tests/community/executor/skill-applications.test.mjs)
+
+原套件结束后，独立 Ubuntu 已使用相同产品制品和 `dbc0975a` 的计时修正启动全套复验。原结果独立保留。
 
 ## 工作台专项
 
@@ -63,3 +67,5 @@ macOS 从 `a23fa69f` 冻结检出串行执行五份测试，9/9 通过，零失�
 ```sh
 node --test --test-concurrency=1 --test-reporter=tap tests/community/{project-milestone-node,conversation-task-cards,capability-tool-card,tool-activity-browser,personal-environment-tools}.test.mjs
 ```
+
+员工对话的执行小组另从真实 DSH 复验，覆盖运行中分工、原回复、离线重试和十种语言。1/1 通过。[独立 Ubuntu 验收](../../migrate-workbench-interface/evidence/execution-team-panel.md#a23fa69f-的独立-ubuntu-复验)
