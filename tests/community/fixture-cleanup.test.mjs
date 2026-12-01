@@ -11,17 +11,22 @@ test('transient Docker startup failures are retried only after cleaning up the n
   const unmapped = new Error('Expected Reaper to map exposed port 8080')
   const unrelated = new Error('database initialization failed')
   const retryable = new Set([missing, disconnected, unmapped])
-  for (const { errors, expected } of [
-    { errors: [missing, null] },
-    { errors: [disconnected, null] },
-    { errors: [unmapped, null] },
-    { errors: [disconnected, missing, disconnected], expected: disconnected },
-    { errors: [missing, missing, missing], expected: missing },
-    { errors: [unmapped, unmapped, unmapped], expected: unmapped },
-    { errors: [unrelated], expected: unrelated },
+  for (const { errors, expected, delays } of [
+    { errors: [unmapped, unmapped, unmapped, null], delays: [1000, 2000, 4000] },
+    {
+      errors: [unmapped, unmapped, unmapped, unmapped],
+      expected: unmapped,
+      delays: [1000, 2000, 4000],
+    },
+    { errors: [missing, null], delays: [250] },
+    { errors: [disconnected, null], delays: [250] },
+    { errors: [disconnected, missing, disconnected], expected: disconnected, delays: [250, 500] },
+    { errors: [missing, missing, missing], expected: missing, delays: [250, 500] },
+    { errors: [unrelated], expected: unrelated, delays: [] },
   ]) {
     const names = [],
-      removed = []
+      removed = [],
+      paused = []
     const start = async (name) => {
       assert.deepEqual(removed, names)
       assert.match(name, /^teloa-test-postgres-[a-f0-9-]+$/)
@@ -31,12 +36,20 @@ test('transient Docker startup failures are retried only after cleaning up the n
       if (error) throw error
       return { name }
     }
-    const result = startFixtureDatabase(start, async (name) => {
-      removed.push(name)
-    })
+    const result = startFixtureDatabase(
+      start,
+      async (name) => {
+        removed.push(name)
+      },
+      async (milliseconds) => {
+        assert.deepEqual(removed, names)
+        paused.push(milliseconds)
+      },
+    )
     if (expected) await assert.rejects(result, (error) => error === expected)
     else assert.deepEqual(await result, { name: names.at(-1) })
     assert.equal(names.length, errors.length)
+    assert.deepEqual(paused, delays)
     assert.deepEqual(
       removed,
       names.filter((_, i) => retryable.has(errors[i])),

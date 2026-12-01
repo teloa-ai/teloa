@@ -316,7 +316,12 @@ test(
   'withdrawing an issued handoff edition between parts keeps its incomplete file out of the receiving employee run',
   { timeout: 90000 },
   async (t) => {
+    let phase = 'starting the database and platform'
+    t.after(() => {
+      if (phase) t.diagnostic('Handoff check ended while ' + phase)
+    })
     const f = await protocolFixture(t, { pairAssistant: false })
+    phase = 'preparing the sender and receiver'
     const sender = await recordTeam(f.json, '来源团队'),
       target = await recordTeam(f.json, '接收团队')
     const journal = new NodeJournal(':memory:')
@@ -338,6 +343,7 @@ test(
     })
     targetPeer = enabled.peer
     await targetPeer.stop()
+    phase = 'publishing the report and preparing the handoff'
     const report = await sourceReport(f.ctx, f.json, sender, '份'.repeat(61000), '量'.repeat(30000))
     const handoff = await report.send(report.sourceTask + '/handoffs', {
       employeeId: target.employees[0].id,
@@ -365,12 +371,14 @@ test(
         delivered.push(Buffer.byteLength(init.body))
         if (delivered.length === 1) {
           assert.equal(response.status, 204)
+          phase = 'withdrawing the edition after receiving the first part'
           await report.send(path + '/changes', {
             expectedRevision: before.handoff.revision,
             reason: '收回这版报告',
             action: { kind: 'withdraw-edition', editionId: edition },
           })
           withdrawn = true
+          phase = 'waiting for the receiving turn to reject the withdrawn edition'
         }
       }
       return response
@@ -379,15 +387,18 @@ test(
       calls++
       throw Error('A revoked edition reached the employee')
     })
+    phase = 'connecting the receiving Node and starting the Worker'
     listener = await listenForWork(f.json, node, enabled.pairing.binding.nodeId)
     worker = await teamTurnWorker(f.ctx.database.pool.options.connectionString)
     const task = '/api/teams/' + target.id + '/assignments/' + handoff.childTask
+    if (!delivered.length) phase = 'waiting for the first transfer part'
     await until(
       () => f.json('GET', task + '/runs'),
       (r) => withdrawn && r.turns.some((turn) => turn.reason !== null && turn.reason !== undefined),
       'original receiving turn records an unavailable shared edition',
       35000,
     )
+    phase = 'checking the original task and handoff records'
     assert.deepEqual(delivered, [256 * 1024])
     assert.equal(calls, 0)
     assert.equal((await f.json('GET', task + '/delivery')).versions.length, 0)
@@ -395,5 +406,6 @@ test(
       (await f.json('GET', path)).materials.map((e) => e.id),
       [],
     )
+    phase = ''
   },
 )

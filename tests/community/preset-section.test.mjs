@@ -9,16 +9,22 @@ test(
   'the original preset cards distinguish the environment roster, manuals, draft entry and broken modes',
   { timeout: 90000 },
   async (t) => {
+    let phase = 'building the fixture'
+    t.after(() => {
+      if (phase) t.diagnostic('Preset check ended while ' + phase)
+    })
     const bundle = await buildBrowserFixture(
       'tests/community/optional-settings/preset-fixture.tsx',
       'PresetSettings',
     )
+    phase = 'starting Firefox'
     const browser = await firefox.launch()
     t.after(() => browser.close())
     for (const [screen, width] of [
       ['desktop', 1366],
       ['narrow', 390],
     ]) {
+      phase = 'opening the ' + screen + ' layout'
       const p = await browser.newPage({
         viewport: { width, height: 880 },
         reducedMotion: 'reduce',
@@ -57,6 +63,7 @@ test(
           .screenshot({ path: resolve(dir, 'current-preset-' + screen + '.png') })
       }
       const manual = card('standard').getByRole('button', { name: /模式说明/ })
+      phase = 'checking the manuals and default on ' + screen
       await manual.click()
       const dialog = p.getByRole('dialog')
       await dialog.getByRole('tab', { name: '模式说明' }).waitFor()
@@ -79,6 +86,7 @@ test(
         .waitFor()
       await creator.click()
       assert.deepEqual(await calls(), ['view:review', 'default:review', 'creator', 'close'])
+      phase = 'checking available and broken presets on ' + screen
       for (const mode of ['custom', 'broken', 'no-creator']) {
         await show(mode)
         await creator.waitFor({ state: 'hidden' })
@@ -125,6 +133,7 @@ test(
       }
       const conversation = (variant) =>
         p.evaluate((v) => globalThis.presetFixture.conversation(v), variant)
+      phase = 'checking the main and side conversations on ' + screen
       const beforeConversation = (await calls()).length
       await conversation('side')
       await p.locator('header').waitFor({ state: 'attached' })
@@ -165,5 +174,6 @@ test(
       assert.deepEqual(requests, [])
       await p.close()
     }
+    phase = ''
   },
 )

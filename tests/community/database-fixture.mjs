@@ -7,6 +7,13 @@ import { PostgreSqlContainer } from '@testcontainers/postgresql'
 const run = promisify(execFile)
 const startDatabase = (name) =>
   new PostgreSqlContainer('postgres:16.15-alpine').withName(name).start()
+const shortRetries = [250, 500]
+const retryDelays = new Map([
+  ['No host port found for host IP', shortRetries],
+  ['Failed to connect to Reaper', shortRetries],
+  // Docker can list the shared Reaper before its port mapping is available.
+  ['Expected Reaper to map exposed port 8080', [1000, 2000, 4000]],
+])
 
 async function removeDatabase(name) {
   try {
@@ -16,24 +23,22 @@ async function removeDatabase(name) {
   }
 }
 
-export async function startFixtureDatabase(start = startDatabase, remove = removeDatabase) {
-  for (let attempt = 1; ; attempt++) {
+export async function startFixtureDatabase(
+  start = startDatabase,
+  remove = removeDatabase,
+  wait = delay,
+) {
+  for (let attempt = 0; ; attempt++) {
     const name = 'teloa-test-postgres-' + randomUUID()
     try {
       return await start(name)
     } catch (error) {
-      // Another test process can exit while Testcontainers connects to its shared cleanup service.
-      if (
-        ![
-          'No host port found for host IP',
-          'Failed to connect to Reaper',
-          'Expected Reaper to map exposed port 8080',
-        ].includes(error.message)
-      )
-        throw error
+      const delays = retryDelays.get(error.message)
+      if (!delays) throw error
       await remove(name)
-      if (attempt === 3) throw error
-      await delay(250 * attempt)
+      const retryAfter = delays[attempt]
+      if (retryAfter === undefined) throw error
+      await wait(retryAfter)
     }
   }
 }

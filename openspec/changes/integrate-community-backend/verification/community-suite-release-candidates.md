@@ -497,3 +497,13 @@ macOS 同版整轮结束，共 513 项，510 通过、1 失败、2 跳过，零�
 2026-12-01，macOS 整轮第 185 项达到 90 秒测试上限。按原用例名称从冻结构建独立复验，macOS 1/1 通过，用时 12.1 秒，Ubuntu arm64 1/1 通过，用时 27.4 秒，均无跳过。已核对分块之间撤回后，未收齐的文件没有进入接收员工的执行。整轮仍保留原超时，专项结果尚不能定位超时原因。[交接撤回用例](../../../../tests/community/handoff-material.test.mjs)
 
 同轮第 369 项在 PostgreSQL 测试夹具启动时出现 `Expected Reaper to map exposed port 8080`，没有进入浏览器。用同一冻结构建按名称单独复验侧聊选段、历史和回带原回执，macOS 1/1 通过，零跳过，用时 45.8 秒。整轮保留最初的夹具失败。[侧聊用例](../../../../tests/community/side-chats-browser.test.mjs)
+
+同一提交的 Ubuntu 整轮第 282 项超过预设页用例的 90 秒上限。未更改用例和时限，从原构建单独复跑 1/1 通过，零跳过，用时 17.6 秒。整轮时限内停在哪一步尚无记录。[预设页用例](../../../../tests/community/preset-section.test.mjs)
+
+### PostgreSQL 夹具等待共享清理进程的端口
+
+锁定的 Testcontainers 在 Docker 列出运行中的 Reaper、但尚无映射端口时中止启动。macOS 第 369 项的失败用时约 1.3 秒。夹具对于这条错误改为在 1、2、4 秒后重试，每次先清理本次试图创建的数据库。第四次还收到错误时保留该错误并退出。其他两类已知瞬时错误沿用三次尝试，普通初始化错误仍立即失败。按三次缺少端口、第四次正常的顺序注入错误，原夹具无法到达第四次。另覆盖第四次仍失败时的退出与清理。[夹具与具体断言](../../../../tests/community/fixture-cleanup.test.mjs)
+
+macOS 和独立 Ubuntu arm64 串行运行 `fixture-cleanup.test.mjs`、`side-chats-browser.test.mjs` 和 `web-voice-browser.test.mjs`。两端各 6 项通过，Android Chrome 录音依设备条件各跳过 1 项，用时 112.9 秒和 108.0 秒。Firefox 侧聊和本地语音均使用真实 PostgreSQL 夹具。Ubuntu 在运行前核对了测试归档摘要。[侧聊操作](../../../../tests/community/side-chats-browser.test.mjs) · [浏览器录音](../../../../tests/community/web-voice-browser.test.mjs)
+
+交接撤回和预设页测试新增阶段记录，若未完成会报告最后进入的检查步骤。原测试时限及断言沿用。独立 Ubuntu 核对用例摘要后按名称运行这两项，2/2 通过，零跳过，用时 60.1 秒。
