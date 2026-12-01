@@ -1,7 +1,7 @@
 import { privateShellName, projectReceiptToolNames } from '@teloa/protocol'
 import { ShellToolDetail } from './ShellToolDetail.tsx'
 import { EmployeeMaterialEditCard } from '../../library/DialogueMaterialEdits.tsx'
-import { Fragment, useId, useRef, useState } from 'react'
+import { Fragment, useId, useLayoutEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import type {
   ConversationToolCall,
@@ -70,6 +70,25 @@ const dots = {
   failed: 'error',
   unconfirmed: 'warning',
 } as const
+
+function ProjectToolReceipt({ call, card }: { call: number; card: DialogueProjectReceiptCard }) {
+  const root = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const receipt = root.current
+    return () => {
+      // A refresh can hide the card while leaving its original tool row available.
+      if (!receipt?.contains(receipt.ownerDocument.activeElement)) return
+      const row = receipt.previousElementSibling
+      if (row instanceof HTMLElement && row.dataset.toolCall === String(call))
+        row.focus({ preventScroll: true })
+    }
+  }, [call])
+  return (
+    <div ref={root} data-tool-project-receipt={call}>
+      <DialogueProjectCard card={card} />
+    </div>
+  )
+}
 
 export function ChatToolGroup({
   calls,
@@ -252,9 +271,7 @@ export function ChatToolGroup({
                   current &&
                   projectCard &&
                   call.name === projectReceiptToolNames[projectCard.kind] && (
-                    <div data-tool-project-receipt={call.id}>
-                      <DialogueProjectCard card={projectCard} />
-                    </div>
+                    <ProjectToolReceipt call={call.id} card={projectCard} />
                   )}
                 {showing && (
                   <RecordedCapabilityOutput

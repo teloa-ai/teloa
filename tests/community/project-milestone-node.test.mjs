@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index.js'
+import { appendWorkbenchChange } from '../../packages/teloa/platform/lib/domains/events/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
 import { answer } from './model-response.mjs'
@@ -414,10 +415,18 @@ for (const listener of [false, true]) {
       )
       const page = await context.newPage()
       const collectionRoute = (url) => url.pathname === projectReceipts
+      const refreshStarted = Promise.withResolvers(),
+        releaseRefresh = Promise.withResolvers()
+      t.after(() => releaseRefresh.resolve())
+      let holdRefresh = false
       let corrupt = true,
         corruptedReads = 0
       const wrong = { ...submitted, items: [{ ...submitted.items[0], executionId: randomUUID() }] }
       await page.route(collectionRoute, async (route) => {
+        if (holdRefresh) {
+          refreshStarted.resolve()
+          await releaseRefresh.promise
+        }
         if (!corrupt) return route.continue()
         await route.fulfill({ json: wrong })
         corruptedReads++
@@ -468,7 +477,32 @@ for (const listener of [false, true]) {
           .count(),
         0,
       )
-      await deliveryTool.card.press('Enter')
+      const toolRow = deliveryTool.group.locator('[data-tool-call="' + deliveryCall.id + '"]')
+      await deliveryTool.card.focus()
+      assert.equal(
+        await deliveryTool.card.evaluate((el) => el === el.ownerDocument.activeElement),
+        true,
+      )
+      holdRefresh = true
+      const { workspace } = await f.json('GET', '/api/session')
+      await f.ctx.database.transaction((client) =>
+        appendWorkbenchChange(client, workspace.id, { kind: 'workChanged' }),
+      )
+      try {
+        await refreshStarted.promise
+        await deliveryTool.card.waitFor({ state: 'hidden' })
+        assert.equal(await toolRow.evaluate((el) => el === el.ownerDocument.activeElement), true)
+      } finally {
+        holdRefresh = false
+        releaseRefresh.resolve()
+      }
+      await deliveryTool.card.waitFor()
+      await page.keyboard.press('Tab')
+      assert.equal(
+        await deliveryTool.card.evaluate((el) => el === el.ownerDocument.activeElement),
+        true,
+      )
+      await page.keyboard.press('Enter')
       await page.waitForURL(
         (url) => new URLSearchParams(url.hash.split('?')[1]).get('delivery') === saved.id,
       )

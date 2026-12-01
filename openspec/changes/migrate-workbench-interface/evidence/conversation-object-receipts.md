@@ -59,3 +59,9 @@
 2026-12-01，在同一轮使用固定版 DSH 提交阶段成果和两项调整，再在两轮分别保存复盘第 1、2 版。断开 Node 后，从浏览器的原工具行打开阶段成果和指定报告版次，逐一打开两个同名工具调用对应的调整申请，再打开原复盘第 1 版。跨项目的失败调用无卡片。人为制造两行指向同一申请的歧义后，这两行收起对象入口，回复末尾仍可打开平台已保存的申请。不带工具位置参数的旧客户端继续收到原结构。[项目与浏览器用例](../../../../tests/community/project-milestone-node.test.mjs)
 
 从协议 19 降到 18 后，Node 等重新协商到 19 才补发原编号的未确认事件，确认后停止补发。更新平台、工作台、Node 和 DSH 适配器后，运行 `node --test --test-concurrency=1 --test-reporter=tap tests/community/node-protocol-versions.test.mjs tests/community/project-milestone-node.test.mjs`。macOS 和独立 Ubuntu arm64 各通过 11 项，零失败、跳过或取消，耗时 35.2 秒和 48.1 秒。Ubuntu 核对了构建产物与最终用例摘要，使用自己的 PostgreSQL 和 Firefox。[协议用例](../../../../tests/community/node-protocol-versions.test.mjs)
+
+### 重读回执时的键盘焦点
+
+2026-12-01，在 Firefox 展开成功提交阶段成果的原工具行，把焦点放在卡片。平台发布工作更新时暂扣本次读取，卡片因结果待核对而收起。修复前焦点丢失。修复后焦点回到该次工具调用的行。放行读取后，按 Tab 找回同一张卡，再按 Enter 打开原成果及固定版依据。用实际 Node 和固定版 DSH 走两种连接方向，macOS 2/2 通过，用时 86.3 秒，零跳过。工作台类型检查与构建通过。[浏览器步骤](../../../../tests/community/project-milestone-node.test.mjs)
+
+独立 Ubuntu arm64 按摘要核对同一套构建产物与测试源，使用独立的 PostgreSQL 和 Firefox 重跑两种连接方向，2/2 通过，零失败、跳过或取消，用时 190.6 秒。
