@@ -58,3 +58,11 @@
 时钟现在在按下时记住是打开列表还是进入某个具体计划。团队状态同步到页面后，若松开时对应的操作已变，本次保持在原对话。Firefox 分别在鼠标和空格按住期间通过另一请求归档团队，两次均保留原地址，键盘焦点仍在时钟。随后明确按 Enter 才打开剩余的正式计划，页面核对了原计划号。团队归档的历史卡仍显示暂停接活，继续核对 Temporal 排期及离线工作概览。[对话回归](../../../../tests/community/conversation-plans.test.mjs)
 
 macOS 和独立 Ubuntu 用摘要相同的工作台源码和浏览器用例重建，串行运行 `conversation-plans`、`plan-schedule-summary` 和 `conversation-overview`，各 4/4 通过，用时均约 88 秒。工作台类型检查、`pnpm check:quality` 和 OpenSpec 严格校验通过。
+
+## 已展开的菜单随团队归档收起
+
+2026-12-01，在 `9a9ffcbe` 的构建上打开两支团队的同名计划，用键盘将焦点移到其中一项。从真实团队接口归档该团队后，菜单收起。恢复团队后，之前的菜单自行打开。新增断言在原构建失败。
+
+归档使时钟只剩一个计划时，工作台清除菜单的展开状态。原焦点在菜单内时回到时钟。恢复团队后，可以从时钟重新打开列表。用例继续核对原归档卡的暂停状态、按住鼠标和空格时的列表变化，以及主动打开的计划与实际团队编号。[Firefox 验收](../../../../tests/community/conversation-plans.test.mjs)
+
+使用生产构建串行运行 `conversation-plans.test.mjs` 和 `plan-handoffs.test.mjs`。macOS 与独立 Ubuntu 各通过 5/5，零跳过或取消，用时 84.1 秒和 69.6 秒。Ubuntu 逐项核对 699 个工作台产物与两份测试文件的摘要，再使用本机 Firefox、PostgreSQL 和 Temporal 运行。工作台类型检查和构建通过。

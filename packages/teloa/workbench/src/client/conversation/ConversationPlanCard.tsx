@@ -1,5 +1,5 @@
 import { planTriggerLabel } from './plan-trigger-label.ts'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CalendarClock, ChevronRight, Clock } from 'lucide-react'
 import type { DialoguePlanCard, DialoguePlanPage } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
@@ -46,7 +46,19 @@ function openPlan(plan: DialoguePlanCard) {
 export function ConversationPlanClock({ plans }: { plans: DialoguePlanCard[] }) {
   const { t, number } = useI18n(),
     [open, setOpen] = useState(false),
-    anchor = useRef<HTMLDivElement>(null)
+    anchor = useRef<HTMLDivElement>(null),
+    clock = useRef<HTMLButtonElement>(null),
+    dialog = useRef<HTMLDivElement | null>(null)
+  const hasChoices = plans.length > 1
+  const menuRef = useCallback((menu: HTMLDivElement | null) => {
+    const closing = dialog.current
+    if (!menu && closing?.contains(closing.ownerDocument.activeElement))
+      clock.current?.focus({ preventScroll: true })
+    dialog.current = menu
+  }, [])
+  useLayoutEffect(() => {
+    if (!hasChoices) setOpen(false)
+  }, [hasChoices])
   const pressed = useRef<{ target: string; pointer: boolean }>()
   useEffect(() => {
     if (!open) return
@@ -74,18 +86,19 @@ export function ConversationPlanClock({ plans }: { plans: DialoguePlanCard[] }) 
         if (event.key === 'Escape' && open) {
           event.stopPropagation()
           setOpen(false)
-          anchor.current?.querySelector('button')?.focus()
+          clock.current?.focus()
         }
       }}
     >
       <button
+        ref={clock}
         type="button"
         className={css.clock}
         data-conversation-plan-clock
         data-active={plans.some((p) => p.state === 'active' && !p.backgroundPaused)}
         title={plans.map((p) => p.title + ' · ' + describe(p)).join('\n')}
         aria-label={label}
-        {...(plans.length > 1 ? { 'aria-expanded': open, 'aria-haspopup': 'dialog' as const } : {})}
+        {...(hasChoices ? { 'aria-expanded': open, 'aria-haspopup': 'dialog' as const } : {})}
         onPointerDown={(event) => {
           if (event.isPrimary && event.button === 0) pressed.current = { target, pointer: true }
         }}
@@ -111,10 +124,10 @@ export function ConversationPlanClock({ plans }: { plans: DialoguePlanCard[] }) 
         }}
       >
         <Clock size={14} aria-hidden />
-        {plans.length > 1 && <small>{number(plans.length)}</small>}
+        {hasChoices && <small>{number(plans.length)}</small>}
       </button>
-      {open && plans.length > 1 && (
-        <div className={css.planMenu} role="dialog" aria-label={label}>
+      {open && hasChoices && (
+        <div ref={menuRef} className={css.planMenu} role="dialog" aria-label={label}>
           {plans.map((p) => (
             <button
               type="button"

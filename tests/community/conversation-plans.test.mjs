@@ -297,9 +297,22 @@ test(
       f.json('POST', root + '/lifecycle', { requestId: randomUUID(), action, expectedRevision })
     const singleClock = page.getByRole('button', { name: '查看持续计划（1）' })
     const listClock = page.getByRole('button', { name: '查看持续计划（2）' })
+    await clock.press('Enter')
+    await scheduledPlan.focus()
+    await changeFirstTeam('archive', 0)
+    await singleClock.waitFor()
+    assert.equal(await chooser.count(), 0)
+    const focusAfterArchive = await singleClock.evaluate(
+      (button) => button === button.ownerDocument.activeElement,
+    )
+    await changeFirstTeam('restore', 1)
+    await listClock.waitFor()
+    assert.equal(await chooser.count(), 0, 'restoring a team does not reopen the plan list')
+    assert.equal(focusAfterArchive, true, 'focus returns to the clock when its list closes')
+
     const pressed = await pressMouseOn(page, clock)
     try {
-      await changeFirstTeam('archive', 0)
+      await changeFirstTeam('archive', 2)
       await originalCard.getByText(/团队已归档/).waitFor()
       await singleClock.waitFor()
       assert.equal(
@@ -316,11 +329,11 @@ test(
     assert.equal(await page.evaluate(() => globalThis.location.href), original)
     assert.equal(await originalCard.locator('time').count(), 0)
 
-    await changeFirstTeam('restore', 1)
+    await changeFirstTeam('restore', 3)
     await listClock.focus()
     await page.keyboard.down('Space')
     try {
-      await changeFirstTeam('archive', 2)
+      await changeFirstTeam('archive', 4)
       await singleClock.waitFor()
     } finally {
       await page.keyboard.up('Space')
