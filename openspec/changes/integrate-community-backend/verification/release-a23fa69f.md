@@ -23,6 +23,8 @@ macOS 的整轮启动程序校验 Git 归档及工作台文件摘要。尚未开
 
 macOS 整轮第 297 项在打开「纠正记忆」后等待「记忆正文」超过 30 秒。在同一冻结源码和构建上保持原时限及断言，单跑 `project-context-memory.test.mjs` 中该项，1/1 通过，零失败、取消或跳过，用时 41.3 秒。核对原记忆、固定依据的旧版本和项目归档后的撤回。整轮的原失败保留。此后受控复现了一种会丢失点击的操作顺序。[项目记忆用例](../../../../tests/community/project-context-memory.test.mjs) · [受控复现与修复](../../migrate-workbench-interface/evidence/project-context-memory.md#在核对读权时打开纠正编辑器)
 
+macOS 整轮第 320 项超过私人偏好全流程的 90 秒用例上限，原日志没有记录停止在哪一步。`b3a2639e` 的定向联验中该项通过，用时 54.3 秒，核对从两个项目打开同一份私人偏好、找回原草稿及保存回执。保留原超时，原因未确认。[新候选专项记录](../../migrate-workbench-interface/evidence/project-context-memory.md#在核对读权时打开纠正编辑器)
+
 ## 正式包独立安装
 
 在该 Ubuntu 实例执行 `node <冻结源码>/tests/community/run-suite.mjs --installers --release-dir <正式包解包目录>`。原生 pnpm 与服务器 Compose 各从空安装开始，2/2 通过，零失败、取消或跳过，用时 238.8 秒。原生路径核对团队执行环境、文件和重启后的 Node 身份。Compose 路径核对实际宿主、配对目标、浏览器选择及取消配对。[原生验证](../../../../tests/community/native-installation.test.mjs) · [Compose 验证](../../../../tests/community/personal-node-compose.test.mjs)

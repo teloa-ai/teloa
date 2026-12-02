@@ -37,6 +37,12 @@ Firefox 通过原书本入口新增正文，使用键盘展开、纠正并打开
 
 macOS 工作台构建和类型检查通过。修复前定向用例在打开抽屉处失败，用时 36.1 秒。修复后该项通过，用时 49.4 秒，保留原版本、归档后撤回及其他项目隔离的断言。
 
+macOS 串行运行 `project-context-memory`、`memory-browser`、`project-memory-sharing-browser` 和 `project-private-preferences`，6/6 通过，零失败、取消或跳过，用时 266.3 秒。核对了两版资料的固定依据、跨项目分享、员工记忆与撤权，以及在两个项目中编辑同一条私人偏好。[项目记忆](../../../../tests/community/project-context-memory.test.mjs) · [员工记忆](../../../../tests/community/memory-browser.test.mjs) · [项目分享](../../../../tests/community/project-memory-sharing-browser.test.mjs) · [私人偏好](../../../../tests/community/project-private-preferences.test.mjs)
+
+独立 Ubuntu 的第一轮在导入测试夹具时缺少 Node 构建产物，补齐后运行。纠正抽屉按预期打开，检查等待状态时已经出现一个正文输入框。原测试只暂扣第一条列表请求，后续刷新可以完成同一时段的读权核对。调整测试夹具，将松开鼠标前后的列表读取都扣住，确认正文隐藏后再放行，产品代码未再修改。保留此前的 Ubuntu 结果。
+
+调整夹具后，macOS 的项目记忆文件 3/3 通过，用时 128.8 秒。Ubuntu 的同一修复构建通过纠正用例，用时 86.8 秒。Ubuntu 第一轮联跑中的私人偏好流程达到原定 90 秒上限，日志未能定位具体步骤。保留该结果，私人偏好流程的超时单独追踪。[私人偏好用例](../../../../tests/community/project-private-preferences.test.mjs)
+
 ## 展开条目时重新核对读权
 
 2026-11-26，在 Firefox 分别用回车打开本项目的记忆、用空格打开从另一项目收到的记忆，并让工作台在同一次按键中重新核对读权。修正前，两处条目重建后都会收起。现在用户激活标题时立即记下条目编号，页面拿到新的授权结果后恢复展开。撤回所选资料版本后，已经打开的正文和依据仍会从页面移除。[本项目的两版资料](../../../../tests/community/project-context-memory.test.mjs) · [接收项目的固定版本](../../../../tests/community/project-memory-sharing-browser.test.mjs)

@@ -83,16 +83,14 @@ test(
     const correctBody = correct.getByLabel('记忆正文', { exact: true })
     const checkingCorrection = Promise.withResolvers()
     const releaseCorrection = Promise.withResolvers()
+    const correctionRead = (url) => url.pathname === root
+    const holdCorrection = async (route) => {
+      checkingCorrection.resolve()
+      await releaseCorrection.promise
+      await route.continue().catch(() => {})
+    }
     await pressMouseOn(page, correctButton)
-    await page.route(
-      (url) => url.pathname === root,
-      async (route) => {
-        checkingCorrection.resolve()
-        await releaseCorrection.promise
-        await route.continue().catch(() => {})
-      },
-      { times: 1 },
-    )
+    await page.route(correctionRead, holdCorrection)
     try {
       await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
       await checkingCorrection.promise
@@ -102,6 +100,7 @@ test(
       assert.equal(await correctBody.count(), 0)
     } finally {
       releaseCorrection.resolve()
+      await page.unroute(correctionRead, holdCorrection)
     }
     assert.equal(await correctBody.inputValue(), '按交付日核对进度。')
     await correctBody.fill('核对接收日期。')
