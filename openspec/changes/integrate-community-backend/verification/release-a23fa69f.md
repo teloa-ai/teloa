@@ -85,3 +85,7 @@ node --test --test-concurrency=1 --test-reporter=tap tests/community/{project-mi
 ```
 
 员工对话的执行小组另从真实 DSH 复验，覆盖运行中分工、原回复、离线重试和十种语言。1/1 通过。[独立 Ubuntu 验收](../../migrate-workbench-interface/evidence/execution-team-panel.md#a23fa69f-的独立-ubuntu-复验)
+
+## macOS 整轮回归
+
+从冻结源码运行 `node tests/community/run-suite.mjs --serial`。测试框架记录 514 项，510 项通过、1 项失败、1 项因超时取消、2 项条件跳过，用时 9,324.7 秒，退出码 1。失败和取消分别发生在上文记录的项目记忆纠正与私人偏好。跳过项是未设置专用 Android 设备的网页录音和未传入本地模型路径的 SenseVoice 识别。语音专项的已有实测及其构建另见[网页录音验收](voice-and-terminal-return.md)。此轮的两项非通过仍作为原结果保留。[新候选的项目专项](release-ea2c21a3.md#独立-ubuntu-专项)

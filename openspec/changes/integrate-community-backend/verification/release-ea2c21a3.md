@@ -37,7 +37,7 @@ node --test --test-reporter=tap --test-concurrency=1 \
 
 独立 Ubuntu 用同一候选复验固定版与候选版 DSH，4/4 通过，包括两种连接方向、原生会话接续和私人环境的无工具侧聊。发行锁和 DSH 基线摘要未变化。[引擎对照](dsh-engine-upgrade.md#ea2c21a3-的独立-ubuntu-复验)
 
-隔离执行器整组中，平台主动连接的员工本地 MCP 用例等待任务「连续读取」超时。Node 主动连接的相邻用例通过。同一构建对前者加失败诊断后仍复现，随后加分段观察的复验通过。失败和复验结果均保留，超时原因尚未确定，整组仍在运行。[本地 MCP 三次结果](employee-local-mcp.md#2026-12-01--ea2c21a3-的独立-ubuntu-复验)
+以 `node --test --test-concurrency=1 packages/teloa/tool-executor/tests/*.test.mjs tests/community/executor/*.test.mjs` 运行隔离执行器整组。45 项中 44 项通过、1 项失败、零取消和跳过，用时 921.0 秒，退出码 1。失败项是平台主动连接时员工本地 MCP 的「连续读取」超时。同一构建加失败诊断后仍复现，分段观察复验通过。随后按原文件复跑两种连接方向，2/2 通过。整组原失败保留，超时原因仍待核实。[执行器 CI](../../../../.github/workflows/ci.yml) · [失败与复验详情](employee-local-mcp.md#2026-12-01--ea2c21a3-的独立-ubuntu-复验)
 
 ## 独立 Ubuntu 正式镜像
 
@@ -68,6 +68,6 @@ node --test --test-reporter=tap --test-concurrency=1 \
 
 从正式包目录运行 `node <冻结源码>/tests/community/recovery/acceptance.mjs --evidence <测试目录>`，退出码 0。从同一停写点将 11 个卷、三套数据库、原生会话、失败输入检查点和第 1 版已验收报告恢复到独立安装。缺原凭据主密钥时返回 503，损坏备份的部分恢复回滚。被拒绝的操作保持零写入，结果待核对与此前已完成的操作各有 1 次写入、1 次查询、1 条记录。除停写时刻外，14 个回执字段与 `a23fa69f` 的独立 Ubuntu 结果一致。[恢复断言](../../../../tests/community/recovery/acceptance.mjs) · [本候选的合成回执](../evidence/cold-recovery-ea2c21a3-ubuntu.json)
 
-## 整轮排队
+## 整轮回归
 
-本候选的两端构建已就绪。常规整轮按 `node tests/community/run-suite.mjs --serial` 排在各自仍运行的 `a23fa69f` 之后，前一轮及其原始结果继续保留。四份源码构建、上述专项及旧候选的结果按各自提交记录。整轮与最后交接仍待核对。
+本候选的两端构建已就绪。macOS 的 `node tests/community/run-suite.mjs --serial` 已在上一轮退出后启动。独立 Ubuntu 的同一命令继续等待该环境中的上一轮结束。前一轮结果与本候选分别登记，整轮和最终交接仍待核对。[上一轮 macOS 的测试结果](release-a23fa69f.md#macos-整轮回归)
