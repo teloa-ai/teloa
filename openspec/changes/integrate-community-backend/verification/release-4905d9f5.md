@@ -33,6 +33,7 @@ macOS 另从正式源码包核对摘要、解压至空目录，运行 `pnpm inst
 - 用生产依赖目录独立启动 Cordis 平台。原 Node 关闭后，已登录的工作台和公开接口读回两条已确认消息，未登录读取返回 401。[平台独立启动](dsh-engine-upgrade.md#4905d9f5-的平台独立启动)
 - 固定版与候选版 DSH 经两种连接方向接续原生会话，读取相同的工作台入口。连同协议和 SDK，macOS 共 16/16 通过。独立 Ubuntu 的无 DSH 离线协议通过 5/5。[双版本接续与离线协议](dsh-engine-upgrade.md#4905d9f5-的双版本接续和离线协议)
 - 从 macOS 冻结 Git 源码运行 `node --test --test-concurrency=1 --test-reporter=tap packages/teloa/worker/tests/history-replay.test.mjs`，5/5 通过，零失败、取消或跳过，用时 0.6 秒，退出码 0。回放覆盖审批及 Worker 重启、定时计划、私人记忆整理、定时采集与员工额度变动。发行镜像中的回放另按安装组合记录。[回放断言](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
+- 在 macOS 验收机直接运行 `node deploy/community/check-tool-isolation.mjs`，退出码 0。实际工具容器为 Linux arm64，用户号 1000，输入只读、临时区可写、网络关闭，测试资源清理已核对。首次通过 pnpm 别名执行时，冻结检出的离线依赖配置与执行时设置不一致，pnpm 在调用隔离脚本前退出。复验沿用已构建的同一脚本和产物。[隔离检查入口](../../../../deploy/community/check-tool-isolation.mjs)
 
 ## 常规回归分片
 
@@ -40,3 +41,4 @@ macOS 另从正式源码包核对摘要、解压至空目录，运行 `pnpm inst
 
 - Ubuntu 分片 3/4 通过 156/156，零失败、取消或跳过，用时 1,749.9 秒，退出码 0。
 - macOS 分片 1/4 共 123 项，122 项通过、1 项失败，零取消及跳过，用时 1,674.3 秒，退出码 1。原用例在单记录委托的 12 秒窗口内检查重叠来源授权，收到 HTTP 200，预期 409。调整测试时序后，在同一运行产物上用修订后的测试在两端各通过 1/1。原分片保留，修订随 `f1b5860c` 签署提交。[原失败与两端专项结果](delegated-tool-approvals.md#先核对生效范围再让委托到期)
+- Ubuntu 分片 4/4 共 116 项，115 项通过，1 项因未配置 Android 测试设备而跳过，零失败或取消，用时 1,742.9 秒，退出码 0。团队归档恢复和按 Temporal 时区显示排期的用例通过。同一发行构建的手机网页录音已在专用模拟器单独通过 1/1。[排期与恢复用例](../../../../tests/community/plan-schedule-summary.test.mjs) · [手机用例复验](voice-and-terminal-return.md#4905d9f5-的手机网页录音)
