@@ -55,3 +55,9 @@ node --test --test-reporter=tap --test-concurrency=1 \
 另一用例在普通 HTTP/1.1 上关闭持有连接的 Firefox 标签页，并暂扣接手页的注册响应。两条订阅之间完成一条回复和一次批准。连接恢复后，相关会话的页面各显示一条提问和一条回复，其他对话没有收到正文，两处「需要你」都移除了已办理事项。单页收到不连续的更新时会自行换订阅，过期心跳和过期订阅的响应不清除现有连接或登录状态。[六页接手](../../../../tests/community/workbench-stream-recovery.test.mjs) · [单页及失效订阅](../../../../tests/community/workbench-stream-lifecycle.test.mjs)
 
 停止操作另覆盖团队员工与私人助手的 Node 归属、原 Node 断线、回执丢失、完成与停止并发，以及停止后仍保留下一条输入。此次覆盖 C02 的对话与确认历史、C05 的手动终端及 D1-D05 的多标签页连接。逐页其他入口与整轮结果继续按各自记录核对。[停止用例](../../../../tests/community/conversation-stop.test.mjs) · [逐页验收](../tasks.md)
+
+## e4a7e02d 的发行工作台对话和终端
+
+2026-12-01，在 macOS 用 `e4a7e02d` 社区版正式源码包的工作台，沿用 `edfbb291` 冻结构建的其余组件和相同测试文件。串行运行 `workbench-chat`、`reply-working-files-browser`、`working-files-browser` 和 `interactive-terminal-browser`。首轮 4 项通过、1 个测试文件未能加载，退出码 1，用时 186.7 秒。验收临时目录只接入工作台构建，漏接终端用例直接引用的 TypeScript 源码。补接正式包中的同一文件后，终端两项复验 2/2 通过，零失败、取消或跳过，用时 69.0 秒，退出码 0。
+
+六页共享一条 SSE。手动终端暂停消费输出期间，另一页仍可发送消息、在历史请求失败后补读同一回复，并从原入口批准一次。多字节粘贴和调整尺寸按终端确认顺序送达。另在 Firefox 核对原回复打开原 Node 当时的文件、断线后的文件状态、解除配对清除预览，以及文件树暂停和按需更新。[终端](../../../../tests/community/interactive-terminal-browser.test.mjs) · [六页对话](../../../../tests/community/workbench-chat.test.mjs) · [原回复文件](../../../../tests/community/reply-working-files-browser.test.mjs) · [文件树与预览](../../../../tests/community/working-files-browser.test.mjs)
