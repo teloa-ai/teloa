@@ -90,6 +90,8 @@ node --test --test-concurrency=1 --test-reporter=tap tests/community/{project-mi
 
 从冻结源码运行 `node tests/community/run-suite.mjs --serial`。测试框架记录 514 项，510 项通过、1 项失败、1 项因超时取消、2 项条件跳过，用时 9,324.7 秒，退出码 1。失败和取消分别发生在上文记录的项目记忆纠正与私人偏好。跳过项是未设置专用 Android 设备的网页录音和未传入本地模型路径的 SenseVoice 识别。语音专项的已有实测及其构建另见[网页录音验收](voice-and-terminal-return.md)。此轮的两项非通过仍作为原结果保留。[新候选的项目专项](release-ea2c21a3.md#独立-ubuntu-专项)
 
-## 独立 Ubuntu 整轮的计划浏览器用例
+## 独立 Ubuntu 整轮回归
+
+从同一候选的冻结源码运行 `node tests/community/run-suite.mjs --serial`。测试框架记录 514 项，511 项通过、1 项失败、零取消、2 项条件跳过，用时 8,977.8 秒，退出码 1。两项跳过依赖专用手机浏览器或本地语音模型，另见[语音专项](voice-and-terminal-return.md)。Office 浏览器转换等待 WASM 初始化后完成，原整轮第 505 项通过，用时 168.3 秒。最后的搜索与撤权浏览器测试也通过。
 
 整轮第 472 项未观察到松手后的原生点击。同一构建的定向复验通过。受控推迟计划依赖读取时，Firefox 在松手时仍见到禁用的恢复按钮，复现相同超时。现行用例在依赖读取成功后按下，仍须核对原生点击、实际写入和计划状态。[复现及修订后两端结果](../../migrate-workbench-interface/evidence/work-directory-navigation.md#按住暂停前核对计划依赖)

@@ -42,3 +42,9 @@ node --test --test-concurrency=1 --test-reporter=tap \
 独立 Ubuntu 对照冻结源码核实安装用例后，运行 `node tests/community/run-suite.mjs --installers --release-dir <正式源码包解包目录>`，使用上文构建的镜像。pnpm 与 Compose 安装共 2/2 通过，零失败、取消或跳过，用时 173.4 秒，退出码 0。pnpm 用例核对助手使用宿主环境、两个团队使用各自环境，以及重启后原数据库和 Node 身份。Compose 用例从工作台查阅实际宿主资料，完成配对、显式选用和解除配对。[pnpm 安装用例](../../../../tests/community/native-installation.test.mjs) · [Compose 安装用例](../../../../tests/community/personal-node-compose.test.mjs)
 
 整轮回归按各自的冻结提交继续核对。[较早候选的整轮状态](release-ea2c21a3.md#整轮回归)
+
+## 隔离执行器回归
+
+在独立 Ubuntu 使用本候选的镜像，以 `node --test --test-concurrency=1 packages/teloa/tool-executor/tests/*.test.mjs tests/community/executor/*.test.mjs` 重跑执行器套件。45 项中 43 项通过、2 项失败、零取消或跳过，用时 999.8 秒，退出码 1。上一候选出现过的员工本地 MCP 回执用例本轮通过。第 35、36 项分别以平台与 Node 主动连接，均在受管脚本调用固定 CLI 和本地 MCP 时收到 `Team skill execution unavailable`。错误栈指向 Node 与宿主执行器的调用，具体阶段待定向诊断。[两种连接方向的用例](../../../../tests/community/executor/skill-local-applications.test.mjs) · [上一候选的原结果](release-ea2c21a3.md#独立-ubuntu-专项)
+
+临时分段诊断首份脚本有局部变量重名，在加载用例前退出。更正名称并通过语法检查后，平台主动连接场景在同一编译产物上 1/1 通过，用时 119.3 秒，退出码 0。成功办理依次取得一次 CLI 与两次同一 MCP 会话的读取回执，随后测试主动收回授权，下一次调用按原断言被拒。诊断没有重现整组中的非预期中断，原两项失败继续保留。两种连接方向的原文件已另行启动复验。

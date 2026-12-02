@@ -76,4 +76,4 @@ node --test --test-reporter=tap --test-concurrency=1 \
 
 ## 整轮回归
 
-本候选的两端构建已就绪。macOS 的 `node tests/community/run-suite.mjs --serial` 已在上一轮退出后启动。独立 Ubuntu 的同一命令继续等待该环境中的上一轮结束。前一轮结果与本候选分别登记，整轮和最终交接仍待核对。[上一轮 macOS 的测试结果](release-a23fa69f.md#macos-整轮回归)
+本候选的两端构建已就绪。macOS 和独立 Ubuntu 均已在各自的上一轮退出后启动 `node tests/community/run-suite.mjs --serial`。前一轮结果与本候选分别登记，整轮和最终交接仍待核对。[上一轮 macOS](release-a23fa69f.md#macos-整轮回归) · [上一轮独立 Ubuntu](release-a23fa69f.md#独立-ubuntu-整轮回归)
