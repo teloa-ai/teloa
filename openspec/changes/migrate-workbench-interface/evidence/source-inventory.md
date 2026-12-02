@@ -78,6 +78,10 @@ Firefox 从独立打包的平台重新登录，逐个进入首页、需要你、
 
 重跑 `pnpm check:workbench-sources --slots --json`，66 处注册的迁移状态未变。17 处涉及待决事项。11 处标为待接入或复验的注册均同时有待决条件。此处计数按注册，同一个产品决定可以影响多个注册。原注册的测试 1/1 通过。
 
+### 6686e054 发行构建的来源核对
+
+当前工作台构建与 [6686e054 正式包](../../integrate-community-backend/verification/release-6686e054.md)的 701 个文件逐项相同。用 `pnpm check:workbench-sources --dsh .runtime/upstream/dsh --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens --json` 核对，53/53 行均有构建目标及原版、新版两种视口的截图索引。全部 74 个固定 DSH 上游包、88 个迁入文件与 66 处原注册可定位。`pnpm test:repo` 25/25 通过，无失败、取消或跳过，用时 18.0 秒。截图所对应交互的实际回执见[逐页验收](#按页查实际验收)。
+
 ## 复查一页
 
 ```sh

@@ -42,6 +42,12 @@ macOS 用同一发行包在独立源、目标安装执行 `node tests/community/
 
 独立 Ubuntu 使用同一候选的发行镜像重复冷备恢复，退出 0。除各次停写时刻外，恢复回执逐项一致。另在同一冻结检出运行 `node tests/community/run-node-offline.mjs`，无 DSH 或模型账号的协议与后台执行接入测试 5/5 通过，零失败、取消或跳过，用时 26.1 秒。[离线用例入口](../../../../tests/community/run-node-offline.mjs)
 
+独立 Ubuntu 在同一测试安装原地切换平台镜像 `4905d9f5 → 6686e054 → 4905d9f5 → 6686e054`。每步从实际 HTTP 响应计算工作台摘要，对应版本的前后摘要各自一致。数据库、Temporal、Worker、助手容器与卷保持原样，业务迁移连续到 `151`。逐步查回原消息、原生会话、文件摘要、报告及原批准回执，目标端未发生额外写入。随后运行冷备恢复，整体退出 0。[兼容程序切换断言](../../../../tests/community/recovery/compatible-programs.mjs) · [业务原回执](../../../../tests/community/recovery/acceptance.mjs)
+
+## 受管工具环境
+
+macOS 从同一冻结构建直接运行 `node deploy/community/check-tool-isolation.mjs`，退出 0。工具容器实际为 Linux arm64，用户号 `1000`，输入只读、临时区可写且网络关闭。测试资源清理已核对。[隔离检查入口](../../../../deploy/community/check-tool-isolation.mjs)
+
 ## 手机网页录音
 
 在专用只读 Android 15 模拟器的 Chrome 上，用同一源码包内的工作台构建和本地 SenseVoice 进行录音。用例核对取消、切换对话、保留录音期间手动输入、真实转写回原草稿及编辑后发送。录音未写入平台执行附件。用例 1/1 通过，零失败、取消或跳过，用时 95.9 秒，测试及模拟器启动脚本均退出 0。[录音及平台回执断言](../../../../tests/community/web-voice-browser.test.mjs)
