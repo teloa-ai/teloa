@@ -41,7 +41,7 @@ macOS 串行运行 `project-context-memory`、`memory-browser`、`project-memory
 
 独立 Ubuntu 的第一轮在导入测试夹具时缺少 Node 构建产物，补齐后运行。纠正抽屉按预期打开，检查等待状态时已经出现一个正文输入框。原测试只暂扣第一条列表请求，后续刷新可以完成同一时段的读权核对。调整测试夹具，将松开鼠标前后的列表读取都扣住，确认正文隐藏后再放行，产品代码未再修改。保留此前的 Ubuntu 结果。
 
-调整夹具后，macOS 的项目记忆文件 3/3 通过，用时 128.8 秒。Ubuntu 的同一修复构建通过纠正用例，用时 86.8 秒。Ubuntu 第一轮联跑中的私人偏好流程达到原定 90 秒上限，日志未能定位具体步骤。保留该结果，私人偏好流程的超时单独追踪。[私人偏好用例](../../../../tests/community/project-private-preferences.test.mjs)
+调整夹具后，macOS 和独立 Ubuntu 的 `project-context-memory.test.mjs` 各 3/3 通过，零失败、取消或跳过，用时分别为 128.8 秒和 126.2 秒。两端均核对了读权复核期间隐藏正文、仅编辑原条目、正确处理两版资料以及归档后的操作。Ubuntu 先前联跑中的私人偏好流程达到原定 90 秒上限，日志未定位具体步骤。保留原结果，私人偏好超时单独追踪。[私人偏好用例](../../../../tests/community/project-private-preferences.test.mjs)
 
 ## 展开条目时重新核对读权
 
