@@ -19,3 +19,9 @@
 工作台依据当前团队编号及生命周期版本核对每次读取。收到另一团队或同一团队上一版的清单时，沿用恢复预览的冲突提示及原核对按钮。Firefox 分别核对两种响应均不显示计数，随后用 Enter 重新读取，取得当前团队的报告、在办任务及独立副本数量。浏览器请求记录只有读取，原任务仍可验收，接收方仍可打开发布副本。[清除影响组件](../../../../packages/teloa/workbench/src/client/business/TeamPurgeImpact.tsx) · [测试](../../../../tests/community/team-purge-preview.test.mjs)
 
 macOS 运行 `pnpm --filter @teloa/workbench typecheck` 和 `pnpm build:workbench`，再用 `node --test --test-concurrency=1 --test-reporter=tap tests/community/{team-configuration-history,team-purge-preview,team-resume-preview,workspace-search}.test.mjs` 联跑，8/8 通过，用时 205.9 秒。独立 Ubuntu 从冻结源码应用相同补丁，离线按锁安装、构建并通过类型检查，再用同一命令运行 `team-purge-preview`、`team-resume-preview` 两份用例，2/2 通过，用时 69.5 秒。两端均零失败、取消或跳过，退出码为 0，构建的 701 项工作台路径与 SHA-256 完全一致。
+
+## 确认清除及核对原请求
+
+2026-12-02，用两支合成团队核对清除。归档中的在办任务阻止清除，原任务验收后旧的影响预览失效，恢复再归档也拒绝旧版本。本人重新核对并确认后，即使目标 Node 离线，也能一次清除目标团队在平台内的员工、采用记录、任务、证据及业务台账。两次同时提交同一命令返回同一回执。已向第二团队发布的报告和附件仍按原链接读取，附件字节相同。操作摘要保留原团队和请求编号。
+
+Firefox 390 像素窄屏核对打开确认、取消、重新确认。取消只读影响清单。模拟确认请求已提交但回执丢失，刷新后通过原编号核对结果，观察到一条写请求。Worker 停止期间，真实 Temporal 上的原计划保留待回收。重启 Worker 后原计划删除，平台清理队列收到了结果。所有数据均来自临时测试部署。[现行清除测试](../../../../tests/community/team-purge.test.mjs)

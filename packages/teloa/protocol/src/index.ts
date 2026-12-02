@@ -329,6 +329,13 @@ export type {
   TeamConfigurationRecord,
 } from './teams/configuration-history.ts'
 export type { TeamPurgePreview } from './teams/purge-preview.ts'
+export {
+  purgeTeamInput,
+  teamPurgeReceipt,
+  teamPurgeReview,
+  type TeamPurgeInput,
+  type TeamPurgeReceipt,
+} from './teams/purge.ts'
 export type { TaskSkill, TaskSkillDirectory } from './teams/task-skills.ts'
 export * from './teams/skill-adoption.ts'
 export * from './teams/grant-proposal.ts'

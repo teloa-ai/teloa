@@ -5,6 +5,7 @@ export interface TeamPurgePreview {
   archivedAt: string
   lifecycleRevision: number
   checkedAt: string
+  proof: string
   team: {
     preparations: number
     employees: number
@@ -15,5 +16,5 @@ export interface TeamPurgePreview {
     employeeMemories: number
   }
   independent: { sharedResourceVersions: number; publishedCopies: number }
-  pending: { openTasks: number; pendingApprovals: number }
+  pending: { openTasks: number; pendingApprovals: number; pendingExecutions: number }
 }

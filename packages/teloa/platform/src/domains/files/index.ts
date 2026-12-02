@@ -37,6 +37,7 @@ export const filesPlugin = {
     ctx.set('files', files)
     registerConversationUploads(ctx, files.content)
     registerReplyFiles(ctx)
+    ctx.on('team-purged', () => void files.collectPurged().catch(() => {}))
     if (config.root) {
       const collector = setInterval(
         () => void files.collect().catch(() => {}),

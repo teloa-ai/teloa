@@ -30,6 +30,8 @@
 
 本人从已归档团队的清除预览核对目标团队、受影响数据及当前生命周期版本，再单独确认。清除只处理平台内该团队的私有数据，保留共享资源、已发布的独立副本和操作记录摘要。Node 上的原生会话及工作目录由本人另行处理。[工作文件归属](../foundation/a2-teloa-node/execution-and-data.md) · [确认记录](../../../openspec/changes/migrate-workbench-interface/design.md#永久清除团队时的-node-数据)
 
+团队或相关交接仍有未结束的工作时，先让工作收尾。提交时复查所核对的归档版本和影响清单，数据仍被独立工作引用时保留整批。已确认清除的记录立即退出目录，残余的私有文件和定时计划由后台继续回收。确认回执可以按原请求核对，即使团队已从目录移除或 Node 已离线。[清除及接收方复验](../../../openspec/changes/migrate-workbench-interface/evidence/archived-team-impact.md#确认清除及核对原请求)
+
 ## 已定节点关系
 
 任务开始时按团队归属绑定实际目标。平台按主体检查业务权限，同团队员工在获准的共享环境内可访问该环境系统权限允许的文件、会话和凭据。[默认分配](../foundation/a2-teloa-node/default-environments.md) · [任务绑定](../foundation/a2-teloa-node/execution-and-data.md#团队员工与任务node-d04) · [同团队共享](../foundation/a2-teloa-node/alignment-review.md#同团队共享环境node-d11)

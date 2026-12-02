@@ -452,6 +452,7 @@ export class FileStore {
   }
   async collect() {
     if (!this.content.root) return
+    await this.collectPurged()
     await discardExpiredConversationUploads(this.db, this.content)
     await this.db.transaction(async (client) => {
       const stale = await client.query<{
@@ -479,6 +480,18 @@ export class FileStore {
       await client.query('UPDATE execution_files SET cleaned_at=now() WHERE id=ANY($1::uuid[])', [
         rows.map((row) => row.id),
       ])
+    })
+  }
+  async collectPurged() {
+    await this.db.transaction(async (client) => {
+      const { rows } = await client.query<{ id: string }>(
+        `SELECT id FROM team_purged_files ORDER BY id LIMIT 32 FOR UPDATE SKIP LOCKED`,
+      )
+      for (const row of rows) await this.content.discard(row.id)
+      if (rows.length)
+        await client.query('DELETE FROM team_purged_files WHERE id=ANY($1::uuid[])', [
+          rows.map((row) => row.id),
+        ])
     })
   }
   private async authorize(

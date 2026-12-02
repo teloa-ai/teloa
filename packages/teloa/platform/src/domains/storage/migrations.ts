@@ -1481,6 +1481,14 @@ const migrations = [
     JOIN team_employees p ON p.id=b.employee_id AND p.team_id=b.team_id JOIN business_record_index r ON a.record_id=r.id AND r.team_id=b.team_id
     CROSS JOIN LATERAL(SELECT EXISTS(SELECT 1 FROM business_record_grants rg WHERE rg.team_id=b.team_id AND rg.employee_id=p.id
       AND rg.record_type_id=r.record_type_id AND (rg.source_id IS NULL OR rg.source_id=r.source_id) AND rg.revoked_at IS NULL) AS record_readable) access;`,
+  `ALTER TABLE teams DROP CONSTRAINT teams_check1,
+     ADD CONSTRAINT team_removal_requires_archive CHECK(removed_at IS NULL OR is_example OR (NOT is_general AND archived_at IS NOT NULL));
+   CREATE TABLE team_purge_requests(
+    team_id uuid NOT NULL REFERENCES teams,workspace_id uuid NOT NULL REFERENCES workspaces,
+    owner_id uuid NOT NULL REFERENCES deployment_users,request_id uuid NOT NULL,
+    signature text NOT NULL,receipt jsonb NOT NULL,PRIMARY KEY(team_id,request_id));
+   CREATE TABLE team_purged_files (id uuid PRIMARY KEY);
+   CREATE TABLE team_purged_schedules (id text PRIMARY KEY);`,
 ]
 
 export const businessSchemaVersion = migrations.length

@@ -1336,6 +1336,9 @@ export const nodesPlugin = {
   apply(ctx: Context, options: { key: KeyObject }) {
     const nodes = new NodeGateway(ctx, options.key)
     ctx.set('nodes', nodes)
+    ctx.on('team-purged', (ids) => {
+      for (const id of ids) nodes.disconnect(id)
+    })
     personalEnrollmentRoutes(ctx, nodes.registry)
     mountDesktopOpen(ctx, nodes, options.key)
     ctx.http.route(

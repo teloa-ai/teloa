@@ -236,7 +236,7 @@
 
 ### 永久清除团队时的 Node 数据
 
-原 `TeamPurgeImpact.tsx` 提供目标及影响预览。2026-12-02，项目负责人确认「这三条都按建议来」的第 3 条，采用 [C1 平台内清除范围](../../../docs/architecture/modules/c1-workspaces-and-teams.md#永久清除团队的数据范围)。将 Node 上的文件留给本人处理，避免清除平台记录时连带删除工作目录。清除影响预览已有实测，实际清除待接入及验收。[影响预览](evidence/archived-team-impact.md)
+原 `TeamPurgeImpact.tsx` 提供目标及影响预览。2026-12-02，项目负责人确认「这三条都按建议来」的第 3 条，采用 [C1 平台内清除范围](../../../docs/architecture/modules/c1-workspaces-and-teams.md#永久清除团队的数据范围)。将 Node 上的文件留给本人处理，避免清除平台记录时连带删除工作目录。[影响预览与确认后的验收](evidence/archived-team-impact.md)
 
 ## 从团队移出普通技能
 

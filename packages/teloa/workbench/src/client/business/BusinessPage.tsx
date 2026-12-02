@@ -223,6 +223,22 @@ export default function BusinessPage({
               )}
             </div>
           </header>
+          {id && !employee && (archived || team.data?.archivedAt) && (
+            <Suspense fallback={null}>
+              <TeamPurgeImpactPanel
+                key={owner.sessionId + ':' + id}
+                team={id}
+                scope={owner.sessionId + ':' + owner.workspace.id}
+                revision={listRevision}
+                lifecycleRevision={
+                  team.data?.archivedAt && !team.data.isGeneral && !team.data.isExample
+                    ? team.data.lifecycleRevision
+                    : undefined
+                }
+                onRemoved={refreshTeams}
+              />
+            </Suspense>
+          )}
           {!id && list.data && !list.data.teams.length ? (
             <p role="status">
               {t(archived ? 'business.team.noArchived' : 'business.team.noCurrent')}
@@ -254,19 +270,6 @@ export default function BusinessPage({
                   }}
                 />
               )}
-              {!employee &&
-                team.data.archivedAt &&
-                !team.data.isGeneral &&
-                !team.data.isExample && (
-                  <Suspense fallback={null}>
-                    <TeamPurgeImpactPanel
-                      key={owner.sessionId + ':' + team.data.id + ':' + team.data.lifecycleRevision}
-                      team={team.data.id}
-                      revision={listRevision}
-                      lifecycleRevision={team.data.lifecycleRevision}
-                    />
-                  </Suspense>
-                )}
               {employee && team.data.archivedAt && (
                 <p role="status">{t('teamWork.archived.detail')}</p>
               )}

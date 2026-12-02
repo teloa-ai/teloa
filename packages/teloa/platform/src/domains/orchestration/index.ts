@@ -428,6 +428,17 @@ export async function openBackgroundRuntime(connectionString: string) {
       planSchedules: new PlanSchedules(db),
       dailyMemory: new DailyMemorySchedules(db),
       turns: new TurnAdmission(db),
+      clearRemovedSchedule: (remove: (id: string) => Promise<void>) =>
+        db.transaction(async (c) => {
+          const { rows } = await c.query<{ id: string }>(
+            'SELECT id FROM team_purged_schedules ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED',
+          )
+          const next = rows[0]
+          if (!next) return false
+          await remove(next.id)
+          await c.query('DELETE FROM team_purged_schedules WHERE id=$1', [next.id])
+          return true
+        }),
       close: () => db.pool.end(),
     }
   } catch (error) {

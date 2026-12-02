@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import { Client, Connection } from '@temporalio/client'
+import { setTimeout as delay } from 'node:timers/promises'
+import { Client, Connection, ScheduleNotFoundError } from '@temporalio/client'
 import { NativeConnection, Worker } from '@temporalio/worker'
 import { openBackgroundRuntime } from '@teloa/platform/orchestration'
 import { pumpNotifications, taskQueue } from './outbox.ts'
@@ -10,6 +11,32 @@ import { publishDailyMemorySchedules } from './daily-memory-schedule.ts'
 
 const address = process.env.TELOA_TEMPORAL_ADDRESS ?? '127.0.0.1:7233'
 const namespace = process.env.TELOA_TEMPORAL_NAMESPACE ?? 'teloa'
+
+async function removePurgedSchedules(
+  client: Client,
+  clear: Awaited<ReturnType<typeof openBackgroundRuntime>>['clearRemovedSchedule'],
+  signal: AbortSignal,
+) {
+  while (!signal.aborted) {
+    try {
+      if (
+        await clear(async (id) => {
+          try {
+            await client.connection.withDeadline(Date.now() + 8000, () =>
+              client.schedule.getHandle(id).delete(),
+            )
+          } catch (error) {
+            if (!(error instanceof ScheduleNotFoundError)) throw error
+          }
+        })
+      )
+        continue
+    } catch {
+      if (!signal.aborted) console.error('Removed team schedule cleanup will be retried.')
+    }
+    await delay(1000, undefined, { signal }).catch(() => {})
+  }
+}
 const secretFile = process.env.TELOA_DATABASE_URL_FILE
 const url =
   process.env.TELOA_DATABASE_URL ??
@@ -62,6 +89,7 @@ try {
     publishDailyMemorySchedules(client, business.dailyMemory, stop.signal),
     publishPlanSchedules(client, business.planSchedules, stop.signal),
     observePlanSchedules(client, business.planSchedules, stop.signal),
+    removePurgedSchedules(client, business.clearRemovedSchedule, stop.signal),
   ])
   // Worker.run handles its own shutdown signals and drains activities before returning.
   await worker.run()
