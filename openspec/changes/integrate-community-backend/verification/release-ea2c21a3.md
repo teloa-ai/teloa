@@ -27,6 +27,8 @@ node --test --test-reporter=tap --test-concurrency=1 \
 
 同一构建的 Firefox 与 Chrome 首屏测量各 1/1 通过，冷缓存首次有效按键的中位数分别为 1.61 秒和 0.63 秒。Firefox 的已安装应用目录在十种工作台语言下用键盘核对刷新入口，1/1 通过，用时 34.0 秒。[首屏样本](../../migrate-workbench-interface/evidence/first-screen.md#2026-12-01--ea2c21a3-的首屏) · [十种语言用例](../../../../tests/community/market-installation-languages.test.mjs)
 
+同一构建的手机网页经 Android Chrome 与 TalkBack 复验，五项操作 1/1 通过。首次的浏览器连接关闭和复验的业务回执均按原结果记录。[手机网页读屏](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#2026-12-01--ea2c21a3-的正式包手机读屏)
+
 在包含本候选的分支提交 `873540e1` 执行 `pnpm check:quality --base 0a13f393`，检查 3,271 个改动文件并通过。OpenSpec 严格校验 7/7，Markdown 相对链接与锚点核对无失效项。
 
 ## 独立 Ubuntu 专项
@@ -34,6 +36,8 @@ node --test --test-reporter=tap --test-concurrency=1 \
 从独立冻结源码构建串行运行 `tests/community/{project-context-memory,project-private-preferences,team-resume-preview}.test.mjs`，5/5 通过，零失败、取消或跳过，用时 74.8 秒，退出码 0。确认读权复核时的纠正操作、版本与归档、跨项目使用同一份私人草稿、恢复前核对接单条件和原来源游标。旧候选的两种偶发超时保留在各自整轮，专项未复现。[项目记忆](../../../../tests/community/project-context-memory.test.mjs) · [私人偏好](../../../../tests/community/project-private-preferences.test.mjs) · [恢复团队](../../../../tests/community/team-resume-preview.test.mjs)
 
 独立 Ubuntu 用同一候选复验固定版与候选版 DSH，4/4 通过，包括两种连接方向、原生会话接续和私人环境的无工具侧聊。发行锁和 DSH 基线摘要未变化。[引擎对照](dsh-engine-upgrade.md#ea2c21a3-的独立-ubuntu-复验)
+
+隔离执行器整组中，平台主动连接的员工本地 MCP 用例等待任务「连续读取」超时。Node 主动连接的相邻用例通过。同一构建对前者加失败诊断后仍复现，随后加分段观察的复验通过。失败和复验结果均保留，超时原因尚未确定，整组仍在运行。[本地 MCP 三次结果](employee-local-mcp.md#2026-12-01--ea2c21a3-的独立-ubuntu-复验)
 
 ## 独立 Ubuntu 正式镜像
 
