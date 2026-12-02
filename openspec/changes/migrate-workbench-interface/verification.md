@@ -858,3 +858,9 @@ Firefox 实测回环挑战、登录会话绑定、篡改拒绝、窄屏打开文
 ## 归档团队永久清除 · 2026-12-02
 
 以 `0581067a` 为基线，平台、工作台、协议及 Worker 构建通过。串行复验原预览、平台清除、窄屏取消和原回执查询、Worker 重启后回收定时计划共 4 项，全部通过。使用 PostgreSQL、Firefox、真实 Temporal 和合成数据。原 Node 离线仍可办理平台操作，接收团队持有的已发布报告与附件仍可读取。此验证覆盖 [T07 集中的清除证据](evidence/archived-team-impact.md#确认清除及核对原请求)。
+
+## 4f56b345 的逐页核对与五项日常工作 · 2026-12-02
+
+用固定 DSH 源码运行 `pnpm check:workbench-sources --dsh <固定版源码> --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens`，53 行均有实现目标、迁移前画面及迁移后画面。W01–W09、C01–C09 和 T01–T07 按前述原请求及真实回执完成专项核对。团队清除与只读访问并行的修复专项 9/9 通过。[逐页档案](evidence/page-acceptance/work-and-conversations.md) · [项目、团队和业务](evidence/page-acceptance/teams-and-business.md) · [资料、市场与设置](evidence/page-acceptance/library-market-settings.md) · [只读兼容复验](../integrate-community-backend/verification/community-suite.md#团队清除与只读查询并行--2026-12-02)
+
+签署源码的独立检出、发行源码包与 Linux 平台镜像的 723 个工作台构建文件逐项一致。平台从安装包独立启动。凭据设置在十种界面语言的真实页面检查通过。桌面纯键盘、手机浏览器 TalkBack 的五项日常工作各 1/1 通过。首屏按正式源码包在 Firefox 和 Chrome 各测三次冷缓存与热缓存，记录了可输入时间与传输量。4.3 的独立全量回归另行记录。[页面与源文件清册](../../../config/workbench-migration-targets.json) · [桌面和手机复验](evidence/daily-work-accessibility.md#2026-12-02--4f56b345-的桌面和手机复验) · [首屏实测](evidence/first-screen.md#2026-12-02--4f56b345-正式包首页)

@@ -157,3 +157,9 @@ macOS 与独立 Ubuntu 在两个连接方向分别收到相同的工作台入口
 2026-12-02，macOS 从签署提交 `6686e054` 的 Git 归档离线准备 `0.2.1-rc.3` 的独立 Node 适配器。准备前后发行锁文件和两份 DSH 基线的摘要相同。由平台和 Node 分别发起连接，各方向依次接入 `0.2.1-rc.2` 与 `0.2.1-rc.3`。四次从实际平台 `0.1.0` 读取的工作台入口组合 SHA-256 均为 `7333b0dde5611b1e59764e74f26d802893c93d3496900e6ece4a3c9761945103`。沿用原配对，候选版接续固定版的会话和失败输入。一起复验私人环境、无工具侧聊、协议降级和员工 SDK，共 16/16 通过，无失败、取消或跳过，用时 89.7 秒。[两版 DSH 对照](../../../../tests/community/engine-upgrade/compare.mjs) · [协议版本核对](../../../../tests/community/node-protocol-versions.test.mjs)
 
 独立 Ubuntu 从同一 Git 归档使用 `pnpm --offline --filter @teloa/platform deploy --legacy --prod <独立目录>` 准备运行目录，内有上游 `cordis@3.18.1`、平台协议、SDK 和来源客户端。实际依赖目录中 DSH、dsh-context、Teloa Node 和其适配包为零。先经配对 Node 留下两条合成消息，再关闭 Node，使用同一数据库与签名身份从独立目录启动平台。匿名读取返回 401，Firefox 登录后经原深链读回原正文和消息编号，重启后 Node 调用为零。该用例 1/1 通过，用时 15.4 秒。同一主机另运行平台测试 8/8 通过，用时 49.4 秒。两组均零失败、取消或跳过。[平台运行入口](../../../../packages/teloa/platform/src/server.ts) · [平台测试](../../../../packages/teloa/platform/tests)
+
+## 4f56b345 两版引擎与协议兼容 · 2026-12-02
+
+在独立检出上，以同一平台和工作台分别接入 DSH `0.2.1-rc.2` 与 `0.2.1-rc.3`。两种连接方向均核对原配对、原生会话接续及相同的工作台入口摘要。运行引擎对照、私人执行环境和协议兼容用例共 14 项，14/14 通过，无失败、取消或跳过，用时 149.2 秒。候选引擎由独立离线依赖目录安装，发行锁文件在试验前后相同。模型端使用合成回复。[两版对照](../../../../tests/community/engine-upgrade/compare.mjs) · [协议回退](../../../../tests/community/node-protocol-versions.test.mjs)
+
+同一 Node 运行源码另使用 DeepSeek 官方端点及发行固定版 DSH 核对两次合成消息。两轮均得到流式片段及匹配的最终回复，第二轮继续使用同一个原生会话。[官方端点用例](../../../../tests/community/run-dsh-live.mjs)
