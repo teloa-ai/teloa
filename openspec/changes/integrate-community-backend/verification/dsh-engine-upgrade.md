@@ -143,3 +143,11 @@ macOS 与独立 Ubuntu 在两个连接方向分别收到相同的工作台入口
 先由测试 Node 通过正式对话入口交付一轮合成消息。关闭该 Node 和原平台，用同一隔离数据库、原平台签名身份和独立运行目录的 `node lib/server.js serve` 启动新平台。Firefox 重新登录，通过公开接口和原对话深链分别读回两条消息的原正文。接口返回两条原消息编号，未登录读取返回 HTTP 401。工作台页面的请求均发往该平台。重启以后发生零次 Node 调用。
 
 实测通过 1/1，零失败、取消或跳过，用例用时 14.5 秒，退出码 0。独立启动前曾用错误的测试签名身份运行，平台在开始监听前按设计拒绝启动。之后按已有身份完成核对。[平台启动入口](../../../../packages/teloa/platform/src/server.ts) · [对话历史读取契约](../../../../docs/architecture/entrypoints/d1-workbench-architecture.md)
+
+## 4905d9f5 的双版本接续和离线协议
+
+2026-12-01，在 macOS 使用同一签署 Git 归档的冻结构建。从本地缓存给独立候选目录准备 DSH `0.2.1-rc.3`，没有下载依赖，安装有 peer 依赖提示。候选锁文件的 SHA-256 为 `c0b5c7edb2d3924885190143add64c4415d3366aaf8d9b0e9b410a75016b830e`。验收前后核对发行锁文件和两份 DSH 基线配置的 SHA-256，均一致。
+
+由平台和 Node 分别发起连接，每种方向先使用发行版 DSH `0.2.1-rc.2`，再切换候选版。四次从实际平台 `0.1.0` 读取工作台入口的组合 SHA-256 均为 `17ef465d2f26bb008fc50018817e2b6dc8511efd945c2033234d2e2825b1ad70`。候选版继续原生会话，接续发行版已落盘的失败输入。另核对私人环境文件写入、无工具侧聊、协议降级保留原回执及员工 SDK 契约。串行运行 `engine-upgrade/compare.mjs`、`personal-environment-tools.test.mjs`、`node-protocol-versions.test.mjs` 和 SDK 的 `employee-api.test.mjs`，16/16 通过，无失败、取消或跳过，用时 95.8 秒。模型使用本地合成响应。[两版 DSH 对照](../../../../tests/community/engine-upgrade/compare.mjs) · [协议版本核对](../../../../tests/community/node-protocol-versions.test.mjs) · [员工 SDK](../../../../packages/teloa/sdk/tests/employee-api.test.mjs)
+
+独立 Ubuntu arm64 从同一 Git 归档运行 `node tests/community/run-node-offline.mjs`。用例先核实隔离环境没有 DSH 和模型凭据，再核对回执丢失后按原编号恢复、分段传输、只读来源采集与按原目标查回不确定的写入。5/5 通过，无失败、取消或跳过，用例用时 46.3 秒。两端脚本均退出 0。[离线协议驱动](../../../../tests/community/run-node-offline.mjs)
