@@ -144,8 +144,12 @@ export function ProjectTaskEntry({
       if (mounted.current) setBusy(false)
     }
   }
-  function success(receipt: ProjectTaskReceipt) {
-    if (receipt.projectId !== project.id || (team && receipt.teamId !== team))
+  function success(receipt: ProjectTaskReceipt, requestId: string) {
+    if (
+      receipt.requestId !== requestId ||
+      receipt.projectId !== project.id ||
+      (team && receipt.teamId !== team)
+    )
       throw Error(t('error.conflict'))
     if (!remember(null)) return
     edit(emptyDraft())
@@ -180,7 +184,7 @@ export function ProjectTaskEntry({
         action === 'check'
           ? await teamRequest<ProjectTaskReceipt>(path + '/receipts/' + command.requestId)
           : await teamRequest<ProjectTaskReceipt>(path, 'POST', command)
-      if (mounted.current) success(receipt)
+      if (mounted.current) success(receipt, command.requestId)
     } catch (e) {
       if (!mounted.current) return
       const queueFull = isWorkQueueFull(e)

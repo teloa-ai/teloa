@@ -109,6 +109,7 @@ export interface ProjectMilestonePlan {
 }
 export type AssignProjectTask = z.infer<typeof assignProjectTask>
 export interface ProjectTaskReceipt {
+  requestId: string
   taskId: string
   teamId: string
   projectId: string

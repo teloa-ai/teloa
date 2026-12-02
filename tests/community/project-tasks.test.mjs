@@ -100,10 +100,16 @@ test(
         .status,
       404,
     )
-    const [task, again] = await Promise.all([create(input), create(input)])
+    const upperRequestId = input.requestId.toUpperCase()
+    const [task, again] = await Promise.all([
+      create(input),
+      create({ ...input, requestId: upperRequestId }),
+    ])
+    assert.equal(task.requestId, input.requestId)
     assert.deepEqual(again, task)
     const receipts = root + '/tasks/receipts/'
     assert.deepEqual(await json('GET', receipts + input.requestId), task)
+    assert.deepEqual(await json('GET', receipts + upperRequestId), task)
     assert.equal((await api('GET', receipts + randomUUID())).status, 404)
     assert.equal((await api('GET', receipts + projectRequest)).status, 404)
     assert.equal((await api('GET', receipts + input.requestId, undefined, '')).status, 401)

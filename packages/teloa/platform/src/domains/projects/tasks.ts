@@ -10,13 +10,14 @@ import { selectedMilestone } from './milestones.ts'
 export class ProjectAssignments {
   constructor(private readonly ctx: Context) {}
 
-  async receipt(client: PoolClient, owner: TeamScope, project: string, requestId: string) {
+  async receipt(client: PoolClient, owner: TeamScope, project: string, submittedRequestId: string) {
+    const requestId = submittedRequestId.toLowerCase()
     // A read that overlaps an accepted command must see its commit or rollback.
     await client.query('SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))', [
       owner.workspace.id + ':project:' + requestId,
     ])
     const { rows } = await client.query<ProjectTaskReceipt>(
-      `SELECT t.id AS "taskId", t.team_id AS "teamId", p.id AS "projectId"
+      `SELECT r.request_id AS "requestId", t.id AS "taskId", t.team_id AS "teamId", p.id AS "projectId"
          FROM project_requests r JOIN projects p ON p.id=r.project_id AND p.workspace_id=r.workspace_id
          JOIN visible_teams d ON d.workspace_id=p.workspace_id AND d.id=(r.receipt->>'teamId')::uuid
          JOIN work_tasks t ON t.team_id=d.id AND t.id=(r.receipt->>'taskId')::uuid
@@ -49,9 +50,15 @@ export class ProjectAssignments {
     if (!result.rows[0]) throw new HttpError(404, 'active_project_member_not_found')
     return result.rows[0].teamId
   }
-  create(client: PoolClient, owner: TeamScope, id: string, input: AssignProjectTask) {
-    const { requestId, ...work } = input
-    return commitProjectRequest(
+  async create(
+    client: PoolClient,
+    owner: TeamScope,
+    id: string,
+    input: AssignProjectTask,
+  ): Promise<ProjectTaskReceipt> {
+    const { requestId: submittedRequestId, ...work } = input
+    const requestId = submittedRequestId.toLowerCase()
+    const receipt = await commitProjectRequest(
       client,
       owner,
       requestId,
@@ -91,5 +98,6 @@ export class ProjectAssignments {
         return { projectId: id, receipt: { taskId: task.taskId, teamId: team, projectId: id } }
       },
     )
+    return { ...receipt, requestId }
   }
 }

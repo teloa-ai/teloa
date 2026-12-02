@@ -156,10 +156,27 @@ test(
     await page.route(f.base + tasks, (route) => route.abort(), { times: 1 })
     await button(dlg, '创建任务').click()
     await dlg.getByRole('alert').waitFor()
+    const otherReceipt = await f.json('GET', reads[0])
+    const checkPath = tasks + '/receipts/' + writes[1].requestId
+    await page.route(f.base + checkPath, (route) => route.fulfill({ json: otherReceipt }), {
+      times: 1,
+    })
+    const mismatch = page.waitForResponse((rsp) => new URL(rsp.url()).pathname === checkPath)
+    await button(dlg, '核对未完成交办').click()
+    await mismatch
+    const conflict = dlg.getByText('内容已发生变化，请刷新后重试。', { exact: true })
+    const unrelatedTask = page.getByRole('heading', { name: '交接核对', exact: true })
+    await conflict.or(unrelatedTask).first().waitFor()
+    assert.ok(await conflict.isVisible(), 'A different request receipt opened the earlier task')
+    assert.equal(await goal.inputValue(), '第二份交接单')
+    assert.equal(await button(dlg, '重新发送原交办').count(), 0)
+    assert.equal(page.url(), directory)
+    assert.equal(writes.length, 2)
+
     await button(dlg, '核对未完成交办').click()
     await button(dlg, '重新发送原交办').waitFor()
     assert.equal((await f.json('GET', '/api/work/tasks?project=' + project.id)).total, 1)
-    assert.deepEqual([writes.length, reads.length], [2, 2])
+    assert.deepEqual([writes.length, reads.length], [2, 3])
     await button(dlg, '重新发送原交办').click()
     await page.getByRole('heading', { name: '第二份交接单', exact: true }).waitFor()
     assert.deepEqual(writes[1], writes[2])
@@ -213,7 +230,7 @@ test(
     await button(dlg, '创建任务').click()
     await page.getByRole('heading', { name: '腾出空位后交办', exact: true }).waitFor()
     assert.equal((await f.json('GET', '/api/work/tasks?project=' + project.id)).total, 3)
-    assert.equal(reads.length, 2)
+    assert.equal(reads.length, 3)
     assert.deepEqual(errors, [])
   },
 )
