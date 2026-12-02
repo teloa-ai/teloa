@@ -9,6 +9,8 @@
 
 macOS 与独立 Ubuntu 26.04.1 arm64 各自核对两份归档的摘要，分别解包、执行 `pnpm install --frozen-lockfile --offline` 与 `pnpm build`。四个构建的 701 个工作台文件路径和 SHA-256 逐项一致。发行清单的九个组件、依赖锁和团队目录摘要已核对，DSH 固定为 `0.2.1-rc.2`。
 
+正式源码包有 1,874 个普通文件和 203 个目录，归档中无符号链接、硬链接、`.runtime`、`.env.local`、`node_modules` 或 `.DS_Store`。
+
 对比两候选在 macOS 生成的正式包，Node、DSH 适配器、数据接入、工具执行器的编译产物以及 SDK 的 11 个文件逐个相同。平台的一个运行文件和协议的一个运行文件有改动，协议另有三个类型声明改动。Worker 的运行内容相同，内嵌源码映射有差异。[上一候选的版本和内容比较](release-a23fa69f.md)
 
 ## macOS 专项
@@ -26,5 +28,24 @@ node --test --test-reporter=tap --test-concurrency=1 \
 ## 独立 Ubuntu 专项
 
 从独立冻结源码构建串行运行 `tests/community/{project-context-memory,project-private-preferences,team-resume-preview}.test.mjs`，5/5 通过，零失败、取消或跳过，用时 74.8 秒，退出码 0。确认读权复核时的纠正操作、版本与归档、跨项目使用同一份私人草稿、恢复前核对接单条件和原来源游标。旧候选的两种偶发超时保留在各自整轮，专项未复现。[项目记忆](../../../../tests/community/project-context-memory.test.mjs) · [私人偏好](../../../../tests/community/project-private-preferences.test.mjs) · [恢复团队](../../../../tests/community/team-resume-preview.test.mjs)
+
+独立 Ubuntu 用同一候选复验固定版与候选版 DSH，4/4 通过，包括两种连接方向、原生会话接续和私人环境的无工具侧聊。发行锁和 DSH 基线摘要未变化。[引擎对照](dsh-engine-upgrade.md#ea2c21a3-的独立-ubuntu-复验)
+
+## 独立 Ubuntu 正式镜像
+
+由同一正式源码包构建以下 Linux arm64 镜像，并逐一在禁网、只读容器内核对 28 个许可与声明文件。
+
+| 镜像       | 镜像 ID（SHA-256）                                                 |
+| ---------- | ------------------------------------------------------------------ |
+| 平台       | `fa541ad60c5fffc5fe8a52efa94f49423d2b3bf46e68ee5da4ea4d42b75f1514` |
+| Node       | `536ff0290632a98ac952a2f34fab203d7363ab78db7a6fb7b525a890b192e3e7` |
+| Worker     | `9e9e605946c664b934867a89aa565f2d094626e2e8acbde8d5ef4a28962cf758` |
+| 工具执行器 | `8c88f3c33ddeb66c5f20740a4cad9c3a5a60609153f4a40456cf57a50bf00494` |
+
+首次镜像内工作台校验指定了错误的工作目录，保留退出码 1。用同一镜像按 Dockerfile 的 `/opt/teloa/workbench` 入口复验，701 个文件逐一吻合。Worker 镜像内五份 Temporal 历史重放全部通过，用时 4.0 秒。`node deploy/community/check-tool-isolation.mjs` 验证隔离执行的 UID 为 1000、输入只读、临时目录可写、网络为 `none`，执行结束后清理成功。[平台镜像装配](../../../../deploy/community/Platform.Dockerfile) · [隔离检查](../../../../deploy/community/check-tool-isolation.mjs)
+
+以发行组件读取脚本核对实际安装的依赖。平台使用上游 `cordis@3.18.1`，镜像依赖目录中未找到 DSH、DSH 配套 Cordis 或 `dsh-context`。Node 使用 DSH `0.2.1-rc.2` 与配套 `@deepseek-ai/cordis@4.0.5`。两端安装的 Teloa 协议包均为 `0.1.0`，支持的协议编号为 19。[组件读取脚本](../../../../deploy/community/release/components.mjs)
+
+## 整轮排队
 
 本候选的两端构建已就绪。常规整轮按 `node tests/community/run-suite.mjs --serial` 排在各自仍运行的 `a23fa69f` 之后，前一轮及其原始结果继续保留。四份源码构建、上述专项及旧候选的结果按各自提交记录。整轮与最后交接仍待核对。

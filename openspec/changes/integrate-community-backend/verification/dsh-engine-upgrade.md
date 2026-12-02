@@ -123,3 +123,9 @@ macOS 与独立 Ubuntu 在两个连接方向分别收到相同的工作台入口
 2026-12-01，在独立 Ubuntu 26.04.1 arm64 校验签署源码归档、正式源码包及 701 个工作台构建文件。以 `prepare.mjs 0.2.1-rc.3` 单独准备候选适配器。候选安装有 peer 依赖提示，其锁文件 SHA-256 为 `c8ea52b6d203f2837b82f5013b66365f2f74f58a8da21935bfc10359e4c07f18`。发行锁和 DSH 基线与签署源码逐字节一致。
 
 固定 `0.2.1-rc.2` 和候选 `0.2.1-rc.3` 分别由平台和 Node 主动连接。各次切换沿用原配对和原生会话。四次经平台 `0.1.0` 实际读取的工作台入口组合 SHA-256 同为 `d7c4ea9c2eeb4d1ca5a1045230c91d1b5b084461ae987ff33b2710169196c77c`。核对流式输出、合成批准和撤权、正常会话接续，以及候选引擎接续固定版已落盘的失败输入。另验私人执行环境的文件操作和无工具侧聊。共 4/4 通过，含 3 个顶层用例和 1 个子用例，零失败、取消或跳过，用时 159.0 秒。模型端点为本机合成服务。[对照用例](../../../../tests/community/engine-upgrade/compare.mjs) · [私人执行环境](../../../../tests/community/personal-environment-tools.test.mjs) · [正式发行验收](release-a23fa69f.md)
+
+## ea2c21a3 的独立 Ubuntu 复验
+
+2026-12-01，从 [ea2c21a3 的冻结构建](release-ea2c21a3.md)用缓存离线准备独立的 `0.2.1-rc.3` 适配器。安装完成，有 peer 依赖提示。其锁文件 SHA-256 为 `c8ea52b6d203f2837b82f5013b66365f2f74f58a8da21935bfc10359e4c07f18`。运行 `engine-upgrade/compare.mjs` 和 `personal-environment-tools.test.mjs` 前后，发行依赖锁和 DSH 基线的 SHA-256 吻合。
+
+在同一平台 `0.1.0` 中，各由平台和 Node 主动连接一次固定 `0.2.1-rc.2` 与候选 `0.2.1-rc.3`。四次均读取到同一工作台入口组合 SHA-256 `8c6b980dd2dcd1e48f6b8e09aabe20ff9bc6477761c99634bfe2b5f19f09ae90`。平台和原生会话保持原编号，含回复、合成批准、模型故障后接续、私人环境文件及无工具侧聊共 4/4 通过，零失败、取消或跳过，用时 150.0 秒，退出码 0。[引擎对照](../../../../tests/community/engine-upgrade/compare.mjs) · [私人环境](../../../../tests/community/personal-environment-tools.test.mjs)
