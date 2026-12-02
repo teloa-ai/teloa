@@ -721,6 +721,8 @@ macOS 在 `cf92ae44` 冻结构建通过 7 项能力查询、原任务与批准�
 
 在 Firefox 复现同一轮两笔项目调整的回执位置互换。工作台现在核对原工具记录和项目摘要中的对象编号，冲突时提供只读重试。macOS 和独立 Ubuntu 上两种 Node 连接方向均通过。[复现与验证](evidence/conversation-object-receipts.md#同类调整申请的回执位置不一致)
 
+团队资料改稿卡经两端复验，可识别相邻页面为同一次调用返回的不同版次。冲突时停止展示，重试从原工具行打开真实回执。此项补充 3.2 的 C03 证据，其他原工具行及条件入口仍按逐页任务核对。[复现及两端结果](evidence/dialogue-material-sources.md#两页回执给出不同版本时重试)
+
 ## D1 同一发行包的桌面键盘与手机读屏 · 2026-12-01
 
 在 `cf92ae44` 的正式源码包构建验证五项日常操作。macOS Firefox 纯键盘用例与十种语言目录联跑 2/2，专用 Android 15 实例以 Chrome 和 TalkBack 实测 1/1。两端均核对任务、审批、证据和验收回执。同一包另测 Chrome 和 Firefox 已登录首页的首次有效按键。[电脑键盘](evidence/daily-work-accessibility.md#2026-12-01--cf92ae44-的正式包桌面复验) · [手机读屏](evidence/daily-work-accessibility.md#2026-12-01--cf92ae44-的正式包手机读屏) · [首屏样本](evidence/first-screen.md#2026-12-01--cf92ae44-的正式包首屏)

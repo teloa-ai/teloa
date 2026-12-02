@@ -57,6 +57,16 @@ node --test --test-concurrency=1 --test-reporter=tap \
   tests/community/employee-dialogues.test.mjs tests/community/project-milestone-node.test.mjs
 ```
 
+### 两页回执给出不同版本时重试
+
+2026-12-01，固定版 DSH 将合成团队资料写成第 2 版后停掉 Node。Firefox 先读取真实回执，再让下一页重复交付同一执行、工具位置和资料号，版本却为第 3 版。以 `ea2c21a3` 工作台复现，原浏览器用例等待结果异常提示超时，退出码 1。
+
+工作台比较同一工具位置的两份回执。完全相同的重复记录仍只显示一次。记录不一致时收起资料卡，保留原工具行状态，并提供只读重试。恢复正常响应后，可用键盘从原工具行再次打开第 2 版，读取时不重新运行员工工具。用例还核对撤回员工读权后资料卡消失且原地址返回 404。[原工具行规范](../specs/workbench-page-parity/spec.md#scenario-从员工改稿的原工具行打开固定版本) · [工作台核对](../../../../packages/teloa/workbench/src/client/library/DialogueMaterialEdits.tsx) · [浏览器用例](../../../../tests/community/employee-dialogues.test.mjs)
+
+独立 Ubuntu 从冻结源码应用同一补丁，离线按锁安装并重建。两端的 701 个工作台文件路径和 SHA-256 逐一吻合。Ubuntu 运行 `node --test --test-concurrency=1 --test-reporter=tap --test-name-pattern='pinned DSH uses the employee model' tests/community/employee-dialogues.test.mjs`，父用例与 Firefox 子用例 2/2 通过，零失败、取消或跳过，用时 28.3 秒，退出码 0。
+
+macOS 用 `pnpm --filter @teloa/workbench typecheck`、`pnpm build:workbench` 重建，再以 `node --test --test-concurrency=1 --test-reporter=tap tests/community/{employee-dialogues,tool-activity,conversation-task-cards}.test.mjs` 联跑，共 13/13 通过，零失败、取消或跳过，用时 192.7 秒，退出码 0。固定 DSH 源码、53 行前后截图和 66 处注册的清册检查通过。本次复验限上述用例与构建。整轮旧候选仍保留各自结果。
+
 ## 在原回复重试并读全片段
 
 2026-11-29，从一个项目员工的真实回复打开同一版本的 66 个已交付片段。让详情的第一页提前结束后，原工作台直接显示了前 16 段。另让原对话的来源清单返回 503，原消息下也找不到错误提示或重试入口。

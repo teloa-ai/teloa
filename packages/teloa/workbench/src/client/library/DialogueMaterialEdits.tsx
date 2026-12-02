@@ -66,6 +66,8 @@ export function useDialogueMaterialEdits(
         if (row.toolPosition) {
           const calls =
             byExecution.get(row.executionId) ?? new Map<number, DialogueMaterialEditCard>()
+          const original = calls.get(row.toolPosition)
+          if (original && canonicalJson(original) !== canonicalJson(row)) return null
           calls.set(row.toolPosition, row)
           byExecution.set(row.executionId, calls)
         }

@@ -541,6 +541,7 @@ test(
         const editsPage = (url) => url.pathname === originalTurn + '/material-edits'
         const cursor = card.documentId + '.' + card.messageId
         let repeated = 0
+        let conflicting = false
         let holdRefresh = false
         const refreshStarted = Promise.withResolvers(),
           releaseRefresh = Promise.withResolvers()
@@ -553,7 +554,7 @@ test(
           const data = await response.json()
           if (new URL(route.request().url()).searchParams.get('after') === cursor) {
             assert.deepEqual(data.items, [])
-            data.items = [card]
+            data.items = [conflicting ? { ...card, version: card.version + 1 } : card]
             repeated++
           } else if (data.items.some((item) => item.documentId === card.documentId)) {
             data.next = cursor
@@ -581,10 +582,10 @@ test(
         const inline = group.locator('[data-tool-material-edit="' + editedCall.call.id + '"]')
         const inlineButton = inline.getByRole('button', { name: /Shared notes/ })
         const toolRow = group.locator('[data-tool-call="' + editedCall.call.id + '"]')
+        const { workspace } = await f.json('GET', '/api/session')
         await inlineButton.focus()
         holdRefresh = true
         try {
-          const { workspace } = await f.json('GET', '/api/session')
           await f.ctx.database.transaction((client) =>
             appendWorkbenchChange(client, workspace.id, { kind: 'workChanged' }),
           )
@@ -604,8 +605,31 @@ test(
         await page.keyboard.press('Enter')
         await page.getByRole('dialog').getByText(saved.body, { exact: true }).waitFor()
         await page.keyboard.press('Escape')
-        await toggle.click()
         const savedCard = page.locator('[data-object-id="' + doc.documentId + '"]')
+        conflicting = true
+        const conflictingPage = page.waitForResponse((response) => {
+          const url = new URL(response.url())
+          return response.ok() && editsPage(url) && url.searchParams.get('after') === cursor
+        })
+        await f.ctx.database.transaction((client) =>
+          appendWorkbenchChange(client, workspace.id, { kind: 'workChanged' }),
+        )
+        assert.equal((await (await conflictingPage).json()).items[0].version, card.version + 1)
+        const retryEdition = page
+          .getByRole('alert')
+          .filter({ hasText: '团队使用的版本' })
+          .getByRole('button', { name: '重试' })
+        await retryEdition.waitFor()
+        assert.equal(await inline.count(), 0)
+        assert.equal(await savedCard.count(), 0)
+        await toolRow.waitFor()
+        conflicting = false
+        await retryEdition.press('Enter')
+        await inlineButton.waitFor()
+        await inlineButton.press('Enter')
+        await page.getByRole('dialog').getByText(saved.body, { exact: true }).waitFor()
+        await page.keyboard.press('Escape')
+        await toggle.click()
         assert.ok(repeated > 0, 'the next page repeated the saved edition')
         assert.equal(await savedCard.count(), 1, 'one document has one card under the reply')
         await page.unroute(editsPage)
