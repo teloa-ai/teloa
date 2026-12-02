@@ -28,6 +28,8 @@ macOS 和独立 Ubuntu arm64 分别在空目录核对归档摘要，从正式包
 
 macOS 用发行 Worker 镜像在只读、禁网条件下重放历史，5/5 通过，零失败、取消或跳过，用时 1.0 秒。[历史重放用例](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
 
+两版 DSH 与同一平台和工作台联验 16/16 通过。独立 Ubuntu 的平台脱离 Node 启动，Firefox 可读已确认历史。[引擎切换与平台独立运行](dsh-engine-upgrade.md#6686e054-的引擎切换与平台独立运行)
+
 ## 冷备恢复
 
 macOS 用同一发行包在独立源、目标安装执行 `node tests/community/recovery/acceptance.mjs --evidence <验收目录>`，退出 0。恢复 11 个卷和三个 PostgreSQL 数据库，核对了 70,016 字节的已确认正文、原生 DSH 会话、失败输入检查点、团队环境及已验收报告第 1 版。缺少原凭据主密钥时，读取受保护凭据返回 503。缺少归档文件时，部分恢复已回滚。
@@ -49,6 +51,15 @@ macOS 在源码包构建上串行运行 `daily-work-keyboard`、`work-home` 和 
 复跑沿用同一源码包、五项操作和原断言，使用 Testcontainers 默认资源回收并记录 PostgreSQL 容器事件。专用只读 Android 15 实例中的 Chrome 与 TalkBack 完成派活、查进度、审批、读固定证据及验收。合成目标实际写入一次，报告第 1 版回读为 `accepted`。1/1 通过，零失败、取消或跳过，用时 184.0 秒。临时转发已移除，模拟器已停止。验收记录包含无障碍焦点和控件文字，未采集实体设备扬声器音频。[五项操作与业务回执](../../../../tests/community/daily-work/flows.mjs)
 
 ## 常规回归分片
+
+从冻结 Git 归档运行 `node tests/community/run-suite.mjs --serial --shard=N/4`。已结束的分片如下。[社区回归入口](../../../../tests/community/run-suite.mjs)
+
+| 验收机与分片 | 用例 | 通过 | 失败 | 跳过 | 用时（秒） |
+| ------------ | ---: | ---: | ---: | ---: | ---------: |
+| macOS 1/4    |  123 |  122 |    0 |    1 |    2,212.6 |
+| Ubuntu 3/4   |  156 |  155 |    1 |    0 |    2,373.1 |
+
+macOS 1/4 未设置本地录音样本，跳过 SenseVoice 本地识别用例。随后从同一冻结构建提供合成 WAV 和已准备的本地 SenseVoice，单跑该用例 1/1 通过，零失败、取消或跳过，用时 3.3 秒。实际识别出句中的 `report` 和 `Friday`。[本地识别用例](../../../../tests/community/web-voice.test.mjs)
 
 独立 Ubuntu 的分片 3/4 中，持续计划交接用例完成接任、授权、启用及手动交办后，等待下一条来源变化自动派给现任员工时超时。用同一冻结构建单独重跑该用例，1/1 通过，零失败、取消或跳过，用时 64.7 秒。整轮保留原失败，尚未确定首次超时的原因。[持续计划交接用例](../../../../tests/community/plan-handoffs.test.mjs)
 
