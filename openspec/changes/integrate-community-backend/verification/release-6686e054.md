@@ -96,3 +96,9 @@ Ubuntu 已启动 3/4 的完整复跑，沿用同一构建及 `10f40904` 的交�
 ## 重构分支质量检查
 
 在 `2bc20c9d` 的干净检出，以社区版重写起点 `0a13f393` 运行 `pnpm check:quality --base 0a13f393`，检查 3,278 个文件，退出 0。工作台与平台的导入边界由同一检查入口运行。[质量检查入口](../../../../scripts/check-quality.mjs) · [导入规则](../../../../eslint.config.mjs)
+
+## 协议、SDK 与工作流重放
+
+独立 Ubuntu 在冻结 Git 归档中串行运行 Node 协议版本、SDK 和 Worker 历史重放三个测试文件，17/17 通过，零失败、取消或跳过，用时 3.3 秒。复验覆盖协议降级时保留未确认回执、SDK 请求和回调签名，以及五种工作流历史。[协议](../../../../tests/community/node-protocol-versions.test.mjs) · [SDK](../../../../packages/teloa/sdk/tests/employee-api.test.mjs) · [历史重放用例](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
+
+首次直接从正式安装包运行 Worker 的仓库测试时，5 项因发行包未附测试历史文件退出。随后从同一 Git 归档读取合成历史，用正式包自带的 Worker 和工作流构建直接重放，审批、计划触发、私人记忆整理、定时采集和员工执行 5/5 通过。Git 归档构建与正式包构建的工作流代码逐字节一致。两份构建文件的差异出现在末行内联源码映射。
