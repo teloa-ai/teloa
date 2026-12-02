@@ -539,3 +539,9 @@ node tests/community/example/release.mjs \
 独立全量回归的第 115、116、135 项分别在首次目录、跨设备分组和员工独立窗口等待超时。原用例串行单跑时，目录的两次等待仍偶发超时，所等待的步骤随运行变化。使用测试仓库已有的回环直连 Firefox 和网页实际读取的登录结果确认进入测试页面。保持原有分组、快照及设备权限断言。带请求观测的同版运行三项全部通过。
 
 一次扩大复验出现首次列表刷新时「加载更多」仍可见。单独观测该场景时收到了同一按钮的原生按下和点击，后续目录首段及分页读取返回 200，已加载项目保持。最终在同一产品产物串行执行 `dialogue-folders.test.mjs` 与 `employee-computer-browser.test.mjs`，5/5 通过，零失败、取消和跳过，用时 78.5 秒。变更只涉及测试的浏览器接线，首次活跃回归原始结果仍单列。[分组用例](../../../../tests/community/dialogue-folders.test.mjs) · [员工独立窗口用例](../../../../tests/community/employee-computer-browser.test.mjs)
+
+## 协议 22 继续协商项目复盘能力 · 2026-12-02
+
+签署候选 `4f56b345` 的全量回归在团队 Node 的两个连接方向都复现项目复盘工具缺失。实际项目已通过阶段验收，合成模型在下一轮收到的工具列表仍缺少复盘读写。Node 发给平台的版本候选最多八个，增加协议 22 后，引入复盘的协议 14 会被省略。修复后按最高候选版本与实际能力决定声明，平台继续依据实际协商版本校验。
+
+重建 Node 后，串行执行 `project-milestone-node.test.mjs`、`node-protocol-versions.test.mjs` 和 `desktop-open-workbench.test.mjs`。12/12 通过，零失败、取消和跳过，用时 58.0 秒。两种连接方向均实际用 DSH 提交两版复盘，从原回复核对回执。旧版配对、回执与现代回环打开入口一并复验。[协议定义](../../../../docs/architecture/foundation/a2-teloa-node/node-protocol.md) · [项目联验](../../../../tests/community/project-milestone-node.test.mjs)

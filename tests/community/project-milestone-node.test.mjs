@@ -159,6 +159,7 @@ for (const listener of [false, true]) {
         driver: createDshDriver({ workspace: f.dir, home: join(f.dir, 'milestone-dsh') }),
       })
       assert.equal(f.ctx.nodes.supportsProjectMilestones(staff.node), true)
+      assert.equal(f.ctx.nodes.supportsProjectRetrospective(staff.node), true)
       const create = (title) =>
         f.json('POST', '/api/projects', {
           requestId: randomUUID(),

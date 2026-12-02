@@ -312,6 +312,8 @@ export class TeloaNode {
     platformHint?: string | string[],
   ) {
     const versions = offeredProtocolVersions(platformHint)
+    // The bounded offer may omit the release that introduced a still-supported capability.
+    const highestOffered = Math.max(...versions)
     const hello: Hello = {
       type: 'hello',
       nodeId: this.pairing.binding.nodeId,
@@ -319,7 +321,7 @@ export class TeloaNode {
       versions,
       capabilities: [
         chatCapability,
-        ...(this.desktop && versions.includes(desktopHostProtocolVersion)
+        ...(this.desktop && highestOffered >= desktopHostProtocolVersion
           ? [desktopHostCapability]
           : []),
         ...(fileOrigin
@@ -364,7 +366,7 @@ export class TeloaNode {
               exactFilePathCapability,
               ...(this.runChat.reviewsTurnFiles &&
               !this.pairing.binding.teamId &&
-              versions.includes(turnReviewProtocolVersion)
+              highestOffered >= turnReviewProtocolVersion
                 ? [turnReviewCapability]
                 : []),
               ...(this.runChat.reportsWorkingFiles ? [replyWorkingFilesCapability] : []),
@@ -401,7 +403,7 @@ export class TeloaNode {
               fileOrigin ? employeeDialogueCapability : listenerEmployeeDialogueCapability,
               projectMilestoneCapability,
               projectAdjustmentCapability,
-              ...(versions.includes(projectRetrospectiveProtocolVersion)
+              ...(highestOffered >= projectRetrospectiveProtocolVersion
                 ? [projectRetrospectiveCapability]
                 : []),
               fileOrigin ? collectionCapability : listenerCollectionCapability,
@@ -424,7 +426,7 @@ export class TeloaNode {
           : []),
       ],
     }
-    if (!versions.includes(projectRetrospectiveProtocolVersion)) {
+    if (highestOffered < projectRetrospectiveProtocolVersion) {
       // Earlier platforms reject a hello above 32 even before capability negotiation.
       for (const optional of [projectAdjustmentCapability, projectMilestoneCapability]) {
         if (hello.capabilities.length <= 32) break
