@@ -30,7 +30,36 @@ export const projectDefinition = z
     leaderId: z.uuid().nullable().default(null),
   })
   .refine((p) => p.leaderId === null || p.employeeIds.includes(p.leaderId))
-export const createProject = z.strictObject({ requestId: z.uuid(), fields: projectDefinition })
+export const projectConversationOrigin = z.strictObject({
+  conversationId: z.uuid(),
+  messageId: z.uuid(),
+  digest: z.string().regex(/^[0-9a-f]{64}$/),
+})
+export type ProjectConversationOrigin = z.infer<typeof projectConversationOrigin>
+export const createProject = z.strictObject({
+  requestId: z.uuid(),
+  fields: projectDefinition,
+  origin: projectConversationOrigin.optional(),
+})
+
+export function readProjectProposal(body: string) {
+  const blocks = [...body.matchAll(/^```teloa-project\s*\r?\n([\s\S]*?)\r?\n```[ \t]*$/gmu)]
+  if (blocks.length !== 1 || blocks[0]![1]!.length > 64000) return
+  try {
+    const value = JSON.parse(blocks[0]![1]!)
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return
+    return projectDefinition.safeParse({ employeeIds: [], ...value }).data
+  } catch {
+    return
+  }
+}
+
+export const projectConversationReceipt = z.strictObject({
+  projectId: z.uuid(),
+  messageId: z.uuid(),
+  title: text(160).refine(Boolean),
+})
+export type ProjectConversationReceipt = z.infer<typeof projectConversationReceipt>
 export const editProjectBackground = z.strictObject({
   requestId: z.uuid(),
   expectedVersion: z.int().nonnegative(),

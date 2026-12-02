@@ -9,6 +9,7 @@ import type {
 } from '@teloa/protocol'
 import type { TeamScope } from '../teams/index.ts'
 import { HttpError } from '../http/index.ts'
+import { confirmProjectSource } from './creation-source.ts'
 import {
   candidates,
   commitProjectRequest,
@@ -53,13 +54,14 @@ async function setMembers(client: PoolClient, id: string, ids: string[]) {
   )
 }
 export function startProject(client: PoolClient, owner: TeamScope, input: CreateProject) {
-  const fields = input.fields
+  const { fields, origin } = input
   return commitProjectRequest(
     client,
     owner,
     input.requestId,
-    { kind: 'create', fields },
+    { kind: 'create', fields, ...(origin && { origin }) },
     async () => {
+      if (origin) await confirmProjectSource(client, owner, origin)
       const members = await roster(client, owner, fields),
         { leader } = leadership(fields, members),
         id = randomUUID()
@@ -79,6 +81,13 @@ export function startProject(client: PoolClient, owner: TeamScope, input: Create
         ],
       )
       await setMembers(client, id, fields.employeeIds)
+      if (origin) {
+        const linked = await client.query(
+          'INSERT INTO project_creation_sources(project_id,conversation_id,message_id,title) VALUES($1,$2,$3,$4) ON CONFLICT(conversation_id,message_id) DO NOTHING',
+          [id, origin.conversationId, origin.messageId, fields.title],
+        )
+        if (!linked.rowCount) throw new HttpError(409, 'project_proposal_already_created')
+      }
       await recordChange(client, owner, id, 0, 'created', fields.title)
       return { projectId: id, receipt: { id, revision: 0 } }
     },

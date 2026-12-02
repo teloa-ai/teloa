@@ -822,3 +822,7 @@ Firefox 复现误接收同一项目的旧交办回执。按原请求编号核对
 ## 同一团队再次采用同版模板 · 2026-12-02
 
 在市场成功采用后重新预览，用新请求号确认同一固定版。团队仍只有原来的员工编号。团队名册明确确认独立员工草稿的入口同轮通过。另复验两个团队采用的普通技能，移出、读权和重新采用通过。串行运行 `tests/community/{employee-hiring,skill-edition-usage}.test.mjs`，4/4 通过。
+
+## 在私人助手原回复创建项目 · 2026-12-02
+
+以 `dc1b6db1` 为基线，协议、平台、DSH 适配器和工作台构建及工作台类型检查通过。串行运行 `tests/community/{project-directory-browser,project-conversation-directory,capability-tool-card,dsh-continuation}.test.mjs`，8/8 通过。固定版 DSH 经合成本地模型服务返回建议。390 像素的 Firefox 先查看草案，再改名称、换成员并确认。确认前没有正式项目，回执丢失后读回同一个项目，刷新后可从原回复打开。错误来源摘要、员工读本人回执与新请求号重复确认均拒绝。既有项目编辑、历史和 DSH 接续一并复验。

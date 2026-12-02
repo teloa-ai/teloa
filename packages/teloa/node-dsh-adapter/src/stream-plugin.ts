@@ -198,6 +198,25 @@ export function apply(
         )
       : config.allowedTools
     agent.ctx.tools.restrict({ allow: granted })
+    if (
+      config.inspectPrivateCapabilities &&
+      !config.creatorMode &&
+      !agent.session.header.parentSession
+    )
+      agent.ctx.on('system-prompt/assemble', async (_input, _context, next) => {
+        const prompt = await next()
+        return {
+          ...prompt,
+          sections: [
+            ...prompt.sections,
+            {
+              name: 'teloa-project-proposals',
+              text: 'When the owner asks to create or draft a project, explain the proposed project and the people to add. Use one fenced block labeled teloa-project containing a JSON object with title and goal, and optionally scope, outOfScope, acceptance, dueDate, employeeIds and leaderId. Include employee IDs only if explicitly known, and describe other suggestions by name outside the block. This presents a review form to the owner, who chooses the members and confirms creation. Do not assume a project already exists.',
+              interpolate: false,
+            },
+          ],
+        }
+      })
     if (config.creatorMode || config.reportExecutionTeam) {
       // Native presets can register agent-scoped tools. Check both execution and the model's tool list.
       const allowed = new Set(granted)

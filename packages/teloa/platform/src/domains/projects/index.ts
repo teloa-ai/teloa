@@ -15,6 +15,7 @@ import {
 import { HttpError, jsonBody } from '../http/index.ts'
 import { candidates, directory, projectDetail, readProjectCommand } from './store.ts'
 import { editProject, releaseLeader, startProject } from './settings.ts'
+import { registerProjectCreationReceipts } from './creation-source.ts'
 
 import { registerProjectMaterials } from './materials.ts'
 import { ProjectAssignments } from './tasks.ts'
@@ -57,6 +58,7 @@ export const projectsPlugin = {
     ctx.set('projectAssignments', assignments)
     ctx.set('projectMemberInstructions', memberInstructions)
     registerProjectBackground(ctx)
+    registerProjectCreationReceipts(ctx)
     registerProjectRules(ctx)
     registerProjectMaterials(ctx, assignments)
     ctx.on('employee-paused', releaseLeader)

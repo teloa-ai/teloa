@@ -6,6 +6,7 @@ import {
   projectDefinition,
   savedProject,
   type ProjectDetail,
+  type ProjectConversationOrigin,
 } from '@teloa/protocol'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { useI18n } from '../i18n/provider.tsx'
@@ -32,6 +33,8 @@ export function ProjectEditor({
   close,
   saved,
   refresh,
+  origin,
+  proposal,
 }: {
   storageKey: string
   projectId: string | null
@@ -41,6 +44,8 @@ export function ProjectEditor({
   close: () => void
   saved: (id: string) => void
   refresh: () => void
+  origin?: ProjectConversationOrigin
+  proposal?: ProjectEditorDraft
 }) {
   const { t } = useI18n()
   const draft = usePendingCommand(storageKey + ':draft', projectEditorDraft)
@@ -80,7 +85,9 @@ export function ProjectEditor({
     const base = value.base,
       requestId = crypto.randomUUID()
     const change = { kind: 'settings', fields: fields.data }
-    const body = base ? { expectedRevision: base.revision, change } : { fields: fields.data }
+    const body = base
+      ? { expectedRevision: base.revision, change }
+      : { fields: fields.data, ...(origin && { origin }) }
     const operation = base ? { id: base.id, ...body } : { kind: 'create', ...body }
     const revision = base ? base.revision + 1 : 0
     if (
@@ -204,7 +211,7 @@ export function ProjectEditor({
   return visible && (!projectId || initial?.id === projectId) ? (
     <ProjectForm
       initial={initial}
-      stored={draft.pending === 'damaged' ? null : draft.pending}
+      stored={draft.pending === 'damaged' ? null : (draft.pending ?? proposal ?? null)}
       persist={draft.remember}
       revision={revision}
       close={close}

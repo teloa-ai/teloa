@@ -96,6 +96,7 @@
     "conversation/approval/ApprovalPanel.tsx",
     "conversation/DialogueAssignment.tsx",
     "conversation/DialogueTaskCards.tsx",
+    "conversation/ProjectCreation.tsx",
     "conversation/HomeWorkRequestsDock.tsx",
     "conversation/AssignmentReportResult.tsx",
     "library/KnowledgeSaveReceiptCard.tsx",

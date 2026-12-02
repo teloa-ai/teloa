@@ -1,6 +1,6 @@
 import { openTeamPage } from './team-directory-actions.mjs'
 import assert from 'node:assert/strict'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, realpath } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
@@ -9,6 +9,155 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { protocolFixture } from './protocol-fixture.mjs'
 import { recordTeam, activateTeamEmployee } from './business-fixture.mjs'
 import { openWorkbenchPage } from './open-workbench-page.mjs'
+import { configurePlatformModel, textProvider } from './auxiliary-fixture.mjs'
+import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index.js'
+import { TeloaNode } from '../../packages/teloa/node/lib/index.js'
+import { until } from './compose-project.mjs'
+
+test(
+  'a private DSH project proposal only becomes a project after owner review and keeps a source receipt',
+  { timeout: 90000 },
+  async (t) => {
+    const f = await protocolFixture(t)
+    const a = await recordTeam(f.json, '合成复核甲组'),
+      b = await recordTeam(f.json, '合成复核乙组')
+    const fields = {
+      title: '交付核对草案',
+      goal: '逐项核对合成报告',
+      employeeIds: [a.employees[0].id],
+    }
+    const proposal =
+      '建议先由合成复核甲组参与。\n\n```teloa-project\n' + JSON.stringify(fields) + '\n```'
+    const provider = await textProvider(t, () => ({ text: proposal, stream: true }))
+    await configurePlatformModel(f.json, provider.url)
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const directory = await realpath(f.dir)
+    const driver = createDshDriver({
+      workspace: directory,
+      home: join(directory, 'project-proposal-dsh'),
+      allowedTools: [],
+      modelKey: async () => '',
+    })
+    const ready = Promise.withResolvers(),
+      abort = new AbortController()
+    const node = new TeloaNode(f.journal, f.pairing, driver, undefined, {
+      kind: 'computer',
+      name: '测试助手',
+      directory,
+    })
+    const loop = node.connect(f.endpoint, ready.resolve, abort.signal)
+    f.closePeers(async () => {
+      abort.abort()
+      try {
+        await loop
+      } finally {
+        await node.stop()
+      }
+    })
+    await Promise.race([ready.promise, loop])
+    const conversation = await f.json('POST', '/conversations/assistant', {})
+    const root = '/conversations/' + conversation.id
+    await until(
+      () => f.json('GET', root + '/context'),
+      (value) => !!value.environments[0]?.profile,
+      'private Node profile',
+    )
+    await f.json('POST', root + '/messages', {
+      requestId: randomUUID(),
+      text: '请给我拟一份交付核对项目和成员。',
+    })
+    const reply = await until(
+      async () =>
+        (await f.json('GET', root + '/messages')).messages.find((m) => m.role === 'assistant'),
+      Boolean,
+      'a completed DSH reply',
+    )
+    assert.ok(
+      provider.requests.some((request) =>
+        request.body.messages.some(
+          (message) =>
+            message.role === 'system' &&
+            JSON.stringify(message.content).includes('one fenced block labeled teloa-project'),
+        ),
+      ),
+    )
+    assert.equal(reply.body.trim(), proposal)
+    const proposals = root + '/project-creation?from=' + reply.cursor + '&through=' + reply.cursor
+    assert.deepEqual((await f.json('GET', proposals)).items, [])
+    assert.equal((await f.api('GET', proposals + '&asEmployee=' + a.employees[0].id)).status, 403)
+    assert.equal(
+      (
+        await f.api('POST', '/api/projects', {
+          requestId: randomUUID(),
+          fields,
+          origin: { conversationId: conversation.id, messageId: reply.id, digest: '0'.repeat(64) },
+        })
+      ).status,
+      409,
+    )
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } })
+    assert.ok(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    const projectCreate = '/api/projects'
+    let posts = 0,
+      accepted,
+      sent
+    await page.route('**' + projectCreate, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      posts++
+      sent = route.request().postDataJSON()
+      const response = await route.fetch()
+      assert.ok(response.ok(), await response.text())
+      accepted = await response.json()
+      return route.fulfill({ status: 503, json: { error: 'lost_reply' } })
+    })
+    await openWorkbenchPage(page, f.base + '/#conversation=' + conversation.id, 'signed-in')
+    const card = page.locator('[data-object-id="' + reply.id + ':project"]')
+    await card.getByRole('button').click()
+    const modal = page.getByRole('dialog')
+    assert.equal(
+      await modal.getByRole('textbox', { name: '项目名称', exact: true }).inputValue(),
+      fields.title,
+    )
+    assert.equal(
+      await modal.getByRole('textbox', { name: '项目描述', exact: true }).inputValue(),
+      fields.goal,
+    )
+    assert.ok(await modal.getByRole('checkbox', { name: /合成复核甲组/ }).isChecked())
+    await modal.getByRole('checkbox', { name: /合成复核甲组/ }).uncheck()
+    await modal.getByRole('checkbox', { name: /合成复核乙组/ }).check()
+    await modal.getByRole('textbox', { name: '项目名称', exact: true }).fill('已核对的正式项目')
+    assert.deepEqual((await f.json('GET', proposals)).items, [])
+    await modal.getByRole('button', { name: '新建项目', exact: true }).click()
+    await page.getByRole('button', { name: '找回原项目', exact: true }).click()
+    await page.reload()
+    const receipt = page.locator('[data-object-id="' + accepted.id + '"]')
+    await receipt.getByRole('button').click()
+    await page.waitForURL((url) => url.hash.includes(accepted.id))
+    assert.equal(posts, 1)
+    const project = await f.json('GET', projectCreate + '/' + accepted.id)
+    assert.equal(project.title, '已核对的正式项目')
+    assert.deepEqual(
+      project.members.map((m) => m.id),
+      [b.employees[0].id],
+    )
+    assert.deepEqual((await f.json('GET', proposals)).items, [
+      { projectId: accepted.id, messageId: reply.id, title: project.title },
+    ])
+    assert.deepEqual(await f.json('POST', projectCreate, sent), accepted)
+    const duplicate = await f.api('POST', projectCreate, { ...sent, requestId: randomUUID() })
+    assert.equal(duplicate.status, 409)
+    assert.equal((await duplicate.json()).error, 'project_proposal_already_created')
+  },
+)
 
 test(
   'Firefox preserves conflicting project drafts, opens the same project from its team, and reassigns its lead from attention',

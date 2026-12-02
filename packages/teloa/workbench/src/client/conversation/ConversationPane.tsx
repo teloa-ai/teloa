@@ -16,6 +16,7 @@ import { useDialogueMaterialSources } from './DialogueMaterialSources.tsx'
 import { useMessageMaterial } from '../library/MessageMaterial.tsx'
 import { KnowledgeSaveReceiptCard } from '../library/KnowledgeSaveReceiptCard.tsx'
 import { useSavedMessageMaterials } from '../library/saved-message-materials.ts'
+import { useProjectCreation } from './ProjectCreation.tsx'
 import { Fragment, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import type { ConversationPlace, VisibleMessage } from '@teloa/protocol'
@@ -181,6 +182,13 @@ export function ConversationPane({
     chat.messages,
     chat.owner.sessionId,
     chat.workRevision + saveAttempt,
+  )
+  const projectCreation = useProjectCreation(
+    !home && assistantConversation ? chat.id : undefined,
+    chat.messages,
+    chat.owner.sessionId,
+    chat.workRevision,
+    !chat.archived,
   )
   const materialEdits = useDialogueMaterialEdits(
     home ? undefined : chat.id,
@@ -497,6 +505,7 @@ export function ConversationPane({
                                 edition={edition}
                               />
                             ))}
+                            {projectCreation.card(item)}
                             {chat.id &&
                               item.executionId &&
                               [...(toolRange.groups?.get(item.id)?.values() ?? [])].map(
@@ -698,6 +707,14 @@ export function ConversationPane({
                         <p role="alert">
                           {t('material.message.receipt')} · {t('business.records.readError')}{' '}
                           <button type="button" onClick={() => retrySaves((n) => n + 1)}>
+                            {t('common.retry')}
+                          </button>
+                        </p>
+                      )}
+                      {projectCreation.failed && (
+                        <p role="alert">
+                          {t('project.create')} · {t('business.records.readError')}{' '}
+                          <button type="button" onClick={projectCreation.retry}>
                             {t('common.retry')}
                           </button>
                         </p>
@@ -976,6 +993,7 @@ export function ConversationPane({
         </div>
       </div>
       {messageMaterial.drawer}
+      {projectCreation.drawer}
       {sources.drawer}
       {assigning && assigning.conversation === chat.id && (
         <DialogueAssignment

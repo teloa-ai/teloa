@@ -1406,6 +1406,11 @@ const migrations = [
    LEFT JOIN node_bindings n ON n.environment_id=COALESCE(run.requested_environment,team.environment_id)
    WHERE u.purpose='review' AND u.team_id<>a.team_id
    ORDER BY u.task_id,u.team_id,(run.id IS NULL),u.created_at,u.id;`,
+  `CREATE TABLE project_creation_sources(
+     project_id uuid PRIMARY KEY REFERENCES projects,conversation_id uuid NOT NULL REFERENCES conversations,
+     message_id uuid NOT NULL REFERENCES conversation_messages,title text NOT NULL,
+     UNIQUE(conversation_id,message_id)
+   );`,
 ]
 
 export const businessSchemaVersion = migrations.length
