@@ -48,6 +48,14 @@ macOS 用同一发行包在独立源、目标安装执行 `node tests/community/
 
 macOS 从同一冻结构建直接运行 `node deploy/community/check-tool-isolation.mjs`，退出 0。工具容器实际为 Linux arm64，用户号 `1000`，输入只读、临时区可写且网络关闭。测试资源清理已核对。[隔离检查入口](../../../../deploy/community/check-tool-isolation.mjs)
 
+## 工作台与外部交付
+
+独立 Ubuntu 以正式解包目录为工作目录，对同一 Git 归档中的 SDK 员工接口及五个社区测试文件运行 `node --test --test-concurrency=1 --test-reporter=tap`。使用合成调用和合成回执，10/10 通过，零失败、取消或跳过，用时 125.7 秒，退出码 0。
+
+- 外部调用方只能取回已公开的固定报告版本，按原请求找回追问回执，重复回调沿用原任务记录。[SDK](../../../../packages/teloa/sdk/tests/employee-api.test.mjs) · [交付接口](../../../../tests/community/external-employee-work.test.mjs) · [Firefox](../../../../tests/community/external-employee-browser.test.mjs)
+- 在原对话取回授权范围内的诊断副本。Node 离线时仍可核对已确认的事件元数据，取消后丢弃未完成的读取。[诊断用例](../../../../tests/community/diagnostic-copy.test.mjs)
+- 六个 Firefox 标签页共用一条 SSE，慢终端暂停接收时仍能核对原对话并批准工作。持有 SSE 的标签页关闭后，其余标签页只补到一份已确认回复和审批。终端流控测试中，平台测试进程 RSS 增量为 15,122,432 字节。[终端用例](../../../../tests/community/interactive-terminal-browser.test.mjs) · [事件流重连用例](../../../../tests/community/workbench-stream-recovery.test.mjs)
+
 ## 手机网页录音
 
 在专用只读 Android 15 模拟器的 Chrome 上，用同一源码包内的工作台构建和本地 SenseVoice 进行录音。用例核对取消、切换对话、保留录音期间手动输入、真实转写回原草稿及编辑后发送。录音未写入平台执行附件。用例 1/1 通过，零失败、取消或跳过，用时 95.9 秒，测试及模拟器启动脚本均退出 0。[录音及平台回执断言](../../../../tests/community/web-voice-browser.test.mjs)
