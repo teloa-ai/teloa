@@ -42,6 +42,8 @@ macOS 另从正式源码包核对摘要、解压至空目录，运行 `pnpm inst
 
 同一 Ubuntu 主机用上述源码包及镜像分别运行 pnpm 和 Compose 空安装，2/2 通过，零失败、取消或跳过，用时 194.5 秒，退出码 0。两处从实际服务读出的组件、数据库结构和 Worker 程序比对一致，比对脚本退出 0。用例覆盖两个独立团队恢复原绑定与工作文件，以及由工作台对 Compose 宿主发起配对并解除。[正式安装测试入口](../../../../tests/community/run-suite.mjs) · [运行版本比对](../../../../tests/community/compare-release-modes.mjs)
 
+使用同一源码包和镜像在 Ubuntu 上另起一套空安装，从 macOS Firefox 经 SSH 转发访问。桌面首次设密后打开随包示例，看板数字为 1、1、0。用同一份包另建的正式团队有零条记录、零个来源和零个账号。390 像素宽的第二个浏览器会话独立登录，看到同一个团队。比对 macOS Compose 与 Ubuntu 两次 Compose 安装的实际回执，所有发行字段一致，包括组件代码、工作台、Worker 程序、数据库结构和 Temporal 版本。跨设备用例退出 0，本次测试的容器、卷和网络均已清理。[从另一台电脑办理首次登录](../../../../tests/community/server/first-use.mjs) · [运行版本比对](../../../../tests/community/compare-release-modes.mjs)
+
 冷备恢复使用同一组镜像和独立的源、目标安装。恢复了 11 个卷及三个 PostgreSQL 数据库，核对了 70,016 字节的已确认正文、DSH 原生会话、失败输入检查点、原团队环境和已验收报告第 1 版。缺少原主密钥时读取受保护凭据返回 503，部分恢复失败会清理本次新建的卷。[冷备恢复用例](../../../../tests/community/recovery/acceptance.mjs)
 
 恢复后，结果待核对的操作按原编号查回回执，已完成操作仍可从平台读取原回执。对照独立目标，两笔操作各有一次写入、一次回查和一条记录。恢复时仍待批准的一笔由本人拒绝，目标写入、回查和记录均为零。冷备恢复脚本和本轮安装验收均退出 0。[备份与恢复操作](../../../../docs/deployment/backup-and-recovery.md)
@@ -53,6 +55,7 @@ macOS 另从正式源码包核对摘要、解压至空目录，运行 `pnpm inst
 - 固定版与候选版 DSH 经两种连接方向接续原生会话，读取相同的工作台入口。连同协议和 SDK，macOS 共 16/16 通过。独立 Ubuntu 的无 DSH 离线协议通过 5/5。[双版本接续与离线协议](dsh-engine-upgrade.md#4905d9f5-的双版本接续和离线协议)
 - 从 macOS 冻结 Git 源码运行 `node --test --test-concurrency=1 --test-reporter=tap packages/teloa/worker/tests/history-replay.test.mjs`，5/5 通过，零失败、取消或跳过，用时 0.6 秒，退出码 0。回放覆盖审批及 Worker 重启、定时计划、私人记忆整理、定时采集与员工额度变动。发行镜像中的回放另按安装组合记录。[回放断言](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
 - 在 macOS 验收机直接运行 `node deploy/community/check-tool-isolation.mjs`，退出码 0。实际工具容器为 Linux arm64，用户号 1000，输入只读、临时区可写、网络关闭，测试资源清理已核对。首次通过 pnpm 别名执行时，冻结检出的离线依赖配置与执行时设置不一致，pnpm 在调用隔离脚本前退出。复验沿用已构建的同一脚本和产物。[隔离检查入口](../../../../deploy/community/check-tool-isolation.mjs)
+- 以同一组发行镜像运行执行器单测与社区验收，用例按发行 CI 命令逐个运行，45/45 通过，零失败、取消或跳过，用时 851.4 秒。后台批准、团队环境和私网数据源的三个验收脚本均退出 0。批准后模拟丢回执，原目标收到一次写入和一次回查。私人助手与两个团队各有一个工作环境，手动终端用户号分别为 1000、0、0，未读到其他团队的工作文件。浏览器关闭后，已启用的定时采集仍经团队 Node 提交进度。[执行器的 CI 命令](../../../../.github/workflows/ci.yml) · [后台批准](../../../../tests/community/background/acceptance.mjs) · [团队环境](../../../../tests/community/team-containers.mjs) · [私网数据源](../../../../tests/community/private-source-containers.mjs)
 
 ## 常规回归分片
 
