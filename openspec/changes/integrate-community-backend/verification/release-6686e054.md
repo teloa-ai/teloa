@@ -30,6 +30,10 @@ macOS 用发行 Worker 镜像在只读、禁网条件下重放历史，5/5 通�
 
 两版 DSH 与同一平台和工作台联验 16/16 通过。独立 Ubuntu 的平台脱离 Node 启动，Firefox 可读已确认历史。[引擎切换与平台独立运行](dsh-engine-upgrade.md#6686e054-的引擎切换与平台独立运行)
 
+## 安全运营闭环
+
+独立 Ubuntu 从同一发行包串行运行 R05 的七个测试文件，10/10 通过，零失败、取消或跳过，用时 215.5 秒，退出码 0。用合成数据核对同包另建空团队、第二来源生效时间、网页交办与自动分诊归入同一调查、断线后按原目标查回工单、固定版本和看板下钻。另从 Firefox 导出后在空安装导入团队资源。[R05 场景及复验命令](../verification.md#r05-首个可用里程碑复核--2026-11-22) · [业务批准与原目标回查](../../../../tests/community/work-actions.test.mjs)
+
 ## 冷备恢复
 
 macOS 用同一发行包在独立源、目标安装执行 `node tests/community/recovery/acceptance.mjs --evidence <验收目录>`，退出 0。恢复 11 个卷和三个 PostgreSQL 数据库，核对了 70,016 字节的已确认正文、原生 DSH 会话、失败输入检查点、团队环境及已验收报告第 1 版。缺少原凭据主密钥时，读取受保护凭据返回 503。缺少归档文件时，部分恢复已回滚。
@@ -45,6 +49,8 @@ macOS 用同一发行包在独立源、目标安装执行 `node tests/community/
 ## 工作台可访问性
 
 macOS 在源码包构建上串行运行 `daily-work-keyboard`、`work-home` 和 `market-installation-languages`，4/4 通过，零失败、取消或跳过，用时 127.8 秒。五项日常工作从派活到验收全程使用键盘。十种语言的首页保留原输入框和空态，可从工作总览继续实际任务。已安装应用目录在十种语言均能用键盘刷新。[五项日常工作](../../../../tests/community/daily-work-keyboard.test.mjs) · [首页](../../../../tests/community/work-home.test.mjs) · [应用目录](../../../../tests/community/market-installation-languages.test.mjs)
+
+从同一发行包测量已登录首页到输入框接受首次有效按键，macOS Firefox、macOS Chrome、Ubuntu Firefox 的冷缓存中位数分别为 1,418、655 和 2,080 毫秒。18 个样本中最慢一次为 4,022 毫秒。[首屏样本与传输量](../../migrate-workbench-interface/evidence/first-screen.md#2026-12-02--6686e054-正式包首页)
 
 手机读屏首轮已打开原会话并读到回复。测试 PostgreSQL 连接收到 `57P01` 并终止，后续请求无法读取该会话的团队和环境。测试等候「新建任务」超时，未进入第一次操作。测试退出 1，原结果保留。[手机读屏的操作条件](../../migrate-workbench-interface/evidence/daily-work-accessibility.md)
 
