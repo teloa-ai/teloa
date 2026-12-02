@@ -299,12 +299,19 @@ test(
         ],
       },
     )
-    const assigned = await until(
-      () => json('GET', root + '/assignments'),
-      (page) => page.tasks.some((t) => t.factId === automatic.factIds[0]),
-      'a new source change reaches the current assignee',
+    const factId = automatic.factIds[0]
+    const activity = await until(
+      () => json('GET', root + '/plans/' + plan.id + '/activity'),
+      (page) => page.inputs.some((input) => input.factId === factId),
+      'the enabled plan to process the new source change',
     )
-    assert.equal(assigned.tasks.find((t) => t.factId === automatic.factIds[0]).employeeId, next.id)
+    const decision = activity.inputs.find((input) => input.factId === factId)
+    assert.equal(decision.outcome, 'assigned', `Unexpected plan outcome: ${decision.reason}`)
+    assert.ok(decision.taskId)
+    const assigned = await json('GET', root + '/assignments')
+    const newTask = assigned.tasks.find((task) => task.factId === factId)
+    assert.equal(newTask?.taskId, decision.taskId)
+    assert.equal(newTask.employeeId, next.id)
     const pkg = { title: '值班包', version: '1.0.0', description: '合成设备', materials: [] }
     const exportRoot = root + '/exports',
       preview = await json('POST', exportRoot + '/preview', pkg)
