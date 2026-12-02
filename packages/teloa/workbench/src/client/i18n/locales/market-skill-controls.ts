@@ -33,6 +33,32 @@ const fallbackRow = <K extends string>(
 
 export const MARKET_SKILL_CONTROL_MESSAGE_ROWS = [
   [
+    'market.skill.detach',
+    '从团队移出',
+    '從團隊移出',
+    'Remove from team',
+    'チームから削除',
+    '팀에서 제거',
+    'Gỡ khỏi nhóm',
+    'Quitar del equipo',
+    'Retirer de l’équipe',
+    'Aus dem Team entfernen',
+    'Remover da equipe',
+  ],
+  [
+    'market.skill.detachImpact',
+    '移出后，此团队将停止新的技能调用。固定版本和历史记录仍可查阅。',
+    '移出後，此團隊將停止新的技能呼叫。固定版本和歷史記錄仍可查閱。',
+    'This team will stop using the skill for new calls. Its pinned version and history remain available.',
+    'このチームではスキルを新たに呼び出せなくなります。固定バージョンと履歴は引き続き確認できます。',
+    '이 팀에서는 스킬을 새로 호출할 수 없습니다. 고정 버전과 기록은 계속 확인할 수 있습니다.',
+    'Nhóm sẽ ngừng gọi kỹ năng mới. Vẫn có thể xem phiên bản cố định và lịch sử.',
+    'El equipo dejará de usar la habilidad en nuevas llamadas. La versión fijada y el historial seguirán disponibles.',
+    'L’équipe cessera d’utiliser la compétence pour de nouveaux appels. La version figée et l’historique resteront accessibles.',
+    'Das Team verwendet den Skill nicht mehr für neue Aufrufe. Die feste Version und der Verlauf bleiben verfügbar.',
+    'A equipe deixará de usar a habilidade em novas chamadas. A versão fixada e o histórico continuarão disponíveis.',
+  ],
+  [
     'market.skill.import.versionConflict',
     '该标识和版本已保存了不同内容。请核对文件或填写新版本。',
     '此識別碼和版本已儲存不同內容。請核對檔案或填寫新版本。',

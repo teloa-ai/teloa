@@ -14,7 +14,7 @@ export async function bindSkillDirectory(
   const result = await client.query<{ bound: boolean | null }>(
     `WITH candidate AS (
       SELECT r.id AS resource_id,e.id AS edition_id FROM local_skill_editions e JOIN teams t ON t.id=$2 AND t.workspace_id=e.workspace_id
-      JOIN team_resources r ON r.team_id=t.id AND r.kind='skill' AND r.source=$5 AND r.resource_key=$6
+      JOIN team_resources r ON r.team_id=t.id AND r.kind='skill' AND r.skill_detached_at IS NULL AND r.source=$5 AND r.resource_key=$6
       JOIN team_versions v ON v.id=r.version_id AND v.version=$7 AND v.definition#>>'{definition,directory,digest}'=e.digest
       WHERE e.workspace_id=$1 AND e.id=$3 AND e.digest=$4 AND e.saved_at IS NOT NULL
     ), inserted AS (

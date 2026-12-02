@@ -808,3 +808,7 @@ Firefox 复现误接收同一项目的旧交办回执。按原请求编号核对
 ## 从原工具行读取文件操作 · 2026-12-02
 
 以 `639f5c47` 为基线，平台、Node、DSH 适配器和工作台构建、工作台类型检查通过。串行运行 `tests/community/{personal-environment-tools,node-protocol-versions}.test.mjs`，10/10 通过。Firefox 展开原文件读取后看到当次内容，随后改过的磁盘文件与该历史无关。真实 DSH 的成功写入、成功编辑和失败编辑均返回原参数及结果。原 Node 离线时提示重连，重连后在 390 像素视口读取原结果。版本 19 不请求文件正文，Shell 及降级回归通过。核对平台执行事件、消息和工具状态存储均无这些文件操作的合成正文。
+
+## 移出单个团队采用的普通技能 · 2026-12-02
+
+以 `7a158702` 为基线，平台和工作台构建、类型检查通过。串行运行 `node --test --test-concurrency=1 tests/community/{skill-edition-usage,local-skill-adoption,task-skills}.test.mjs`，6/6 通过。Firefox 在 390 像素视口确认目标团队和固定版，回执丢失时只查询原请求。原团队随后的技能目录和步骤读取拒绝，另一团队的采用、来源和历史回执继续可读。重新采用同一固定版恢复该团队的使用。

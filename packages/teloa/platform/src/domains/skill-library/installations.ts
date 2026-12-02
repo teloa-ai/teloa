@@ -16,6 +16,7 @@ export async function teamsUsingEdition(
     `WITH uses AS (
        SELECT b.resource_id AS id,t.id AS "teamId",t.name AS "teamName"
        FROM bound_team_skill_directories b JOIN visible_teams t ON t.id=b.team_id
+       JOIN team_resources r ON r.id=b.resource_id AND r.skill_detached_at IS NULL
        WHERE b.workspace_id=$1 AND b.edition_id=$2 AND NOT t.is_example
      ), page AS (
        SELECT * FROM uses WHERE $3::uuid IS NULL OR id>$3 ORDER BY id LIMIT 51
@@ -58,6 +59,7 @@ export async function teamSkillInstallations(
      LEFT JOIN bound_team_skill_directories b ON b.resource_id=r.id AND b.workspace_id=t.workspace_id
      LEFT JOIN team_resource_artifacts a ON a.resource_id=r.id AND a.version_id=v.id
      WHERE t.workspace_id=$1 AND NOT t.is_example AND r.kind='skill'
+       AND r.skill_detached_at IS NULL
        AND v.definition->'definition' ?| ARRAY['directory','program'] AND ($2::uuid IS NULL OR r.id>$2)
        AND ($3='all' OR (b.edition_id IS NOT NULL)=($3='installed'))
        AND position(lower($4) in lower(concat_ws(' ',r.id,v.resource_key,v.definition->>'title',t.name,v.version)))>0

@@ -18,6 +18,7 @@ import {
 } from './employee-programs.ts'
 import { detail, fileBytes, listEditions, prepareImport, uploadContent } from './store.ts'
 import { teamSkillInstallations, teamsUsingEdition } from './installations.ts'
+import { registerSkillDetachment } from './detach.ts'
 import { inspectProgram } from './program-applications.ts'
 import { scriptAccounts } from './script-application-accounts.ts'
 import {
@@ -44,6 +45,7 @@ function readUpload(request: IncomingMessage, length?: number) {
 export const skillLibraryPlugin = {
   inject: ['http', 'identity', 'database', 'files', 'teamAccess', 'applicationOAuth'],
   apply(ctx: Context) {
+    registerSkillDetachment(ctx)
     const root = '/api/skill-library'
     const owner = async (request: IncomingMessage, url: URL) => {
       const session = await ctx.identity.require(request)

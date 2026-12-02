@@ -25,6 +25,7 @@ export async function templateSkills(client: PoolClient, team: string, templateV
           ELSE jsonb_build_object('files',jsonb_array_length(b.files)) END END AS skill
      FROM team_versions t CROSS JOIN LATERAL jsonb_array_elements(t.definition->'dependencies') WITH ORDINALITY AS d(ref,ord)
      LEFT JOIN team_resources s ON s.team_id=$1 AND s.kind='skill'
+       AND s.skill_detached_at IS NULL
        AND s.source=d.ref#>>'{resource,source}' AND s.resource_key=d.ref#>>'{resource,key}'
      LEFT JOIN team_versions v ON v.id=s.version_id AND v.version=d.ref#>>'{resource,version}'
      LEFT JOIN bound_team_skill_directories b ON b.resource_id=s.id AND b.team_id=$1 AND v.id IS NOT NULL
@@ -87,6 +88,7 @@ export async function skillStep(
         FROM team_resources r JOIN team_versions v ON v.id=r.version_id
         LEFT JOIN bound_team_skill_directories b ON b.resource_id=r.id AND b.team_id=r.team_id
         WHERE r.id=$1 AND r.team_id=$2 AND r.kind='skill' AND v.version=$3 AND v.digest=$4
+          AND r.skill_detached_at IS NULL
           AND NOT (v.definition->'definition' ? 'program')
           AND EXISTS (SELECT 1 FROM team_versions t CROSS JOIN LATERAL jsonb_array_elements(t.definition->'dependencies') d(ref)
             WHERE t.id=$6 AND t.kind='task-template' AND d.ref->'resource' =

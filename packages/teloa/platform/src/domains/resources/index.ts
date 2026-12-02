@@ -23,6 +23,7 @@ export type Adopted = {
   settings: PresentationSettings | null
   settingsRevision: number
   enabled: boolean
+  detachedAt?: Date | null
 }
 export { templateSkills, skillStep } from './task-skills.ts'
 export { bindSkillDirectory } from './skill-directories.ts'
@@ -48,16 +49,22 @@ export function reference(resource: ResourceRef): ResourceRef {
     version: resource.version,
   }
 }
-async function adopted(client: PoolClient, teamId: string): Promise<Adopted[]> {
-  return (
-    await client.query<Adopted>(
-      `SELECT r.id,v.id AS "versionId",v.digest,v.version,v.definition AS resource,r.enabled,s.settings,coalesce(s.revision,0) AS "settingsRevision"
+async function adopted(
+  client: PoolClient,
+  teamId: string,
+  includeDetached = false,
+): Promise<Adopted[]> {
+  const { rows } = await client.query<Adopted>(
+    `SELECT r.id,v.id AS "versionId",v.digest,v.version,v.definition AS resource,r.enabled,s.settings,coalesce(s.revision,0) AS "settingsRevision",
+         r.skill_detached_at AS "detachedAt"
   FROM team_resources r JOIN team_versions v ON v.id=r.version_id
   LEFT JOIN LATERAL (SELECT revision,settings FROM team_resource_presentations WHERE resource_id=r.id ORDER BY revision DESC LIMIT 1) s ON true
-  WHERE r.team_id=$1 ORDER BY r.source,r.kind,r.resource_key`,
-      [teamId],
-    )
-  ).rows
+  WHERE r.team_id=$1 AND ($2::boolean OR r.skill_detached_at IS NULL) ORDER BY r.source,r.kind,r.resource_key`,
+    [teamId, includeDetached],
+  )
+  return rows.map(({ detachedAt, ...active }) =>
+    includeDetached && detachedAt ? { ...active, detachedAt } : active,
+  )
 }
 export class TeamResources {
   adopted = adopted
@@ -68,7 +75,7 @@ export class TeamResources {
     selected?: ResourceRef[],
   ): Promise<ResourcePlan> {
     const existing = new Map(
-      (teamId ? await adopted(client, teamId) : []).map((r) => [resourceKey(r.resource), r]),
+      (teamId ? await adopted(client, teamId, true) : []).map((r) => [resourceKey(r.resource), r]),
     )
     const plan: ResourcePlan = {
         chosen: [],
@@ -101,14 +108,15 @@ export class TeamResources {
         return
       }
       if (!entry) {
-        if (!prior)
+        if (!prior || prior.detachedAt)
           plan.missing.push({ required, resource: reference(ref), neededBy: reference(neededBy) })
         return
       }
       if (unseen.has(key)) return
       unseen.add(key)
       for (const edge of entry.resource.dependencies) {
-        if (edge.required || !selected || existing.has(resourceKey(edge.resource)))
+        const installed = existing.get(resourceKey(edge.resource))
+        if (edge.required || !selected || (installed && !installed.detachedAt))
           include(edge.resource, entry.resource, edge.required)
         else if (!bundle.resources.has(versionKey(edge.resource)))
           plan.missing.push({
@@ -117,7 +125,7 @@ export class TeamResources {
             neededBy: reference(entry.resource),
           })
       }
-      if (prior) plan.reused.push(reference(ref))
+      if (prior && !prior.detachedAt) plan.reused.push(reference(ref))
       chosen.set(resourceKey(ref), entry)
     }
     if (selected && selected.some((ref) => !bundle.resources.has(versionKey(ref))))
@@ -142,8 +150,10 @@ export class TeamResources {
     plan.conflicts = [...conflicts.values()]
     if (teamId && !plan.conflicts.length) {
       const resolve = (ref: ResourceRef) => {
+        const prior = existing.get(resourceKey(ref))
         const match =
-          chosen.get(resourceKey(ref))?.resource ?? existing.get(resourceKey(ref))?.resource
+          chosen.get(resourceKey(ref))?.resource ??
+          (prior?.detachedAt ? undefined : prior?.resource)
         return match && versionKey(match) === versionKey(ref) ? match : undefined
       }
       for (const { resource } of plan.chosen) {
@@ -171,7 +181,9 @@ export class TeamResources {
     if (!version.rowCount) throw new HttpError(409, 'resource_version_conflict')
     const adopted = await client.query<{ id: string }>(
       `INSERT INTO team_resources(id,team_id,version_id,preparation_id,source,kind,resource_key) VALUES($1,$2,$3,$4,$5,$6,$7)
-      ON CONFLICT(team_id,source,kind,resource_key) DO NOTHING RETURNING id`,
+      ON CONFLICT(team_id,source,kind,resource_key) DO UPDATE SET skill_detached_at=NULL
+      WHERE team_resources.skill_detached_at IS NOT NULL AND team_resources.version_id=EXCLUDED.version_id
+      RETURNING id`,
       [
         randomUUID(),
         teamId,

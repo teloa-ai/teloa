@@ -38,6 +38,7 @@ export function useWorkbenchWrite(
     | 'terminal'
     | 'resource-draft'
     | 'skill-adoption'
+    | 'team-skill-detach'
     | 'mcp-check'
     | 'mcp-application'
     | 'mcp-connection'

@@ -47,6 +47,7 @@ import { IndustryExport } from './IndustryExport.tsx'
 import { authoringLink } from './resource-drafts/links.ts'
 import { EmployeeCreateEntry } from './employees/EmployeeCreateEntry.tsx'
 import { TeamRules } from './work/handoffs/TeamRules.tsx'
+import { SkillDetach, type SkillDetachment } from './team-directory/SkillDetach.tsx'
 
 type Account = AccountDescriptor & { id: string; active: boolean }
 function prepareTeamCommand(teamId: string, native: TeamReadiness['nativeInstallation']) {
@@ -75,6 +76,7 @@ export default function TeamDirectory({
     [busy, setBusy] = useState(false),
     [localRevision, setRevision] = useState(0)
   const [mcpChoice, setMcpChoice] = useState<McpToolIdentity>()
+  const [detaching, setDetaching] = useState<SkillDetachment>()
   const grantPress = useMousePress()
   const { revision: workRevision, refresh } = useWorkChanges(owner, null, onSessionRefresh)
   const revision = localRevision + workRevision
@@ -97,6 +99,9 @@ export default function TeamDirectory({
   const currentTeam = team?.id === selected ? team : null
   const who = currentTeam?.employees.find((e) => e.id === employeeTarget)
   const selectedResource = currentTeam?.resources.find((entry) => entry.id === resourceTarget)
+  useEffect(() => {
+    setDetaching((entry) => (entry?.team === selected ? entry : undefined))
+  }, [selected])
   const mcpDefinition =
     selectedResource?.resource.kind === 'application' &&
     selectedResource.resource.definition.transport === 'mcp'
@@ -252,6 +257,18 @@ export default function TeamDirectory({
   }
   return (
     <section className={rosterCss.rosterStack}>
+      {detaching && detaching.team === selected && (
+        <SkillDetach
+          selected={detaching}
+          session={owner.sessionId}
+          close={() => setDetaching(undefined)}
+          done={() => {
+            setDetaching(undefined)
+            selectEntry(detaching.team)
+            refresh()
+          }}
+        />
+      )}
       <header>
         <a href="#teams?view=employees">{t('teamDirectory.byEmployee')}</a>
         <h1>{t('navigation.v2.colleagues')}</h1>
@@ -506,6 +523,22 @@ export default function TeamDirectory({
                           <li key={index}>{step}</li>
                         ))}
                       </ol>
+                    )}
+                    {!team.isExample && !selectedResource.resource.definition.program && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDetaching({
+                            team: team.id,
+                            teamName: team.name,
+                            resource: r.id,
+                            version: selectedResource.versionId,
+                            title: r.title,
+                          })
+                        }
+                      >
+                        {t('market.skill.detach')}
+                      </button>
                     )}
                   </>
                 )}

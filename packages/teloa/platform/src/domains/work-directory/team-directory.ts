@@ -43,6 +43,7 @@ const employeeRows = `SELECT e.id,e.name,CASE WHEN d.is_example THEN 2 ELSE 1 EN
        SELECT 1 FROM team_resources template JOIN team_versions tv ON tv.id=template.version_id
        CROSS JOIN LATERAL jsonb_array_elements(tv.definition->'dependencies') dep
        JOIN team_resources skill ON skill.team_id=e.team_id AND skill.kind='skill'
+         AND skill.skill_detached_at IS NULL
          AND skill.source=dep->'resource'->>'source' AND skill.resource_key=dep->'resource'->>'key'
        JOIN team_versions sv ON sv.id=skill.version_id AND sv.version=dep->'resource'->>'version'
        WHERE template.id=e.resource_id AND dep->'resource'->>'kind'='skill'

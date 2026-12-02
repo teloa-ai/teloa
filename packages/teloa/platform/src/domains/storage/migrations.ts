@@ -1363,6 +1363,13 @@ const migrations = [
      UNIQUE(workspace_id,request_id)
    );
    ALTER TABLE executions ADD COLUMN task_draft_ids uuid[] NOT NULL DEFAULT '{}';`,
+  `ALTER TABLE team_resources ADD COLUMN skill_detached_at timestamptz,
+     ADD CONSTRAINT detached_skill_kind CHECK(skill_detached_at IS NULL OR kind='skill');
+   CREATE TABLE team_skill_detach_requests (
+     resource_id uuid NOT NULL REFERENCES team_resources, request_id uuid NOT NULL,
+     version_id uuid NOT NULL REFERENCES team_versions, detached_at timestamptz NOT NULL,
+     PRIMARY KEY(resource_id,request_id)
+   );`,
 ]
 
 export const businessSchemaVersion = migrations.length
