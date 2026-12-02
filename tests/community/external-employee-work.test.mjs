@@ -9,6 +9,85 @@ import { protocolFixture } from './protocol-fixture.mjs'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { teamTurnWorker } from './background/team-turn-worker.mjs'
 import { until } from './compose-project.mjs'
+import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
+
+test(
+  'work for a different externally authorized employee receives a separate number and leaves the original release intact',
+  { timeout: 90000 },
+  async (t) => {
+    const f = await employeeDialogueFixture(t)
+    const performer = (label) => async (turn) => {
+      const work = JSON.parse(turn.text.split('\nWork context: ')[1])
+      return JSON.stringify({
+        action: 'submit',
+        report: { title: label, body: label, basis: work.source.basis, evidence: [], gaps: [] },
+      })
+    }
+    const first = await f.staff('Synthetic receiver A', {
+      driver: performer('First approved result'),
+    })
+    const next = await f.staff('Synthetic receiver B', {
+      driver: performer('Other approved result'),
+    })
+    const route = '/api/employee-integrations'
+    const { employees } = await f.json('GET', route)
+    const grant = (id) => ({ id, versionId: employees.find((item) => item.id === id).versionId })
+    const issue = async (name, ids) =>
+      new TeloaClient({
+        baseUrl: f.base,
+        apiKey: (
+          await f.json('POST', route, {
+            name,
+            requestId: randomUUID(),
+            employees: ids.map(grant),
+            permissions: ['read', 'execute'],
+            delivery: 'direct',
+            maxConcurrent: 2,
+            expiresInDays: 7,
+          })
+        ).apiKey,
+      })
+    const both = await issue('Both approved employees', [first.employee.id, next.employee.id])
+    const limited = await issue('First employee only', [first.employee.id])
+    const start = (client, employee, requestId) =>
+      client.startWork({ employeeId: employee.id, input: 'Synthetic brief' }, { requestId })
+    const requestId = randomUUID()
+    const original = await start(both, first.employee, requestId)
+    assert.equal(original.employeeId, first.employee.id)
+    await assert.rejects(
+      start(both, next.employee, requestId),
+      (e) => e.status === 409 && e.code === 'request_id_changed',
+    )
+    await assert.rejects(
+      start(limited, next.employee, randomUUID()),
+      (e) => e.status === 404 && e.code === 'employee_not_offered',
+    )
+    const worker = await teamTurnWorker(f.ctx.database.pool.options.connectionString)
+    try {
+      const complete = (id) =>
+        until(
+          () => both.getWork(id),
+          (work) => work.state === 'succeeded',
+          'released result',
+        )
+      await complete(original.id)
+      const originalResult = await both.getResult(original.id, { version: 1 })
+      const replacement = await start(both, next.employee, randomUUID())
+      await complete(replacement.id)
+      assert.notEqual(replacement.id, original.id)
+      assert.equal(replacement.employeeId, next.employee.id)
+      assert.equal(
+        (await both.getResult(replacement.id, { version: 1 })).text,
+        'Other approved result',
+      )
+      assert.deepEqual(await both.getResult(original.id, { version: 1 }), originalResult)
+      assert.equal((await both.getWork(original.id)).employeeId, first.employee.id)
+      assert.equal(originalResult.text, 'First approved result')
+    } finally {
+      await worker.close()
+    }
+  },
+)
 
 test(
   'scoped callers share the employee queue and retrieve only released versions, even across duplicate callbacks',
