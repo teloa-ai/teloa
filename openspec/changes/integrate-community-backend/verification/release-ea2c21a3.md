@@ -29,6 +29,8 @@ node --test --test-reporter=tap --test-concurrency=1 \
 
 同一构建的手机网页经 Android Chrome 与 TalkBack 复验，五项操作 1/1 通过。首次的浏览器连接关闭和复验的业务回执均按原结果记录。[手机网页读屏](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#2026-12-01--ea2c21a3-的正式包手机读屏)
 
+网页语音另用同一构建复验。Node、本机 Firefox 与手机 Chrome 的 5 项本地转写和投递用例全部通过，覆盖常规整轮依赖设备或本地模型的两项条件用例。[网页语音实测](voice-and-terminal-return.md#ea2c21a3-的正式包网页语音)
+
 在包含本候选的分支提交 `873540e1` 执行 `pnpm check:quality --base 0a13f393`，检查 3,271 个改动文件并通过。OpenSpec 严格校验 7/7，Markdown 相对链接与锚点核对无失效项。
 
 ## 独立 Ubuntu 专项
@@ -38,6 +40,10 @@ node --test --test-reporter=tap --test-concurrency=1 \
 独立 Ubuntu 用同一候选复验固定版与候选版 DSH，4/4 通过，包括两种连接方向、原生会话接续和私人环境的无工具侧聊。发行锁和 DSH 基线摘要未变化。[引擎对照](dsh-engine-upgrade.md#ea2c21a3-的独立-ubuntu-复验)
 
 以 `node --test --test-concurrency=1 packages/teloa/tool-executor/tests/*.test.mjs tests/community/executor/*.test.mjs` 运行隔离执行器整组。45 项中 44 项通过、1 项失败、零取消和跳过，用时 921.0 秒，退出码 1。失败项是平台主动连接时员工本地 MCP 的「连续读取」超时。同一构建加失败诊断后仍复现，分段观察复验通过。随后按原文件复跑两种连接方向，2/2 通过。整组原失败保留，超时原因仍待核实。[执行器 CI](../../../../.github/workflows/ci.yml) · [失败与复验详情](employee-local-mcp.md#2026-12-01--ea2c21a3-的独立-ubuntu-复验)
+
+## 安全运营闭环
+
+以本候选的冻结源码和工作台，在 macOS 和独立 Ubuntu 分别串行运行 R05 的七份用例。两端各 10/10 通过，用时 436.6 秒和 297.4 秒，零失败、取消或跳过，退出码均为 0。使用合成来源和工单目标，核对断网示例及同包另建、第二个来源的生效点、手工与计划交办对应同一轮调查、批准一次后向原目标查单，以及看板按同一时点下钻到验收版和补证记录。[七份用例与里程碑要求](../verification.md#r05-首个可用里程碑复核--2026-11-22)
 
 ## 独立 Ubuntu 正式镜像
 
