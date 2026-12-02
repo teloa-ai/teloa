@@ -27,3 +27,27 @@ macOS 和独立 Ubuntu arm64 分别在空目录核对归档摘要，从正式包
 将服务器版本清单与两台验收机的本机 pnpm 和本机 Compose 对照。组件代码、工作台、Worker 程序、数据库结构和 Temporal 版本全部一致，运行比对退出 0。实际报告为社区版 `0.1.0`、PostgreSQL `16.15`、业务结构 `151`、Node 日志结构 `5`、Temporal Server `1.32.2`。[三种安装的运行版本比对](../../../../tests/community/compare-release-modes.mjs)
 
 macOS 用发行 Worker 镜像在只读、禁网条件下重放历史，5/5 通过，零失败、取消或跳过，用时 1.0 秒。[历史重放用例](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
+
+## 冷备恢复
+
+macOS 用同一发行包在独立源、目标安装执行 `node tests/community/recovery/acceptance.mjs --evidence <验收目录>`，退出 0。恢复 11 个卷和三个 PostgreSQL 数据库，核对了 70,016 字节的已确认正文、原生 DSH 会话、失败输入检查点、团队环境及已验收报告第 1 版。缺少原凭据主密钥时，读取受保护凭据返回 503。缺少归档文件时，部分恢复已回滚。
+
+一项待批任务在恢复后由本人驳回，目标端没有写入。回执不确定的操作以原编号回查，目标端合计一次查询、一次写入和一条记录。已完成操作保持原记录，无额外写入。[冷备恢复用例](../../../../tests/community/recovery/acceptance.mjs)
+
+独立 Ubuntu 使用同一候选的发行镜像重复冷备恢复，退出 0。除各次停写时刻外，恢复回执逐项一致。另在同一冻结检出运行 `node tests/community/run-node-offline.mjs`，无 DSH 或模型账号的协议与后台执行接入测试 5/5 通过，零失败、取消或跳过，用时 26.1 秒。[离线用例入口](../../../../tests/community/run-node-offline.mjs)
+
+## 手机网页录音
+
+在专用只读 Android 15 模拟器的 Chrome 上，用同一源码包内的工作台构建和本地 SenseVoice 进行录音。用例核对取消、切换对话、保留录音期间手动输入、真实转写回原草稿及编辑后发送。录音未写入平台执行附件。用例 1/1 通过，零失败、取消或跳过，用时 95.9 秒，测试及模拟器启动脚本均退出 0。[录音及平台回执断言](../../../../tests/community/web-voice-browser.test.mjs)
+
+## 工作台可访问性
+
+macOS 在源码包构建上串行运行 `daily-work-keyboard`、`work-home` 和 `market-installation-languages`，4/4 通过，零失败、取消或跳过，用时 127.8 秒。五项日常工作从派活到验收全程使用键盘。十种语言的首页保留原输入框和空态，可从工作总览继续实际任务。已安装应用目录在十种语言均能用键盘刷新。[五项日常工作](../../../../tests/community/daily-work-keyboard.test.mjs) · [首页](../../../../tests/community/work-home.test.mjs) · [应用目录](../../../../tests/community/market-installation-languages.test.mjs)
+
+手机读屏首轮已打开原会话并读到回复。测试 PostgreSQL 连接收到 `57P01` 并终止，后续请求无法读取该会话的团队和环境。测试等候「新建任务」超时，未进入第一次操作。测试退出 1，原结果保留。[手机读屏的操作条件](../../migrate-workbench-interface/evidence/daily-work-accessibility.md)
+
+复跑沿用同一源码包、五项操作和原断言，使用 Testcontainers 默认资源回收并记录 PostgreSQL 容器事件。专用只读 Android 15 实例中的 Chrome 与 TalkBack 完成派活、查进度、审批、读固定证据及验收。合成目标实际写入一次，报告第 1 版回读为 `accepted`。1/1 通过，零失败、取消或跳过，用时 184.0 秒。临时转发已移除，模拟器已停止。验收记录包含无障碍焦点和控件文字，未采集实体设备扬声器音频。[五项操作与业务回执](../../../../tests/community/daily-work/flows.mjs)
+
+## 常规回归分片
+
+独立 Ubuntu 的分片 3/4 中，持续计划交接用例完成接任、授权、启用及手动交办后，等待下一条来源变化自动派给现任员工时超时。用同一冻结构建单独重跑该用例，1/1 通过，零失败、取消或跳过，用时 64.7 秒。整轮保留原失败，尚未确定首次超时的原因。[持续计划交接用例](../../../../tests/community/plan-handoffs.test.mjs)

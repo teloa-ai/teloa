@@ -72,6 +72,12 @@ Firefox 从独立打包的平台重新登录，逐个进入首页、需要你、
 
 执行 `pnpm check:workbench-sources --dsh .runtime/upstream/dsh --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens --json` 和 `pnpm check:workbench-sources --slots --json`，均退出 0。`pnpm test:repo` 25/25 通过，零失败、取消或跳过。逐页操作回执及余项仍按[工作台任务](../tasks.md)核验。[发行候选的安装及回归](../../integrate-community-backend/verification/release-4905d9f5.md)
 
+### C03 待决条件核对
+
+2026-12-02，复查 C03 三处只标「待接入或复验」的注册。在原工具行及原回复中展示创建项目、修改员工工具授权的结果，都依赖原对话能否执行相应写入。文件读写工具展示当次正文也需沿已登记的决定。这三处已分别链接到原待决项。现有项目回执、团队改稿、能力查询和私人 Shell 均沿用已确认的入口。[对象回执](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/work-cards.md) · [对话工具](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/conversations.md)
+
+重跑 `pnpm check:workbench-sources --slots --json`，66 处注册的迁移状态未变。17 处涉及待决事项。11 处标为待接入或复验的注册均同时有待决条件。此处计数按注册，同一个产品决定可以影响多个注册。原注册的测试 1/1 通过。
+
 ## 复查一页
 
 ```sh
