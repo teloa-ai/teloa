@@ -66,6 +66,12 @@ Firefox 从独立打包的平台重新登录，逐个进入首页、需要你、
 
 2026-11-30，以与发行包逐文件一致的工作台构建和固定版 DSH Git 对象执行 `pnpm check:workbench-sources --dsh .runtime/upstream/dsh --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens --json`，并用 `--slots` 单独复核原注册。11 个原视图、1,254 个原宿主文件、74 个上游包、88 个迁入的 DSH 文件均可定位。53 行各有迁入目标和前后样本，66 处原注册仍为 42 处已接入、14 处部分接入、8 处仅迁源码、宿主内部和其他版本各 1 处。本轮核对的是源码、发行构建和留档样本的对应关系。页面操作及开放条件查各行的实际回执。[发行候选](../../integrate-community-backend/verification/community-source-package.md#389f0979-的员工工具授权候选)
 
+### 4905d9f5 候选的逐页来源复核
+
+2026-12-02，在 `8cb5dd75` 检出复核 `4905d9f5` 候选的工作台来源。两个提交的工作台代码、来源配置及核对脚本一致。以 `61192a3b` 和固定 DSH `687f282e` 核对 11 个原视图、74 个上游包和 88 个已迁入的 DSH 文件。53 行都能找到迁入目标及新旧两种视口截图。66 处原注册的状态仍为 42 处已接入、14 处部分接入、8 处仅迁源码，宿主内部和其他版本各 1 处。后续安排中有 11 处须接入或复验、14 处有产品待决项、5 处按既定条件开放，部分注册有多项安排。
+
+执行 `pnpm check:workbench-sources --dsh .runtime/upstream/dsh --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens --json` 和 `pnpm check:workbench-sources --slots --json`，均退出 0。`pnpm test:repo` 25/25 通过，零失败、取消或跳过。逐页操作回执及余项仍按[工作台任务](../tasks.md)核验。[发行候选的安装及回归](../../integrate-community-backend/verification/release-4905d9f5.md)
+
 ## 复查一页
 
 ```sh
