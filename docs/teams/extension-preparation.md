@@ -22,7 +22,7 @@ CLI 应用还可以列出「命名操作」。展开某项的「查看调用参�
 
 把程序和依赖交给内网团队使用时，部署者可在执行器主机预先存放发行者提供的固定压缩包。之后的调用可以在隔离容器内离线安装。[在主机准备程序包](../deployment/team-skill-executor.md#准备应用的程序包)
 
-员工要在项目任务中调用免凭据的 CLI 读取操作，需要先为所选环境确认程序运行许可，再到该员工的工具设置里选择应用、操作和调用账号。本团队的可信执行器在线时，员工可以用这项操作办理任务。遇到结果待核对，用原调用编号和参数查回执。本人撤销该项授权后，后续任务会按新的工具清单办理。[配对与运行许可](../../openspec/changes/integrate-community-backend/verification/managed-application-programs.md#员工从项目任务调用清点程序)
+员工要在项目任务中调用免凭据的 CLI 读取操作，需要先为所选环境确认程序运行许可，再到该员工的工具设置里选择应用、操作和调用账号。本团队的可信执行器在线时，员工可以用这项操作办理任务。遇到结果待核对，用原调用编号和参数查回执。本人撤销该项授权后，后续任务会按新的工具清单办理。[配对与运行许可](../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/managed-application-programs.md#员工从项目任务调用清点程序)
 
 团队 Node 已配对时，在「程序运行许可」选择「允许此版本的程序运行」，核对团队、程序版本、环境、Node 和资源定义的 SHA-256，点「确认程序许可」。在同一处选择「撤销程序运行许可」并确认即可收回。页面显示的是本团队在当前环境的许可。更换配对 Node 后重新确认，员工账号及具体操作的授权单独配置。
 
@@ -48,4 +48,4 @@ CLI 应用还可以列出「命名操作」。展开某项的「查看调用参�
 
 展开「查看脚本所需的应用授权」，每项操作会列出用到它的脚本、团队采用的应用版本对它的声明，以及已给这名员工登记授权的账号。可以直接区分读取和写入；这版应用没有列出操作时，页面也会注明。账号停用会标在名称旁。需要补配时，点对应应用的「在授权表单中选择」，再选工具和账号，点「授予工具权限」才会登记。运行时还要核对账号、环境和当次操作的批准。
 
-部署者可以在准备承载受管工具的 Docker 主机上执行 `pnpm build:community-native` 和 `pnpm community:check-tool-isolation`。主机需要预先准备本次发行固定的 Node 基础镜像。检查使用该镜像，在一次临时调用中读取样本、写入结果，再核对回收情况。Docker 使用其他本地 Unix 套接字时，可传 `--docker-socket /path/to/docker.sock`。输出对应这次检查的主机和镜像；团队安装状态与员工授权分别在工作台中查看。[运行实测](../../openspec/changes/integrate-community-backend/verification/managed-tool-isolation.md)
+部署者可以在准备承载受管工具的 Docker 主机上执行 `pnpm build:community-native` 和 `pnpm community:check-tool-isolation`。主机需要预先准备本次发行固定的 Node 基础镜像。检查使用该镜像，在一次临时调用中读取样本、写入结果，再核对回收情况。Docker 使用其他本地 Unix 套接字时，可传 `--docker-socket /path/to/docker.sock`。输出对应这次检查的主机和镜像；团队安装状态与员工授权分别在工作台中查看。[运行实测](../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/managed-tool-isolation.md)

@@ -2,7 +2,7 @@
 
 [A1 执行引擎](a1-execution-engine.md) · [接入现状与依据](a1-dsh-integration-baseline.md) · [决议索引](../decisions.md)
 
-方向已于 2026-11-16 确认（A1-D02）。私人助手创造模式已有[真实会话与执行验证](../../../openspec/changes/integrate-community-backend/verification/private-creator-mode.md)。扩展隔离见 [A5 专题](a5-extension-isolation.md)，管理和打开位置见 [D1](../entrypoints/d1-web-workbench.md#扩展入口d1-d02)。
+方向已于 2026-11-16 确认（A1-D02）。私人助手创造模式已有[真实会话与执行验证](../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/private-creator-mode.md)。扩展隔离见 [A5 专题](a5-extension-isolation.md)，管理和打开位置见 [D1](../entrypoints/d1-web-workbench.md#扩展入口d1-d02)。
 
 ## 本轮节点架构的讨论范围
 
@@ -44,7 +44,7 @@ Teloa 管理安装归属、产品权限、兼容声明与状态。平台原生�
 - 安装、启用、实际运行分别展示；需要重启、加载失败和不兼容均保留可辨认状态。
 - 卸载或替换时释放监听、定时器、连接、服务注册、界面和样式等所属资源，避免旧实例与新实例重复生效。
 - 影响中的任务、服务调用或数据迁移必须有明确处理方式；不能安全即时切换时走受控重启。具体恢复与回退由 A3、A7、B3 补充。
-- 重构前的装配关闭宿主与前端 HMR。新版独立扩展宿主的热加载、停用与重启恢复按固定组合核对。[已验证的范围](../../../openspec/changes/integrate-community-backend/verification/isolated-dsh-extensions.md)
+- 重构前的装配关闭宿主与前端 HMR。新版独立扩展宿主的热加载、停用与重启恢复按固定组合核对。[已验证的范围](../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/isolated-dsh-extensions.md)
 
 ## 权限与验证底线
 

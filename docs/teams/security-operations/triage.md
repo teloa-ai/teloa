@@ -2,7 +2,7 @@
 
 [A7 首个可用里程碑](../../architecture/foundation/a7-first-delivery.md#首个可用里程碑) · [报告、补证与看板](evidence-and-dashboard.md) · [团队包资源清单](../../architecture/modules/c10-distribution/team-package-resources.md) · [闭环时序图](workflow.md)
 
-社区版随发行提供一份安全运营业务团队包。市场添加、开箱示例和里程碑验收使用同一标识、版本和内容摘要。正式包与虚构示例素材随社区版发行，全新部署断网时也能看示例和添加正式团队。示例记录留在示例团队，正式团队另行绑定自己的来源、账号和员工。[正式包](../../../team-packages/teams/teloa/security-operations/1.1.0/team.json) · [离线开箱验收](../../../openspec/changes/integrate-community-backend/verification/release-first-use.md) · [C10 离线添加](../../architecture/modules/c10-distribution/official-catalog.md#安全运营团队首次离线添加)
+社区版随发行提供一份安全运营业务团队包。市场添加、开箱示例和里程碑验收使用同一标识、版本和内容摘要。正式包与虚构示例素材随社区版发行，全新部署断网时也能看示例和添加正式团队。示例记录留在示例团队，正式团队另行绑定自己的来源、账号和员工。[正式包](../../../team-packages/teams/teloa/security-operations/1.1.0/team.json) · [离线开箱验收](../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/release-first-use.md) · [C10 离线添加](../../architecture/modules/c10-distribution/official-catalog.md#安全运营团队首次离线添加)
 
 分诊条件和执行员工由团队的持续计划配置，调查步骤、交付要求由任务模板和技能定义，创建调查单由业务动作引用已绑定的应用工具。安全运营里程碑接入一个能查询历史的告警源，以专门授权的只读采集身份读取稳定编号、来源状态、变化时间和可回查范围。首次准备后，员工和计划先暂停，由用户核对就绪项并启用。
 

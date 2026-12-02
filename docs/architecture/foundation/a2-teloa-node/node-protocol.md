@@ -66,11 +66,11 @@
 
 双方协商协议版本 5 后，平台可在首次派发私人助手或员工主聊时固定 `reportToolActivity`。Node 只观察原执行的主会话，给每项工具调用分配本轮序号，并记录所属过程组和父调用。开始调用与收到结果分别确认。结果缺失或互相矛盾时保留待核对状态。工具参数、文件正文、命令输出、凭据和原生会话编号不进入这份回执。
 
-平台按原命令和连续事件序号持久化回执。网页收到对应对话的变更通知后，按原提问和执行读取。版本 1 至 4 仍可办理原有对话。Node 有尚未确认的版本 5 工具事件时，低版本连接上将原执行列为待核对。再次协商版本 5 后，Node 从最后确认的位置续传。[工作台过程标题与操作证据](../../../../openspec/changes/migrate-workbench-interface/evidence/tool-process-outcomes.md)
+平台按原命令和连续事件序号持久化回执。网页收到对应对话的变更通知后，按原提问和执行读取。版本 1 至 4 仍可办理原有对话。Node 有尚未确认的版本 5 工具事件时，低版本连接上将原执行列为待核对。再次协商版本 5 后，Node 从最后确认的位置续传。[工作台过程标题与操作证据](../../../../openspec/changes/archive/2026-12-02-migrate-workbench-interface/evidence/tool-process-outcomes.md)
 
-协商版本 7 后，平台可在本人主聊首次派发到私人环境时一并固定 `reportCapabilityObservation`。本人查询能力时，Node 将本次实际读到的技能与 MCP 工具名称、说明和时刻交给平台。只有原调用成功且结果一致时，原消息才可展开这份清单。超出控制消息上限时沿用事件文件通道。已产生的清单遇到低版本连接，保留至支持它的连接恢复；尚未产生清单的旧会话仍可读取原来的工具状态。[查询回执与版本核对](../../../../openspec/changes/migrate-workbench-interface/evidence/capability-tool-card.md#从原消息重看)
+协商版本 7 后，平台可在本人主聊首次派发到私人环境时一并固定 `reportCapabilityObservation`。本人查询能力时，Node 将本次实际读到的技能与 MCP 工具名称、说明和时刻交给平台。只有原调用成功且结果一致时，原消息才可展开这份清单。超出控制消息上限时沿用事件文件通道。已产生的清单遇到低版本连接，保留至支持它的连接恢复；尚未产生清单的旧会话仍可读取原来的工具状态。[查询回执与版本核对](../../../../openspec/changes/archive/2026-12-02-migrate-workbench-interface/evidence/capability-tool-card.md#从原消息重看)
 
-协议版本 12 支持在员工对话的原工具行打开团队改稿。平台在首次派发时约定 `reportSavedMaterial`。根会话的 `teloa_material_revise` 调用成功时，Node 可以随该调用的有序回执交付资料编号、版本和 SHA-256。平台将其与同一执行实际保存的版本、正式回复和当前资料授权核对。旧连接只显示已有的工具状态；待交付的新版回执保留到兼容连接恢复。[员工回复中的团队稿](../../../../openspec/changes/migrate-workbench-interface/evidence/dialogue-material-sources.md)
+协议版本 12 支持在员工对话的原工具行打开团队改稿。平台在首次派发时约定 `reportSavedMaterial`。根会话的 `teloa_material_revise` 调用成功时，Node 可以随该调用的有序回执交付资料编号、版本和 SHA-256。平台将其与同一执行实际保存的版本、正式回复和当前资料授权核对。旧连接只显示已有的工具状态；待交付的新版回执保留到兼容连接恢复。[员工回复中的团队稿](../../../../openspec/changes/archive/2026-12-02-migrate-workbench-interface/evidence/dialogue-material-sources.md)
 
 协议版本 19 由平台在首次派发员工对话时约定 `reportProjectReceipts`。根会话的项目提交工具成功后，Node 随该项调用回报成果、申请或复盘的类型与编号。平台核对该记录由同一项目、员工和执行实际保存，且只有一个成功的工具位置可对应，才提供原工具行入口。尚未确认的新版事件保留在 Node，遇到旧连接时等兼容连接再交付。原回复仍可从平台读取已保存的记录。
 
@@ -90,7 +90,7 @@
 
 ### 查询原会话能否接续
 
-协议版本 10 支持平台按对话和执行编号向原私人 Node 查询检查点。当前工作目录、团队上下文和原绑定仍须有效。Node 使用本地保存的原输入摘要核对 DSH 的历史，返回可用前缀的 SHA-256 或空结果。原生会话编号、模型输入、历史正文和工具输出保留在 Node。网页打开历史、刷新或重新连接只触发查询。[原控件和实测范围](../../../../openspec/changes/migrate-workbench-interface/evidence/manual-continuation.md)
+协议版本 10 支持平台按对话和执行编号向原私人 Node 查询检查点。当前工作目录、团队上下文和原绑定仍须有效。Node 使用本地保存的原输入摘要核对 DSH 的历史，返回可用前缀的 SHA-256 或空结果。原生会话编号、模型输入、历史正文和工具输出保留在 Node。网页打开历史、刷新或重新连接只触发查询。[原控件和实测范围](../../../../openspec/changes/archive/2026-12-02-migrate-workbench-interface/evidence/manual-continuation.md)
 
 版本 11 的接续命令还携带原执行编号及本人刚核对的摘要。Node 按原对话重新取得当前可用的上下文，核实原工作目录和会话归属。DSH 取得原会话的独占写权限后再次比对历史，随后才提交这一次接续输入。如果历史已向前推进，沿用旧摘要的命令不能再次调用模型。连接降级时平台保留原命令及来源，待兼容连接恢复后核对。
 
@@ -98,41 +98,41 @@
 
 当只有平台能连接 Node 时，双方可协商 `listener-assigned-work-v1`。团队 Node 可领取签给本团队员工的任务，配有项目目录的私人 Node 可领取交给助手的报告任务。Node 通过已认证的控制连接提交执行号、临时接收公钥及签名。平台用同一套任务签发检查核对用户、工作空间、Node、环境与团队，把简报和本轮可用的模型配置加密交付到该 Node 的一次性 HTTP 地址。
 
-领取前遇到后台暂停或额度重新计算，Node 等待平台按原任务核对。输入签发后、送达前断线，只要原执行仍在 Node 内等待，它可在短时重连后用原接收公钥和新传输地址再取一次。报告已写入 Node 日志时，按原执行号补交。专项工具、资料及附件按各自协商的能力判断。连接方向和协议版本取自实际握手。[员工任务及私人报告的两种连接实测](../../../../openspec/changes/integrate-community-backend/verification/listening-assigned-work.md)
+领取前遇到后台暂停或额度重新计算，Node 等待平台按原任务核对。输入签发后、送达前断线，只要原执行仍在 Node 内等待，它可在短时重连后用原接收公钥和新传输地址再取一次。报告已写入 Node 日志时，按原执行号补交。专项工具、资料及附件按各自协商的能力判断。连接方向和协议版本取自实际握手。[员工任务及私人报告的两种连接实测](../../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/listening-assigned-work.md)
 
-团队 Node 还可协商 `listener-work-materials-v1`。已派任务中的资料工具沿原配对连接提交执行号、传输编号、长度、摘要和签名，并通过临时地址交付分块。平台核对本次任务、员工与项目成员资格，再依来源读权提供固定版本或依编辑授权保存团队稿。请求收齐后重新检查当前授权。写入后的传输中断可重送同一份加密回执。[两种连接方向的任务资料实测](../../../../openspec/changes/integrate-community-backend/verification/listening-assigned-work.md#在项目任务中检索和修改团队手册)
+团队 Node 还可协商 `listener-work-materials-v1`。已派任务中的资料工具沿原配对连接提交执行号、传输编号、长度、摘要和签名，并通过临时地址交付分块。平台核对本次任务、员工与项目成员资格，再依来源读权提供固定版本或依编辑授权保存团队稿。请求收齐后重新检查当前授权。写入后的传输中断可重送同一份加密回执。[两种连接方向的任务资料实测](../../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/listening-assigned-work.md#在项目任务中检索和修改团队手册)
 
-协商 `listener-task-tools-v1` 后，团队员工可在已派任务中登记台账、提交更正建议和分段阅读指定版本的技能。控制消息只接受这三种操作，各自使用与主动连接相同的参数上限和签名路径。平台在取参数前核实原任务，收齐参数后在业务事务里再核对当前授权。登记沿用原回执，更正由本人审阅后生效。[员工登记、更正与技能验收](../../../../openspec/changes/integrate-community-backend/verification/listening-task-tools.md)
+协商 `listener-task-tools-v1` 后，团队员工可在已派任务中登记台账、提交更正建议和分段阅读指定版本的技能。控制消息只接受这三种操作，各自使用与主动连接相同的参数上限和签名路径。平台在取参数前核实原任务，收齐参数后在业务事务里再核对当前授权。登记沿用原回执，更正由本人审阅后生效。[员工登记、更正与技能验收](../../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/listening-task-tools.md)
 
-跨团队交接有附件时，监听的接收团队可协商 `listener-handoff-files-v1`。加密简报为本次执行中的每份选定材料给出专用文件编号。Node 沿[文件通道](file-transfer.md)接收分块，收齐并核对摘要后才交给员工。平台在签发和发送每块前核对原交接、接收员工、共享版本和当前读权。在传输期间撤回某版会停止该版的后续分块。员工申请补料、退回报告和验收仍沿用原交接任务。[两种连接方向的交接验收](../../../../openspec/changes/integrate-community-backend/verification/listening-handoffs.md)
+跨团队交接有附件时，监听的接收团队可协商 `listener-handoff-files-v1`。加密简报为本次执行中的每份选定材料给出专用文件编号。Node 沿[文件通道](file-transfer.md)接收分块，收齐并核对摘要后才交给员工。平台在签发和发送每块前核对原交接、接收员工、共享版本和当前读权。在传输期间撤回某版会停止该版的后续分块。员工申请补料、退回报告和验收仍沿用原交接任务。[两种连接方向的交接验收](../../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/listening-handoffs.md)
 
 ### 在监听团队 Node 上与员工对话
 
 平台主动连入时，双方可协商 `listener-employee-dialogue-v1`。员工从原连接领取本次执行的加密输入。平台核对派发的执行、配对身份、员工、模型和当前项目成员资格。对话中本人选送的附件沿用[执行文件通道](file-transfer.md)。
 
-员工调用资料工具时，控制消息只携带执行号、一次性编号、请求大小、摘要和签名。平台先验证发起者，再从配对地址分块取回这一次请求，按员工现有资料权限办理。编辑按原调用号保存团队版本。控制连接仍在、交付回执的 HTTP 请求中断时，平台可重送同一份加密回执。监听路径随本次调用结束而释放。[员工单聊验收](../../../../openspec/changes/integrate-community-backend/verification/employee-dialogues.md#仅平台可以连入团队-node)
+员工调用资料工具时，控制消息只携带执行号、一次性编号、请求大小、摘要和签名。平台先验证发起者，再从配对地址分块取回这一次请求，按员工现有资料权限办理。编辑按原调用号保存团队版本。控制连接仍在、交付回执的 HTTP 请求中断时，平台可重送同一份加密回执。监听路径随本次调用结束而释放。[员工单聊验收](../../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/employee-dialogues.md#仅平台可以连入团队-node)
 
-项目对话可协商 `employee-project-milestones-v1`。平台仅向当前项目负责人已派发的执行提供里程碑工具。提交时按原执行核对配对、成员关系、当前负责人、项目修订和任务报告读权，保存固定版成果。Node 主动连接时用已有的签名 HTTP 请求。平台主动连接时用 `dialogueMilestoneRequest` 协商同一签名请求，参数通过 HTTP 分块交付，上限 256 KiB。两种方向均按原请求号保存，回执由该执行的临时公钥加密。[阶段成果验收](../../../../openspec/changes/integrate-community-backend/verification/project-milestone-delivery.md#负责人从项目对话提交)
+项目对话可协商 `employee-project-milestones-v1`。平台仅向当前项目负责人已派发的执行提供里程碑工具。提交时按原执行核对配对、成员关系、当前负责人、项目修订和任务报告读权，保存固定版成果。Node 主动连接时用已有的签名 HTTP 请求。平台主动连接时用 `dialogueMilestoneRequest` 协商同一签名请求，参数通过 HTTP 分块交付，上限 256 KiB。两种方向均按原请求号保存，回执由该执行的临时公钥加密。[阶段成果验收](../../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/project-milestone-delivery.md#负责人从项目对话提交)
 
-双方再协商 `employee-project-adjustments-v1` 后，平台可给该负责人的本次项目对话授予调整申请工具。工具沿同一签名通道提交申请。平台复核原执行的授权和当前项目关系，保存所提字段、理由和影响，等待本人从「需要你」处理。[调整申请验收](../../../../openspec/changes/integrate-community-backend/verification/project-adjustment.md)
+双方再协商 `employee-project-adjustments-v1` 后，平台可给该负责人的本次项目对话授予调整申请工具。工具沿同一签名通道提交申请。平台复核原执行的授权和当前项目关系，保存所提字段、理由和影响，等待本人从「需要你」处理。[调整申请验收](../../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/project-adjustment.md)
 
-协议 14 增加 `employee-project-retrospective-v1`，由已完成项目的负责人从项目对话读取当前修订并提交复盘版本。签名请求复用项目工具通道，平台按本轮授权及当前负责人关系核对。复盘能力从协议 14 起协商。[复盘验收](../../../../openspec/changes/integrate-community-backend/verification/project-retrospective.md)
+协议 14 增加 `employee-project-retrospective-v1`，由已完成项目的负责人从项目对话读取当前修订并提交复盘版本。签名请求复用项目工具通道，平台按本轮授权及当前负责人关系核对。复盘能力从协议 14 起协商。[复盘验收](../../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/project-retrospective.md)
 
 ### 监听团队 Node 领取已批准的应用调用
 
-团队 Node 只开放监听地址时，双方可协商 `listener-application-input-v1`。调用获批的 HTTP 业务应用前，Node 在原控制连接上提交执行号、操作号、写入或核对用途、临时接收公钥和签名。平台按原批准的参数摘要、员工账号和当前配对检查，再把加密输入送到该 Node 监听地址下的一次性路径。OAuth 令牌按[团队应用授权](../a5-application-oauth.md#在团队-node-调用)交付。原应用已接收写入但回执丢失时，Node 按同一操作号另行领取核对输入，到原目标查询结果。[两种连接的实际调用](../../../../openspec/changes/integrate-community-backend/verification/application-oauth.md#只有平台能连入团队-node)
+团队 Node 只开放监听地址时，双方可协商 `listener-application-input-v1`。调用获批的 HTTP 业务应用前，Node 在原控制连接上提交执行号、操作号、写入或核对用途、临时接收公钥和签名。平台按原批准的参数摘要、员工账号和当前配对检查，再把加密输入送到该 Node 监听地址下的一次性路径。OAuth 令牌按[团队应用授权](../a5-application-oauth.md#在团队-node-调用)交付。原应用已接收写入但回执丢失时，Node 按同一操作号另行领取核对输入，到原目标查询结果。[两种连接的实际调用](../../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/application-oauth.md#只有平台能连入团队-node)
 
-已核对过清单的远程 MCP 应用还须协商 `remote-mcp-action-v1`。改变连接方向后，员工按原账号和授权使用固定的写入、查询工具。回执未确认时只向原连接查询，查询权与后续写入权分别核对。[原工具与回执实测](../../../../openspec/changes/integrate-community-backend/verification/remote-mcp-actions.md#换成监听连接后核对原操作)
+已核对过清单的远程 MCP 应用还须协商 `remote-mcp-action-v1`。改变连接方向后，员工按原账号和授权使用固定的写入、查询工具。回执未确认时只向原连接查询，查询权与后续写入权分别核对。[原工具与回执实测](../../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/remote-mcp-actions.md#换成监听连接后核对原操作)
 
 ### 监听团队 Node 核对远程工具清单
 
-平台主动连入时，双方可协商 `listener-mcp-inventory-v1`。本人在团队应用里点「测试连接」，平台把检查号发给配对的 Node。Node 通过该连接领取加密的应用地址及发现账号配置，只向团队绑定的服务读取工具清单。它在控制连接上提交检查号、大小、摘要和签名。平台从原 Node 分块读取清单，再核对本次检查、当前团队绑定、完整摘要和工具定义。平台确认收妥、原连接断开或检查到期时，Node 释放临时文件。未取全的清单保留上次完整结果。[两种连接方向的清单验收](../../../../openspec/changes/integrate-community-backend/verification/remote-mcp-inventory.md#仅平台能连接团队-node-时首次核对)
+平台主动连入时，双方可协商 `listener-mcp-inventory-v1`。本人在团队应用里点「测试连接」，平台把检查号发给配对的 Node。Node 通过该连接领取加密的应用地址及发现账号配置，只向团队绑定的服务读取工具清单。它在控制连接上提交检查号、大小、摘要和签名。平台从原 Node 分块读取清单，再核对本次检查、当前团队绑定、完整摘要和工具定义。平台确认收妥、原连接断开或检查到期时，Node 释放临时文件。未取全的清单保留上次完整结果。[两种连接方向的清单验收](../../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/remote-mcp-inventory.md#仅平台能连接团队-node-时首次核对)
 
 ### 通过监听团队 Node 回查历史数据源
 
 双方协商 `listener-source-collection-v1` 后，平台把本次读取的编号和短期许可发给团队 Node。Node 在原连接提交临时公钥，平台核对来源、采集账号和上次提交的游标，把读取参数加密送到配对地址。Node 用只读连接器访问来源，仅交付团队定义选中的字段。[数据源与同步进度](../../modules/c8-business-data/sources-and-sync.md)
 
-Node 在控制连接提交结果的编号、长度、摘要和签名。平台从同一 Node 分块读取，中途一次传输失败时从首个未收齐的分块继续。提交前再核对配对和原游标，业务记录、批次回执与新游标在同一数据库事务生效。手动同步和周期采集共用这条路径。[两种连接方向的回查验收](../../../../openspec/changes/integrate-community-backend/verification/listening-source-collection.md)
+Node 在控制连接提交结果的编号、长度、摘要和签名。平台从同一 Node 分块读取，中途一次传输失败时从首个未收齐的分块继续。提交前再核对配对和原游标，业务记录、批次回执与新游标在同一数据库事务生效。手动同步和周期采集共用这条路径。[两种连接方向的回查验收](../../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/listening-source-collection.md)
 
 ## 控制消息大小与文件交付（NODE-D15）
 

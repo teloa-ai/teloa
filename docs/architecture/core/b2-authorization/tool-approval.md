@@ -2,7 +2,7 @@
 
 [B2 总览](../b2-authorization-and-approval.md) · [资源授权](resource-authorization.md) · [批准有效性](approval-lifecycle.md)
 
-B2-D02 于 2026-11-17 确认。团队应用逐次批准的运行证据见[工具申请与外部回执](../../../../openspec/changes/integrate-community-backend/verification.md#r04-团队应用批准与回执核对--2026-11-22)。Shell、CLI、MCP 等能力按 [R07](../../foundation/a7-refactor-plan/environments-and-capabilities.md) 分别验收。
+B2-D02 于 2026-11-17 确认。团队应用逐次批准的运行证据见[工具申请与外部回执](../../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification.md#r04-团队应用批准与回执核对--2026-11-22)。Shell、CLI、MCP 等能力按 [R07](../../foundation/a7-refactor-plan/environments-and-capabilities.md) 分别验收。
 
 ## 先授权，再判断这次是否确认
 

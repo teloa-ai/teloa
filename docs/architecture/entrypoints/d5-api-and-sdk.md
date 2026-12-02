@@ -24,4 +24,4 @@ SDK 的 `startWork` 返回 `work.id`。若受理回包丢失，同一调用方�
 
 ## 工作台与接入入口
 
-本人在「设置 → 员工对外调用」授权员工、选择交付方式并管理密钥。在原任务详情可看到调用方、本轮执行过程、已经交付的版本和后续轮次。执行过程按[产品「对话」的定义](../../product/concepts/teams-and-work.md#25-对话)在本轮任务里查看。HTTP、SDK 和原工作台提供的 MCP 入口共用平台的员工队列与结果服务。可直接对照同一工作号的状态、回调和可领取版本。[办理示例及公开接口](../../../packages/teloa/sdk/README.md) · [R08 联验](../../../openspec/changes/integrate-community-backend/verification.md#r08-对外派活与按版交付)
+本人在「设置 → 员工对外调用」授权员工、选择交付方式并管理密钥。在原任务详情可看到调用方、本轮执行过程、已经交付的版本和后续轮次。执行过程按[产品「对话」的定义](../../product/concepts/teams-and-work.md#25-对话)在本轮任务里查看。HTTP、SDK 和原工作台提供的 MCP 入口共用平台的员工队列与结果服务。可直接对照同一工作号的状态、回调和可领取版本。[办理示例及公开接口](../../../packages/teloa/sdk/README.md) · [R08 联验](../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification.md#r08-对外派活与按版交付)

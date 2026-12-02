@@ -1,6 +1,6 @@
 # 社区版后端重构与整体验收计划
 
-[架构总览](../../../architecture-design.md) · [模块归属](module-ownership.md) · [53 项页面与后端交接](workbench-handoffs.md) · [OpenSpec 实施任务](../../../../openspec/changes/integrate-community-backend/tasks.md)
+[架构总览](../../../architecture-design.md) · [模块归属](module-ownership.md) · [53 项页面与后端交接](workbench-handoffs.md) · [OpenSpec 实施任务](../../../../openspec/changes/archive/2026-12-02-integrate-community-backend/tasks.md)
 
 先用真实助手走通骨架，然后让一份正式安全运营包从告警回查一直走到调查单、报告验收和看板。正式社区版在这之后补齐协作、资料、执行环境和默认入口，再从干净安装验发行组合。每批交付可以实际调用的接口、一个从原界面或对应客户端走通的操作，以及下一批能复用的证据。
 
@@ -37,6 +37,6 @@ R03、R04 通过同一来源事实和任务关联格式协作，各自可以独�
 ## 一份工作由谁记账
 
 - 骨架的 13 项实现和 SK 证据只在[骨架变更](../../../../openspec/changes/archive/2026-11-25-establish-execution-skeleton/tasks.md)登记。普通聊天直接用 Node。明确交办的后台工作才进入 Temporal。R01 完成后，后续批次复用这条真实链路。
-- 后端与跨模块合验在[本次 OpenSpec](../../../../openspec/changes/integrate-community-backend/tasks.md)登记。每条验收记录输入、部署与版本、实际请求及对象编号、预期与观察到的结果、拒绝或恢复分支。向下一批交接公开契约和可复测样本。
-- 工作台以[当前工作区的原界面](../../entrypoints/d1-workbench-architecture.md#前端迁移基准)贯穿各批。UI 源码、交互和截图证据由[前端变更](../../../../openspec/changes/migrate-workbench-interface/tasks.md)登记。某页先验证一个操作，就只引用该操作的证据，整行仍按自己的验收条件收口。
+- 后端与跨模块合验在[本次 OpenSpec](../../../../openspec/changes/archive/2026-12-02-integrate-community-backend/tasks.md)登记。每条验收记录输入、部署与版本、实际请求及对象编号、预期与观察到的结果、拒绝或恢复分支。向下一批交接公开契约和可复测样本。
+- 工作台以[当前工作区的原界面](../../entrypoints/d1-workbench-architecture.md#前端迁移基准)贯穿各批。UI 源码、交互和截图证据由[前端变更](../../../../openspec/changes/archive/2026-12-02-migrate-workbench-interface/tasks.md)登记。某页先验证一个操作，就只引用该操作的证据，整行仍按自己的验收条件收口。
 - [安全运营团队](../../../teams/security-operations/workflow.md)持有业务规则。R05 的五项场景通过后即可交付首个可用里程碑。正式开箱和发行另按 R09 验收。仓库留可公开的合成样本、脱敏结论及必要版本信息。

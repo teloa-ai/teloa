@@ -2,7 +2,7 @@
 
 [架构总览](../../architecture-design.md) · [产品原文 2.15](../../product/concepts/knowledge-and-business-data.md#215-资料记忆和成果) · [确认记录](../../../openspec/changes/archive/2026-11-19-finalize-c11-knowledge-and-deliverables/design.md#决策记录)
 
-**C11 的资料来源、保留与复核规则已定稿（2026-11-19）。** 社区版已验证资料授权与固定版本、项目定稿自动发布和已验收成果的关联复核。[资料与发布进度](../../../openspec/changes/integrate-community-backend/tasks.md#6-r06-助手知识与协作) · [复核验收](../../../openspec/changes/integrate-community-backend/verification.md#2026-11-23--r06-验收定稿的关联复核)
+**C11 的资料来源、保留与复核规则已定稿（2026-11-19）。** 社区版已验证资料授权与固定版本、项目定稿自动发布和已验收成果的关联复核。[资料与发布进度](../../../openspec/changes/archive/2026-12-02-integrate-community-backend/tasks.md#6-r06-助手知识与协作) · [复核验收](../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification.md#2026-11-23--r06-验收定稿的关联复核)
 
 ## 首批资料来源（C11-D01）
 

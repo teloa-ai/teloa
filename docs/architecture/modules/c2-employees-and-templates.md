@@ -2,7 +2,7 @@
 
 [架构总览](../../architecture-design.md) · [产品原文 2.19](../../product/concepts/resources-and-versions.md#员工模板已定) · [确认记录](../../../openspec/changes/archive/2026-11-19-finalize-c1-c2-c3-c6-modules/design.md#决策记录)
 
-**C2 已按产品原文定稿（2026-11-19）。** 两个团队从同一模板招出的员工已在名册、档案编辑和实际执行中核对归属与版本。[员工档案验收](../../../openspec/changes/migrate-workbench-interface/evidence/employee-profiles.md)
+**C2 已按产品原文定稿（2026-11-19）。** 两个团队从同一模板招出的员工已在名册、档案编辑和实际执行中核对归属与版本。[员工档案验收](../../../openspec/changes/archive/2026-12-02-migrate-workbench-interface/evidence/employee-profiles.md)
 
 前置议题：[B1](../core/b1-resource-versioning.md)、[B2](../core/b2-authorization-and-approval.md)。
 

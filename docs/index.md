@@ -6,7 +6,7 @@
 - 让助手连接 Compose 宿主机或另一台电脑，见[从工作台配对一台电脑](deployment/pair-a-computer.md)。
 - 将社区版 Compose 安装恢复到独立环境，见[备份与恢复](deployment/backup-and-recovery.md)。
 - 核对当前运行的工作台、平台、Node、Temporal 及数据库结构，见[查看一次安装的版本组合](deployment/release-versions.md)。
-- 登录后的「工作台 → 总览」可续办任务、打开最近对话和查看自动化。直接在首页发送问题会进入个人助手主聊。「一起处理」打开当前待办。[首页与待办的操作样本](../openspec/changes/migrate-workbench-interface/evidence/skeleton-pages.md)
+- 登录后的「工作台 → 总览」可续办任务、打开最近对话和查看自动化。直接在首页发送问题会进入个人助手主聊。「一起处理」打开当前待办。[首页与待办的操作样本](../openspec/changes/archive/2026-12-02-migrate-workbench-interface/evidence/skeleton-pages.md)
 - 从市场导入团队、绑定本团队的账号或授予员工工具权限，见[团队准备操作说明](teams/team-preparation.md)。
 - 从工作台或私人助手回复起草资源，核对记录字段、看板和依赖，再采用到指定团队，见[起草并采用团队资源](teams/resource-drafts.md)。
 - 调整正式团队的字段名称、视图筛选和看板卡片，见[修改一个团队的台账和看板](teams/team-display-settings.md)。
@@ -25,7 +25,7 @@
 
 - 看平台、Teloa Node 和数据分别在哪里，从[整体架构图](architecture/diagrams/index.md#整体架构)开始。对话、审批、交接等流程可按问题查[UML 时序图](architecture/diagrams/index.md#按问题找图)。
 - 对照[本机 pnpm 与 Compose](architecture/foundation/a2-deployment-topology.md#两种平台启动方式a2-d08)、[对话里的环境与项目工作区](architecture/entrypoints/d1-conversation-environment.md)及[侧聊的保存和带回](architecture/entrypoints/d1-side-chats.md)。
-- 迁移原工作台时，从[逐页清单](architecture/entrypoints/workbench-migration/index.md)定位组件、平台接口和验收，再查[全量迁移任务](../openspec/changes/migrate-workbench-interface/tasks.md)。
+- 迁移原工作台时，从[逐页清单](architecture/entrypoints/workbench-migration/index.md)定位组件、平台接口和验收，再查[全量迁移任务](../openspec/changes/archive/2026-12-02-migrate-workbench-interface/tasks.md)。
 - 安排重构顺序，从[社区版整体计划](architecture/foundation/a7-refactor-plan/index.md)查每批后端模块、对接页面、前置条件和通过标准。
 - 查一个产品概念或业务规则，先读[定稿摘要](product-concepts-summary.md)，再到[产品设计目录](product-concepts-and-boundaries.md)打开对应的原文章节。
 - 设计或实现模块时，从[软件架构总览](architecture-design.md)进入相应议题。跨模块工作先对齐[四份开工设计](architecture-design.md#开工前的四份设计)，再查[实施条件与术语](architecture/implementation-conditions.md)。

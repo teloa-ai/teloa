@@ -2,7 +2,7 @@
 
 [A7 总览](a7-release-and-upgrades.md) · [A1 执行引擎](a1-execution-engine.md) · [扩展隔离](a5-extension-isolation.md)
 
-A7-D05–D06 于 2026-11-17 确认。本机两种启动方式的默认组件与数据库结构已有[实测清单](../../../openspec/changes/integrate-community-backend/verification/release-versions.md)。正式版开箱范围及扩展升级兼容仍按各自任务验收。[决策记录](../../../openspec/changes/archive/2026-11-17-finalize-a7-release-principles/design.md#决策记录)
+A7-D05–D06 于 2026-11-17 确认。本机两种启动方式的默认组件与数据库结构已有[实测清单](../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/release-versions.md)。正式版开箱范围及扩展升级兼容仍按各自任务验收。[决策记录](../../../openspec/changes/archive/2026-11-17-finalize-a7-release-principles/design.md#决策记录)
 
 ## 对外一个产品版本（A7-D05）
 

@@ -40,4 +40,4 @@ flowchart LR
 
 例如，DSH 改了流式回复的事件格式，由 DSH 适配器转换成原有 Teloa 消息，已部署的平台继续处理。若适配后仍无法兑现已有能力，按 [NODE-D09](a2-teloa-node/execution-and-data.md#版本与接入兼容node-d09) 报告不兼容并停止派发相关工作。只有 Teloa 决定新增或改变公开能力时，才另行确认协议的演进和兼容范围。
 
-固定平台对照两版实际 DSH 的组合及实测范围，见[升级验收记录](../../../openspec/changes/integrate-community-backend/verification/dsh-engine-upgrade.md)。
+固定平台对照两版实际 DSH 的组合及实测范围，见[升级验收记录](../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/dsh-engine-upgrade.md)。

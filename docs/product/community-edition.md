@@ -42,7 +42,7 @@
 
 2026-12-01，用户确认首页沿用当前迁移基准中的旧版布局。本条替代 2026-11-14 开箱约定中把意图列表和三步引导放在首页空态的决定。「看看示例」继续提供离线开箱入口。[工作台迁移基准](../architecture/entrypoints/d1-workbench-architecture.md#前端迁移基准)
 
-**首个正式团队（2026-11-20 确认）。** 新架构制作一份正式安全运营团队包。社区版随发行提供经核验的包和虚构示例素材，市场添加、开箱示例和里程碑验收使用同一版本。全新部署断网且没有缓存时，用户也可以看示例记录和看板、从同一包添加正式团队。正式团队另行绑定真实来源和账号。首个闭环的[五个验收场景已有实测记录](../../openspec/changes/integrate-community-backend/verification.md#r05-首个可用里程碑复核--2026-11-22)。[C10 离线添加](../architecture/modules/c10-distribution/official-catalog.md#安全运营团队首次离线添加) · [A7 首个可用里程碑](../architecture/foundation/a7-first-delivery.md#首个可用里程碑)
+**首个正式团队（2026-11-20 确认）。** 新架构制作一份正式安全运营团队包。社区版随发行提供经核验的包和虚构示例素材，市场添加、开箱示例和里程碑验收使用同一版本。全新部署断网且没有缓存时，用户也可以看示例记录和看板、从同一包添加正式团队。正式团队另行绑定真实来源和账号。首个闭环的[五个验收场景已有实测记录](../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification.md#r05-首个可用里程碑复核--2026-11-22)。[C10 离线添加](../architecture/modules/c10-distribution/official-catalog.md#安全运营团队首次离线添加) · [A7 首个可用里程碑](../architecture/foundation/a7-first-delivery.md#首个可用里程碑)
 
 **已定**（2026-11-14，用户决定）：先用安全运营把整条流程跑通；另外三个等产品功能完善后再做，做好了再加进首页推荐。这和 10-01 的裁定一致。
 

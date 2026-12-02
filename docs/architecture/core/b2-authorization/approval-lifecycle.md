@@ -2,7 +2,7 @@
 
 [B2 总览](../b2-authorization-and-approval.md) · [Node 接入](../../foundation/a2-teloa-node/access-and-credentials.md) · [B3 运行时](../b3-execution-runtime.md)
 
-B2-D04 于 2026-11-17 确认。已在团队工具申请中验证批准前后撤权、操作发出后的原目标回查，以及委托到期的处理。[已验范围](../../../../openspec/changes/integrate-community-backend/verification/delegated-tool-approvals.md)
+B2-D04 于 2026-11-17 确认。已在团队工具申请中验证批准前后撤权、操作发出后的原目标回查，以及委托到期的处理。[已验范围](../../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/delegated-tool-approvals.md)
 
 ## 批准绑定具体操作
 

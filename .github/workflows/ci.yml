@@ -136,7 +136,7 @@ jobs:
           git init --bare --quiet "$dsh_source"
           dsh_commit=$(node -p "require('./config/dsh-baseline.json').commit")
           git -C "$dsh_source" fetch --quiet --no-tags --depth=1 https://github.com/deepseek-ai/deepseek-harness.git "$dsh_commit"
-          pnpm check:workbench-sources --dsh "$dsh_source" --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens
+          pnpm check:workbench-sources --dsh "$dsh_source" --samples openspec/changes/archive/2026-12-02-migrate-workbench-interface/evidence/page-acceptance --require-current-screens
       - run: pnpm typecheck
         if: matrix.suite == 'checks'
         env:

@@ -18,7 +18,7 @@ PDF 完整读回后，可以逐页阅读、选取文字、缩放。每个文件�
 
 ## 刷新文件树
 
-文件树默认自动刷新。你在当前 Node 新建、改名或删除文件，展开的目录会在下一轮核对后更新。点路径旁的暂停按钮可以留住当前列表；点刷新按钮可以随时手动核对，并保留已展开的目录和已加载的页。打开文件或终端期间暂停核对目录，回到文件树时再读取当前状态。[文件树的操作与对照](../../openspec/changes/migrate-workbench-interface/evidence/environment-file-tree.md)
+文件树默认自动刷新。你在当前 Node 新建、改名或删除文件，展开的目录会在下一轮核对后更新。点路径旁的暂停按钮可以留住当前列表；点刷新按钮可以随时手动核对，并保留已展开的目录和已加载的页。打开文件或终端期间暂停核对目录，回到文件树时再读取当前状态。[文件树的操作与对照](../../openspec/changes/archive/2026-12-02-migrate-workbench-interface/evidence/environment-file-tree.md)
 
 文件树打开且所选 Node 在线时，将焦点移到「文件」页签或树内。Windows 默认可按 Ctrl+Alt+R 重新读取当前目录。其他系统可在「编辑快捷键」为「刷新当前页面」设置键位。[快捷键](workbench-display.md#快捷键)
 

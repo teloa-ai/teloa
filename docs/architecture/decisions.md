@@ -39,4 +39,4 @@
 
 ## 11 月 22 日
 
-- [当前工作台逐页迁移与公开市场评价范围](../../openspec/changes/migrate-workbench-interface/design.md#决策记录)
+- [当前工作台逐页迁移与公开市场评价范围](../../openspec/changes/archive/2026-12-02-migrate-workbench-interface/design.md#决策记录)

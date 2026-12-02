@@ -1,6 +1,6 @@
 # 后端批次和 53 项工作台验收的交接
 
-[总计划](index.md) · [逐页迁移及来源基准](../../entrypoints/workbench-migration/index.md) · [页面所用平台接口](../../entrypoints/workbench-migration/platform-interfaces.md) · [前端任务](../../../../openspec/changes/migrate-workbench-interface/tasks.md)
+[总计划](index.md) · [逐页迁移及来源基准](../../entrypoints/workbench-migration/index.md) · [页面所用平台接口](../../entrypoints/workbench-migration/platform-interfaces.md) · [前端任务](../../../../openspec/changes/archive/2026-12-02-migrate-workbench-interface/tasks.md)
 
 前端从 R01 开始迁入当前基准的 UI、样式、交互及所需 DSH 前端源码。对应接口可用时用真实操作联调。下表定位哪一批首次能操作、后续还差哪一段。R08 汇合原清单的截图、可访问性与回执。行号链接保留每页原始验收标准。
 

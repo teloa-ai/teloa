@@ -1,6 +1,6 @@
 # 原工作台逐页迁移清单
 
-[前端迁移基准](../d1-workbench-architecture.md#前端迁移基准) · [OpenSpec 实施任务](../../../../openspec/changes/migrate-workbench-interface/tasks.md)
+[前端迁移基准](../d1-workbench-architecture.md#前端迁移基准) · [OpenSpec 实施任务](../../../../openspec/changes/archive/2026-12-02-migrate-workbench-interface/tasks.md)
 
 从原 DSH 插槽定位新版入口，可查[外壳与设置、对话和业务卡的逐项记录](host-registrations/index.md)。
 

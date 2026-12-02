@@ -15,4 +15,4 @@
 
 在两个标签页编辑同一份草稿时，每次保存都核对原版本。尚未保存的输入留在当前标签页，可刷新找回。「放弃草案」需要再次确认，历史仍可查阅。
 
-从私人助手的回复起草资源并确认采用持续计划后，可从原消息的计划卡打开所属团队的正式实例。对话标题上的时钟可找回同一对话里采用的其他持续计划。[同名实例的选择和回查](../../openspec/changes/migrate-workbench-interface/evidence/conversation-plan-cards.md)
+从私人助手的回复起草资源并确认采用持续计划后，可从原消息的计划卡打开所属团队的正式实例。对话标题上的时钟可找回同一对话里采用的其他持续计划。[同名实例的选择和回查](../../openspec/changes/archive/2026-12-02-migrate-workbench-interface/evidence/conversation-plan-cards.md)

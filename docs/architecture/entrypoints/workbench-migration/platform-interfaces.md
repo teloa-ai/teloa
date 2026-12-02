@@ -2,7 +2,7 @@
 
 [逐页清单](index.md) · [平台 Cordis 模块](../../foundation/a1-platform-host.md) · [领域编号与状态](../../core/b0-domain-contract.md) · [执行契约](../../foundation/a1-execution-contract.md)
 
-要查某页在基准版本使用的接口类型，可运行 `pnpm check:workbench-sources --row T01`，将页号换成对应条目，查看 `page.typeSources`。[逐页接口来源与构建输入的核对](../../../../openspec/changes/migrate-workbench-interface/evidence/source-inventory.md#从原页面查用过的本地接口)
+要查某页在基准版本使用的接口类型，可运行 `pnpm check:workbench-sources --row T01`，将页号换成对应条目，查看 `page.typeSources`。[逐页接口来源与构建输入的核对](../../../../openspec/changes/archive/2026-12-02-migrate-workbench-interface/evidence/source-inventory.md#从原页面查用过的本地接口)
 
 有路径的接口沿用 D1。下表其余操作名是实施时要提供的公开能力，旧 RPC 文件帮助定位调用和反馈。平台从已认证的请求解析主体，按目标对象和实际操作核验范围。浏览器传入团队号、Node 号或某个按钮的可见状态都不能代替核验。
 

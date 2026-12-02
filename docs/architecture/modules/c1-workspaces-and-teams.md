@@ -2,7 +2,7 @@
 
 [架构总览](../../architecture-design.md) · [产品原文 2.1](../../product/concepts/teams-and-work.md#21-业务团队) · [确认记录](../../../openspec/changes/archive/2026-11-19-finalize-c1-c2-c3-c6-modules/design.md#决策记录)
 
-**C1 的团队归属与示例团队规则已定稿（2026-11-19）。** 从示例添加正式团队、归档后收尾与恢复接活已在社区版验证。[示例与正式团队](../../../openspec/changes/integrate-community-backend/tasks.md#5-r05-首个可用的安全运营闭环) · [归档与恢复验收](../../../openspec/changes/integrate-community-backend/verification.md#2026-11-23--r06-归档期间收尾与恢复接活)
+**C1 的团队归属与示例团队规则已定稿（2026-11-19）。** 从示例添加正式团队、归档后收尾与恢复接活已在社区版验证。[示例与正式团队](../../../openspec/changes/archive/2026-12-02-integrate-community-backend/tasks.md#5-r05-首个可用的安全运营闭环) · [归档与恢复验收](../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification.md#2026-11-23--r06-归档期间收尾与恢复接活)
 
 前置议题：[A3](../foundation/a3-data-and-storage.md)、[A4](../foundation/a4-identity-and-tenancy.md)、[B0](../core/b0-domain-model.md)、[B1](../core/b1-resource-versioning.md)。
 
@@ -28,9 +28,9 @@
 
 ## 永久清除团队的数据范围
 
-本人从已归档团队的清除预览核对目标团队、受影响数据及当前生命周期版本，再单独确认。清除只处理平台内该团队的私有数据，保留共享资源、已发布的独立副本和操作记录摘要。Node 上的原生会话及工作目录由本人另行处理。[工作文件归属](../foundation/a2-teloa-node/execution-and-data.md) · [确认记录](../../../openspec/changes/migrate-workbench-interface/design.md#永久清除团队时的-node-数据)
+本人从已归档团队的清除预览核对目标团队、受影响数据及当前生命周期版本，再单独确认。清除只处理平台内该团队的私有数据，保留共享资源、已发布的独立副本和操作记录摘要。Node 上的原生会话及工作目录由本人另行处理。[工作文件归属](../foundation/a2-teloa-node/execution-and-data.md) · [确认记录](../../../openspec/changes/archive/2026-12-02-migrate-workbench-interface/design.md#永久清除团队时的-node-数据)
 
-团队或相关交接仍有未结束的工作时，先让工作收尾。提交时复查所核对的归档版本和影响清单，数据仍被独立工作引用时保留整批。已确认清除的记录立即退出目录，残余的私有文件和定时计划由后台继续回收。确认回执可以按原请求核对，即使团队已从目录移除或 Node 已离线。[清除及接收方复验](../../../openspec/changes/migrate-workbench-interface/evidence/archived-team-impact.md#确认清除及核对原请求)
+团队或相关交接仍有未结束的工作时，先让工作收尾。提交时复查所核对的归档版本和影响清单，数据仍被独立工作引用时保留整批。已确认清除的记录立即退出目录，残余的私有文件和定时计划由后台继续回收。确认回执可以按原请求核对，即使团队已从目录移除或 Node 已离线。[清除及接收方复验](../../../openspec/changes/archive/2026-12-02-migrate-workbench-interface/evidence/archived-team-impact.md#确认清除及核对原请求)
 
 ## 已定节点关系
 

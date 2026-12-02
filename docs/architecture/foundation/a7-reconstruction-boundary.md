@@ -2,7 +2,7 @@
 
 [A7 交付与升级](a7-release-and-upgrades.md) · [A6 工程规范](a6-project-structure-and-ai-development.md) · [产品依据](../../product-concepts-and-boundaries.md)
 
-用户于 2026-11-17 确认 A7-D01–D03。重构正在分批实施，清除被替代的旧实现是 R09 的交付条件。各批实际进度见[社区版重构任务](../../../openspec/changes/integrate-community-backend/tasks.md)。
+用户于 2026-11-17 确认 A7-D01–D03。重构正在分批实施，清除被替代的旧实现是 R09 的交付条件。各批实际进度见[社区版重构任务](../../../openspec/changes/archive/2026-12-02-integrate-community-backend/tasks.md)。
 
 ## 已定边界
 

@@ -44,13 +44,13 @@
 
 ## Teloa Node 组合补充
 
-社区版量级针对一个平台部署。按[默认环境分配](a2-teloa-node/default-environments.md)，记录一个助手私有环境、不同数量的就绪团队环境、实际并发任务以及模型服务位置。分别测量基础组合、每增加一个就绪环境的内存开销及运行峰值。容量不足时应明确排队或受阻，不得把不同归属并入同一可写环境以满足指标。[默认 Compose 的发行候选抽样](../../../openspec/changes/integrate-community-backend/verification/community-source-package.md#默认-compose-的容量抽样)
+社区版量级针对一个平台部署。按[默认环境分配](a2-teloa-node/default-environments.md)，记录一个助手私有环境、不同数量的就绪团队环境、实际并发任务以及模型服务位置。分别测量基础组合、每增加一个就绪环境的内存开销及运行峰值。容量不足时应明确排队或受阻，不得把不同归属并入同一可写环境以满足指标。[默认 Compose 的发行候选抽样](../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/community-source-package.md#默认-compose-的容量抽样)
 
-[队列抽样](../../../openspec/changes/integrate-community-backend/verification/community-source-package.md#30-项任务的队列抽样)记录了 30 项工作分别以默认并发和两档显式提高的并发执行时的排队、拒绝反馈、助手响应和内存峰值。[4 GiB 独立虚拟机抽样](../../../openspec/changes/integrate-community-backend/verification/community-source-package.md#4-gib-虚拟机的默认并发)单独记录默认并发下的结果。
+[队列抽样](../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/community-source-package.md#30-项任务的队列抽样)记录了 30 项工作分别以默认并发和两档显式提高的并发执行时的排队、拒绝反馈、助手响应和内存峰值。[4 GiB 独立虚拟机抽样](../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/community-source-package.md#4-gib-虚拟机的默认并发)单独记录默认并发下的结果。
 
-[管理和调度规模](../../../openspec/changes/integrate-community-backend/verification/capacity-administration.md)覆盖 24 个团队、120 个员工和 240 条 Temporal 持续计划的实际登记、分页及排期核对。团队使用模拟 Node，计划在未来触发。
+[管理和调度规模](../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/capacity-administration.md)覆盖 24 个团队、120 个员工和 240 条 Temporal 持续计划的实际登记、分页及排期核对。团队使用模拟 Node，计划在未来触发。
 
-[4 GiB 发行候选执行复验](../../../openspec/changes/integrate-community-backend/verification/capacity-execution.md)使用两个真实团队容器，在剩余工作排队时完成助手对话，再通过 DSH 和 Temporal 办完 30 项合成任务。
+[4 GiB 发行候选执行复验](../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/capacity-execution.md)使用两个真实团队容器，在剩余工作排队时完成助手对话，再通过 DSH 和 Temporal 办完 30 项合成任务。
 
 ## Temporal 组合补充
 

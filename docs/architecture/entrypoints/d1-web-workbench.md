@@ -2,7 +2,7 @@
 
 [架构总览](../../architecture-design.md) · [产品 3.3 导航](../../product/user-workflows.md#33-导航) · [产品 6.2 首批验收](../../product/community-edition.md#网页工作台的首批验收) · [确认记录](../../../openspec/changes/archive/2026-11-19-finalize-d1-web-workbench/design.md#决策记录)
 
-**网页工作台入口和首批验收范围已定稿（2026-11-19）。** 五项日常工作的桌面键盘与 Android TalkBack 验收，以及首页可用时间和传输量，已有本轮运行记录。平台工作台、实时对话与可见历史沿用已有的开工设计。[日常工作验收](../../../openspec/changes/migrate-workbench-interface/evidence/daily-work-accessibility.md) · [首屏测量](../../../openspec/changes/migrate-workbench-interface/evidence/first-screen.md) · [开工设计](d1-workbench-architecture.md)
+**网页工作台入口和首批验收范围已定稿（2026-11-19）。** 五项日常工作的桌面键盘与 Android TalkBack 验收，以及首页可用时间和传输量，已有本轮运行记录。平台工作台、实时对话与可见历史沿用已有的开工设计。[日常工作验收](../../../openspec/changes/archive/2026-12-02-migrate-workbench-interface/evidence/daily-work-accessibility.md) · [首屏测量](../../../openspec/changes/archive/2026-12-02-migrate-workbench-interface/evidence/first-screen.md) · [开工设计](d1-workbench-architecture.md)
 
 前置议题：[A1](../foundation/a1-execution-engine.md)、[A6](../foundation/a6-project-structure-and-ai-development.md)。
 
