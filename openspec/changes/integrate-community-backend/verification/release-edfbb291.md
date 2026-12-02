@@ -108,4 +108,8 @@ macOS 从同一冻结构建串行运行 `tests/community/executor/*.test.mjs`，
 
 macOS 分片 1 的双 Firefox 会话用例到达助手拟稿，随后在「至少收到一次由测试夹具延迟的完成读取」断言处失败。夹具原先等页面显示正在起草才登记网络拦截，已发出的读取可以绕过该拦截。把登记移到发起起草之前，并保留 1,200 毫秒响应延迟、只发起一次起草以及丢失回执后读回唯一原消息的断言。沿用本候选的产物，仅替换测试文件，按 `node --test --test-concurrency=1 --test-name-pattern='two Firefox sessions compare' tests/community/group-reply-drafts.test.mjs` 复验，1/1 通过，零失败、取消或跳过，用例用时 72.4 秒，退出码 0。分片原结果保留。[双会话用例](../../../../tests/community/group-reply-drafts.test.mjs)
 
+夹具修订随 `55c127a5` 提交。从该签署提交另行执行 `pnpm community:pack`，所得归档 SHA-256 为 `8f80007baaec95d3a82071b93ad1dd5b1d1a4a2a442a2d260bdcf2255e6dc47f`。逐项比较两份归档，1,874 个文件和 203 个目录的路径和权限位相同，唯一不同的文件是发行清单，其中只有 `sourceCommit` 变化。此比较确认发行输入一致，安装和回归结果仍按原运行记录登记。
+
+macOS 从本候选冻结构建直接串行运行 `tests/community/node-protocol-versions.test.mjs` 和 `packages/teloa/sdk/tests/employee-api.test.mjs`，12/12 通过，零失败、取消或跳过，用时 1.4 秒，退出码 0。核对了版本协商、低版本暂留原回执和员工 API 的请求契约。[Node 协议](../../../../tests/community/node-protocol-versions.test.mjs) · [员工 SDK](../../../../packages/teloa/sdk/tests/employee-api.test.mjs)
+
 当前分支执行 `pnpm test:repo`，25/25 通过。以 `pnpm check:quality --base 0a13f393` 检查整条实施分支的 3,274 个改动文件，退出码 0。
