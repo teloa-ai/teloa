@@ -524,7 +524,16 @@ test(
       (await api('GET', '/api/work/tasks/' + receipt.taskId + '/executions', undefined, '')).status,
       401,
     )
-    await page.goto(planUrl)
+    const [readiness] = await Promise.all([
+      page.waitForResponse(
+        (response) => new URL(response.url()).pathname === root + '/readiness' && response.ok(),
+      ),
+      page.goto(planUrl),
+    ])
+    assert.deepEqual(
+      (await readiness.json()).resources.find((resource) => resource.id === selected.id)?.missing,
+      [],
+    )
     const pausePlan = detail.getByRole('button', { name: '暂停后续触发', exact: true })
     await pausePlan.evaluate((button) => {
       button.addEventListener('click', () => (button.dataset.heldClickDelivered = 'true'), {
@@ -536,6 +545,7 @@ test(
       await json('PUT', enablePath, { enabled: false })
       await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
       await enablePlan.waitFor()
+      await until(() => enablePlan.isEnabled(), Boolean, 'resume control enabled before release')
     } finally {
       await page.mouse.up()
     }

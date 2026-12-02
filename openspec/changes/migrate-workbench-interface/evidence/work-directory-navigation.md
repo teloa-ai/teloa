@@ -64,3 +64,11 @@ node --test --test-concurrency=1 tests/community/{attention-report-browser,conve
 修正后，按钮移动期间一次按压仍提交原计划的启用请求。另按住「暂停后续触发」，在另一请求成功暂停同一计划并刷新页面后松手。原控件收到了原生点击，浏览器没有发出恢复请求，平台仍返回已暂停。两次都按原计划编号核对。历史补办、任务状态和 Worker 离线时的原回执继续使用同一用例验证。[浏览器及平台回执](../../../../tests/community/work-directory.test.mjs) · [计划详情按钮](../../../../packages/teloa/workbench/src/client/work/PlanDetail.tsx)
 
 macOS 与独立 Ubuntu arm64 重建工作台并完成类型检查，699 个产物的路径和摘要一致。串行运行 `work-directory`、`plan-schedule-summary` 和 `conversation-plans`，两端各通过 4/4，零跳过，分别用时约 158 秒和 116 秒。
+
+### 按住暂停前核对计划依赖
+
+2026-12-01，独立 Ubuntu 的 `a23fa69f` 整轮第 472 项在按住暂停、外部状态已经切为暂停后，等待原控件的浏览器点击标记超时。给同一冻结构建临时增加失败诊断后单跑通过，用时 57.1 秒。另在相同构建上受控推迟初次依赖状态读取，松手时恢复按钮仍处于禁用状态，Firefox 再次等不到原生点击，退出码 1。受控场景证实依赖读取延迟可以产生同一症状。
+
+用例现从真实接口读到所选计划的依赖已就绪后才按下暂停按钮，待状态变更且恢复按钮可操作时再松手。仍要求 Firefox 向原控件交付原生点击，同时核对浏览器只发送过此前的启用请求，计划保持暂停。[业务验收用例](../../../../tests/community/work-directory.test.mjs)
+
+在 macOS 和独立 Ubuntu 各运行 `node --test --test-concurrency=1 --test-reporter=tap tests/community/work-directory.test.mjs`。Ubuntu 按摘要核对相同用例及工作台产物。两端各 1/1 通过，用时 61.8 和 71.7 秒，零失败、取消和跳过，退出码均为 0。本轮修改验收用例的先后顺序，保留整轮原失败。
