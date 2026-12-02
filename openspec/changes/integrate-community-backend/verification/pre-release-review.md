@@ -4,6 +4,8 @@
 
 九项决定的联合回归与同版安装见[工作台与发行复验](community-suite-workbench.md)。近期候选的整轮结果和手机录音复验见[发行候选的工作台回归](release-browser-regression.md)。原工作台全部 66 处注册的当前去向见[前端来源清册](../../migrate-workbench-interface/evidence/source-inventory.md#按页查实际验收)。
 
+`94be3e5f` 的正式包复验已覆盖项目交办、原回执、首页、断网开箱和两端安装。[该候选现场回执](release-94be3e5f.md)
+
 A0 的团队、员工与计划规模已在两端按实际目录和 Temporal 排期复验。[规模验收](capacity-administration.md)
 
 macOS 的 Compose 平台已和独立 Ubuntu Node 从工作台完成明文 WS 配对、终端和撤销。[跨主机验收](cross-host-node.md)
