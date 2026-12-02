@@ -7,7 +7,6 @@
   ],
   "W02": [
     "work/WorkHome.tsx",
-    "work/FirstWork.tsx",
     "conversation/ConversationPane.tsx",
     "TeamExample.tsx",
     "resource-drafts/AssistantPanel.tsx",

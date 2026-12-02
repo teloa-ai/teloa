@@ -221,34 +221,6 @@
 .empty p {
   font-size: var(--teloa-font-caption);
 }
-.firstWork {
-  display: inline-block;
-  max-width: 100%;
-  text-align: start;
-  color: var(--teloa-text);
-}
-.firstWork ol,
-.firstWork ul {
-  margin: var(--teloa-space-2, 8px) 0;
-  padding-inline-start: 1.6em;
-}
-.firstWork a,
-.firstWork summary {
-  line-height: 2;
-  color: inherit;
-  cursor: pointer;
-  overflow-wrap: anywhere;
-}
-@media (pointer: coarse) {
-  .firstWork a,
-  .firstWork summary {
-    min-height: 44px;
-    align-content: center;
-  }
-  .firstWork a {
-    display: inline-block;
-  }
-}
 .error {
   padding: 12px 16px;
   margin: 12px 0;

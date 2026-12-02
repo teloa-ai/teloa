@@ -33,7 +33,6 @@ import { ConversationFiles } from '../artifacts/ConversationFiles.tsx'
 import { ReplyFiles, useReplyFiles } from '../artifacts/ReplyFiles.tsx'
 import { ReplyWorkingFiles, type WorkingFileLocation } from '../artifacts/ReplyWorkingFiles.tsx'
 import { ExecutionTeamEntry } from './agent-team/ExecutionTeamEntry.tsx'
-import { authoringLink } from '../resource-drafts/links.ts'
 import { ReplyDraft } from '../resource-drafts/ReplyDraft.tsx'
 import { mayContainDefinition } from '../resource-drafts/excerpt.ts'
 import { SavedReplyDraftCard, useReplyDraftCards } from '../resource-drafts/ReplyDraftCards.tsx'
@@ -867,12 +866,7 @@ export function ConversationPane({
                       }}
                     />
                   )}
-                  {hero && home && (
-                    <>
-                      <OpenExample />
-                      <a href={authoringLink(null, 'home')}>{t('resourceDraft.team')}</a>
-                    </>
-                  )}
+                  {hero && home && <OpenExample />}
                 </div>
               </div>
             </div>

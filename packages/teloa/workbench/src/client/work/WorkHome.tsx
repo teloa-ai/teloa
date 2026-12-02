@@ -9,7 +9,6 @@ import {
 import type { WorkHomeSummary } from '@teloa/protocol'
 import { useSurfacePress } from '../use-surface-press.ts'
 import { HomeBriefings } from '../models/Briefings.tsx'
-import { FirstWork } from './FirstWork.tsx'
 import { useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { directoryLink } from './directory-route.ts'
@@ -127,7 +126,7 @@ export function WorkHome({
             <div className={css.empty}>
               <MessageSquare size={25} aria-hidden="true" />
               <h3>{t('home.emptyStart')}</h3>
-              {data.taskCount === 0 ? <FirstWork /> : <p>{t('home.emptyDescription')}</p>}
+              <p>{t('home.emptyDescription')}</p>
             </div>
           ) : (
             <ul className={css.rows}>

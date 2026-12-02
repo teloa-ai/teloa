@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { launchLoopbackFirefox } from './loopback-browser.mjs'
@@ -15,7 +16,7 @@ import { until } from './compose-project.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
 test(
-  'the empty home offers all first-work routes in each supported language',
+  'the home keeps the original empty state and composer in each supported language',
   { timeout: 120000 },
   async (t) => {
     const f = await protocolFixture(t, { pairAssistant: false })
@@ -24,18 +25,18 @@ test(
     const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const locales = [
-      ['zh-CN', '配置模型', '发送消息'],
-      ['zh-TW', '設定模型', '傳送訊息'],
-      ['en', 'Set up a model', 'Send message'],
-      ['ja', 'モデルを設定する', 'メッセージを送信'],
-      ['ko', '모델 설정', '메시지 보내기'],
-      ['vi', 'Thiết lập mô hình', 'Gửi tin nhắn'],
-      ['es', 'Configurar un modelo', 'Enviar mensaje'],
-      ['fr', 'Configurer un modèle', 'Envoyer le message'],
-      ['de', 'Modell einrichten', 'Nachricht senden'],
-      ['pt', 'Configurar um modelo', 'Enviar mensagem'],
+      ['zh-CN', '从第一项工作开始', '发送消息'],
+      ['zh-TW', '從第一項工作開始', '傳送訊息'],
+      ['en', 'Start with your first piece of work', 'Send message'],
+      ['ja', '最初の作業を始めましょう', 'メッセージを送信'],
+      ['ko', '첫 작업을 시작해 보세요', '메시지 보내기'],
+      ['vi', 'Bắt đầu với công việc đầu tiên', 'Gửi tin nhắn'],
+      ['es', 'Empieza con tu primer trabajo', 'Enviar mensaje'],
+      ['fr', 'Commencez par votre premier travail', 'Envoyer le message'],
+      ['de', 'Beginnen Sie mit Ihrer ersten Arbeit', 'Nachricht senden'],
+      ['pt', 'Comece pelo primeiro trabalho', 'Enviar mensagem'],
     ]
-    for (const [locale, label, sendLabel] of locales) {
+    for (const [locale, heading, sendLabel] of locales) {
       const context = await browser.newContext({ locale, viewport: { width: 390, height: 844 } })
       try {
         assert.ok(
@@ -47,9 +48,19 @@ test(
         )
         const page = await context.newPage()
         await page.goto(f.base + '/#home')
-        const guide = page.locator('[data-teloa-home-briefing] ol').first()
-        const setup = guide.getByRole('link', { name: label, exact: true })
-        await setup.waitFor()
+        const briefing = page.locator('[data-teloa-home-briefing]')
+        const empty = briefing.getByRole('heading', { name: heading, exact: true }).locator('..')
+        const description = empty.locator(':scope > p')
+        await description.waitFor()
+        assert.equal(await empty.locator('ol, details, a, button').count(), 0, locale)
+        assert.ok((await description.innerText()).trim(), locale)
+        if (locale === 'zh-CN') {
+          assert.equal(await description.innerText(), '新建工作后，会话和资料引用会保留在这里。')
+          assert.equal(
+            await page.getByRole('link', { name: '搭建业务团队', exact: true }).count(),
+            0,
+          )
+        }
         const composer = page.locator('[data-composer-card]')
         await composer.waitFor()
         assert.equal(
@@ -61,40 +72,24 @@ test(
         assert.equal(await composer.getByRole('textbox').getAttribute('aria-label'), hint)
         if (locale === 'zh-TW') assert.equal(hint, '描述你想建立的內容，/ 呼叫指令，@ 檔案或對話')
         if (locale !== 'en') assert.doesNotMatch(hint, /^Describe what you want to build/)
-        assert.equal(await setup.getAttribute('href'), '#settings?section=models')
-        assert.equal(await guide.locator(':scope > li').count(), 3)
-        const alternatives = guide.locator('..').locator(':scope > details')
-        const summary = alternatives.locator('summary')
-        if (locale === 'zh-CN') {
-          // Expanding the preceding guide with a keyboard moves the pressed summary.
-          const assignment = guide.locator('details summary')
-          await summary.hover()
-          await page.mouse.down()
-          await assignment.press('Enter')
-          assert.equal(await guide.locator('details').evaluate((item) => item.open), true)
-          await page.mouse.up()
-        } else await summary.click()
-        assert.equal(await alternatives.evaluate((item) => item.open), true, locale)
-        const links = alternatives.getByRole('link')
-        assert.equal(await links.count(), 12, locale)
-        if (locale === 'zh-CN') {
-          await summary.press('Enter')
-          assert.equal(await alternatives.evaluate((item) => item.open), false)
-          await summary.hover()
-          await page.mouse.down()
-          await page.mouse.move(1, 1)
-          await page.mouse.up()
-          assert.equal(await alternatives.evaluate((item) => item.open), false)
-          await summary.press('Space')
-          assert.equal(await alternatives.evaluate((item) => item.open), true)
-        }
-        for (const text of await links.allTextContents())
-          assert.ok(text.trim() && !text.includes('firstWork.'))
         assert.ok(
           await page.evaluate(
             () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
           ),
         )
+        if (locale === 'zh-CN' && process.env.TELOA_UI_EVIDENCE) {
+          await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
+          for (const [label, width, height] of [
+            ['narrow', 390, 844],
+            ['desktop', 1360, 900],
+          ]) {
+            await page.setViewportSize({ width, height })
+            await empty.screenshot({
+              path: resolve(process.env.TELOA_UI_EVIDENCE, 'current-first-work-' + label + '.png'),
+              animations: 'disabled',
+            })
+          }
+        }
       } finally {
         await context.close()
       }
@@ -171,14 +166,13 @@ test(
     await briefing.getByRole('heading', { name: '继续工作' }).waitFor()
     await briefing.getByRole('button', { name: '任务 0 项' }).waitFor()
     assert.deepEqual(directoryRequests, [])
-    await briefing.getByText('交办第一件事', { exact: true }).click()
     const releaseDirectory = Promise.withResolvers()
     await page.route(directoryModule, async (route) => {
       await releaseDirectory.promise
       await route.continue()
     })
     try {
-      await briefing.getByRole('link', { name: 'Teloa 助手', exact: true }).click()
+      await page.goto(base + '/#assistant', { waitUntil: 'commit' })
       await page.locator('[data-conversation-directory]').getByRole('status').waitFor()
       await page.locator('[data-conversation-session="' + primary.id + '"]').waitFor()
       assert.equal(directoryRequests.length, 1)

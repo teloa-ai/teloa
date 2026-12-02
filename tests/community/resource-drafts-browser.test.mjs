@@ -13,7 +13,7 @@ import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { clickAcrossTaskLayouts } from './pointer-fixture.mjs'
 
 test(
-  'Firefox goes from the home assistant to a real resource draft, preserves conflicting edits, and reconciles a lost adoption response',
+  'Firefox sets up a model and builds a team from its directory, preserving conflicting drafts and a lost adoption response',
   { timeout: 150000 },
   async (t) => {
     const f = await protocolFixture(t)
@@ -73,29 +73,13 @@ test(
     page.setDefaultTimeout(14000)
     const formalTeams = async () =>
       (await f.json('GET', '/api/teams')).teams.filter((team) => !team.isGeneral && !team.isExample)
-    await openWorkbenchPage(page, f.base + '/#home', 'signed-in')
-    const guide = page.getByRole('heading', { name: '从第一项工作开始' }).locator('..')
-    if (process.env.TELOA_UI_EVIDENCE) {
-      for (const [width, height, label] of [
-        [1360, 900, 'desktop'],
-        [390, 844, 'narrow'],
-      ]) {
-        await page.setViewportSize({ width, height })
-        await guide.screenshot({
-          path: join(process.env.TELOA_UI_EVIDENCE, 'current-first-work-' + label + '.png'),
-          animations: 'disabled',
-        })
-      }
-      await page.setViewportSize({ width: 1360, height: 900 })
-    }
     const [models] = await Promise.all([
       page.waitForResponse(
         (response) =>
           response.url() === f.base + '/api/settings/models' &&
           response.request().method() === 'GET',
       ),
-      page.waitForURL(f.base + '/#settings?section=models'),
-      guide.getByRole('link', { name: '配置模型' }).click(),
+      openWorkbenchPage(page, f.base + '/#settings?section=models', 'signed-in'),
     ])
     assert.equal(models.status(), 200)
     assert.equal((await models.json()).preferences.primaryId, null)
@@ -119,27 +103,12 @@ test(
         ),
       'primary model selected by the owner',
     )
-    await page.goto(f.base + '/#home')
-    await guide.getByText('我想……', { exact: true }).click()
-    await guide.getByRole('link', { name: '查看团队的业务看板' }).click()
-    await page.locator('[data-team-directory]').waitFor()
-    await page.goBack()
-    await guide.getByText('交办第一件事', { exact: true }).click()
-    assert.equal(
-      await guide.getByRole('link', { name: 'Teloa 助手', exact: true }).getAttribute('href'),
-      '#assistant',
-    )
-    await guide.getByRole('link', { name: '选择员工' }).click()
+    await page.locator('aside nav').getByRole('button', { name: '团队', exact: true }).click()
+    assert.equal((await formalTeams()).length, 0)
     await page
       .locator('[data-team-directory]')
-      .getByRole('combobox', { name: '团队', exact: true })
-      .waitFor()
-    await page.goBack()
-    assert.equal((await formalTeams()).length, 0)
-    await clickAcrossTaskLayouts(
-      page,
-      guide.getByRole('link', { name: '请助手帮我搭建第一个团队' }),
-    )
+      .getByRole('button', { name: '新建团队', exact: true })
+      .click()
     await page.getByLabel('草稿名称', { exact: true }).fill('库房工作团队')
     await page.getByRole('button', { name: '新建资源草稿' }).click()
     await page.getByLabel('希望团队完成什么工作？').waitFor()
@@ -253,7 +222,8 @@ test(
     await other.getByRole('link', { name: '回到创建来源' }).click()
     leave = other.getByRole('dialog', { name: '业务还在搭建中' })
     await leave.getByRole('button', { name: '保留草案离开' }).click()
-    await other.waitForURL('**/#home')
+    await other.waitForURL((url) => url.hash === '#teams', { waitUntil: 'commit' })
+    await other.locator('[data-team-directory]').waitFor()
     await other.goto(editingUrl)
     assert.equal(await other.getByLabel('草稿名称', { exact: true }).inputValue(), '第二页的输入')
     await page.getByLabel('草稿名称', { exact: true }).fill('第一位编辑者')

@@ -1,15 +1,23 @@
-# W02 首次使用与团队起草
+# W02 首页空态与首次工作
 
-原版「继续工作」没有最近工作时，会显示对话图标、标题「从第一项工作开始」和一句提示。新工作台保留图标、标题、位置以及上方的助手输入框。首次使用的三步和「我想……」放在原提示所在处。已开始的工作仍在原列表显示。原首页源码 `61192a3b:packages/client/ui-workbench/src/client/WorkHome.tsx` · [产品开箱约定](../../../../docs/product/community-edition.md#62-开箱内容已定) · [意图和目的地](../../../../docs/product/user-workflows.md#31-我想)
+「继续工作」没有最近工作时，沿用原对话图标、标题「从第一项工作开始」和一句提示。已有工作在原列表显示，上方保留助手输入框。原首页源码位于 `61192a3b:packages/client/ui-workbench/src/client/WorkHome.tsx`。[产品开箱约定](../../../../docs/product/community-edition.md#62-开箱内容已定)
 
 | Firefox 视口 | 原版空态                                                   | 新版空态                                                  |
 | ------------ | ---------------------------------------------------------- | --------------------------------------------------------- |
 | 1360 × 900   | [原桌面](skeleton-screens/original-first-work-desktop.png) | [新桌面](skeleton-screens/current-first-work-desktop.png) |
 | 390 × 844    | [原窄屏](skeleton-screens/original-first-work-narrow.png)  | [新窄屏](skeleton-screens/current-first-work-narrow.png)  |
 
-原版从 `61192a3b` 对应的工作台和空数据启动，两侧均从页面截取同一段空态。查看示例后，正式首页仍显示三步引导。
+原版从 `61192a3b` 对应的工作台和空数据启动，两侧均从页面截取同一段空态。
+
+## 2026-12-01 · 复验旧版首页空态
+
+Firefox 在十种语言、390 像素宽视口中核对空态标题、说明和助手输入框。另在桌面复验从首页输入私人问题、打开独立对话、跳转「需要你」和自动化、刷新取回原任务及核对当前负责人。首页专项 2/2 通过，用例截图见上表。断网示例仍可打开，并能从同一版本另建空的正式团队。[首页用例](../../../../tests/community/work-home.test.mjs) · [离线示例用例](../../../../tests/community/team-example.test.mjs)
+
+从设置配置模型，从团队目录新建团队。草稿的返回动作回到团队目录，未保存的字段可在原草稿继续填写。最终构建的 Firefox 专项 1/1 通过，零失败、取消或跳过，用例用时 26.5 秒，退出码 0。较早构建在测试配置旧入口时分别缺少系统名称字段和回到团队目录的链接，已随入口调整修正。[团队草稿用例](../../../../tests/community/resource-drafts-browser.test.mjs)
 
 ## 三步各自办理到哪里
+
+以下记录早期首页引导的验收。2026-12-01 起，首次配置、建队和交办分别使用设置、团队和对话入口。[首页决定](../design.md#首页沿用旧版空态)
 
 1. **配置模型。** 从首页进入模型设置；没有可用账号时，点「添加模型账号」。用工作空间共享范围保存一条合成的本地模型连接，回到「工作空间默认模型」选择并保存。平台读回的模型就是刚添加的一条。此处验证账号和默认配置的保存，模型回复另有真实 DSH 验收。[模型设置](../../../../docs/teams/auxiliary-models.md) · [真实模型验收](../../archive/2026-11-25-establish-execution-skeleton/verification.md)
 2. **搭建团队。** 私人助手先取得用户填写的工作目标和可选系统名称。测试填写「货架盘点」和「库房登记簿」，检查申请和配对 Node 收到的内容。凭据失效时没有模型调用，重试沿用同一申请。查看建议、存为草稿、预览三个阶段均可单独核对。只有本人确认采用后才创建正式团队，重复取回采用回执保持同一个团队号。[问题表单](skeleton-screens/current-first-team-questions.png) · [从配置到采用的 Firefox 用例](../../../../tests/community/resource-drafts-browser.test.mjs) · [起草与采用说明](../../../../docs/teams/resource-drafts.md)

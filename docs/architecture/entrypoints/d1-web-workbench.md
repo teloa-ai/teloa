@@ -6,7 +6,7 @@
 
 前置议题：[A1](../foundation/a1-execution-engine.md)、[A6](../foundation/a6-project-structure-and-ai-development.md)。
 
-六个一级导航、首页「我想……」和三步引导、「看看示例」及安全填写卡片均沿用产品原文。界面跟随浏览器语言，提供十种语言，按产品术语表检查用词。
+六个一级导航、「看看示例」及安全填写卡片按产品约定呈现。首页取[原工作台来源](d1-workbench-architecture.md#前端迁移基准)与[开箱约定](../../product/community-edition.md#62-开箱内容已定)。界面跟随浏览器语言，提供十种语言，按产品术语表检查用词。
 
 ## 手机日常工作与首次配置（D1-D01）
 

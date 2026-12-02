@@ -43,7 +43,7 @@ export function originLink(draft: ResourceDraft) {
     case 'library':
       return team ? '#materials?view=team&team=' + team : '#materials'
     case 'business':
-      return '#business?' + (team ? 'team=' + team : '')
+      return team ? '#business?team=' + team : '#teams'
     case 'home':
       return '#home'
   }

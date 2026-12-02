@@ -34,10 +34,10 @@ export function AssistantPanel({
     [before, page] = useState<string>(),
     [tick, refresh] = useState(0)
   const root = '/api/resource-drafts/' + draft.id
-  const firstTeam = draft.origin === 'home' && !draft.targetTeamId
+  const newTeam = !draft.targetTeamId && (draft.origin === 'business' || draft.origin === 'home')
   const revision = tick + draft.revision
   const brief =
-    firstTeam && systems.trim()
+    newTeam && systems.trim()
       ? [instruction.trim(), t('firstWork.systems'), systems.trim()].join('\n\n')
       : instruction.trim()
   const questions = useBusinessRead<{ items: Question[]; next: string | null }>(
@@ -136,7 +136,7 @@ export function AssistantPanel({
               onChange={(e) => setInstruction(e.target.value)}
             />
           </label>
-          {firstTeam && (
+          {newTeam && (
             <label>
               {t('firstWork.systems')}
               <textarea
