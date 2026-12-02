@@ -435,6 +435,17 @@ test(
     assert.equal(await assignee.inputValue(), employee)
     await assignee.selectOption('')
     assert.ok(await button(dlg, '创建任务').isDisabled())
+    await dlg.getByRole('textbox', { name: '任务目标', exact: true }).fill('暂未指定经办人的草稿')
+    await button(dlg, '取消').click()
+    assert.deepEqual((await f.json('GET', path)).tasks, [])
+    await open()
+    await dlg.getByText('选择员工', { exact: true }).click()
+    assert.equal(await assignee.inputValue(), '')
+    assert.equal(
+      await dlg.getByRole('textbox', { name: '任务目标', exact: true }).inputValue(),
+      '暂未指定经办人的草稿',
+    )
+    assert.ok(await button(dlg, '创建任务').isDisabled())
     await teamChoice.selectOption('')
     await assignee.selectOption(other.employee.id)
     await teamChoice.selectOption(other.team.id)
