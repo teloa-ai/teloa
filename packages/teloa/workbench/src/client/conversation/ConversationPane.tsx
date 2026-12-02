@@ -18,6 +18,7 @@ import { KnowledgeSaveReceiptCard } from '../library/KnowledgeSaveReceiptCard.ts
 import { useSavedMessageMaterials } from '../library/saved-message-materials.ts'
 import { useProjectCreation } from './ProjectCreation.tsx'
 import { EmployeeGrantProposal } from './EmployeeGrantProposal.tsx'
+import { DialogueConnections } from './DialogueConnections.tsx'
 import { EmployeeForward } from './EmployeeForward.tsx'
 import { useBusinessRead } from '../business/read.tsx'
 import { Fragment, Suspense, lazy, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -382,6 +383,7 @@ export function ConversationPane({
     node_creator_capability_required: t('place.upgrade'),
     node_attachment_capability_required: t('place.upgrade'),
     node_turn_review_capability_required: t('place.upgrade'),
+    application_connection_not_authorized: t('error.conflict'),
     turn_review_context_unavailable: t('place.upgrade'),
     record_conversation_team_changed: t('place.changed'),
     record_version_missing: t('business.records.reference.unavailable'),
@@ -902,6 +904,16 @@ export function ConversationPane({
                         {reviewLabels.enable}
                       </Button>
                     )}
+                  {!home && chat.id && chat.place.data?.employee && !chat.archived && !approval && (
+                    <DialogueConnections
+                      key={'connections:' + chat.id}
+                      conversation={chat.id}
+                      revision={chat.workRevision}
+                      selected={chat.applicationConnections}
+                      change={chat.setApplicationConnections}
+                      disabled={chat.sending || chat.hasPendingMessage()}
+                    />
+                  )}
                   {chat.archived ? (
                     <p className={shell.notice} role="status">
                       {t('workDirectory.management.archived')}{' '}

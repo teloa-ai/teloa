@@ -17,6 +17,7 @@ import {
   type SkillRunClaim,
   type McpActionPair,
 } from '@teloa/protocol/node'
+import { assignmentConnection, requireGrantConnection } from '../team-access/index.ts'
 import { HttpError } from '../http/index.ts'
 import {
   applicationConnectionTarget,
@@ -52,7 +53,7 @@ async function observedTool(
     operation,
     owner,
   )
-  if (!observed || observed.connectionId !== target.connectionId) throw unavailable()
+  if (!observed) throw unavailable()
   const report = (
     await client.query<{ readOnly: boolean | null }>(
       `SELECT item#>'{definition,readOnly}' AS "readOnly"
@@ -109,6 +110,9 @@ export async function authorizeScriptApplication(
   )
   if (!application) throw unavailable()
   const target = await applicationConnectionTarget(client, owner, team, application.id)
+  const defaultConnection = target.connectionId
+  const connectionId =
+    (await assignmentConnection(client, claim.taskId, application.id)) ?? defaultConnection
   const definition = target.definition.definition
   const tool = definition.tools.find((tool) => tool.key === call.operation)
   if (!tool || target.nodeId !== binding.nodeId) throw unavailable()
@@ -143,7 +147,8 @@ export async function authorizeScriptApplication(
   )
   if (allowed.grantId !== option.grantId || allowed.environmentId !== binding.environmentId)
     throw unavailable()
-  if (!target.connectionId) throw unavailable()
+  if (!connectionId) throw unavailable()
+  await requireGrantConnection(client, allowed.grantId, connectionId, defaultConnection)
   const http = definition.transport === 'http'
   const pair = http && version >= skillHttpApplicationProtocolVersion && httpScriptTools(definition)
   let lookupGrant: string | null = null
@@ -160,6 +165,7 @@ export async function authorizeScriptApplication(
       name,
     )
     if (lookup.environmentId !== binding.environmentId) throw unavailable()
+    await requireGrantConnection(client, lookup.grantId, connectionId, defaultConnection)
     return lookup.grantId
   }
   if (http) {
@@ -171,7 +177,7 @@ export async function authorizeScriptApplication(
     if (definition.mcpTransport !== 'streamable-http') throw unavailable()
     const remote = {
       definition: target.definition,
-      connectionId: target.connectionId,
+      connectionId: connectionId,
       nodeId: target.nodeId,
     }
     toolDigest = await observedTool(
@@ -219,7 +225,7 @@ export async function authorizeScriptApplication(
     client,
     owner,
     team,
-    target.connectionId,
+    connectionId,
     'connection',
   )
   const account = await ctx.teamAccess.requireAccount(
@@ -234,7 +240,7 @@ export async function authorizeScriptApplication(
   const oauth = {
     team,
     app: application.id,
-    connection: target.connectionId,
+    connection: connectionId,
     identity: option.accountId,
   }
   const secret = http
@@ -259,7 +265,7 @@ export async function authorizeScriptApplication(
   const fingerprint = sha256(
     canonicalJson([
       application,
-      target.connectionId,
+      connectionId,
       toolDigest,
       lookupGrant,
       ...(mcpReceipt ? [mcpReceipt] : []),
@@ -310,7 +316,7 @@ export async function authorizeScriptApplication(
     `INSERT INTO employee_skill_application_calls
       (invocation_id,position,call_digest,target_digest,grant_id,application_id,account_id,connection_id,operation)
      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING`,
-    [...params, application.id, option.accountId, target.connectionId, call.operation],
+    [...params, application.id, option.accountId, connectionId, call.operation],
   )
   if (!added.rowCount) throw unavailable()
   const seal = (authentication: SkillApplicationAccess['authentication']) =>

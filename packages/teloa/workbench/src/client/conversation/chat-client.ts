@@ -10,6 +10,7 @@ import type {
   ConversationStopReceipt,
   AssistantMode,
   AssistantModeState,
+  ApplicationConnectionChoice,
 } from '@teloa/protocol'
 import { teamRequest, TeamRequestError as ApiError } from '../teams-client.ts'
 import { conversationIdFromHash } from '../route-query.ts'
@@ -28,6 +29,7 @@ interface DraftRequest {
   fileRequestIds?: string[]
   taskDraftIds?: string[]
   reviewFiles?: true
+  applicationConnections?: ApplicationConnectionChoice[]
   fileNames?: { id: string; name: string }[]
   contextRevision?: number
   expectedAssistantMode?: AssistantMode
@@ -68,6 +70,9 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const [suggestion, setSuggestion] = useState<{ anchor: string; text: string }>()
   const scope = owner.sessionId + ':' + owner.workspace.id
   const [reviewFiles, setReviewFiles] = useState(false)
+  const [applicationConnections, setApplicationConnections] = useState<
+    ApplicationConnectionChoice[]
+  >([])
   const [draft, setDraft] = useFullDraft(scope, id)
   const [error, setError] = useState('')
   const [promptRejection, setPromptRejection] = useState<{ reason: string; serial: number }>()
@@ -175,6 +180,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     primaryId.current = undefined
     pending.current = undefined
     setReviewFiles(false)
+    setApplicationConnections([])
     setPromptRejection(undefined)
     setStopTarget(undefined)
     setStopping(undefined)
@@ -218,6 +224,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     if (row.current?.id === conversation) {
       pending.current = undefined
       setReviewFiles(false)
+      setApplicationConnections([])
       setFileReview(null)
       setTextReceipt(undefined)
     }
@@ -493,6 +500,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     }
     pending.current = carry
     setReviewFiles(carry?.reviewFiles === true)
+    setApplicationConnections(carry?.applicationConnections ?? [])
     if (carry && !readDraft(scope, next, 'full')) saveDraft(scope, next, 'full', carry.text)
     if (carry && !carry.grantId && !carry.fileRequestIds?.length) {
       void checkTextReceipt()
@@ -716,12 +724,17 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     if (grantId && (fileRequestIds.length || taskDraftIds.length)) return false
     const requestedReview =
       !grantId && !place.data.fixed && modeState?.mode !== 'creator' && reviewFiles
+    const connections =
+      !grantId && place.data.fixed
+        ? [...applicationConnections].sort((a, b) => a.applicationId.localeCompare(b.applicationId))
+        : []
     const original = pending.current
     const sameRequest =
       original &&
       original.text === text &&
       original.grantId === grantId &&
       Boolean(original.reviewFiles) === requestedReview &&
+      JSON.stringify(original.applicationConnections ?? []) === JSON.stringify(connections) &&
       JSON.stringify(original.taskDraftIds ?? []) === JSON.stringify(taskDraftIds) &&
       JSON.stringify(original.fileRequestIds ?? []) === JSON.stringify(fileRequestIds)
     if (original && !original.grantId && !original.fileRequestIds?.length && textReceipt) {
@@ -746,6 +759,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
           text,
           ...(taskDraftIds.length && { taskDraftIds }),
           ...(requestedReview && { reviewFiles: true as const }),
+          ...(connections.length && { applicationConnections: connections }),
           ...(fileRequestIds.length
             ? {
                 fileRequestIds,
@@ -788,6 +802,9 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
           }),
           text,
           ...(input.reviewFiles && { reviewFiles: true }),
+          ...(input.applicationConnections && {
+            applicationConnections: input.applicationConnections,
+          }),
           ...(input.taskDraftIds?.length && { taskDraftIds: input.taskDraftIds }),
           ...(input.contextRevision !== undefined
             ? { contextRevision: input.contextRevision }
@@ -838,6 +855,8 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     fileReview,
     reviewFiles,
     setReviewFiles,
+    applicationConnections,
+    setApplicationConnections,
     checkFileReceipt,
     keepCurrentDraft,
     textReceipt,

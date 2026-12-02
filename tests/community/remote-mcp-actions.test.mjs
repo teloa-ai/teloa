@@ -138,10 +138,18 @@ test(
     await bind(employee.resourceId, 'account', caller.id)
     await bind(app, 'connection', original.id)
     const directory = root + '/applications/' + app + '/mcp-tools'
-    async function verify() {
-      const { id } = await json('POST', directory + '/checks', { requestId: randomUUID() })
+    async function verify(connectionId) {
+      const { id } = await json('POST', directory + '/checks', {
+        requestId: randomUUID(),
+        ...(connectionId && { connectionId }),
+      })
       return until(
-        () => json('GET', directory),
+        () =>
+          json(
+            'GET',
+            directory +
+              (connectionId ? '?' + new URLSearchParams({ connection: connectionId }) : ''),
+          ),
         (r) => r.lastCheck?.id === id && r.lastCheck.state === 'complete',
         'MCP definition',
       )
@@ -168,6 +176,7 @@ test(
       'waiting-for-upgrade',
       'withdraw-during-list',
       'listening-team',
+      'explicit-mcp-destination',
     ])
     await json('POST', root + '/employees/' + employee.id + '/record-grants', {
       recordTypeId: facts[0].recordTypeId,
@@ -190,7 +199,7 @@ test(
       parameters: { subject: '本次备注', description: '合成验收内容' },
     })
     assert.equal((await api('POST', heldPath, body())).status, 403)
-    await grant(catalog, lookup)
+    const lookupGrant = await grant(catalog, lookup)
     const unused = (await json('GET', root + '/accounts')).accounts.find(
       (a) => a.kind === 'account' && a.id !== caller.id,
     )
@@ -299,6 +308,36 @@ test(
       target.calls(upgrade.operationId).map((c) => c.name),
       [write, lookup],
     )
+    const extraGrant = (grant) => grants + '/' + grant.id + '/connections/' + other.id
+    assert.equal((await api('PUT', extraGrant(writeGrant), { allowed: true })).status, 409)
+    const alternateCatalog = await verify(other.id)
+    assert.equal(alternateCatalog.connectionId, other.id)
+    assert.equal((await json('GET', directory)).connectionId, original.id)
+    await json('PUT', extraGrant(writeGrant), { allowed: true })
+    await json('PUT', extraGrant(lookupGrant), { allowed: true })
+    const selectedPath = await assign(facts[7]),
+      taskId = selectedPath.split('/').at(-2)
+    await f.ctx.database.pool.query(
+      'INSERT INTO assignment_application_connections(task_id,application_id,connection_id) VALUES($1,$2,$3)',
+      [taskId, app, other.id],
+    )
+    const alternate = await send(selectedPath)
+    assert.equal(alternate.source.connection, other.name)
+    await approve(alternate)
+    await wait(selectedPath, alternate.operationId, (row) => !!row?.receipt)
+    assert.deepEqual(
+      target.calls(alternate.operationId).map(({ path, name }) => ({ path, name })),
+      [
+        { path: '/other', name: write },
+        { path: '/other', name: lookup },
+      ],
+    )
+    target.edition('changed alternate definition')
+    await verify(other.id)
+    target.edition('initial')
+    assert.equal((await json('GET', selectedPath)).actions[0].available, false)
+    const activeDefault = await json('GET', directory)
+    assert.deepEqual(activeDefault.tools, catalog.tools)
     const successful = await assign(facts[3])
     const done = await until(
       async () => (await json('GET', successful)).calls[0],

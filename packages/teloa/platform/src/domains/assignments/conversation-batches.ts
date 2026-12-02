@@ -1,3 +1,4 @@
+import { originalTurnConnections } from '../team-access/index.ts'
 import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
@@ -95,6 +96,7 @@ async function confirm(
     teamId,
     tasks: [],
   }
+  const connections = await originalTurnConnections(c, message)
   for (const employeeId of fields.employeeIds) {
     await requireDialogueAssignee(ctx, c, owner, teamId, employeeId, project)
     const task = await ctx.assignments.direct(
@@ -110,6 +112,9 @@ async function confirm(
         criteria: fields.criteria,
       },
       fields.budget,
+      undefined,
+      undefined,
+      connections,
     )
     await c.query(
       'INSERT INTO conversation_task_sources(task_id,workspace_id,request_id,digest,message_id)VALUES($1,$2,$3,$4,$5)',

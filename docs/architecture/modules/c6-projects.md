@@ -8,7 +8,7 @@
 
 ## 成员、参与团队和负责人
 
-用户手动添加成员。参与团队由成员归属决定，不设主办团队。跨团队只共享明确放入项目的资料和资源。成员继续使用自己获得的应用授权，项目资料和项目记忆按项目可见范围使用。[产品 2.1](../../product/concepts/teams-and-work.md#21-业务团队) · [产品 2.7](../../product/concepts/teams-and-work.md#27-项目) · [B4 记忆归属](../core/b4-context/memory-sources.md)
+用户手动添加成员。参与团队由成员归属决定，不设主办团队。跨团队只共享明确放入项目的资料和资源。成员继续使用自己获得的应用授权，项目资料和项目记忆按项目可见范围使用。 项目可按参与团队分别配置[默认应用连接](c9-capabilities/employee-readiness.md#对话和项目的应用连接)。[产品 2.1](../../product/concepts/teams-and-work.md#21-业务团队) · [产品 2.7](../../product/concepts/teams-and-work.md#27-项目) · [B4 记忆归属](../core/b4-context/memory-sources.md)
 
 已有对话的私人入口及协作群关联沿用[工作台 17、19 项决定](../../../openspec/changes/migrate-workbench-interface/design.md#2026-12-02-首版行为确认)。项目成员对话继续经项目单独建立并按当前成员关系核对。
 

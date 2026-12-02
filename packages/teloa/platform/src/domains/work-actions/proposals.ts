@@ -8,6 +8,7 @@ import {
   type RequestWorkAction,
 } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
+import { assignmentConnection, requireGrantConnection } from '../team-access/index.ts'
 import { HttpError } from '../http/index.ts'
 import type { Adopted } from '../resources/index.ts'
 import type { TeamScope } from '../teams/index.ts'
@@ -91,7 +92,9 @@ export class WorkActions {
         [task.employeeId, task.teamId, choice.app.id],
       )
     ).rows[0]
-    if (!binding) throw new HttpError(409, 'action_connection_required')
+    const selected = await assignmentConnection(client, task.taskId, choice.app.id)
+    const connectionId = selected ?? binding?.connection_id
+    if (!binding || !connectionId) throw new HttpError(409, 'action_connection_required')
     if (!this.ctx.nodes?.supportsTeamActions(binding.node_id))
       throw new HttpError(409, 'team_application_node_required')
     const check = (tool: string) =>
@@ -106,6 +109,8 @@ export class WorkActions {
       )
     const write = await check(choice.tool)
     const lookup = await check(choice.lookup)
+    await requireGrantConnection(client, write.grantId, connectionId, binding.connection_id)
+    await requireGrantConnection(client, lookup.grantId, connectionId, binding.connection_id)
     const definition = choice.app.resource
     const remoteMcp = definition.kind === 'application' && definition.definition.transport === 'mcp'
     if (remoteMcp) {
@@ -114,7 +119,7 @@ export class WorkActions {
       await requireMcpActionContract(
         client,
         choice.app.id,
-        binding.connection_id,
+        connectionId,
         binding.node_id,
         choice.tool,
         choice.lookup,
@@ -124,7 +129,7 @@ export class WorkActions {
       client,
       owner,
       task.teamId,
-      binding.connection_id,
+      connectionId,
       'connection',
     )
     const account = await this.ctx.teamAccess.requireAccount(
@@ -143,7 +148,7 @@ export class WorkActions {
           {
             team: task.teamId,
             app: choice.app.id,
-            connection: binding.connection_id,
+            connection: connectionId,
             identity: binding.account_id,
           },
           connection.settings.url,
@@ -153,7 +158,8 @@ export class WorkActions {
     } else if (remoteMcp && !mcpCredentialSource(definition, account.settings))
       throw new HttpError(409, 'mcp_employee_credential_required')
     return {
-      binding,
+      binding: { ...binding, connection_id: connectionId },
+      alternateConnection: connectionId !== binding.connection_id,
       grantId: write.grantId,
       mcpLookupGrantId: remoteMcp ? lookup.grantId : null,
       connection,
@@ -261,12 +267,8 @@ export class WorkActions {
     const prior = await this.recorded(client, owner, task, input, origin)
     if (prior) return prior
     const choice = await this.choiceFor(client, task, input, origin)
-    const { binding, grantId, mcpLookupGrantId, connection, account, app } = await this.target(
-      client,
-      owner,
-      task,
-      choice,
-    )
+    const { binding, grantId, mcpLookupGrantId, connection, account, app, alternateConnection } =
+      await this.target(client, owner, task, choice)
     if (!task.factId) throw new HttpError(409, 'action_record_required')
     const fact = await this.ctx.businessRecords.fact(client, owner, task.teamId, task.factId)
     const source = {
@@ -318,6 +320,7 @@ export class WorkActions {
         accountId: binding.account_id,
         lookupTool: choice.lookup,
         mcpLookupGrantId,
+        alternateConnection,
         origin,
         source,
         requestId: input.requestId,

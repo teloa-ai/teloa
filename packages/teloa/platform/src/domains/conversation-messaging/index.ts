@@ -58,17 +58,20 @@ export const conversationMessagingPlugin = {
           `SELECT m.id AS "messageId", e.id AS "executionId", e.conversation_id AS "conversationId",
            e.request_id AS "requestId", m.body AS text,e.task_draft_ids AS "taskDraftIds",
            EXISTS(SELECT 1 FROM execution_commands cmd WHERE cmd.execution_id=e.id AND cmd.payload @> '{"reviewFiles":true}') AS "reviewFiles",
+           COALESCE((SELECT jsonb_agg(jsonb_build_object('applicationId', sel.application_id, 'connectionId', sel.connection_id) ORDER BY sel.application_id)
+             FROM dialogue_application_connections sel WHERE sel.execution_id=e.id AND sel.explicit), '[]'::jsonb) AS "applicationConnections",
            ARRAY(SELECT u.request_id FROM conversation_attachment_uploads u WHERE u.message_id=m.id ORDER BY u.position) AS "fileRequestIds"
          FROM executions e JOIN conversation_messages m ON m.id=e.input_id
          WHERE e.conversation_id=$1 AND e.request_id::text=$2 AND e.task_id IS NULL AND e.continuation_of IS NULL`,
           [params.id, params.requestId],
         )
         if (!rows.length) throw new HttpError(404, 'message_receipt_not_found')
-        const { taskDraftIds, reviewFiles, ...receipt } = rows[0]
+        const { taskDraftIds, reviewFiles, applicationConnections, ...receipt } = rows[0]
         return {
           ...receipt,
           ...(taskDraftIds.length && { taskDraftIds }),
           ...(reviewFiles && { reviewFiles }),
+          ...(applicationConnections.length && { applicationConnections }),
         }
       },
     )
@@ -94,6 +97,8 @@ export const conversationMessagingPlugin = {
         )
         return { ...run, requestId: parsed.data.requestId }
       }
+      if (parsed.data.applicationConnections)
+        throw new HttpError(409, 'employee_application_connection_required')
       const nodes = ctx.nodes
       const {
         requestId,

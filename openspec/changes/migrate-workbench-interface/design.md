@@ -150,7 +150,7 @@
 
 ### 在对话输入框选择应用连接
 
-**已确认（07）。** 输入框只列承办人已获准使用的连接。显式选择随本次请求和由它发起的交办生效，执行前重新核对授权。 [账号绑定与操作权限](../../../docs/product/concepts/skills-applications-and-approval.md#连接)
+**已确认（07）。** 输入框只列承办人已获准使用的连接。显式选择随本次请求和由它发起的交办生效，执行前重新核对授权。 [账号绑定与操作权限](../../../docs/product/concepts/skills-applications-and-approval.md#连接) · [应用连接的优先顺序](../../../docs/architecture/modules/c9-capabilities/employee-readiness.md#对话和项目的应用连接)
 
 ### 一次确认交给多名员工
 

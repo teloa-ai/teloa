@@ -1,3 +1,7 @@
+import {
+  applicationConnectionOptions,
+  requireApplicationConnectionChoices,
+} from '../team-access/index.ts'
 import type { KeyObject } from 'node:crypto'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
@@ -33,6 +37,26 @@ export const employeeDialoguesPlugin = {
     registerDialogueMaterialSources(ctx)
     registerDialogueMaterialEdits(ctx)
     registerDialogueProjectCards(ctx)
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/conversations/:id/application-connections',
+      async ({ request, url, params }) => {
+        const owner = await ctx.identity.requireOwnerView(request, url)
+        return ctx.database.transaction(async (c) => {
+          const actor = await dialogue(c, owner, params.id!)
+          await activeMember(c, owner, actor.team, actor.employee, actor.project)
+          const options = await applicationConnectionOptions(
+            c,
+            owner,
+            actor.team,
+            actor.employee,
+            actor.project ?? undefined,
+          )
+          return { conversationId: params.id!, options }
+        })
+      },
+    )
     const key = options.key
     if (key)
       ctx.nodes.registerEmployeeDialogue(
@@ -148,6 +172,19 @@ export async function startEmployeeDialogue(
       kind: 'employee',
       employeeId: member.employee,
       pinRole: async (c, execution) => {
+        const chosen = input.applicationConnections ?? []
+        await requireApplicationConnectionChoices(c, owner, member.team, member.employee, chosen)
+        await c.query(
+          `INSERT INTO dialogue_application_connections(execution_id,application_id,connection_id,explicit)
+          SELECT $1,application_id,connection_id,false FROM project_application_connections WHERE project_id=$2 AND team_id=$3`,
+          [execution, member.project, member.team],
+        )
+        for (const choice of chosen)
+          await c.query(
+            `INSERT INTO dialogue_application_connections(execution_id,application_id,connection_id,explicit)
+            VALUES($1,$2,$3,true) ON CONFLICT(execution_id,application_id) DO UPDATE SET connection_id=EXCLUDED.connection_id,explicit=true`,
+            [execution, choice.applicationId, choice.connectionId],
+          )
         const role = await ctx.employeeProfiles.forWork(c, owner, member.team, member.employee)
         await c.query('INSERT INTO employee_dialogue_roles(execution_id,role) VALUES($1,$2)', [
           execution,
@@ -165,7 +202,7 @@ export async function startEmployeeDialogue(
     },
     input.attachments,
     undefined,
-    { taskDraftIds: input.taskDraftIds },
+    { taskDraftIds: input.taskDraftIds, applicationConnections: input.applicationConnections },
   )
   await ctx.nodes.dispatch(run.nodeId, run.executionId)
   return run

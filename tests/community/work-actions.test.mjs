@@ -140,8 +140,10 @@ test(
       'unknown',
       'no-connection',
       'withdraw-lookup',
+      'explicit-extra-connection',
+      'revoked-extra-connection',
     ])
-    const [lost, reject, expire, unseen, missing, changed] = facts
+    const [lost, reject, expire, unseen, missing, changed, routed, withdrawnRoute] = facts
     await json('POST', root + '/employees/' + employee.id + '/record-grants', {
       recordTypeId: lost.recordTypeId,
       sourceId: source.id,
@@ -280,6 +282,44 @@ test(
       )
       return { path, record }
     }
+    const extraAccess = (grant) => grants + '/' + grant.id + '/connections/' + alternate.id
+    const pinExtra = async (fact) => {
+      const path = await assign(fact)
+      await ctx.database.pool.query(
+        'INSERT INTO assignment_application_connections(task_id,application_id,connection_id) VALUES($1,$2,$3)',
+        [path.split('/').at(-1), app.id, alternate.id],
+      )
+      return path
+    }
+    const pinned = await pinExtra(routed)
+    const proposal = () => ({ ...ticket, requestId: randomUUID() })
+    assert.equal((await api('POST', pinned + '/actions', proposal())).status, 403)
+    await json('PUT', extraAccess(write), { allowed: true })
+    await json('PUT', extraAccess(lookup), { allowed: true })
+    const withExtra = await json('POST', pinned + '/actions', proposal())
+    assert.equal(withExtra.source.connection, alternate.name)
+    assert.equal((await decision(withExtra, 'approved')).status, 200)
+    await until(
+      () => read(pinned, withExtra.operationId),
+      (record) => Boolean(record?.receipt),
+      'selected secondary destination',
+    )
+    assert.deepEqual(target.calls(withExtra.operationId), [
+      { destination: 'replacement', method: 'POST' },
+      { destination: 'replacement', method: 'GET' },
+    ])
+    const disabled = await pinExtra(withdrawnRoute)
+    const waiting = await json('POST', disabled + '/actions', proposal())
+    await clock.stopWorker()
+    assert.equal((await decision(waiting, 'approved')).status, 200)
+    await json('PUT', extraAccess(lookup), { allowed: false })
+    clock.startWorker()
+    await until(
+      () => read(disabled, waiting.operationId),
+      (record) => record?.state === 'cancelled',
+      'selected connection authorization revoked',
+    )
+    assert.deepEqual(target.calls(waiting.operationId), [])
     browser = await firefox.launch()
     const context = await browser.newContext({
       locale: 'zh-CN',

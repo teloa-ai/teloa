@@ -23,6 +23,7 @@ import { memberInstructions, registerProjectBackground } from './background.ts'
 import { registerProjectRules } from './rules.ts'
 import { mountProjectRoster } from './roster.ts'
 import { mountProjectConversationLinks } from './conversation-links.ts'
+import { mountProjectApplicationConnections } from './application-connections.ts'
 import { mountProjectGroupLinks } from './group-links.ts'
 import { confirmMilestones, projectMilestones } from './milestones.ts'
 import { decideAdjustment, projectAdjustment, projectAdjustments } from './adjustments.ts'
@@ -54,6 +55,7 @@ export const projectsPlugin = {
     mountProjectRoster(ctx)
     mountProjectConversationLinks(ctx)
     mountProjectGroupLinks(ctx)
+    mountProjectApplicationConnections(ctx)
     const assignments = new ProjectAssignments(ctx)
     ctx.set('projectAssignments', assignments)
     ctx.set('projectMemberInstructions', memberInstructions)

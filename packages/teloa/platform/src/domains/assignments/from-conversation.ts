@@ -1,3 +1,4 @@
+import { originalTurnConnections } from '../team-access/index.ts'
 import { registerMessageTaskCards } from './message-cards.ts'
 import { registerDialogueTaskBatches } from './conversation-batches.ts'
 import { requireWritableConversation } from '../conversations/index.ts'
@@ -90,6 +91,9 @@ async function assign(
       criteria: brief.criteria,
     },
     brief.budget,
+    undefined,
+    undefined,
+    fromEmployee ? await originalTurnConnections(c, message) : undefined,
   )
   await c.query(
     'INSERT INTO conversation_task_sources(task_id,workspace_id,request_id,digest,message_id)VALUES($1,$2,$3,$4,$5)',

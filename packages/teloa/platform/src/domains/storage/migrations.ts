@@ -1423,6 +1423,64 @@ const migrations = [
      proof text NOT NULL,attachment_ids uuid[] NOT NULL,
      PRIMARY KEY(workspace_id,request_id)
    );`,
+  `CREATE TABLE application_connection_grants(
+     grant_id uuid NOT NULL REFERENCES employee_tool_grants,
+     connection_id uuid NOT NULL REFERENCES team_accounts,
+     PRIMARY KEY(grant_id,connection_id)
+   );
+   CREATE TABLE project_application_connections(
+     project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE,
+     team_id uuid NOT NULL REFERENCES teams,
+     application_id uuid NOT NULL REFERENCES team_resources,
+     connection_id uuid NOT NULL REFERENCES team_accounts,
+     PRIMARY KEY(project_id,team_id,application_id)
+   );
+   CREATE TABLE dialogue_application_connections(
+     execution_id uuid NOT NULL REFERENCES executions ON DELETE CASCADE,
+     application_id uuid NOT NULL REFERENCES team_resources,
+     connection_id uuid NOT NULL REFERENCES team_accounts,
+     explicit boolean NOT NULL,
+     PRIMARY KEY(execution_id,application_id)
+   );
+   CREATE TABLE assignment_application_connections(
+     task_id uuid NOT NULL REFERENCES work_assignments ON DELETE CASCADE,
+     application_id uuid NOT NULL REFERENCES team_resources,
+     connection_id uuid NOT NULL REFERENCES team_accounts,
+     PRIMARY KEY(task_id,application_id)
+   );
+   ALTER TABLE work_action_calls ADD COLUMN alternate_connection boolean NOT NULL DEFAULT false;
+   ALTER TABLE team_mcp_checks ADD COLUMN explicit_connection boolean NOT NULL DEFAULT false;
+   ALTER TABLE team_mcp_catalogs DROP CONSTRAINT team_mcp_catalogs_pkey,
+     ADD PRIMARY KEY(application_id,connection_id);
+   CREATE VIEW active_application_connection_grants AS
+     SELECT c.grant_id,c.connection_id FROM application_connection_grants c JOIN employee_tool_grants g ON g.id=c.grant_id
+       JOIN team_resources app ON app.id=g.application_id
+     WHERE g.revoked_at IS NULL AND (g.mcp_node_id IS NULL OR EXISTS(
+       SELECT 1 FROM team_mcp_catalogs m JOIN team_environments e ON e.team_id=app.team_id
+       JOIN node_bindings n ON n.environment_id=e.environment_id AND n.node_id=m.node_id AND n.revoked_at IS NULL
+       CROSS JOIN LATERAL jsonb_array_elements(m.tools) entry(tool)
+       WHERE m.application_id=app.id AND m.connection_id=c.connection_id AND m.node_id=g.mcp_node_id
+         AND entry.tool->>'name'=g.tool AND entry.tool->>'digest'=g.mcp_tool_digest
+     ));
+   CREATE OR REPLACE VIEW work_action_rights AS
+    SELECT b.operation_id,
+      (t.state NOT IN ('cancelled','paused') AND NOT a.owner_handles AND p.status='active' AND access.record_readable AND g.revoked_at IS NULL
+       AND b.employee_id=a.employee_id AND (
+         (NOT b.alternate_connection AND EXISTS(SELECT 1 FROM team_resource_bindings rb WHERE rb.resource_id=b.application_id AND rb.kind='connection' AND rb.account_id=b.connection_id))
+         OR (b.alternate_connection AND EXISTS(SELECT 1 FROM active_application_connection_grants c WHERE c.grant_id=g.id AND c.connection_id=b.connection_id))
+       )
+       AND EXISTS(SELECT 1 FROM team_resource_bindings rb WHERE rb.resource_id=p.resource_id AND rb.kind='account' AND rb.account_id=b.account_id)) AS may_write,
+      (p.status='active' AND access.record_readable AND EXISTS(SELECT 1 FROM employee_tool_grants q WHERE q.employee_id=b.employee_id AND q.application_id=b.application_id
+       AND q.account_id=b.account_id AND q.tool=b.lookup_tool AND q.revoked_at IS NULL
+       AND (NOT b.alternate_connection OR EXISTS(SELECT 1 FROM active_application_connection_grants c WHERE c.grant_id=q.id AND c.connection_id=b.connection_id))
+       AND (b.mcp_lookup_grant_id IS NULL OR ((q.mcp_connection_id=b.connection_id OR b.alternate_connection) AND q.mcp_node_id=pinned.mcp_node_id
+         AND q.mcp_tool_digest=pinned.mcp_tool_digest)))) AS may_inspect
+    FROM work_action_calls b JOIN work_operations o ON o.id=b.operation_id JOIN employee_tool_grants g ON g.id=o.employee_grant_id
+    LEFT JOIN employee_tool_grants pinned ON pinned.id=b.mcp_lookup_grant_id
+    JOIN work_assignments a ON a.task_id=b.task_id JOIN work_tasks t ON t.id=b.task_id
+    JOIN team_employees p ON p.id=b.employee_id AND p.team_id=b.team_id JOIN business_record_index r ON a.record_id=r.id AND r.team_id=b.team_id
+    CROSS JOIN LATERAL(SELECT EXISTS(SELECT 1 FROM business_record_grants rg WHERE rg.team_id=b.team_id AND rg.employee_id=p.id
+      AND rg.record_type_id=r.record_type_id AND (rg.source_id IS NULL OR rg.source_id=r.source_id) AND rg.revoked_at IS NULL) AS record_readable) access;`,
 ]
 
 export const businessSchemaVersion = migrations.length

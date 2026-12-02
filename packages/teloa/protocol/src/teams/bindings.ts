@@ -74,6 +74,7 @@ export const employeeGrant = z.strictObject({
 export type EmployeeApplicationGrant = Omit<z.infer<typeof employeeGrant>, 'mcp'> & {
   id: string
   revokedAt: string | null
+  connectionIds?: string[]
 }
 const zone = z.string().trim().min(1).max(100)
 export const enabledInput = z.strictObject({

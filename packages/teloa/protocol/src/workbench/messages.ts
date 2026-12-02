@@ -1,6 +1,7 @@
 import { maxMessageFiles } from './message-files.ts'
 import { assistantMode } from './conversation-directory.ts'
 import { z } from 'zod'
+import { applicationConnectionChoices } from './application-connections.ts'
 export interface ConversationStopTarget {
   executionId: string
   requested: boolean
@@ -44,6 +45,7 @@ export const assistantMessageInput = z
     contextRevision: z.int().nonnegative().optional(),
     expectedAssistantMode: assistantMode.optional(),
     reviewFiles: z.literal(true).optional(),
+    applicationConnections: applicationConnectionChoices.optional(),
     taskDraftIds: z.array(z.uuid()).min(1).max(8).refine(distinct).optional(),
   })
   .refine((input) => input.text.length > 0 || Boolean(input.attachments?.length))
@@ -63,4 +65,5 @@ export const storedMessageReceipt = messageReceipt.extend({
   fileRequestIds: z.array(z.uuid()),
   taskDraftIds: z.array(z.uuid()).optional(),
   reviewFiles: z.literal(true).optional(),
+  applicationConnections: applicationConnectionChoices.optional(),
 })

@@ -24,6 +24,7 @@ import { ProjectMilestones } from './ProjectMilestones.tsx'
 import { ProjectRetrospectives } from './ProjectRetrospective.tsx'
 import { ProjectAdjustments } from './ProjectAdjustment.tsx'
 import { ProjectMilestoneDelivery } from './ProjectMilestoneDelivery.tsx'
+import { ProjectApplicationConnectionSettings } from './ProjectApplicationConnections.tsx'
 import { ProjectBackgroundPanel } from './ProjectBackgroundPanel.tsx'
 import { ProjectPersonalPreferences } from './ProjectPersonalPreferences.tsx'
 import { ProjectAttention, ProjectTasks } from './ProjectTasks.tsx'
@@ -226,6 +227,14 @@ export default function ProjectsPage({
                   </p>
                 )}
                 <ProjectMetrics project={project} />
+                <ProjectApplicationConnectionSettings
+                  key={'connection-defaults:' + project.id}
+                  project={project.id}
+                  scope={scope}
+                  revision={revision}
+                  archived={project.state === 'archived'}
+                  refresh={refresh}
+                />
                 {project.progress?.attention > 0 && (
                   <ProjectAttention
                     key={'attention:' + project.id}

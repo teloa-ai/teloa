@@ -842,3 +842,9 @@ Firefox 复现误接收同一项目的旧交办回执。按原请求编号核对
 ## 按轮留存并查看文件差异 · 2026-12-02
 
 以 `3be6fc8f` 为基线。固定版 DSH 工作树差异组件仅在标准私人主聊明确开启时载入，平台、Node、DSH 适配器和工作台构建及工作台类型检查通过。串行运行 `node --test --test-concurrency=1 tests/community/{personal-environment-tools,node-protocol-versions,file-change-review,prompt-rejection,conversation-drafts}.test.mjs`，15/15 通过。窄屏验收修正了工具栏遮挡和原文件菜单落到模态窗外的问题。正式对话同时核对 Git 内 Shell 写入、文件工具变更、按轮消耗开关、历史不随磁盘更新、原 Node 离线、越权拒绝及正文未存平台。既有工具详情、版本降级、侧聊和丢回执草稿一并复验。[实测](evidence/turn-file-review.md#从正式对话打开本轮差异)
+
+## 选择本轮应用连接与各团队项目默认连接 · 2026-12-02
+
+以 `e360f4a2` 为基线。Firefox 在 390 像素视口选择承办员工获准的连接，核对请求回执和派生任务。两个参与团队独立设置项目默认连接，更新其中一项并模拟 HTTP 回执丢失，工作台只查回原保存结果。此前任务继续使用原目标。越权连接、员工视角读设置、同请求换目标和撤权后再次选择均被拒。`tests/community/{application-connection-selection,dialogue-assignments,project-directory-browser}.test.mjs` 串行 7/7 通过。早期测试发现选择器与同级输入区复用了 React `key`，为两者固定各自的键后重试通过。
+
+HTTP 补验让真实团队 Node 向一个已单独授权的备用端点发出一次写入并查回原操作。批准后、实际发出前撤回回查工具在该连接的授权，合成外部服务收到零次操作。远程 MCP 单独核对备用服务的工具清单，不覆盖团队默认连接的清单。备用端点写入、回查、定义变化撤权及原默认工具清单保留实际通过。`tests/community/{remote-mcp-actions,remote-mcp-inventory,custom-mcp-applications,application-oauth-work}.test.mjs` 串行 7/7 通过。[连接与工具授权](../../../docs/architecture/modules/c9-capabilities/employee-readiness.md#对话和项目的应用连接)

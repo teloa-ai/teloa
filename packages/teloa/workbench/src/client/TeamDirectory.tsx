@@ -761,6 +761,52 @@ export default function TeamDirectory({
                   .map((g) => (
                     <li key={g.id}>
                       {g.tool} · {accounts.find((a) => a.id === g.accountId)?.name}
+                      {team.resources.some(
+                        ({ id, resource }) =>
+                          id === g.applicationId &&
+                          resource.kind === 'application' &&
+                          (resource.definition.transport === 'http' ||
+                            (resource.definition.transport === 'mcp' &&
+                              resource.definition.mcpTransport !== 'stdio')),
+                      ) && (
+                        <details>
+                          <summary>
+                            {c('为此工具授权其他连接', 'Authorize other connections for this tool')}
+                          </summary>
+                          {accounts
+                            .filter(
+                              (value) =>
+                                value.kind === 'connection' &&
+                                value.active &&
+                                value.id !==
+                                  data?.resources.find((entry) => entry.id === g.applicationId)
+                                    ?.bindings.connection,
+                            )
+                            .map((target) => (
+                              <label key={target.id}>
+                                <input
+                                  type="checkbox"
+                                  checked={g.connectionIds?.includes(target.id) ?? false}
+                                  disabled={busy}
+                                  onChange={(event) =>
+                                    void mutate(
+                                      prefix +
+                                        '/employees/' +
+                                        employee +
+                                        '/grants/' +
+                                        g.id +
+                                        '/connections/' +
+                                        target.id,
+                                      'PUT',
+                                      { allowed: event.currentTarget.checked },
+                                    )
+                                  }
+                                />
+                                {target.name}
+                              </label>
+                            ))}
+                        </details>
+                      )}
                       <button
                         type="button"
                         disabled={busy}

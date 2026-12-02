@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Cable } from 'lucide-react'
-import type { McpInventoryView, McpObservedTool, McpProbeFailure } from '@teloa/protocol'
+import type {
+  AccountDescriptor,
+  McpInventoryView,
+  McpObservedTool,
+  McpProbeFailure,
+} from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
@@ -35,9 +40,11 @@ function failureText(reason: McpProbeFailure) {
       return 'market.catalog.connector.statusError'
   }
 }
-function useMcpInventory(team: string, app: string, revision: number) {
+function useMcpInventory(team: string, app: string, revision: number, connection?: string) {
   const [poll, setPoll] = useState(0)
-  const read = useBusinessRead<McpInventoryView>(mcpToolsPath(team, app), revision + poll, true)
+  const url =
+    mcpToolsPath(team, app) + (connection ? '?' + new URLSearchParams({ connection }) : '')
+  const read = useBusinessRead<McpInventoryView>(url, revision + poll, true)
   const check = read.data?.lastCheck
   const pending = read.data?.online && check?.state === 'pending' ? check.id : null
   useEffect(() => {
@@ -136,18 +143,31 @@ export function McpConnectionView({
   back: string
   goBack: () => void
 }) {
-  const { t } = useI18n(),
+  const { t, locale } = useI18n(),
     [revision, setRevision] = useState(0)
+  const [selected, setSelected] = useState('')
+  const available = useBusinessRead<{
+    accounts: (AccountDescriptor & { id: string; active: boolean })[]
+  }>('/api/teams/' + team + '/accounts', revision)
+  const connections =
+    available.data?.accounts.filter((account) => account.kind === 'connection' && account.active) ??
+    []
   const [settings, setSettings] = useState(false)
   const mouse = useMousePress()
   const live = useMcpRevision(owner, team, app)
   const path = mcpToolsPath(team, app),
-    read = useMcpInventory(team, app, revision + live)
-  const write = useWorkbenchWrite(owner.sessionId + ':' + team + ':' + app, 'mcp-check')
+    read = useMcpInventory(team, app, revision + live, selected || undefined)
+  const write = useWorkbenchWrite(
+    owner.sessionId + ':' + team + ':' + app + ':' + selected,
+    'mcp-check',
+  )
   const row = read.data,
     waiting = row?.lastCheck?.state === 'pending'
   async function check() {
-    if (await write.send<{ id: string }>(path + '/checks', {})) setRevision((n) => n + 1)
+    if (
+      await write.send<{ id: string }>(path + '/checks', selected ? { connectionId: selected } : {})
+    )
+      setRevision((n) => n + 1)
   }
   return (
     <ContextDrawer title={row?.title ?? 'MCP'} close={goBack} className={market.detailDrawer ?? ''}>
@@ -161,6 +181,25 @@ export function McpConnectionView({
               <Cable size={18} aria-hidden="true" />
               MCP
             </h3>
+            {!row.localProgram && connections.length > 1 && (
+              <label>
+                {locale.startsWith('zh') ? '核对的连接' : 'Connection to verify'}
+                <select
+                  value={selected}
+                  disabled={write.busy || waiting}
+                  onChange={(e) => setSelected(e.currentTarget.value)}
+                >
+                  <option value="">
+                    {locale.startsWith('zh') ? '团队默认连接' : 'Team default connection'}
+                  </option>
+                  {connections.map((account) => (
+                    <option key={account.id} value={account.id}>
+                      {account.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <McpInventoryStatus row={row} />
             {row.tools.length > 0 && (
               <div className={css.tools}>

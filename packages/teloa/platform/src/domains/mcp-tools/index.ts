@@ -181,21 +181,33 @@ export const mcpToolsPlugin = {
     ctx.http.route(ctx, 'GET', path, async ({ request, params, url }) => {
       const owner = await requireMcpOwner(ctx, request, url)
       const scope = { owner, team: params.team!, resource: params.app! }
+      const selected = url.searchParams.get('connection') ?? undefined
+      if (selected && !z.uuid().safeParse(selected).success)
+        throw new HttpError(422, 'invalid_mcp_check')
       return ctx.database.transaction(async (c) =>
-        (await isLocalMcpProgram(c, scope))
+        !selected && (await isLocalMcpProgram(c, scope))
           ? localCatalogView(ctx, c, scope)
-          : viewInventory(ctx, c, owner, scope.team, scope.resource),
+          : viewInventory(ctx, c, owner, scope.team, scope.resource, selected),
       )
     })
     ctx.http.route(ctx, 'POST', path + '/checks', async ({ request, params, url }) => {
       const owner = await requireMcpOwner(ctx, request, url),
-        input = z.strictObject({ requestId: z.uuid() }).safeParse(await jsonBody(request))
+        input = z
+          .strictObject({ requestId: z.uuid(), connectionId: z.uuid().optional() })
+          .safeParse(await jsonBody(request))
       if (!input.success) throw new HttpError(422, 'invalid_mcp_check')
       if (!options.key) throw new HttpError(503, 'node_identity_unavailable')
       const scope = { owner, team: params.team!, resource: params.app! }
-      if (await isLocalMcpProgram(ctx.database.pool, scope))
+      if (!input.data.connectionId && (await isLocalMcpProgram(ctx.database.pool, scope)))
         return startLocalCatalog(ctx, options.key, scope, input.data.requestId)
-      return startCheck(ctx, owner, params.team!, params.app!, input.data.requestId)
+      return startCheck(
+        ctx,
+        owner,
+        params.team!,
+        params.app!,
+        input.data.requestId,
+        input.data.connectionId,
+      )
     })
     for (const step of ['input', 'result'] as const)
       ctx.http.route(ctx, 'POST', mcpCheckPath(':id', step), async ({ request, params }) => {

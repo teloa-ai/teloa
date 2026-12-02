@@ -5,11 +5,13 @@ import { assignTeamTask, type TeamTaskReceipt } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import type {
   DirectWorkBrief,
+  ApplicationConnectionChoice,
   AssignmentBudget,
   AssignmentSummary,
   BusinessFact,
   ReviewMethod,
 } from '@teloa/protocol'
+import { pinAssignmentConnections } from '../team-access/index.ts'
 import { pinTemplateMaterials } from '../materials/index.ts'
 import { HttpError, jsonBody } from '../http/index.ts'
 import {
@@ -131,6 +133,7 @@ export class Assignments {
     budget?: AssignmentBudget,
     reviewer: ReviewMethod = { kind: 'owner' },
     prior?: AssignmentSummary,
+    applicationConnections?: readonly ApplicationConnectionChoice[],
   ) {
     const id = randomUUID()
     await client.query(
@@ -154,6 +157,8 @@ export class Assignments {
       prior,
       reviewer.kind === 'owner',
       budget,
+      undefined,
+      applicationConnections,
     )
   }
   async create(
@@ -166,6 +171,7 @@ export class Assignments {
     manual: boolean,
     budget?: AssignmentBudget,
     parent?: AssignmentSummary,
+    applicationConnections: readonly ApplicationConnectionChoice[] = [],
   ) {
     // Follow-up evidence belongs to the work the team already accepted.
     if (!parent) await requireTeamIntake(client, origin.teamId)
@@ -225,6 +231,14 @@ export class Assignments {
       ],
     )
     const task = await this.get(client, owner, origin.teamId, id)
+    if (route.employeeId && (task.brief?.projectId || applicationConnections.length))
+      await pinAssignmentConnections(client, owner, {
+        task: id,
+        team: origin.teamId,
+        employee: route.employeeId,
+        project: task.brief?.projectId ?? null,
+        chosen: applicationConnections,
+      })
     await pinTemplateMaterials(client, task)
     await queueTurn(client, {
       workspace: owner.workspace.id,

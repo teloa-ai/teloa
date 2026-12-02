@@ -648,7 +648,7 @@ export class TeamAccess {
         throw new HttpError(404, 'employee_not_found')
       return (
         await client.query(
-          'SELECT id,application_id AS "applicationId",account_id AS "accountId",tool,revoked_at AS "revokedAt" FROM employee_tool_grants WHERE employee_id=$1 ORDER BY tool,id',
+          'SELECT id,application_id AS "applicationId",account_id AS "accountId",tool,revoked_at AS "revokedAt",ARRAY(SELECT g.connection_id FROM application_connection_grants g WHERE g.grant_id=employee_tool_grants.id ORDER BY g.connection_id) AS "connectionIds" FROM employee_tool_grants WHERE employee_id=$1 ORDER BY tool,id',
           [employee],
         )
       ).rows

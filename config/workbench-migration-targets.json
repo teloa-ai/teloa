@@ -66,6 +66,7 @@
   ],
   "C02": [
     "conversation/EmployeeForward.tsx",
+    "conversation/DialogueConnections.tsx",
     "work/TaskRunConfiguration.tsx",
     "conversation/BindingStatus.tsx",
     "about/TeloaFeedback.tsx",
@@ -169,6 +170,7 @@
   "C09": ["groups/replies/GroupReplyDraft.tsx", "groups/replies/ReplyReview.tsx"],
   "T01": [
     "projects/ProjectsPage.tsx",
+    "projects/ProjectApplicationConnections.tsx",
     "projects/ProjectCard.tsx",
     "projects/ProjectForm.tsx",
     "projects/ProjectEditor.tsx",

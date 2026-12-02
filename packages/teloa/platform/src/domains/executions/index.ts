@@ -217,9 +217,18 @@ export class Executions {
       continuation?: { executionId: string; prefixSha256: string; inputMessageId: string }
       taskDraftIds?: string[] | undefined
       reviewFiles?: true | undefined
+      applicationConnections?: import('@teloa/protocol').ApplicationConnectionChoice[] | undefined
     },
   ) {
-    const { continuation, taskDraftIds = [], reviewFiles } = options ?? {}
+    const {
+      continuation,
+      taskDraftIds = [],
+      reviewFiles,
+      applicationConnections = [],
+    } = options ?? {}
+    const orderedConnections = [...applicationConnections].sort((a, b) =>
+      a.applicationId.localeCompare(b.applicationId),
+    )
     return this.db.transaction(async (client) => {
       if (policy) await policy.authorize(client)
       else await requireConversation(client, scope, conversationId)
@@ -230,9 +239,18 @@ export class Executions {
         'conversation-admission:' + conversationId,
       ])
       const prior = (
-        await client.query<RunRow & { body: string; mode: AssistantMode; reviewFiles: boolean }>(
+        await client.query<
+          RunRow & {
+            body: string
+            mode: AssistantMode
+            reviewFiles: boolean
+            connections: import('@teloa/protocol').ApplicationConnectionChoice[]
+          }
+        >(
           `SELECT e.*,m.body,c.assistant_mode AS mode,
-           EXISTS(SELECT 1 FROM execution_commands cmd WHERE cmd.execution_id=e.id AND cmd.payload @> '{"reviewFiles":true}') AS "reviewFiles"
+           EXISTS(SELECT 1 FROM execution_commands cmd WHERE cmd.execution_id=e.id AND cmd.payload @> '{"reviewFiles":true}') AS "reviewFiles",
+           COALESCE((SELECT jsonb_agg(jsonb_build_object('applicationId', sel.application_id, 'connectionId', sel.connection_id) ORDER BY sel.application_id)
+             FROM dialogue_application_connections sel WHERE sel.execution_id=e.id AND sel.explicit), '[]'::jsonb) AS connections
            FROM executions e JOIN conversation_messages m ON m.id=e.input_id
            JOIN conversations c ON c.id=e.conversation_id WHERE e.conversation_id=$1 AND e.request_id=$2`,
           [conversationId, requestId],
@@ -246,6 +264,7 @@ export class Executions {
           (expectedMode !== undefined && expectedMode !== prior.mode) ||
           prior.body !== text ||
           prior.reviewFiles !== Boolean(reviewFiles) ||
+          !isDeepStrictEqual(prior.connections, orderedConnections) ||
           prior.requested_environment !== requested ||
           prior.requested_context_revision !== requestedRevision ||
           (!continuation &&
@@ -558,6 +577,7 @@ export class Executions {
           run.review_reason === 'node_model_capability_required' ||
           run.review_reason === 'node_continuation_capability_required' ||
           run.review_reason === 'node_workspace_capability_required' ||
+          run.review_reason === 'node_turn_review_capability_required' ||
           run.review_reason === 'node_question_capability_required' ||
           run.review_reason === 'team_mcp_action_node_required' ||
           run.review_reason === 'node_employee_dialogue_capability_required' ||

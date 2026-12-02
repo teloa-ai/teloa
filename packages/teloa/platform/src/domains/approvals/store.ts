@@ -34,6 +34,7 @@ export type WorkActionOrigin = {
   accountId: string
   lookupTool: string
   mcpLookupGrantId: string | null
+  alternateConnection: boolean
   requestId: string
   inputDigest: string
   origin: { kind: 'owner' | 'employee'; id: string }
@@ -195,6 +196,14 @@ export async function lockOperation(client: PoolClient, executionId: string) {
        ON g.employee_id=b.employee_id AND g.application_id=b.application_id AND g.account_id=b.account_id
        AND (g.id=o.employee_grant_id OR (g.tool=b.lookup_tool AND g.revoked_at IS NULL))
        WHERE o.execution_id=$1 ORDER BY g.id FOR SHARE OF g`,
+    [executionId],
+  )
+  await client.query(
+    `SELECT access.grant_id FROM work_operations o JOIN work_action_calls b ON b.operation_id=o.id AND b.alternate_connection
+     JOIN employee_tool_grants g ON g.employee_id=b.employee_id AND g.application_id=b.application_id
+       AND g.account_id=b.account_id AND (g.id=o.employee_grant_id OR (g.tool=b.lookup_tool AND g.revoked_at IS NULL))
+     JOIN application_connection_grants access ON access.grant_id=g.id AND access.connection_id=b.connection_id
+     WHERE o.execution_id=$1 ORDER BY access.grant_id FOR SHARE OF access`,
     [executionId],
   )
   const row = (
@@ -419,8 +428,8 @@ export class ApprovalStore {
     )
     if (team)
       await client.query(
-        `INSERT INTO work_action_calls(operation_id,task_id,team_id,employee_id,action_id,action_version,application_id,application_version,connection_id,account_id,lookup_tool,title,origin,source,request_id,input_digest,mcp_lookup_grant_id)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+        `INSERT INTO work_action_calls(operation_id,task_id,team_id,employee_id,action_id,action_version,application_id,application_version,connection_id,account_id,lookup_tool,title,origin,source,request_id,input_digest,mcp_lookup_grant_id,alternate_connection)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
         [
           operationId,
           taskId,
@@ -439,6 +448,7 @@ export class ApprovalStore {
           team.requestId,
           team.inputDigest,
           team.mcpLookupGrantId,
+          team.alternateConnection,
         ],
       )
     await client.query(

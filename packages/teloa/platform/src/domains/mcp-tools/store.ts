@@ -68,14 +68,26 @@ export async function applicationConnectionTarget(
   if (!row) throw new HttpError(404, 'application_not_found')
   return row
 }
-export async function mcpTarget(c: PoolClient, owner: TeamScope, team: string, app: string) {
+export async function mcpTarget(
+  c: PoolClient,
+  owner: TeamScope,
+  team: string,
+  app: string,
+  connection?: string,
+) {
   const row = await applicationConnectionTarget(c, owner, team, app)
   if (
     row.definition.definition.transport !== 'mcp' ||
     row.definition.definition.mcpTransport === 'stdio'
   )
     throw new HttpError(409, 'remote_mcp_required')
-  return row
+  if (!connection) return row
+  const active = await c.query(
+    `SELECT 1 FROM team_accounts WHERE id=$1 AND workspace_id=$2 AND (team_id IS NULL OR team_id=$3) AND kind='connection'`,
+    [connection, owner.workspace.id, team],
+  )
+  if (!active.rowCount) throw new HttpError(404, 'mcp_connection_not_found')
+  return { ...row, connectionId: connection }
 }
 export type InventoryCatalog = Pick<McpInventoryView, 'tools' | 'changes' | 'verifiedAt'>
 async function catalog(c: PoolClient, app: string, target: Target): Promise<InventoryCatalog> {
@@ -105,6 +117,7 @@ type Check = {
   finished_at: Date | null
   reason: NonNullable<McpInventoryView['lastCheck']>['reason']
   result_digest: string | null
+  explicit_connection: boolean
 }
 function status(row: Check): NonNullable<McpInventoryView['lastCheck']> {
   const reason =
@@ -118,8 +131,9 @@ export async function viewInventory(
   owner: TeamScope,
   team: string,
   app: string,
+  connection?: string,
 ): Promise<McpInventoryView> {
-  const target = await mcpTarget(c, owner, team, app)
+  const target = await mcpTarget(c, owner, team, app, connection)
   const last = (
     await c.query<Check>(
       'SELECT * FROM team_mcp_checks WHERE application_id=$1 AND connection_id=$2 AND node_id=$3 ORDER BY sequence DESC LIMIT 1',
@@ -142,9 +156,10 @@ export async function startCheck(
   team: string,
   app: string,
   requestId: string,
+  connection?: string,
 ) {
   const row = await ctx.database.transaction(async (c) => {
-    const target = await mcpTarget(c, owner, team, app)
+    const target = await mcpTarget(c, owner, team, app, connection)
     if (!target.connectionId) throw new HttpError(409, 'mcp_connection_required')
     const account = await ctx.teamAccess.requireAccount(
       c,
@@ -179,8 +194,8 @@ export async function startCheck(
     const saved =
       (
         await c.query<Check>(
-          `INSERT INTO team_mcp_checks(id,workspace_id,owner_id,team_id,application_id,connection_id,node_id,request_id,expires_at,reason,finished_at)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,clock_timestamp()+interval '40 seconds',$9,CASE WHEN $9::text IS NOT NULL THEN clock_timestamp() END)
+          `INSERT INTO team_mcp_checks(id,workspace_id,owner_id,team_id,application_id,connection_id,node_id,request_id,expires_at,reason,finished_at,explicit_connection)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,clock_timestamp()+interval '40 seconds',$9,CASE WHEN $9::text IS NOT NULL THEN clock_timestamp() END,$10)
       ON CONFLICT(workspace_id,request_id) DO NOTHING RETURNING *`,
           [
             randomUUID(),
@@ -192,6 +207,7 @@ export async function startCheck(
             target.nodeId,
             requestId,
             reason,
+            Boolean(connection),
           ],
         )
       ).rows[0] ??
@@ -205,7 +221,8 @@ export async function startCheck(
       saved.application_id !== app ||
       saved.team_id !== team ||
       saved.connection_id !== target.connectionId ||
-      saved.node_id !== target.nodeId
+      saved.node_id !== target.nodeId ||
+      saved.explicit_connection !== Boolean(connection)
     )
       throw new HttpError(409, 'mcp_check_conflict')
     return saved
@@ -226,7 +243,13 @@ export async function checkIdentity(c: PoolClient, id: string) {
 }
 export async function currentCheck(c: PoolClient, job: Check) {
   const owner = { userId: job.owner_id, workspace: { id: job.workspace_id } }
-  const target = await mcpTarget(c, owner, job.team_id, job.application_id)
+  const target = await mcpTarget(
+    c,
+    owner,
+    job.team_id,
+    job.application_id,
+    job.explicit_connection ? job.connection_id : undefined,
+  )
   const latest = (
     await c.query<Check>(
       'SELECT * FROM team_mcp_checks WHERE application_id=$1 AND connection_id=$2 AND node_id=$3 ORDER BY sequence DESC LIMIT 1 FOR UPDATE',
@@ -242,17 +265,28 @@ export async function recordInventory(
   app: string,
   target: Target,
   tools: McpObservedTool[],
+  recheckAlternative = false,
 ) {
   const previous = await catalog(c, app, target)
   const changes = compareMcpTools(previous.tools, tools)
-  await c.query(
-    `UPDATE employee_tool_grants SET revoked_at=clock_timestamp() WHERE application_id=$1 AND revoked_at IS NULL AND
+  if (recheckAlternative) {
+    await c.query(
+      `DELETE FROM application_connection_grants c USING employee_tool_grants g
+      WHERE c.grant_id=g.id AND g.application_id=$1 AND c.connection_id=$2 AND g.mcp_node_id IS NOT NULL
+        AND (g.mcp_node_id IS DISTINCT FROM $3::uuid OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements($4::jsonb) AS listed(tool)
+          WHERE listed.tool->>'name'=g.tool AND listed.tool->>'digest'=g.mcp_tool_digest))`,
+      [app, target.connectionId, target.nodeId, JSON.stringify(tools)],
+    )
+  } else {
+    await c.query(
+      `UPDATE employee_tool_grants SET revoked_at=clock_timestamp() WHERE application_id=$1 AND revoked_at IS NULL AND
     (mcp_connection_id IS DISTINCT FROM $2::uuid OR mcp_node_id IS DISTINCT FROM $3::uuid OR tool=ANY($4::text[]))`,
-    [app, target.connectionId, target.nodeId, [...changes.changed, ...changes.removed]],
-  )
+      [app, target.connectionId, target.nodeId, [...changes.changed, ...changes.removed]],
+    )
+  }
   await c.query(
     `INSERT INTO team_mcp_catalogs(application_id,connection_id,node_id,verified_at,tools,changes) VALUES($1,$2,$3,clock_timestamp(),$4,$5)
-    ON CONFLICT(application_id) DO UPDATE SET connection_id=EXCLUDED.connection_id,node_id=EXCLUDED.node_id,
+    ON CONFLICT(application_id,connection_id) DO UPDATE SET node_id=EXCLUDED.node_id,
     verified_at=EXCLUDED.verified_at,tools=EXCLUDED.tools,changes=EXCLUDED.changes`,
     [app, target.connectionId, target.nodeId, JSON.stringify(tools), changes],
   )
@@ -269,7 +303,19 @@ export async function finishCheck(
     return
   }
   if (result.state === 'complete')
-    await recordInventory(c, job.application_id, target, result.tools)
+    await recordInventory(
+      c,
+      job.application_id,
+      target,
+      result.tools,
+      job.explicit_connection &&
+        !(
+          await c.query(
+            "SELECT 1 FROM team_resource_bindings WHERE resource_id=$1 AND kind='connection' AND account_id=$2",
+            [job.application_id, job.connection_id],
+          )
+        ).rowCount,
+    )
   await c.query(
     'UPDATE team_mcp_checks SET finished_at=clock_timestamp(),reason=$2,result_digest=$3 WHERE id=$1',
     [job.id, result.state === 'failed' ? result.reason : null, digest],

@@ -1,5 +1,10 @@
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
-import { storedMessageReceipt, submittedMessageReceipt, type AssistantMode } from '@teloa/protocol'
+import {
+  storedMessageReceipt,
+  submittedMessageReceipt,
+  type AssistantMode,
+  type ApplicationConnectionChoice,
+} from '@teloa/protocol'
 
 export interface AssistantText {
   requestId: string
@@ -9,6 +14,7 @@ export interface AssistantText {
   expectedAssistantMode?: AssistantMode
   taskDraftIds?: string[]
   reviewFiles?: true
+  applicationConnections?: ApplicationConnectionChoice[]
 }
 // Reusing this payload would keep an obsolete context or selection even after the user reviews it.
 const stalePayload = new Set([
@@ -21,6 +27,8 @@ const stalePayload = new Set([
   'task_draft_source_changed',
   'node_turn_review_capability_required',
   'turn_review_context_unavailable',
+  'application_connection_not_authorized',
+  'employee_application_connection_required',
 ])
 // All these errors precede admission. An unavailable environment can accept the same request later.
 const admissionErrors = new Set([
@@ -49,6 +57,7 @@ export async function checkSubmittedMessage(
     fileRequestIds?: string[]
     taskDraftIds?: string[]
     reviewFiles?: true
+    applicationConnections?: ApplicationConnectionChoice[]
   },
 ): Promise<'accepted' | 'missing'> {
   let body: unknown
@@ -72,6 +81,8 @@ export async function checkSubmittedMessage(
     receipt.data.requestId !== original.requestId ||
     receipt.data.text !== original.text ||
     Boolean(receipt.data.reviewFiles) !== Boolean(original.reviewFiles) ||
+    JSON.stringify(receipt.data.applicationConnections ?? []) !==
+      JSON.stringify(original.applicationConnections ?? []) ||
     JSON.stringify(receipt.data.fileRequestIds) !== JSON.stringify(original.fileRequestIds ?? []) ||
     JSON.stringify(receipt.data.taskDraftIds ?? []) !== JSON.stringify(original.taskDraftIds ?? [])
   )

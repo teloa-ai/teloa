@@ -1,3 +1,5 @@
+import { z } from 'zod'
+import { setGrantConnection } from './application-connections.ts'
 import type { PoolClient } from 'pg'
 import type { TeamScope } from '../teams/index.ts'
 import type { Context } from 'cordis'
@@ -10,6 +12,14 @@ import { HttpError, jsonBody } from '../http/index.ts'
 import { TeamAccess } from './store.ts'
 import { mountDialogueGrants } from './dialogue-grants.ts'
 export { TeamAccess } from './store.ts'
+export {
+  applicationConnectionOptions,
+  requireApplicationConnectionChoices,
+  originalTurnConnections,
+  pinAssignmentConnections,
+  assignmentConnection,
+  requireGrantConnection,
+} from './application-connections.ts'
 declare module 'cordis' {
   interface Events {
     'employee-paused': (client: PoolClient, owner: TeamScope, employeeId: string) => Promise<void>
@@ -105,6 +115,31 @@ export const teamAccessPlugin = {
           input.data.accountId,
           input.data.tool,
           input.data.mcp,
+        )
+      },
+    )
+    ctx.http.route(
+      ctx,
+      'PUT',
+      '/api/teams/:team/employees/:id/grants/:grant/connections/:connection',
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.requireOwnerView(request, url)
+        const input = z.strictObject({ allowed: z.boolean() }).safeParse(await jsonBody(request))
+        if (
+          !input.success ||
+          ![params.team, params.id, params.grant, params.connection].every(
+            (value) => z.uuid().safeParse(value).success,
+          )
+        )
+          throw new HttpError(422, 'invalid_application_connection_grant')
+        return ctx.database.retryRolledBackTransaction((c) =>
+          setGrantConnection(c, owner, access, {
+            team: params.team!,
+            employee: params.id!,
+            grant: params.grant!,
+            connection: params.connection!,
+            allowed: input.data.allowed,
+          }),
         )
       },
     )
