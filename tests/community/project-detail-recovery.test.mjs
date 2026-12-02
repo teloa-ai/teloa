@@ -119,5 +119,56 @@ test(
     assert.equal(filters.get('q'), '春季')
     assert.equal(filters.has('project'), false)
     assert.equal(unexpectedWrites, 0)
+
+    const otherPage =
+      base +
+      '/#projects?' +
+      new URLSearchParams({ project: other.id, state: 'planning', q: '冬季' })
+    await page.goto(otherPage)
+    await projectView.getByRole('heading', { name: otherDetail.title, exact: true }).waitFor()
+    await page.goto(selectedPage)
+    await projectView.getByRole('heading', { name: '春季交接', exact: true }).waitFor()
+    const accepted = Promise.withResolvers()
+    const release = Promise.withResolvers()
+    const archivePath = base + root + '/changes'
+    await page.route(archivePath, async (route) => {
+      const response = await route.fetch()
+      accepted.resolve(response.status())
+      await release.promise
+      await route.fulfill({ response })
+    })
+    try {
+      await projectView.getByRole('button', { name: '归档项目', exact: true }).click()
+      await page
+        .getByRole('dialog', { name: '归档项目', exact: true })
+        .getByRole('button', { name: '归档项目', exact: true })
+        .click()
+      assert.equal(await accepted.promise, 200)
+      assert.equal((await json('GET', root)).state, 'archived')
+      await page.goBack()
+      await page.waitForURL(otherPage)
+      await projectView.getByRole('heading', { name: otherDetail.title, exact: true }).waitFor()
+      const receipt = page.waitForResponse((response) => response.url() === archivePath)
+      release.resolve()
+      await (await receipt).finished()
+      await page.waitForFunction(
+        (url) =>
+          globalThis.location.href !== url ||
+          [...globalThis.document.querySelectorAll('button')].some(
+            (button) => button.textContent === '开始项目' && !button.disabled,
+          ),
+        otherPage,
+      )
+      assert.equal(
+        page.url(),
+        otherPage,
+        'earlier archive result must preserve the current project',
+      )
+      assert.equal((await json('GET', '/api/projects/' + other.id)).state, 'planning')
+      assert.equal(unexpectedWrites, 1)
+    } finally {
+      release.resolve()
+      await page.unroute(archivePath)
+    }
   },
 )

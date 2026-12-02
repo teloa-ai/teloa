@@ -74,6 +74,7 @@ export default function ProjectsPage({
     location.hash = projectLink(id, route.team, null, false, filters)
   }
   async function state(p: ProjectDetail, action: 'start' | 'archive' | 'restore') {
+    const origin = location.hash
     const reason = t(
       action === 'start'
         ? 'project.staffing.start'
@@ -87,9 +88,9 @@ export default function ProjectsPage({
         change: { kind: 'state', action, reason },
       })
     ) {
-      setConfirm(null)
+      setConfirm((current) => (current?.id === p.id ? null : current))
       refresh()
-      if (action === 'archive') open(null)
+      if (action === 'archive' && location.hash === origin) open(null)
     }
   }
   const header = (
