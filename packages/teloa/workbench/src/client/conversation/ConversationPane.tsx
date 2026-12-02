@@ -14,6 +14,8 @@ import { useConversationTools } from './tool-activity/use-conversation-tools.ts'
 import { HomeWorkRequestsDock } from './HomeWorkRequestsDock.tsx'
 import { useDialogueMaterialSources } from './DialogueMaterialSources.tsx'
 import { useMessageMaterial } from '../library/MessageMaterial.tsx'
+import { KnowledgeSaveReceiptCard } from '../library/KnowledgeSaveReceiptCard.tsx'
+import { useSavedMessageMaterials } from '../library/saved-message-materials.ts'
 import { Fragment, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import type { ConversationPlace, VisibleMessage } from '@teloa/protocol'
@@ -173,6 +175,13 @@ export function ConversationPane({
     chat.workRevision,
   )
   const assistantConversation = chat.place.data?.fixed === false
+  const [saveAttempt, retrySaves] = useState(0)
+  const savedMaterials = useSavedMessageMaterials(
+    !home && assistantConversation ? chat.id : undefined,
+    chat.messages,
+    chat.owner.sessionId,
+    chat.workRevision + saveAttempt,
+  )
   const materialEdits = useDialogueMaterialEdits(
     home ? undefined : chat.id,
     chat.place.data?.employee,
@@ -256,6 +265,16 @@ export function ConversationPane({
         openFeedback(editor)
         chat.setDraft('')
       }
+      return
+    }
+    if (
+      !grantId &&
+      assistantConversation &&
+      !home &&
+      chat.historyReady &&
+      messageMaterial.fromCommand(text, chat.messages, previews.length === 0)
+    ) {
+      chat.setDraft('')
       return
     }
     const visit = homeVisit.current
@@ -472,6 +491,12 @@ export function ConversationPane({
                                 />
                               )}
                             </QuoteRegion>
+                            {savedMaterials.byMessage?.get(item.id)?.map((edition) => (
+                              <KnowledgeSaveReceiptCard
+                                key={edition.documentId}
+                                edition={edition}
+                              />
+                            ))}
                             {chat.id &&
                               item.executionId &&
                               [...(toolRange.groups?.get(item.id)?.values() ?? [])].map(
@@ -669,6 +694,14 @@ export function ConversationPane({
                           </button>
                         </p>
                       )}
+                      {savedMaterials.failed && (
+                        <p role="alert">
+                          {t('material.message.receipt')} · {t('business.records.readError')}{' '}
+                          <button type="button" onClick={() => retrySaves((n) => n + 1)}>
+                            {t('common.retry')}
+                          </button>
+                        </p>
+                      )}
                       {draftCards.failed && (
                         <p role="alert">
                           {t('resourceDraft.reviewedVersion')} · {t('business.records.readError')}{' '}
@@ -813,6 +846,11 @@ export function ConversationPane({
                       hero={hero}
                       openFile={() => filePicker.current?.click()}
                       openFeedback={openFeedback}
+                      openMaterialCommand={
+                        !home && assistantConversation && chat.messages.length
+                          ? () => messageMaterial.fromCommand('/save-material', chat.messages)
+                          : undefined
+                      }
                       stopAction={
                         chat.stopTarget && {
                           executionId: chat.stopTarget.executionId,

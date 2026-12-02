@@ -91,6 +91,8 @@
 
 **已确认（09）。** 本人明确指出原消息、标题和个人资料目录时可直接保存并回执，目标不清时先问。团队采用沿用既定流程。 [原注册与现状](../../../docs/architecture/entrypoints/workbench-migration/host-registrations/work-cards.md)
 
+工作台接收本人明确提交的保存指令，例如 `将上一条回复保存为「交接摘要」到「值班手册」`。`/save-material` 可以打开原消息选择。也可以用竖线分隔原消息编号、标题和目录来直接保存。平台核对选定原消息正文、目录和个人身份。原消息回执显示资料标题及固定版，Agent 离线时也可查阅。
+
 ### 从私人助手的回复找回团队包草稿
 
 2026-11-27，按已确认的 C03、W09 迁移本人保存后查看原对象的交互。查询 `GET /conversations/{id}/draft-cards` 从草稿版次读取来源消息和选段，按本人的登录、对话及消息范围返回摘要；按需读取版本使用原有的草稿历史接口。原工具行须有单独的调用回执。具体行为见[工作台规范](specs/workbench-page-parity/spec.md#scenario-从助手回复找回已保存的团队包草稿)，界面、分页和离线结果见[草稿卡验收](evidence/reply-draft-cards.md)。

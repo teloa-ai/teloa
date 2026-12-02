@@ -41,6 +41,7 @@ interface Props {
   continuation?: React.ReactNode
   openFile: () => void
   openFeedback?: ((trigger: HTMLElement) => void) | undefined
+  openMaterialCommand?: (() => void) | undefined
 }
 export function Composer(props: Props) {
   const [editor] = useState(() =>
@@ -63,6 +64,7 @@ export function Composer(props: Props) {
     change: props.change,
     openFile: props.openFile,
     openFeedback: props.openFeedback,
+    openMaterialCommand: props.openMaterialCommand,
   })
   const showSuggestion = useSyncExternalStore(
     subscribeSuggestionEnabled,

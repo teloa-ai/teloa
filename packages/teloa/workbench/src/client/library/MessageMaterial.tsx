@@ -9,6 +9,7 @@ import {
   type FixedMaterialRef,
   type LibraryDirectory,
   type MaterialMessageOrigin,
+  type VisibleMessage,
 } from '@teloa/protocol'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { useI18n } from '../i18n/provider.tsx'
@@ -27,25 +28,85 @@ type Props = Pick<MaterialMessageOrigin, 'kind' | 'parentId' | 'messageId'> & {
   body: string
 }
 
+type MaterialCommand = { messageId: string; title: string; destination: string }
+
 export function useMessageMaterial(kind: Props['kind'], parentId: string | null, session: string) {
   const { t } = useI18n()
-  const [selected, select] = useState<Props>()
+  const [selected, select] = useState<Props & { command?: MaterialCommand }>()
+  const [chooser, choose] = useState<{
+    parentId: string
+    messages: VisibleMessage[]
+    session: string
+  }>()
   useEffect(() => {
     select(undefined)
+    choose(undefined)
   }, [kind, parentId, session])
+  function open(messageId: string, body: string, command?: MaterialCommand) {
+    if (!parentId) return
+    choose(undefined)
+    select({ kind, parentId, messageId, session, body, ...(command && { command }) })
+  }
   function action(messageId: string, body: string, begin?: BeginSurfacePress) {
     if (!parentId || !body.trim()) return null
-    const open = () => select({ kind, parentId, messageId, session, body })
+    const show = () => open(messageId, body)
     return (
-      <button type="button" onPointerDown={(event) => begin?.(event, open)} onClick={open}>
+      <button type="button" onPointerDown={(event) => begin?.(event, show)} onClick={show}>
         {t('material.message.save')}
       </button>
     )
   }
-  const drawer = selected && selected.parentId === parentId && selected.session === session && (
-    <CaptureDrawer key={selected.messageId} {...selected} close={() => select(undefined)} />
-  )
-  return { action, drawer }
+  function fromCommand(text: string, messages: VisibleMessage[], lastIsStable = true) {
+    const command = text.trim()
+    const match = /^\/(?:save-material|保存资料)(?:\s+([\s\S]*))?$/u.exec(command)
+    const named =
+      /^将?上一条(回复|消息)保存为[「“]([^」”\n]+)[」”]到[「“]([^」”\n]+)[」”][。！]?$/u.exec(
+        command,
+      )
+    if ((!match && !named) || !parentId) return false
+    const [specifiedId = '', slashTitle = '', slashDestination = '', ...extra] = (match?.[1] ?? '')
+      .split('|')
+      .map((part) => part.trim())
+    const last = lastIsStable ? messages.at(-1) : undefined
+    const messageId = named
+      ? named[1] === '消息' || last?.role === 'assistant'
+        ? last?.id
+        : undefined
+      : specifiedId
+    const title = named?.[2]?.trim() || slashTitle
+    const destination = named?.[3]?.trim() || slashDestination
+    const message = messages.find((entry) => entry.id === messageId && entry.body.trim())
+    if (message && title && destination && extra.length === 0) {
+      open(message.id, message.body, { messageId: message.id, title, destination })
+    } else if (message) {
+      open(message.id, message.body)
+    } else {
+      choose({ parentId, session, messages: messages.filter((entry) => entry.body.trim()) })
+    }
+    return true
+  }
+  const drawer =
+    selected && selected.parentId === parentId && selected.session === session ? (
+      <CaptureDrawer
+        key={JSON.stringify([selected.messageId, selected.command])}
+        {...selected}
+        close={() => select(undefined)}
+      />
+    ) : chooser && chooser.parentId === parentId && chooser.session === session ? (
+      <ContextDrawer title={t('material.message.save')} close={() => choose(undefined)} padded>
+        <p>{t('material.message.chooseOrigin')}</p>
+        <ul>
+          {[...chooser.messages].reverse().map((entry) => (
+            <li key={entry.id}>
+              <button type="button" onClick={() => open(entry.id, entry.body)}>
+                {entry.body.trim().slice(0, 120)}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </ContextDrawer>
+    ) : null
+  return { action, drawer, fromCommand }
 }
 
 function CaptureDrawer({
@@ -54,12 +115,15 @@ function CaptureDrawer({
   messageId,
   session,
   body,
+  command,
   close,
-}: Props & { close: () => void }) {
+}: Props & { close: () => void; command?: MaterialCommand }) {
   const { t } = useI18n()
-  const [title, setTitle] = useState(() => body.trim().split('\n')[0]?.slice(0, 80) ?? '')
+  const [title, setTitle] = useState(
+    () => command?.title ?? body.trim().split('\n')[0]?.slice(0, 80) ?? '',
+  )
   const [span, select] = useState({ start: 0, end: body.length })
-  const [folder, place] = useState('')
+  const [folder, place] = useState<string | null>(command ? null : '')
   const [revision, refresh] = useState(0)
   const [invalid, setInvalid] = useState<'input' | 'receipt'>()
   const [receipt, setReceipt] = useState<FixedMaterialRef & { title: string }>()
@@ -67,6 +131,11 @@ function CaptureDrawer({
   const [missingRequest, setMissingRequest] = useState<string>()
   const sending = useRef(false)
   const read = useBusinessRead<LibraryDirectory>('/api/material-library', revision)
+  const destinations = read.data ? libraryDestinations(read.data) : []
+  const matches = destinations.filter((entry) => entry.label === command?.destination)
+  const commandFolder =
+    command?.destination === '/' ? '' : matches.length === 1 ? matches[0]!.id : null
+  const destination = folder ?? commandFolder
   const { pending, remember, storageError } = usePendingCommand(
     'teloa:pending-message-material:' + session + ':' + [kind, parentId, messageId].join('/'),
     captureMessageMaterial,
@@ -107,12 +176,12 @@ function CaptureDrawer({
     if (sending.current || damaged || (!request && !read.data)) return
     if (action === 'check' && !request) return
     if (action === 'resubmit' && (!request || missingRequest !== request.requestId)) return
-    if (action === 'save' && request) return
+    if (action === 'save' && (request || destination === null)) return
     const input: CaptureMessageMaterial = request ?? {
       requestId: crypto.randomUUID(),
       title: title.trim(),
       body: excerpt,
-      folder: folder || null,
+      folder: destination || null,
       directoryRevision: read.data!.revision,
       origin: {
         kind,
@@ -182,6 +251,14 @@ function CaptureDrawer({
       sending.current = false
     }
   }
+  const direct = useRef(false)
+  useEffect(() => {
+    if (!command || direct.current || !read.data || commandFolder === null) return
+    direct.current = true
+    if (!pending && title === command.title && destination === commandFolder && excerpt === body)
+      void submit('save')
+    // The command is frozen at open. An unresolved receipt must be recovered explicitly.
+  }, [body, command, commandFolder, destination, excerpt, pending, read.data, title])
   return (
     <ContextDrawer title={t('material.message.save')} close={close} padded canClose={!write.busy}>
       <div className={css.capture}>
@@ -227,16 +304,21 @@ function CaptureDrawer({
             <label>
               {t('material.message.destination')}
               <select
-                value={request ? (request.folder ?? '') : folder}
+                value={request ? (request.folder ?? '') : (destination ?? '__choose__')}
                 disabled={!!request || !read.data}
                 onChange={(e) => place(e.target.value)}
               >
+                {destination === null && (
+                  <option value="__choose__" disabled>
+                    {t('material.message.destination')}
+                  </option>
+                )}
                 <option value="">{t('navigation.resources')}</option>
                 {request?.folder && !read.data?.folders.some((f) => f.id === request.folder) && (
                   <option value={request.folder}>{request.folder}</option>
                 )}
                 {read.data &&
-                  libraryDestinations(read.data).map((f) => (
+                  destinations.map((f) => (
                     <option key={f.id} value={f.id}>
                       {f.label}
                     </option>
@@ -257,7 +339,9 @@ function CaptureDrawer({
               <button
                 type="button"
                 disabled={
-                  write.busy || (!request && (!read.data || !title.trim() || !excerpt.trim()))
+                  write.busy ||
+                  (!request &&
+                    (!read.data || destination === null || !title.trim() || !excerpt.trim()))
                 }
                 onClick={() => void submit(request ? 'check' : 'save')}
               >

@@ -57,6 +57,76 @@ async function scenario(t) {
 }
 
 test(
+  'a complete owner command saves once without sending to the Agent, and an unclear command asks for the source',
+  { timeout: 90000 },
+  async (t) => {
+    const f = await scenario(t)
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await launchLoopbackFirefox()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 820 } })
+    const url = f.base + '/#conversation=' + f.conversation.id
+    assert.equal(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).status(),
+      200,
+    )
+    const editor = page.locator('[data-composer-input]')
+    const dialog = page.getByRole('dialog', { name: '存成资料', exact: true })
+    const originalReply = await until(
+      async () => (await f.json('GET', f.root + '/messages')).messages.at(-1),
+      (message) => message?.role === 'assistant',
+      'the original Agent reply is confirmed',
+    )
+    const historyURL = '/conversations/' + f.conversation.id + '/saved-materials'
+    let saves = 0
+    let modelSubmissions = 0
+    await page.route('**/conversations/**/messages', async (route) => {
+      if (route.request().method() === 'POST') modelSubmissions++
+      await route.continue()
+    })
+    await page.route('**' + capture, async (route) => {
+      saves++
+      const accepted = await route.fetch()
+      assert.equal(accepted.status(), 200)
+      await route.fulfill({ status: 503, json: { error: 'response_was_lost' } })
+    })
+    await openWorkbenchPage(page, url, 'signed-in')
+    await editor.fill('/保存资料')
+    await editor.press('Enter')
+    await dialog.getByText('选择要保存的原消息，再填写标题并核对资料目录。').waitFor()
+    assert.equal(saves, 0)
+    await dialog.press('Escape')
+    const title = '我保存的完整说明'
+    await editor.fill('将上一条回复保存为「' + title + '」到「值班手册」')
+    await editor.press('Enter')
+    await dialog.getByRole('button', { name: '核对未完成请求' }).click()
+    await dialog.getByText(title, { exact: true }).waitFor()
+    await dialog.press('Escape')
+    await page.reload()
+    await page.getByRole('heading', { name: title, exact: true }).waitFor()
+    assert.equal(saves, 1)
+    assert.equal(modelSubmissions, 0)
+    const files = await f.json('GET', library + '/items?view=space&folder=' + f.command.folder)
+    assert.equal(files.items.length, 1)
+    const historyQuery = historyURL + '?from=1&through=100'
+    const history = await f.json('GET', historyQuery)
+    assert.equal(history.items[0].messageId, originalReply.id)
+    assert.equal(history.items[0].documentId, files.items[0].id)
+    assert.equal(
+      (await f.api('GET', historyQuery + '&asEmployee=' + f.team.employees[0].id)).status,
+      403,
+    )
+    const original = await f.json('GET', library + '/' + files.items[0].id + '/original-message')
+    assert.equal(original.body, originalReply.body)
+  },
+)
+
+test(
   'one explicitly saved passage gets an independent private version and a separately authorized original',
   { timeout: 90000 },
   async (t) => {

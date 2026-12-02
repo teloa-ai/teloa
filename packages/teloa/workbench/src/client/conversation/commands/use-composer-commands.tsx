@@ -5,6 +5,7 @@ import { MenuSurface } from '../primitives/MenuSurface.tsx'
 import { Tooltip } from '../primitives/Tooltip.tsx'
 import {
   IconPaperclipOutlineRegular,
+  IconFolderOpenOutlineRegular,
   IconPaperPlaneOutlineRegular,
   IconPlusOutlineMedium,
 } from '../primitives/icons/index.tsx'
@@ -21,6 +22,7 @@ interface CommandInput {
   change: (text: string) => void
   openFile: () => void
   openFeedback?: ((trigger: HTMLElement) => void) | undefined
+  openMaterialCommand?: (() => void) | undefined
 }
 
 /** The fixed DSH command rows and the original workbench viewport share the resident draft editor. */
@@ -31,6 +33,7 @@ export function useComposerCommands({
   change,
   openFile,
   openFeedback,
+  openMaterialCommand,
 }: CommandInput) {
   const { t } = useI18n()
   const anchor = useRef<HTMLDivElement>(null),
@@ -57,6 +60,17 @@ export function useComposerCommands({
             icon: IconPaperPlaneOutlineRegular,
             run: () => openFeedback(editor),
             description: t('composerCommands.feedbackDescription'),
+          },
+        ]
+      : []),
+    ...(openMaterialCommand
+      ? [
+          {
+            name: 'save-material',
+            label: t('material.message.save'),
+            icon: IconFolderOpenOutlineRegular,
+            run: openMaterialCommand,
+            description: '',
           },
         ]
       : []),

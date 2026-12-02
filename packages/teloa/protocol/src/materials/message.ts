@@ -30,6 +30,14 @@ export const materialMessageReceipt = z.discriminatedUnion('state', [
   }),
 ])
 
+export const savedMessageMaterial = fixedMaterialRef.extend({
+  messageId: z.uuid(),
+  version: z.literal(1),
+  title: createMaterial.shape.title,
+})
+
+export type SavedMessageMaterial = z.infer<typeof savedMessageMaterial>
+
 export type MaterialMessageOrigin = z.infer<typeof materialMessageOrigin>
 export type CaptureMessageMaterial = z.infer<typeof captureMessageMaterial>
 export function materialFromMessage({
