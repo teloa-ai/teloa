@@ -1,4 +1,4 @@
-import { recordReferenceParts } from '@teloa/protocol'
+import { recordReferenceParts, type GroupParticipant } from '@teloa/protocol'
 import { $createReferenceChipNode, ReferenceChipNode } from './references/chip-node.tsx'
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
@@ -42,6 +42,7 @@ interface Props {
   openFile: () => void
   openFeedback?: ((trigger: HTMLElement) => void) | undefined
   openMaterialCommand?: (() => void) | undefined
+  mentionEmployees?: readonly GroupParticipant[] | undefined
 }
 export function Composer(props: Props) {
   const [editor] = useState(() =>
@@ -65,6 +66,7 @@ export function Composer(props: Props) {
     openFile: props.openFile,
     openFeedback: props.openFeedback,
     openMaterialCommand: props.openMaterialCommand,
+    mentionEmployees: props.mentionEmployees,
   })
   const showSuggestion = useSyncExternalStore(
     subscribeSuggestionEnabled,

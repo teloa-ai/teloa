@@ -41,6 +41,7 @@ export function useWorkbenchWrite(
     | 'skill-adoption'
     | 'team-skill-detach'
     | 'dialogue-tool-grants'
+    | 'employee-forward'
     | 'mcp-check'
     | 'mcp-application'
     | 'mcp-connection'

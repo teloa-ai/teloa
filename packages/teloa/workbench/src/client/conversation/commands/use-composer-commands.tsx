@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
+import type { GroupParticipant } from '@teloa/protocol'
 import clsx from 'clsx'
 import { useI18n } from '../../i18n/provider.tsx'
 import { MenuSurface } from '../primitives/MenuSurface.tsx'
@@ -8,6 +9,7 @@ import {
   IconFolderOpenOutlineRegular,
   IconPaperPlaneOutlineRegular,
   IconPlusOutlineMedium,
+  IconUserOutlineRegular,
 } from '../primitives/icons/index.tsx'
 import { rankByName } from '../primitives/rank-by-name.ts'
 import { attachNativeComposerMenuViewport } from './native-menu-viewport.ts'
@@ -23,6 +25,7 @@ interface CommandInput {
   openFile: () => void
   openFeedback?: ((trigger: HTMLElement) => void) | undefined
   openMaterialCommand?: (() => void) | undefined
+  mentionEmployees?: readonly GroupParticipant[] | undefined
 }
 
 /** The fixed DSH command rows and the original workbench viewport share the resident draft editor. */
@@ -34,6 +37,7 @@ export function useComposerCommands({
   openFile,
   openFeedback,
   openMaterialCommand,
+  mentionEmployees,
 }: CommandInput) {
   const { t } = useI18n()
   const anchor = useRef<HTMLDivElement>(null),
@@ -43,7 +47,9 @@ export function useComposerCommands({
   const [dismissed, setDismissed] = useState<string | null>(null),
     [active, setActive] = useState('')
   const typed = /^\/([^\s/]*)$/u.exec(text)
-  const query = launcher ? '' : (typed?.[1] ?? '')
+  const mention = mentionEmployees && /(?:^|\s)@([^\s@]{0,80})$/u.exec(text)
+  const listEmployees = !launcher && !!mention
+  const query = launcher ? '' : (mention?.[1] ?? typed?.[1] ?? '')
   const candidates = [
     {
       name: 'file',
@@ -75,12 +81,30 @@ export function useComposerCommands({
         ]
       : []),
   ]
-  const rows = rankByName(candidates, query)
+  const employees = listEmployees
+    ? (mentionEmployees ?? []).map((employee) => ({
+        name: employee.id,
+        label: employee.name + ' · ' + employee.teamName,
+        description: '',
+        icon: IconUserOutlineRegular,
+        run: () => {
+          const at = text.lastIndexOf('@')
+          const matches = mentionEmployees!.filter((person) => person.name === employee.name)
+          const label =
+            matches.length === 1 ? employee.name : employee.name + '（' + employee.teamName + '）'
+          change(text.slice(0, at) + '@' + label + ' ')
+        },
+      }))
+    : []
+  const rows = rankByName(listEmployees ? employees : candidates, query).slice(
+    0,
+    listEmployees ? 12 : undefined,
+  )
   const open =
     !!editor &&
     enabled &&
     rows.length > 0 &&
-    (launcher || (focused && !!typed && text !== dismissed))
+    (launcher || (focused && (!!typed || listEmployees) && text !== dismissed))
   const index = Math.max(
     0,
     rows.findIndex((row) => row.name === active),
@@ -195,7 +219,13 @@ export function useComposerCommands({
               aria-activedescendant={optionId(index)}
             >
               <div className={menu.sectionTitle} role="presentation">
-                {t(query ? 'composerCommands.commands' : 'composerCommands.add')}
+                {t(
+                  listEmployees
+                    ? 'employeeForward.mention'
+                    : query
+                      ? 'composerCommands.commands'
+                      : 'composerCommands.add',
+                )}
               </div>
               {rows.map((row, position) => (
                 <button
@@ -216,7 +246,7 @@ export function useComposerCommands({
                     <row.icon size={14} />
                   </span>
                   <span className={menu.itemName}>{row.label}</span>
-                  {row.label.toLowerCase() !== row.name && (
+                  {!listEmployees && row.label.toLowerCase() !== row.name && (
                     <span className={menu.itemAlias}>{row.name}</span>
                   )}
                   {row.description && (

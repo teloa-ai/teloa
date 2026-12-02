@@ -1416,6 +1416,13 @@ const migrations = [
      message_id uuid NOT NULL REFERENCES conversation_messages,request_id uuid NOT NULL,receipt jsonb NOT NULL,
      PRIMARY KEY(workspace_id,request_id),UNIQUE(conversation_id,message_id)
    );`,
+  `CREATE TABLE employee_forward_requests(
+     workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,
+     source_id uuid NOT NULL REFERENCES conversations,destination_id uuid NOT NULL REFERENCES employee_dialogues(conversation_id),
+     team_id uuid NOT NULL REFERENCES teams,employee_id uuid NOT NULL REFERENCES team_employees,
+     proof text NOT NULL,attachment_ids uuid[] NOT NULL,
+     PRIMARY KEY(workspace_id,request_id)
+   );`,
 ]
 
 export const businessSchemaVersion = migrations.length

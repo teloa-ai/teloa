@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { launchLoopbackFirefox } from './loopback-browser.mjs'
@@ -7,6 +8,140 @@ import { pressMouseOn } from './pointer-fixture.mjs'
 import { until } from './compose-project.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
+import { sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
+
+test(
+  'a private mention sends nothing to the employee until the owner confirms the exact passage and attachment',
+  { timeout: 100000 },
+  async (t) => {
+    const f = await employeeDialogueFixture(t)
+    const runs = []
+    const staff = await f.staff('选段复核组', {
+      driver: async (turn) => {
+        runs.push({
+          text: turn.text,
+          files: await Promise.all(
+            turn.sharedFiles.map(async (file) => ({
+              title: file.title,
+              body: await readFile(file.path, 'utf8'),
+            })),
+          ),
+        })
+        return '只核对了本人选中的内容。'
+      },
+    })
+    const { id: privateChat } = await f.json('POST', '/conversations/assistant', {})
+    const root = '/conversations/' + privateChat
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await launchLoopbackFirefox()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN' })
+    assert.ok(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    await page.goto(f.base + '/#conversation=' + privateChat)
+    const editor = page.locator('[data-composer-input][contenteditable=true]')
+    const passage = '可交付的合成选段'
+    await editor.fill('本人的私人补充。' + passage + ' @')
+    const employeeOption = page.getByRole('option', {
+      name: staff.employee.name + ' · 选段复核组',
+      exact: true,
+    })
+    await employeeOption.click()
+    assert.match(await editor.innerText(), /@/)
+    await page.locator('input[data-conversation-file-picker]').setInputFiles([
+      {
+        name: '选中.txt',
+        mimeType: 'text/plain',
+        buffer: Buffer.from('Selected synthetic bytes.'),
+      },
+      { name: '不发送.txt', mimeType: 'text/plain', buffer: Buffer.from('Other private bytes.') },
+    ])
+    await page.getByRole('button', { name: '移除文件 选中.txt' }).waitFor()
+    await page.getByRole('button', { name: '发送消息', exact: true }).click()
+    const original = await until(
+      () => f.json('GET', root + '/messages'),
+      (r) => r.messages.length === 2 && r.messages[0].attachments?.length === 2,
+      'private assistant has its own files',
+    )
+    const [source] = original.messages
+    assert.ok(source.body.includes('@' + staff.employee.name))
+    assert.equal(runs.length, 0)
+    const path = root + '/employee-forwards'
+    const start = source.body.indexOf(passage)
+    const base = {
+      requestId: randomUUID(),
+      teamId: staff.team.id,
+      employeeId: staff.employee.id,
+      parts: [
+        {
+          messageId: source.id,
+          digest: sha256(source.body),
+          start,
+          end: start + passage.length,
+          files: [randomUUID()],
+        },
+      ],
+    }
+    assert.equal((await f.api('POST', path, base)).status, 409)
+    assert.equal((await f.api('POST', path + '?asEmployee=' + staff.employee.id, base)).status, 403)
+    const row = page.locator('[data-message-id="' + source.id + '"]')
+    await row.hover()
+    await row.getByRole('button', { name: '交给员工', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '交给员工', exact: true })
+    await dialog.getByLabel('接收员工').selectOption(staff.employee.id)
+    await dialog.getByRole('textbox').evaluate(
+      (editor, span) => {
+        editor.focus()
+        editor.setSelectionRange(span[0], span[1])
+        editor.dispatchEvent(new Event('select', { bubbles: true }))
+      },
+      [start, start + passage.length],
+    )
+    await dialog.getByRole('button', { name: '使用全文', exact: true }).waitFor()
+    await dialog.getByRole('checkbox', { name: '选中.txt', exact: true }).check()
+    assert.equal(runs.length, 0)
+    let posts = 0,
+      matched,
+      sent
+    await page.route('**' + path, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      posts++
+      sent = route.request().postDataJSON()
+      const result = await route.fetch()
+      assert.ok(result.ok(), await result.text())
+      matched = await result.json()
+      return route.fulfill({ status: 503, json: { error: 'lost_response' } })
+    })
+    await dialog.getByRole('button', { name: '确认发送给员工' }).click()
+    await dialog.getByRole('alert').waitFor()
+    await dialog.getByRole('button', { name: '核对未完成请求', exact: true }).click()
+    await dialog.getByRole('link', { name: '查看收到内容的员工对话' }).click()
+    await page.waitForURL((url) => url.hash.includes(matched.conversationId))
+    assert.equal(posts, 1)
+    assert.deepEqual(await f.json('POST', path, sent), matched)
+    const received = await until(
+      () => f.json('GET', '/conversations/' + matched.conversationId + '/messages'),
+      (r) => r.messages.length === 2,
+      'the scoped employee response',
+    )
+    assert.equal(received.messages[0].body, passage)
+    assert.equal(received.messages[0].attachments.length, 1)
+    assert.notEqual(
+      received.messages[0].attachments[0].id,
+      source.attachments.find((file) => file.name === '选中.txt').id,
+    )
+    assert.equal(runs.length, 1)
+    assert.deepEqual(runs[0].files, [{ title: '选中.txt', body: 'Selected synthetic bytes.' }])
+    assert.doesNotMatch(runs[0].text, /本人的私人补充|不发送|private assistant response/)
+    assert.equal((await f.json('GET', root + '/messages')).messages[0].attachments.length, 2)
+  },
+)
 
 test(
   'Firefox keeps the selected file in its original draft and restores one accepted message after its receipt is lost',

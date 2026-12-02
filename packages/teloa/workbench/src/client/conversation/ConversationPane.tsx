@@ -18,9 +18,11 @@ import { KnowledgeSaveReceiptCard } from '../library/KnowledgeSaveReceiptCard.ts
 import { useSavedMessageMaterials } from '../library/saved-message-materials.ts'
 import { useProjectCreation } from './ProjectCreation.tsx'
 import { EmployeeGrantProposal } from './EmployeeGrantProposal.tsx'
+import { EmployeeForward } from './EmployeeForward.tsx'
+import { useBusinessRead } from '../business/read.tsx'
 import { Fragment, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import type { ConversationPlace, VisibleMessage } from '@teloa/protocol'
+import type { ConversationPlace, ProjectMember, VisibleMessage } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { DialogueAssignment } from './DialogueAssignment.tsx'
 import { ConversationWelcome } from '../ConversationWelcome.tsx'
@@ -177,6 +179,12 @@ export function ConversationPane({
     chat.workRevision,
   )
   const assistantConversation = chat.place.data?.fixed === false
+  const employees = useBusinessRead<{ employees: ProjectMember[] }>(
+    assistantConversation ? '/api/projects/participants' : null,
+    chat.workRevision,
+    true,
+  )
+  const [forwarding, setForwarding] = useState<{ conversation: string; message: VisibleMessage }>()
   const [saveAttempt, retrySaves] = useState(0)
   const savedMaterials = useSavedMessageMaterials(
     !home && assistantConversation ? chat.id : undefined,
@@ -456,6 +464,18 @@ export function ConversationPane({
                               actions={
                                 <>
                                   {messageMaterial.action(item.id, item.body)}
+                                  {assistantConversation &&
+                                  chat.id &&
+                                  (item.body.trim() || item.attachments?.length) ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setForwarding({ conversation: chat.id!, message: item })
+                                      }
+                                    >
+                                      {t('employeeForward.open')}
+                                    </button>
+                                  ) : null}
                                   {!chat.archived &&
                                     chat.place.data &&
                                     (chat.place.data.canAssignFromMessage ??
@@ -872,6 +892,9 @@ export function ConversationPane({
                       hero={hero}
                       openFile={() => filePicker.current?.click()}
                       openFeedback={openFeedback}
+                      mentionEmployees={
+                        assistantConversation ? employees.data?.employees : undefined
+                      }
                       openMaterialCommand={
                         !home && assistantConversation && chat.messages.length
                           ? () => messageMaterial.fromCommand('/save-material', chat.messages)
@@ -1003,6 +1026,17 @@ export function ConversationPane({
       </div>
       {messageMaterial.drawer}
       {projectCreation.drawer}
+      {assistantConversation && forwarding && forwarding.conversation === chat.id && (
+        <EmployeeForward
+          key={chat.id + ':' + forwarding.message.id}
+          conversation={chat.id}
+          anchor={forwarding.message}
+          messages={chat.messages}
+          people={employees.data?.employees}
+          session={chat.owner.sessionId}
+          close={() => setForwarding(undefined)}
+        />
+      )}
       {sources.drawer}
       {assigning && assigning.conversation === chat.id && (
         <DialogueAssignment

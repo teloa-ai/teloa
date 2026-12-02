@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { mkdir, open, readFile, rename, rm } from 'node:fs/promises'
+import { copyFile, mkdir, open, readFile, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { filePartBytes, sha256, type FileRef } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
@@ -121,6 +121,25 @@ export class ContentFiles {
     if (bytes.length !== file.bytes || sha256(bytes) !== file.digest)
       throw new HttpError(409, 'stored_digest_mismatch')
     return bytes
+  }
+  async duplicate(file: FileRef, destinationId: string) {
+    const source = join(await this.directory(file.id), 'content')
+    const dir = await this.directory(destinationId)
+    const temporary = join(dir, randomUUID() + '.tmp')
+    try {
+      await copyFile(source, temporary)
+      const out = await open(temporary, 'r+')
+      try {
+        await out.sync()
+      } finally {
+        await out.close()
+      }
+      await rename(temporary, join(dir, 'content'))
+      await persistDir(dir)
+      await this.verify({ ...file, id: destinationId })
+    } finally {
+      await rm(temporary, { force: true })
+    }
   }
   async readVerifiedSlice(id: string, offset: number, length: number, digest: string) {
     if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length < 0)

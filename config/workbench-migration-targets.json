@@ -65,6 +65,7 @@
     "conversation/directory/FolderControls.tsx"
   ],
   "C02": [
+    "conversation/EmployeeForward.tsx",
     "work/TaskRunConfiguration.tsx",
     "conversation/BindingStatus.tsx",
     "about/TeloaFeedback.tsx",

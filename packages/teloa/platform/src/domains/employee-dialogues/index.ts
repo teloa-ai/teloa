@@ -172,3 +172,4 @@ export async function startEmployeeDialogue(
 }
 
 export { requireActiveParent } from './store.ts'
+export { openDialogue } from './store.ts'

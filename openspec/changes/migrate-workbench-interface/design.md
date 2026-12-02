@@ -146,7 +146,7 @@
 
 ### 私人主聊中的员工提及
 
-原 `EmployeeMentionReference` 只显示姓名。明确接收范围可避免把助手上下文随提及交给员工。2026-12-02，项目负责人确认「这三条都按建议来」的第 2 条，采用 [C4 的默认参考及主动交付](../../../docs/architecture/modules/c4-conversations-and-groups.md#私人主聊提及员工)。姓名控件已迁入，消息交付待接入及验收。[控件证据](evidence/employee-mention-reference.md)
+2026-12-02，项目负责人确认「这三条都按建议来」的第 2 条，采用 [C4 的默认参考及主动交付](../../../docs/architecture/modules/c4-conversations-and-groups.md#私人主聊提及员工)。输入框的 `@` 候选按当前可见名册显示员工和团队。本人可从原消息打开交付面板，另行选择接收员工、消息片段和附件。平台核对选择后开一段员工对话，按原编号提供回执。[控件证据](evidence/employee-mention-reference.md)
 
 ### 在对话输入框选择应用连接
 

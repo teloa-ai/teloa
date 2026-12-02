@@ -8,6 +8,7 @@ import { requireConversation } from '../conversations/index.ts'
 import { startEmployeeDialogue } from '../employee-dialogues/index.ts'
 import { registerContinuation } from './continuation.ts'
 import { mountTaskDialogueDrafts, verifyTaskDrafts } from './task-drafts.ts'
+import { mountEmployeeForward } from './employee-forward.ts'
 
 export const conversationMessagingPlugin = {
   inject: [
@@ -20,9 +21,11 @@ export const conversationMessagingPlugin = {
     'employeeProfiles',
     'projectMemberInstructions',
     'workDeliveries',
+    'files',
   ],
   apply(ctx: Context) {
     registerContinuation(ctx)
+    mountEmployeeForward(ctx)
     mountTaskDialogueDrafts(ctx)
     registerShellDetail(ctx)
     ctx.http.route(

@@ -834,3 +834,7 @@ Firefox 复现误接收同一项目的旧交办回执。按原请求编号核对
 ## 在本人原对话确认员工工具授权 · 2026-12-02
 
 协议、平台、DSH 适配器、工作台构建及工作台类型检查通过。串行运行 `tests/community/{team-access,application-oauth-work,project-directory-browser}.test.mjs`，6/6 通过。390 像素的 Firefox 核对原回复内的团队、员工和两项授权变化。查看建议、伪造摘要和旧授权已撤回后确认均未生效。本人重新核对后同时授予一个工具并撤回另一个。HTTP 写入回执丢失后读回同一结果，无法用新请求号重复批准。员工视角无法查看预览。既有工具授权、短期 OAuth 凭据和项目创建入口同时复验。
+
+## 私人助手提及员工与选段交付 · 2026-12-02
+
+以 `699f1a3f` 为基线，协议、平台和工作台构建及工作台类型检查通过。串行运行 `node --test --test-concurrency=1 tests/community/{conversation-attachments-browser,conversation-attachments,employee-dialogues,conversation-drafts}.test.mjs`，11/11 通过。390 像素的 Firefox 从私人主聊提及员工，Node 先只收到助手对话。本人选中一句原文和一个附件并确认后，目标员工收到精确选段与独立附件副本。越权身份和伪造附件版本被拒。模拟确认回执丢失时查询原发送结果，目标仍只有一次执行。原私人消息和两个附件继续完整可读。
