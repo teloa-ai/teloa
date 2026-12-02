@@ -123,3 +123,9 @@ macOS 从本候选冻结构建直接串行运行 `tests/community/node-protocol-
 固定版与候选版 DSH 的双向连接及接续通过。同一工作台和平台的实际摘要、引擎版本及测试范围见[两版引擎复验](dsh-engine-upgrade.md#edfbb291-的两版引擎复验)。
 
 当前分支执行 `pnpm test:repo`，25/25 通过。以 `pnpm check:quality --base 0a13f393` 检查整条实施分支的 3,274 个改动文件，退出码 0。
+
+## 后续项目导航修正
+
+从签署提交 `e4a7e02d` 重新打包并解包社区版，按锁文件离线安装后执行 `pnpm build`，退出码 0。正式包 SHA-256 为 `4e17a773c90da7d6defc3661245bb62ac9ce63a8fa10156e8d01752dd2e054a8`。与本页冻结版比较，两份包均有 1,874 个文件和 203 个目录，内容变化只在项目导航组件和记录源码提交号的发行清单。新包和仓库独立构建的 701 个工作台文件路径、内容摘要逐项相同。
+
+项目导航修正在 macOS 和独立 Ubuntu 分别通过目录及详情 2/2 复验。使用本节构建的工作台，其余测试组件与原冻结构建相同。[项目归档的导航回归](../../migrate-workbench-interface/evidence/project-directory.md#浏览另一项目时收到归档回执)

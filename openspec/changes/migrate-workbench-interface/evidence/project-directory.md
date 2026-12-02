@@ -44,6 +44,8 @@ Firefox 在三处分别输入，再关闭和刷新。从甲团队重新打开时
 
 通过 `pnpm build:workbench` 和工作台类型检查。macOS 串行运行 `tests/community/{project-detail-recovery,project-directory-browser}.test.mjs`，2/2 通过，零失败、取消或跳过，用时 49.7 秒，退出码 0。第二个项目仍显示原详情和筛选，状态保持筹备中。平台只收到第一个项目的一次归档请求。原目录的归档、恢复和筛选也通过。[浏览器回归](../../../../tests/community/project-detail-recovery.test.mjs)
 
+独立 Ubuntu 校验同一工作台及更新后的测试文件的归档摘要，沿用 `edfbb291` 的其余组件，在该机的 Firefox 和临时 PostgreSQL 上串行复验相同两份用例。2/2 通过，零失败、取消或跳过，用时 70.8 秒，退出码 0。
+
 ### 编辑时读到另一项目的修订
 
 2026-12-01，两个真实项目各有一份已保存的修订。本人打开第一个项目先前留存的草稿，在表单重新核对修订时回放第二个项目的实际响应。旧构建会把另一项目的名称放入冲突选项。新版按原项目编号核对读取，失败时保留输入，收起冲突选项并暂停保存。按 Enter 重试后仍从原项目的正确修订逐字段选择。草稿、修订号和原保存请求各自保持可追溯。[项目编辑和回执测试](../../../../tests/community/project-editor-recovery.test.mjs)
