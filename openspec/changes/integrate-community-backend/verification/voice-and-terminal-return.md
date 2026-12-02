@@ -72,3 +72,9 @@ PY
 在本候选的冻结源码构建上，用同一段合成录音和已准备的本地 SenseVoice 复验。Node 的直接识别、无模型时的只读检查和两种连接方向的音频交付 3/3 通过。macOS Firefox 和专用只读 Android 15 模拟器中的 Chrome 各通过 1 项。两端均核对实际转写进入原草稿、保留录音期间的手动输入及取消后不提交录音。
 
 三个测试进程合计 5/5 通过，零失败、取消或跳过，相应用时 21.6、63.2 和 114.6 秒，退出码均为 0。结束后确认该模拟器已停止。[浏览器用例](../../../../tests/community/web-voice-browser.test.mjs) · [Node 用例](../../../../tests/community/web-voice.test.mjs) · [同版本发行核验](release-ea2c21a3.md)
+
+## 4905d9f5 的手机网页录音
+
+2026-12-01，从 `4905d9f5` 正式源码包离线构建工作台，用同一 Git 归档构建测试所需平台和 Node。专用只读 Android 15 模拟器的 Chrome 使用合成录音和已准备的本地 SenseVoice。打开手机网页录音，核对取消后无转写、录音期间键入内容保留、转写回到发起录音的草稿，以及编辑后发送才写入原对话。平台执行附件表无录音记录。
+
+使用 `node --test --test-concurrency=1 --test-reporter=tap --test-name-pattern='^Android Chrome records' tests/community/web-voice-browser.test.mjs` 执行该手机用例。1/1 通过，零失败、取消或跳过，用例用时 68.1 秒，启动和测试脚本均退出 0。测试完成后确认专用模拟器停止。[录音及平台回执断言](../../../../tests/community/web-voice-browser.test.mjs) · [同版发行源码包](release-4905d9f5.md)

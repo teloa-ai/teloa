@@ -12,7 +12,7 @@ macOS 另从正式源码包核对摘要、解压至空目录，运行 `pnpm inst
 
 ## 同一构建的专项证据
 
-- 独立 Ubuntu 复验桌面纯键盘、十种语言的首页、跨设备设置及终端字体，8/8 通过。另在 macOS 使用专用模拟器的手机读屏办完五项日常工作，并实测两种浏览器的首次有效输入时间。[桌面与手机](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#2026-12-01--4905d9f5-的桌面键盘和十种语言) · [首屏样本](../../migrate-workbench-interface/evidence/first-screen.md#2026-12-01--4905d9f5-首页复验)
+- 独立 Ubuntu 复验桌面纯键盘、十种语言的首页、跨设备设置及终端字体，8/8 通过。另在 macOS 使用专用模拟器的手机读屏办完五项日常工作，并实测两种浏览器的首次有效输入时间。[桌面与手机](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#2026-12-01--4905d9f5-的桌面键盘和十种语言) · [首屏样本](../../migrate-workbench-interface/evidence/first-screen.md#2026-12-01--4905d9f5-首页复验) · [手机网页录音](voice-and-terminal-return.md#4905d9f5-的手机网页录音)
 - 用生产依赖目录独立启动 Cordis 平台。原 Node 关闭后，已登录的工作台和公开接口读回两条已确认消息，未登录读取返回 401。[平台独立启动](dsh-engine-upgrade.md#4905d9f5-的平台独立启动)
 - 固定版与候选版 DSH 经两种连接方向接续原生会话，读取相同的工作台入口。连同协议和 SDK，macOS 共 16/16 通过。独立 Ubuntu 的无 DSH 离线协议通过 5/5。[双版本接续与离线协议](dsh-engine-upgrade.md#4905d9f5-的双版本接续和离线协议)
 - 从 macOS 冻结 Git 源码运行 `node --test --test-concurrency=1 --test-reporter=tap packages/teloa/worker/tests/history-replay.test.mjs`，5/5 通过，零失败、取消或跳过，用时 0.6 秒，退出码 0。回放覆盖审批及 Worker 重启、定时计划、私人记忆整理、定时采集与员工额度变动。发行镜像中的回放另按安装组合记录。[回放断言](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
