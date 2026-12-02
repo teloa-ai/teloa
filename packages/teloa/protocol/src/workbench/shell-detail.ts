@@ -1,13 +1,15 @@
 import { z } from 'zod'
 
 export const privateShellName = z.enum(['bash', 'pwsh', 'exec_command', 'write_stdin'])
+export const privateFileToolName = z.enum(['read', 'write', 'edit', 'apply_patch'])
+export const privateToolDetailName = z.union([privateShellName, privateFileToolName])
 export const shellDetailPageSize = 4096
 export const shellDetailSource = z.strictObject({
   conversationId: z.uuid(),
   messageId: z.uuid(),
   executionId: z.uuid(),
   position: z.int().positive().max(2147483647),
-  name: privateShellName,
+  name: privateToolDetailName,
   offset: z.int().nonnegative(),
 })
 export const shellDetailPage = z

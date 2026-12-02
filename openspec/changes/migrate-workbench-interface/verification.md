@@ -804,3 +804,7 @@ Firefox 复现误接收同一项目的旧交办回执。按原请求编号核对
 以 `4784f67d` 为基线。本人从任务详情选接收对话和要带入的任务名称、工作目标或验收标准。Firefox 实测追加到已有私人草稿，发送前历史为空，只交付选中的目标。另一笔草稿指向有权限的同团队员工，准备后移出其项目成员资格，发送被拒且原草稿仍在，Node 未收到消息。不同团队或越权调用的候选和直接写入同样被拒。
 
 初次类型检查发现共用任务详情的侧栏还需传入草稿归属，补齐入口后通过。修正测试里「工作目标」的定位后，串行运行 `tests/community/{dialogue-assignments,conversation-drafts,prompt-rejection,conversation-stop,dsh-continuation}.test.mjs`，14/14 通过，包含真实 DSH 接续、停止生成、草稿和回执回归。
+
+## 从原工具行读取文件操作 · 2026-12-02
+
+以 `639f5c47` 为基线，平台、Node、DSH 适配器和工作台构建、工作台类型检查通过。串行运行 `tests/community/{personal-environment-tools,node-protocol-versions}.test.mjs`，10/10 通过。Firefox 展开原文件读取后看到当次内容，随后改过的磁盘文件与该历史无关。真实 DSH 的成功写入、成功编辑和失败编辑均返回原参数及结果。原 Node 离线时提示重连，重连后在 390 像素视口读取原结果。版本 19 不请求文件正文，Shell 及降级回归通过。核对平台执行事件、消息和工具状态存储均无这些文件操作的合成正文。

@@ -1,5 +1,6 @@
 import {
   matchesShellSource,
+  privateFileToolName,
   type ShellDetailSource,
   type shellDetailResponse,
 } from '@teloa/protocol'
@@ -73,6 +74,7 @@ import {
   savedMaterialProtocolVersion,
   projectDialogReceiptProtocolVersion,
   shellDetailProtocolVersion,
+  privateFileDetailProtocolVersion,
   localMcpCatalogProtocolVersion,
   taskSkillDirectoryCapability,
   stopTeamWorkCapability,
@@ -407,6 +409,11 @@ export class NodeGateway {
   async readShellDetail(nodeId: string, source: ShellDetailSource) {
     const socket = this.socketFor(nodeId)
     if (!socket) throw new HttpError(503, 'node_offline')
+    if (
+      privateFileToolName.safeParse(source.name).success &&
+      (this.protocolVersions.get(socket) ?? 0) < privateFileDetailProtocolVersion
+    )
+      throw new HttpError(409, 'file_detail_unsupported')
     const result = await this.shellReads.request(socket, source)
     if (this.socketFor(nodeId) !== socket) throw new HttpError(503, 'node_offline')
     if (!matchesShellSource(source, result)) throw new HttpError(409, 'shell_detail_unavailable')

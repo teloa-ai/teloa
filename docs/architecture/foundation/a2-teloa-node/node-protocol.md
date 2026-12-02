@@ -76,6 +76,8 @@
 
 协议版本 13 为私人 Node 增加临时查询。`shellDetailQuery` 指定原对话、输入消息、执行、工具位置、名称与分页偏移。`shellDetailReply` 在同一连接回送当页或错误。每次打开或翻页独立核对来源。响应不进入事件重传队列。旧版连接继续提供调用状态。[查看私人助手的 Shell 调用](../../core/b7-observability/agent-observability.md#查看私人助手的-shell-调用)
 
+协议版本 20 为同一临时查询增加文件读取、写入和编辑。平台只在协商到该版本时向原 Node 请求对应文件工具的文本输入与结果。版本 13 至 19 可继续核对 Shell 调用。
+
 ### 查询原会话能否接续
 
 协议版本 10 支持平台按对话和执行编号向原私人 Node 查询检查点。当前工作目录、团队上下文和原绑定仍须有效。Node 使用本地保存的原输入摘要核对 DSH 的历史，返回可用前缀的 SHA-256 或空结果。原生会话编号、模型输入、历史正文和工具输出保留在 Node。网页打开历史、刷新或重新连接只触发查询。[原控件和实测范围](../../../../openspec/changes/migrate-workbench-interface/evidence/manual-continuation.md)

@@ -15,6 +15,19 @@ const r = <K extends string>(key: K, ...values: Values): Row<K> => [key, ...valu
 
 export const CONVERSATION_STATUS_MESSAGE_ROWS = [
   r(
+    'conversation.file.detailUpdate',
+    '更新原 Teloa Node 后即可查看文件操作。',
+    '更新原 Teloa Node 後即可查看檔案操作。',
+    'Update the original Teloa Node to inspect the file operation.',
+    '元の Teloa Node を更新するとファイル操作を確認できます。',
+    '파일 작업을 확인하려면 원래 Teloa Node를 업데이트하세요.',
+    'Cập nhật Teloa Node ban đầu để xem thao tác với tệp.',
+    'Actualiza el Teloa Node original para consultar la operación de archivo.',
+    'Mettez à jour le Teloa Node d’origine pour consulter l’opération sur le fichier.',
+    'Aktualisiere den ursprünglichen Teloa Node, um den Dateivorgang anzuzeigen.',
+    'Atualize o Teloa Node original para consultar a operação de arquivo.',
+  ),
+  r(
     'task.draft.prepare',
     '准备对话草稿',
     '準備對話草稿',

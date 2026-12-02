@@ -24,6 +24,7 @@ import {
   projectDialogReceiptProtocolVersion,
   canReportProjectReceipts,
   shellDetailProtocolVersion,
+  privateFileDetailProtocolVersion,
   type NativeShellSource,
   canReportSavedMaterial,
   canReportPrivateCapabilities,
@@ -56,6 +57,8 @@ import { LocalModelInventory } from './local-models/inventory.ts'
 import {
   executionTeamSnapshot,
   presetDocument,
+  privateFileToolName,
+  privateToolDetailName,
   toolActivity,
   type ToolActivity,
 } from '@teloa/protocol'
@@ -664,7 +667,12 @@ export class TeloaNode {
         .catch(() => socket.close(1008, 'invalid_file_read'))
     } else if (frame.type === 'shellDetailQuery') {
       const socket = this.active
-      if (!socket || !this.shellReads.has(socket))
+      if (
+        !socket ||
+        !this.shellReads.has(socket) ||
+        (privateFileToolName.safeParse(frame.source.name).success &&
+          (this.protocolVersions.get(socket) ?? 0) < privateFileDetailProtocolVersion)
+      )
         throw new ControlError('shell_detail_not_negotiated')
       void this.serveShellDetail(socket, frame).catch(() =>
         socket.close(1011, 'shell_detail_response_failed'),
@@ -1425,7 +1433,9 @@ export class TeloaNode {
                   (command.action.kind === 'start' || command.action.kind === 'startWithFile') &&
                   !command.questionOnly &&
                   call.parent === undefined &&
-                  (shell || (call.category === 'commands' && call.state === 'unconfirmed'))
+                  (shell ||
+                    (call.state === 'unconfirmed' &&
+                      privateToolDetailName.safeParse(call.name).success))
                 ) {
                   this.journal.recordShellSource(
                     this.pairing.binding,

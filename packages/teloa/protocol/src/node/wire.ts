@@ -1,4 +1,9 @@
-import { shellDetailProtocolVersion, shellDetailQuery, shellDetailReply } from './shell-detail.ts'
+import {
+  privateFileDetailProtocolVersion,
+  shellDetailProtocolVersion,
+  shellDetailQuery,
+  shellDetailReply,
+} from './shell-detail.ts'
 import { employeeLocalMcpProtocolVersion } from './local-mcp-employee.ts'
 import {
   dialogueMaterialRequest,
@@ -91,10 +96,11 @@ export const privateCapabilitiesProtocolVersion = 7
 export const savedMaterialProtocolVersion = 12
 export const projectRetrospectiveProtocolVersion = 14
 export const projectDialogReceiptProtocolVersion = 19
-export const protocolVersion = projectDialogReceiptProtocolVersion
+export const protocolVersion = privateFileDetailProtocolVersion
 export const platformProtocolHeader = 'x-teloa-node-protocol'
 export const supportedProtocolVersions = [
   protocolVersion,
+  projectDialogReceiptProtocolVersion,
   skillMcpReceiptProtocolVersion,
   skillLocalApplicationProtocolVersion,
   skillHttpApplicationProtocolVersion,

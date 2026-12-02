@@ -5,7 +5,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
 import {
   capabilityToolName,
-  privateShellName,
+  privateToolDetailName,
   projectReceiptToolNames,
   type ToolActivity,
 } from '@teloa/protocol'
@@ -122,7 +122,7 @@ export function projectToolActivity(
         call.projectReceipt = observation.projectReceipt
     }
     entry.call = call
-    const name = privateShellName.safeParse(call.name)
+    const name = privateToolDetailName.safeParse(call.name)
     if (
       result &&
       entry.inputDigest &&
@@ -156,7 +156,7 @@ export function projectToolActivity(
         return
       }
       start(callId, name, event.seq, turn, step, callId)
-      if (privateShellName.safeParse(name).success && typeof event.data.arguments === 'string')
+      if (privateToolDetailName.safeParse(name).success && typeof event.data.arguments === 'string')
         calls.get(callId)!.inputDigest = shellTextDigest(event.data.arguments)
     } else if (event.type === 'tool/result') {
       const { message, turn, step, error } = event.data

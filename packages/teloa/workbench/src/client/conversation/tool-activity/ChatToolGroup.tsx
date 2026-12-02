@@ -1,4 +1,4 @@
-import { privateShellName } from '@teloa/protocol'
+import { privateToolDetailName } from '@teloa/protocol'
 import { ShellToolDetail } from './ShellToolDetail.tsx'
 import { EmployeeMaterialEditCard } from '../../library/DialogueMaterialEdits.tsx'
 import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -229,13 +229,13 @@ export function ChatToolGroup({
                 <span>{t(states[state])}</span>
               </>
             )
-            const shell =
+            const original =
               privateAssistant &&
               open &&
               call.parent === undefined &&
               (state === 'succeeded' || state === 'failed') &&
-              privateShellName.safeParse(call.name)
-            if (shell && shell.success)
+              privateToolDetailName.safeParse(call.name)
+            if (original && original.success)
               return (
                 <ShellToolDetail
                   key={execution + ':' + call.id}
@@ -245,7 +245,7 @@ export function ChatToolGroup({
                     messageId: message,
                     executionId: execution,
                     position: call.id,
-                    name: shell.data,
+                    name: original.data,
                   }}
                 >
                   {identity}

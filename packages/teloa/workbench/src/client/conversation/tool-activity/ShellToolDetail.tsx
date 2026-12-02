@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import {
   matchesShellSource,
+  privateFileToolName,
   shellDetailResponse,
   type ShellDetailSource,
   type ShellDetailPage,
@@ -20,11 +21,12 @@ export function ShellToolDetail({
   children: ReactNode
 }) {
   const { t } = useI18n()
+  const file = privateFileToolName.safeParse(source.name).success
   const id = useId()
   const [open, setOpen] = useState(false),
     [page, setPage] = useState<ShellDetailPage | null>(null)
   const [pending, setPending] = useState(false),
-    [error, setError] = useState<'offline' | 'unavailable' | null>(null)
+    [error, setError] = useState<'offline' | 'unavailable' | 'update' | null>(null)
   const active = useRef<AbortController | null>(null)
   const detail = useRef<HTMLElement>(null)
   useEffect(() => () => active.current?.abort(), [])
@@ -47,7 +49,7 @@ export function ShellToolDetail({
     setPending(true)
     try {
       const response = await fetch(
-        `/conversations/${source.conversationId}/messages/${source.messageId}/executions/${source.executionId}/tool-calls/${source.position}/shell-detail`,
+        `/conversations/${source.conversationId}/messages/${source.messageId}/executions/${source.executionId}/tool-calls/${source.position}/${file ? 'file' : 'shell'}-detail`,
         {
           method: 'POST',
           credentials: 'same-origin',
@@ -61,14 +63,14 @@ export function ShellToolDetail({
       if (!response.ok) {
         if (!controller.signal.aborted) {
           setPage(null)
+          const reason =
+            value && typeof value === 'object' && 'error' in value ? value.error : undefined
           setError(
-            response.status === 503 &&
-              value &&
-              typeof value === 'object' &&
-              'error' in value &&
-              value.error === 'node_offline'
+            reason === 'node_offline'
               ? 'offline'
-              : 'unavailable',
+              : reason === 'file_detail_unsupported'
+                ? 'update'
+                : 'unavailable',
           )
         }
         return
@@ -114,7 +116,8 @@ export function ShellToolDetail({
           className={css.ioCard}
           aria-label={source.name}
           tabIndex={-1}
-          data-private-shell-detail
+          data-private-shell-detail={file ? undefined : true}
+          data-private-file-detail={file || undefined}
         >
           {current && page && (
             <>
@@ -123,7 +126,11 @@ export function ShellToolDetail({
                   <span className={css.ioLabel}>
                     {t(part === 'input' ? 'conversation.shell.input' : 'conversation.tool.output')}
                   </span>
-                  <span className={css.ioText} data-shell-part={part}>
+                  <span
+                    className={css.ioText}
+                    data-shell-part={file ? undefined : part}
+                    data-file-part={file ? part : undefined}
+                  >
                     {page[part]}
                   </span>
                 </div>
@@ -141,7 +148,9 @@ export function ShellToolDetail({
                 {t(
                   error === 'offline'
                     ? 'conversation.shell.offline'
-                    : 'conversation.shell.unavailable',
+                    : error === 'update'
+                      ? 'conversation.file.detailUpdate'
+                      : 'conversation.shell.unavailable',
                 )}
               </span>
               <button type="button" onClick={() => void read(0)}>

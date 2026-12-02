@@ -1,18 +1,19 @@
 import { z } from 'zod'
 import { engineSessionId } from './continuation.ts'
 import {
-  privateShellName,
+  privateToolDetailName,
   shellDetailSource,
   shellDetailResponse,
 } from '../workbench/shell-detail.ts'
 
 export const shellDetailProtocolVersion = 13
+export const privateFileDetailProtocolVersion = 20
 const digest = z.string().regex(/^[a-f0-9]{64}$/u)
 // Local to the paired Node. Native session identifiers never enter the browser request.
 export const nativeShellSource = z
   .strictObject({
     sessionId: engineSessionId,
-    name: privateShellName,
+    name: privateToolDetailName,
     callSeq: z.int().nonnegative(),
     resultSeq: z.int().positive(),
     inputDigest: digest,
