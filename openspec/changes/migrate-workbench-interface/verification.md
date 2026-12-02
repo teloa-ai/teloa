@@ -735,9 +735,7 @@ macOS 在 `cf92ae44` 冻结构建通过 7 项能力查询、原任务与批准�
 
 ## C02 原输入框的应用连接选择 · 2026-12-01
 
-从 `61192a3b` 的 `application-target-source.ts` 核实，原输入框按当前对话和已选员工列出「应用目标」，发送时提交固定的应用和连接编号。原 `application-access.pg.test.ts` 覆盖选定连接随原消息交办、按该连接准备任务，以及授权撤回后的拒绝。现有工作台只在[团队与应用入口](../../../packages/teloa/workbench/src/client/TeamDirectory.tsx)找到应用定位，输入框和公开契约尚无按原消息选择连接的接线。
-
-已请项目负责人确认首版范围。建议在输入框只列承办人已获准使用的连接，让选择随本次对话请求及其交办的任务生效，执行前再次核对授权。另一选项是沿用团队和员工的连接配置。此项等待确认，涉及的账号绑定和实际操作权限继续按[连接与账号](../../../docs/product/concepts/skills-applications-and-approval.md#连接)核对。
+核对了原 `application-target-source.ts` 和 `application-access.pg.test.ts`。新工作台可从[团队与应用入口](../../../packages/teloa/workbench/src/client/TeamDirectory.tsx)配置连接。本次消息选择尚待产品决定，未做输入框联验。[范围和待选方案](design.md#在对话输入框选择应用连接)
 
 ## T07 归档团队的清除预览核对 · 2026-12-01
 

@@ -18,6 +18,8 @@
 
 C01 的目录、逐条定位、任务来源及员工对话已接入平台。[员工与项目入口联验](../../../../openspec/changes/integrate-community-backend/verification/employee-dialogues.md) · [目录验收与待迁入口](../../../../openspec/changes/migrate-workbench-interface/evidence/conversation-directory.md)
 
+C02 输入框按本次消息选应用连接，见[待确认范围](../../../../openspec/changes/migrate-workbench-interface/design.md#在对话输入框选择应用连接)。
+
 ## 本次执行的临时队友
 
 C03 沿用原标题栏里的「执行小组」。打开面板可以查看本次执行的负责人、临时执行助手、状态和分工清单。点「回到主聊继续交办」会把焦点放回原输入框，由本人填写并发送。收到下一轮回复后，有分工的旧回复保留「查看本次分工」入口。任务发起的执行从对应任务的「执行过程」查看。[产品词汇](../../../product/concepts/people-and-identity.md#执行小组执行助手) · [Node 如何交付分工](../../foundation/a2-teloa-node/node-protocol.md#单次执行的分工) · [工作台验收](../../../../openspec/changes/migrate-workbench-interface/evidence/execution-team-panel.md)

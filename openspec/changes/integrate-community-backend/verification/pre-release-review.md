@@ -6,6 +6,8 @@
 
 `94be3e5f` 的正式包复验已覆盖项目交办、原回执、首页、断网开箱和两端安装。[该候选现场回执](release-94be3e5f.md)
 
+原入口的选择与影响见[待确认的页面入口](../../migrate-workbench-interface/design.md#待确认的页面入口)。
+
 A0 的团队、员工与计划规模已在两端按实际目录和 Temporal 排期复验。[规模验收](capacity-administration.md)
 
 macOS 的 Compose 平台已和独立 Ubuntu Node 从工作台完成明文 WS 配对、终端和撤销。[跨主机验收](cross-host-node.md)
