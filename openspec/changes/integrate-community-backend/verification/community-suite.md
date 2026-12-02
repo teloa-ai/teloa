@@ -2,7 +2,7 @@
 
 2026-11-28 起的[发行候选整轮回归](community-suite-release-candidates.md)列出各平台的通过、失败、取消及跳过项。
 
-后续候选分别记录在 [7e81277a](release-7e81277a.md)、[a23fa69f](release-a23fa69f.md)、[ea2c21a3](release-ea2c21a3.md)、[856eb8bc](release-856eb8bc.md)、[c14e9f94](release-c14e9f94.md)、[edfbb291](release-edfbb291.md) 和 [4905d9f5](release-4905d9f5.md)。
+后续候选分别记录在 [7e81277a](release-7e81277a.md)、[a23fa69f](release-a23fa69f.md)、[ea2c21a3](release-ea2c21a3.md)、[856eb8bc](release-856eb8bc.md)、[c14e9f94](release-c14e9f94.md)、[edfbb291](release-edfbb291.md)、[4905d9f5](release-4905d9f5.md) 和 [6686e054](release-6686e054.md)。
 
 `7e1af449` 起的冻结提交、专项复验和发行包记录见[工作台消息与记忆分享回归](community-suite-workbench.md)。
 
