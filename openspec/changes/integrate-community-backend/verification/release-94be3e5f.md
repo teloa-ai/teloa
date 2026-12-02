@@ -48,6 +48,14 @@ macOS 和独立 Ubuntu arm64 分别在空目录核对两个归档，从源码和
 
 另在独立 Ubuntu 用这一组镜像启动空安装，从 macOS Firefox 经临时 SSH 转发完成设置密码、打开示例和另建团队。390 像素宽的第二浏览器会话独立登录后读到同一个团队。正式团队的记录、来源和账号均为空。组件清单再次比对通过，临时转发、测试容器、卷和网络已清理。[服务器首次使用](../../../../tests/community/server/first-use.mjs)
 
+## 离线 Node 与冷备恢复
+
+独立 Ubuntu 从同一冻结检出运行 `node tests/community/run-node-offline.mjs`。无 DSH 或模型账号的环境通过 5/5，零失败、取消或跳过，用时 30.7 秒。核对了 Node 协议重连、文件分块、消息字节上限及不确定写入的后台核对。[离线验收入口](../../../../tests/community/run-node-offline.mjs)
+
+Ubuntu 在同一测试安装内用 `node tests/community/recovery/acceptance.mjs --previous-platform <6686e054 平台镜像> --platform <94be3e5f 平台镜像> --node <固定 Node 镜像> --worker <本候选 Worker 镜像> --evidence <目录>` 验证仅切换平台程序。切换顺序为 `6686e054 → 94be3e5f → 6686e054 → 94be3e5f`。每版从实际 HTTP 读到的工作台摘要复原一致，数据库、Temporal、Worker、助手容器及卷在切换期间保持原实例，业务库迁移连续到 151。[平台切换断言](../../../../tests/community/recovery/compatible-programs.mjs)
+
+同一命令随后恢复 11 个卷和三个 PostgreSQL 数据库，取回 70,016 字节的已确认正文、原生会话及报告第 1 版。缺原主密钥时受保护凭据返回 503，部分恢复失败能回滚。原待批操作恢复后由本人拒绝，合成目标写入为零；回执不确定的原编号恢复后合计一次写入、一次查询和一条记录。用例退出 0，独立验收机的测试容器已清理。[恢复与回执断言](../../../../tests/community/recovery/acceptance.mjs)
+
 ## 常规回归分片
 
 2026-12-02，在 macOS 以两份独立的同提交 Git 归档解包构建运行 `node tests/community/run-suite.mjs --serial --shard=N/4`。两份工作台摘要与正式安装包一致。已启动 1/4、3/4。两组首个分片结束后分别运行 2/4、4/4。[回归入口](../../../../tests/community/run-suite.mjs)
