@@ -11,3 +11,11 @@
 | 接口和展示限制 | 平台要求本人登录并核对团队归属、种类、归档状态及生命周期版本。清单只返回分类计数和核对时间。终端文件、外部系统及实际删除操作的验收另行登记。                                                                                   |
 
 2026-11-24 在 PostgreSQL 与 Firefox 中运行归档预览、团队恢复和独立发布三个测试文件，4 项通过。补入示例团队拒绝用例后，预览用例单跑通过。15 项专用文案均通过十种界面语言的目录核对。[可运行的界面和接口验收](../../../../tests/community/team-purge-preview.test.mjs)
+
+## 核对当前归档版本
+
+2026-12-01，在两个已归档的合成团队中打开清除影响预览，让选中团队的读取先收到另一团队的盘点结果。原 `856eb8bc` 构建收起了数据，但未显示提示，Firefox 等待提示 12 秒后失败，退出码 1。
+
+工作台依据当前团队编号及生命周期版本核对每次读取。收到另一团队或同一团队上一版的清单时，沿用恢复预览的冲突提示及原核对按钮。Firefox 分别核对两种响应均不显示计数，随后用 Enter 重新读取，取得当前团队的报告、在办任务及独立副本数量。浏览器请求记录只有读取，原任务仍可验收，接收方仍可打开发布副本。[清除影响组件](../../../../packages/teloa/workbench/src/client/business/TeamPurgeImpact.tsx) · [测试](../../../../tests/community/team-purge-preview.test.mjs)
+
+macOS 运行 `pnpm --filter @teloa/workbench typecheck` 和 `pnpm build:workbench`，再用 `node --test --test-concurrency=1 --test-reporter=tap tests/community/{team-configuration-history,team-purge-preview,team-resume-preview,workspace-search}.test.mjs` 联跑，8/8 通过，用时 205.9 秒。独立 Ubuntu 从冻结源码应用相同补丁，离线按锁安装、构建并通过类型检查，再用同一命令运行 `team-purge-preview`、`team-resume-preview` 两份用例，2/2 通过，用时 69.5 秒。两端均零失败、取消或跳过，退出码为 0，构建的 701 项工作台路径与 SHA-256 完全一致。

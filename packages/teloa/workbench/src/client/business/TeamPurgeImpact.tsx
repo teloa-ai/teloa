@@ -21,7 +21,15 @@ const names = {
 type CountKey = keyof typeof names
 const countOrder = Object.keys(names) as CountKey[]
 
-export function TeamPurgeImpactPanel({ team, revision }: { team: string; revision: number }) {
+export function TeamPurgeImpactPanel({
+  team,
+  revision,
+  lifecycleRevision,
+}: {
+  team: string
+  revision: number
+  lifecycleRevision: number
+}) {
   const { t, number, dateTime } = useI18n()
   const [requested, setRequested] = useState(false),
     [attempt, refresh] = useState(0)
@@ -29,6 +37,8 @@ export function TeamPurgeImpactPanel({ team, revision }: { team: string; revisio
     requested ? '/api/teams/' + team + '/purge-impact' : null,
     revision + attempt,
   )
+  const current =
+    data?.teamId === team && data.lifecycleRevision === lifecycleRevision ? data : undefined
   const counts = (group: Partial<Record<CountKey, number>>) => (
     <ul className={css.changes}>
       {countOrder.map((key) => {
@@ -62,27 +72,29 @@ export function TeamPurgeImpactPanel({ team, revision }: { team: string; revisio
       >
         {t('teamConfiguration.purge.inspect')}
       </button>
-      {requested && !data && <RequestStatus error={error} />}
-      {data?.teamId === team && (
+      {requested && !current && (
+        <RequestStatus error={error || (data ? t('error.conflict') : undefined)} />
+      )}
+      {current && (
         <>
           <p className={css.notice}>
-            <strong>{data.title}</strong> ·{' '}
-            <time dateTime={data.checkedAt}>
-              {dateTime(data.checkedAt, { dateStyle: 'short', timeStyle: 'medium' })}
+            <strong>{current.title}</strong> ·{' '}
+            <time dateTime={current.checkedAt}>
+              {dateTime(current.checkedAt, { dateStyle: 'short', timeStyle: 'medium' })}
             </time>
           </p>
           <section aria-label={t('teamConfiguration.purge.affected')}>
             <h3>{t('teamConfiguration.purge.affected')}</h3>
-            {counts(data.team)}
+            {counts(current.team)}
           </section>
           <section aria-label={t('teamConfiguration.purge.retained')}>
             <h3>{t('teamConfiguration.purge.retained')}</h3>
-            {counts(data.independent)}
+            {counts(current.independent)}
           </section>
-          {(data.pending.openTasks > 0 || data.pending.pendingApprovals > 0) && (
+          {(current.pending.openTasks > 0 || current.pending.pendingApprovals > 0) && (
             <section aria-label={t('teamConfiguration.purge.pending')}>
               <h3>{t('teamConfiguration.purge.pending')}</h3>
-              {counts(data.pending)}
+              {counts(current.pending)}
             </section>
           )}
           <p className={css.notice}>{t('teamConfiguration.purge.platformScope')}</p>

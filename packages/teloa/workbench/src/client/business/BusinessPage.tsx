@@ -263,6 +263,7 @@ export default function BusinessPage({
                       key={owner.sessionId + ':' + team.data.id + ':' + team.data.lifecycleRevision}
                       team={team.data.id}
                       revision={listRevision}
+                      lifecycleRevision={team.data.lifecycleRevision}
                     />
                   </Suspense>
                 )}
