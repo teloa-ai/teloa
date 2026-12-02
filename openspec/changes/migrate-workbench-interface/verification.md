@@ -754,3 +754,7 @@ Firefox 复现误接收同一项目的旧交办回执。按原请求编号核对
 ## W04 仅选团队时的手动交办设计 · 2026-12-02
 
 以 `92990181` 为基线，更新了[正式任务来源](../../../docs/product/concepts/teams-and-work.md#26-任务)和[逐页验收场景](specs/workbench-page-parity/spec.md#scenario-仅选团队时从任务目录手动交办)。`openspec validate --all --strict` 通过 7 项，`pnpm check:quality --base 92990181`、`git diff --check` 及现行文档的 Markdown 锚点检查通过。团队目录的交办仍待实施与运行验收。
+
+## W06、C02 与 T07 设计确认 · 2026-12-02
+
+以 `9b4322aa` 为基线，记录了持续计划的对话操作及单项归档、私人主聊的员工提及、归档团队的清除范围，补充四个工作台验收场景。`openspec validate --all --strict` 通过 7 项，`pnpm test:repo` 通过 25 项。`pnpm check:workbench-sources --slots`、`pnpm check:quality --base 9b4322aa`、现行文档 Markdown 锚点检查及 `git diff --check` 均通过。上述四项为设计确认，实施和运行验收另记。[实施任务](tasks.md#3-全量页面分批接入)

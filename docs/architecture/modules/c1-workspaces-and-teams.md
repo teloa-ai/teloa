@@ -26,6 +26,10 @@
 
 归档正式团队后，已经受理的任务可以继续办理、补证和验收。团队暂停接新任务，已启用的告警采集和持续计划也暂停接新活。团队保留原有的启用设置和采集位置。取消归档时按原设置恢复，历史数据从上次成功位置补取，漏掉的派活或外部写入由用户按现有规则选择补办。同一批历史告警不会仅因恢复就自动派活。[B5 补数据和补动作](../core/b5-events/data-backfill.md) · [C6 项目负责人](c6-projects.md)
 
+## 永久清除团队的数据范围
+
+本人从已归档团队的清除预览核对目标团队、受影响数据及当前生命周期版本，再单独确认。清除只处理平台内该团队的私有数据，保留共享资源、已发布的独立副本和操作记录摘要。Node 上的原生会话及工作目录由本人另行处理。[工作文件归属](../foundation/a2-teloa-node/execution-and-data.md) · [确认记录](../../../openspec/changes/migrate-workbench-interface/design.md#永久清除团队时的-node-数据)
+
 ## 已定节点关系
 
 任务开始时按团队归属绑定实际目标。平台按主体检查业务权限，同团队员工在获准的共享环境内可访问该环境系统权限允许的文件、会话和凭据。[默认分配](../foundation/a2-teloa-node/default-environments.md) · [任务绑定](../foundation/a2-teloa-node/execution-and-data.md#团队员工与任务node-d04) · [同团队共享](../foundation/a2-teloa-node/alignment-review.md#同团队共享环境node-d11)
