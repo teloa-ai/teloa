@@ -240,7 +240,15 @@ test(
     const selected = page.getByRole('checkbox', { name: /告警分析员/ })
     assert.ok(await selected.isChecked())
     const add = page.getByRole('button', { name: '确认添加资源', exact: true })
-    await add.click()
+    const [firstAdoption] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url() === f.base + '/api/team-preparations' &&
+          response.request().method() === 'POST',
+      ),
+      add.click(),
+    ])
+    assert.ok(firstAdoption.ok())
     const receipt = page.getByRole('link', { name: '打开员工档案 · 告警分析员', exact: true })
     await receipt.waitFor()
     const team = await f.json('GET', '/api/teams/' + b.id),
@@ -248,6 +256,22 @@ test(
     assert.equal(team.employees.length, 1)
     assert.equal(other.employees.length, 0)
     assert.equal(team.employees[0].status, 'paused')
+    const { source, target: adoptionTarget } = firstAdoption.request().postDataJSON()
+    const preview = await f.json('POST', '/api/team-preparations/preview', {
+      source,
+      target: adoptionTarget,
+    })
+    const repeat = await f.json('POST', '/api/team-preparations', {
+      requestId: randomUUID(),
+      source,
+      target: adoptionTarget,
+      digest: preview.digest,
+    })
+    assert.equal(repeat.teamId, b.id)
+    assert.deepEqual(
+      repeat.team.employees.map((employee) => employee.id),
+      [team.employees[0].id],
+    )
     await receipt.click()
     await page.waitForURL((u) => u.hash.includes(team.employees[0].id))
     const missing = randomUUID()

@@ -818,3 +818,7 @@ Firefox 复现误接收同一项目的旧交办回执。按原请求编号核对
 以 `9db726da` 为基线，协议、平台和工作台构建及工作台类型检查通过。串行运行 `tests/community/{message-materials,material-library}.test.mjs`，6/6 通过。窄屏 Firefox 实测：只有来源、标题和目录明确时直接从本人输入办理；缺少来源会打开选择，写入成功但回执丢失后能按原请求找回，刷新后从实际选中的助手原回复看到固定版本。没有新的模型请求。员工身份不能查询本人保存回执。从群消息手动保存、固定版本及目录回归通过。
 
 同轮串行运行 `tests/community/{group-published-artifacts,group-message-interactions,external-employee-work,external-employee-browser,employee-hiring}.test.mjs`，8/8 通过。覆盖群内已发布成果按原接收方与当前群历史共同校验，外部调用凭据按员工限制且只读已交付固定版，以及本人从团队目录确认独立员工草稿和市场采用入口。按同版模板重复采用、新工作号换承办尚需各自专项断言。
+
+## 同一团队再次采用同版模板 · 2026-12-02
+
+在市场成功采用后重新预览，用新请求号确认同一固定版。团队仍只有原来的员工编号。团队名册明确确认独立员工草稿的入口同轮通过。另复验两个团队采用的普通技能，移出、读权和重新采用通过。串行运行 `tests/community/{employee-hiring,skill-edition-usage}.test.mjs`，4/4 通过。

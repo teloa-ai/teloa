@@ -196,7 +196,7 @@ export class TeamResources {
     )
     if (adopted.rowCount && entry.settings)
       await client.query(
-        'INSERT INTO team_resource_presentations(resource_id,revision,settings) VALUES($1,1,$2)',
+        'INSERT INTO team_resource_presentations(resource_id,revision,settings) VALUES($1,1,$2) ON CONFLICT(resource_id,revision) DO NOTHING',
         [adopted.rows[0]!.id, entry.settings],
       )
     if (adopted.rowCount && resource.kind === 'employee-template')
