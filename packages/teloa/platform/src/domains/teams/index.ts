@@ -16,7 +16,7 @@ import type { TeamCatalog, ParsedPackage } from '../catalog/index.ts'
 import { bindSkillDirectory, reference, type TeamResources } from '../resources/index.ts'
 import type { Database } from '../storage/index.ts'
 import type { TeamHandoffRules } from '../handoffs/index.ts'
-import { mountTeamLifecycle } from './lifecycle.ts'
+import { lockTeamRemoval, mountTeamLifecycle } from './lifecycle.ts'
 import { mountTeamPurge } from './purge.ts'
 import { mountTeamPurgePreview } from './purge-preview.ts'
 import { mountTeamConfigurationHistory } from './configuration-history.ts'
@@ -28,6 +28,7 @@ export type TeamScope = { userId: string; workspace: { id: string } }
 // JSON files are nested in a request string. Their unescaped 900 KB limit is checked by the manifest parser.
 const preparationRequestBytes = 3 * 1024 * 1024
 export async function requireTeam(client: PoolClient, scope: TeamScope, id: string) {
+  await lockTeamRemoval(client, id, 'shared')
   const row = (
     await client.query<{
       id: string
@@ -40,7 +41,7 @@ export async function requireTeam(client: PoolClient, scope: TeamScope, id: stri
       `SELECT t.id,t.name,t.is_general AS "isGeneral",t.is_example AS "isExample",
         t.archived_at AS "archivedAt",t.lifecycle_revision AS "lifecycleRevision"
        FROM visible_teams t JOIN workspaces w ON w.id=t.workspace_id
-       WHERE t.id::text=$1 AND t.workspace_id=$2 AND w.owner_id=$3 FOR KEY SHARE OF t`,
+       WHERE t.id::text=$1 AND t.workspace_id=$2 AND w.owner_id=$3`,
       [id, scope.workspace.id, scope.userId],
     )
   ).rows[0]

@@ -5,6 +5,7 @@ import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { z } from 'zod'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { HttpError, jsonBody } from '../http/index.ts'
+import { lockTeamRemoval } from './lifecycle.ts'
 import { readTeamPurgeImpact } from './purge-preview.ts'
 import { deletePrivateTeamData } from './purge-data.ts'
 
@@ -41,11 +42,12 @@ export function mountTeamPurge(ctx: Context) {
     if (!id.success) throw new HttpError(404, 'team_not_found')
     const input = purgeTeamInput.safeParse(await jsonBody(request, 2048))
     if (!input.success) throw new HttpError(422, 'invalid_team_purge')
-    const team = id.data,
+    const team = id.data.toLowerCase(),
       { requestId, lifecycleRevision, proof } = input.data
     const signature = sha256(canonicalJson(input.data))
     try {
       const result = await ctx.database.retryRolledBackTransaction(async (c) => {
+        await lockTeamRemoval(c, team, 'exclusive')
         const current = (
           await c.query<{
             id: string

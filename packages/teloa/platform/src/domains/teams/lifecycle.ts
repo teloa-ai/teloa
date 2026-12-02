@@ -6,6 +6,12 @@ import { appendWorkbenchChange } from '../events/index.ts'
 import { HttpError, jsonBody } from '../http/index.ts'
 import type { TeamScope } from './index.ts'
 
+/** Keep the team scope stable until a transaction ends, including read-only snapshots. */
+export function lockTeamRemoval(client: PoolClient, team: string, mode: 'shared' | 'exclusive') {
+  const lock = mode === 'shared' ? 'pg_advisory_xact_lock_shared' : 'pg_advisory_xact_lock'
+  return client.query(`SELECT ${lock}(hashtextextended($1,0))`, ['team-removal:' + team])
+}
+
 /** Serialize an admission with archive/restore. The caller has already resolved the authorized team. */
 export async function teamAcceptsWork(client: PoolClient, team: string) {
   const { rows } = await client.query<{ active: boolean }>(

@@ -529,3 +529,7 @@ node tests/community/example/release.mjs \
 在上述 Ubuntu 环境重新运行执行器的整组契约，将原有两处失败断言换为带详情的版本。核对了两轮测试名称及数量完全一致。32/32 通过，用时 507.4 秒，零跳过、零取消。
 
 2026-11-28，macOS 候选 `7d92e664` 的春季跳时用例曾超过 90 秒。用当前 Worker 与真实 Temporal 单跑 `node --test --test-name-pattern='two missing spring times' tests/community/scheduled-plans.test.mjs`，macOS 1/1 通过（36 秒），独立 Ubuntu 1/1 通过（48 秒）。两个缺失的本地时刻按团队包规则合为一次补办或记为过期；重复检查同一窗口，事项编号与任务数均保持稳定。原全量超时的原因尚未确定。[日历回归用例](../../../../tests/community/scheduled-plans.test.mjs)
+
+## 团队清除与只读查询并行 · 2026-12-02
+
+独立检出 `e7f8de1a` 执行社区回归，应用程序权限读取返回 500，Firefox 的 OAuth 设置重载等待调用身份超时，保留该轮失败记录。团队范围查询当时使用的行锁与只读事务不兼容。改用事务级共享锁核对团队范围，永久清除用同一键的独占锁。团队生命周期行仍在实际清除事务里锁定。串行运行 `application-program-permissions`、`application-oauth-browser`、`team-purge`、`team-purge-preview`、`team-configuration-history` 和 `team-resume-preview` 六个测试文件，9/9 通过，零失败、取消和跳过。最终冻结源码另开全量回归。
