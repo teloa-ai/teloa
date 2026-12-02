@@ -11,6 +11,7 @@ import { HttpError, jsonBody } from '../http/index.ts'
 import { requireEmployeeIntake, requireTeam, type TeamScope } from '../teams/index.ts'
 import { mountPlanHandoffs } from './handoffs.ts'
 import { mountPlanArchive } from './archive.ts'
+import { mountDialoguePlanActions } from './conversation-actions.ts'
 import { RecordPlans } from './record-plans.ts'
 import { dispatchScheduledWork } from './scheduled-dispatch.ts'
 import { readPlanOccurrences, readScheduleSummary } from '../plan-schedules/index.ts'
@@ -95,6 +96,7 @@ export const plansPlugin = {
     const path = '/api/teams/:team/plans/:plan'
     mountPlanHandoffs(ctx, path + '/handoffs')
     mountPlanArchive(ctx, path + '/archive')
+    mountDialoguePlanActions(ctx)
     ctx.http.route(ctx, 'GET', path + '/schedule', async ({ request, params, url }) => {
       const owner = await ctx.identity.requireOwnerView(request, url)
       return ctx.database.transaction((client) =>

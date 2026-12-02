@@ -41,7 +41,8 @@
     "work/WorkDirectoryPage.tsx",
     "work/PlanDetail.tsx",
     "work/PlanScheduleSummary.tsx",
-    "work/PlanHandoff.tsx"
+    "work/PlanHandoff.tsx",
+    "conversation/PlanActionDrawer.tsx"
   ],
   "W07": [
     "work/PlanScheduleHistory.tsx",
@@ -98,6 +99,7 @@
     "library/KnowledgeSaveReceiptCard.tsx",
     "artifacts/ReplyFiles.tsx",
     "conversation/ConversationPlanCard.tsx",
+    "conversation/PlanActionDrawer.tsx",
     "conversation/overview/OverviewEntry.tsx",
     "conversation/overview/ConversationOverview.tsx",
     "conversation/overview/WorkArtifactCard.tsx",

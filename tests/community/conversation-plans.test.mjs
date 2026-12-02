@@ -415,5 +415,112 @@ test(
     await page.locator('[data-conversation-session="' + other.id + '"]').waitFor()
     assert.equal(await clock.count(), 0)
     assert.equal(await page.locator('[data-plan-id]').count(), 0)
+    await changeFirstTeam('restore', 5)
+    await f.json('PUT', root + '/resources/' + firstId + '/enabled', { enabled: false })
+    const placePath = '/conversations/' + id + '/context'
+    async function chooseTeam(teamId) {
+      return f.json('POST', placePath, {
+        requestId: randomUUID(),
+        expectedRevision: (await f.json('GET', placePath)).revision,
+        change: { kind: 'team', teamId },
+      })
+    }
+    const action = '/conversations/' + id + '/messages/' + message.id + '/plans/' + firstId
+    assert.equal((await f.api('GET', action)).status, 409)
+    await chooseTeam(first.id)
+    const review = await f.json('GET', action)
+    assert.equal(review.enabled, false)
+    assert.equal(review.expression, '30 9 * * *')
+    assert.equal((await f.api('GET', action + '?asEmployee=' + employee.employee.id)).status, 403)
+    assert.equal((await f.api('GET', action.replace(message.id, randomUUID()))).status, 404)
+    await chooseTeam(second.id)
+    assert.equal(
+      (
+        await f.api('POST', action, {
+          action: 'enable',
+          requestId: randomUUID(),
+          stateDigest: review.stateDigest,
+        })
+      ).status,
+      409,
+    )
+    await chooseTeam(first.id)
+
+    await page.goto(original, { waitUntil: 'domcontentloaded' })
+    const manager = originalCard.getByRole('button', {
+      name: '管理持续计划 · 定时简报',
+      exact: true,
+    })
+    const dialog = page.getByRole('dialog', { name: '管理持续计划', exact: true })
+    const posts = []
+    let lookup = 0
+    await page.route(f.base + action, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      posts.push(route.request().postDataJSON())
+      if (posts.length > 1) return route.continue()
+      const result = await route.fetch()
+      assert.ok(result.ok(), await result.text())
+      await result.dispose()
+      return route.abort('connectionreset')
+    })
+    await page.route(f.base + action + '/requests/*', async (route) => {
+      lookup++
+      return route.continue()
+    })
+    async function manage() {
+      await manager.click()
+      await dialog.waitFor()
+    }
+    await manage()
+    await dialog.getByRole('button', { name: '启用计划', exact: true }).click()
+    assert.equal(
+      (await f.json('GET', action)).enabled,
+      false,
+      'the review button only opens the review',
+    )
+    const enable = dialog.getByRole('button', { name: '确认启用', exact: true })
+    await enable.click()
+    await dialog.getByRole('alert').waitFor()
+    await enable.click()
+    await dialog.waitFor({ state: 'hidden' })
+    assert.equal(lookup, 1)
+    assert.equal(posts.length, 1)
+    await originalCard.locator('[data-plan-action="enable"]').waitFor()
+    await manage()
+    await dialog.getByRole('button', { name: '修改日程', exact: true }).click()
+    await dialog.getByRole('combobox').selectOption('1')
+    await dialog.locator('input[type="time"]').fill('11:20')
+    await dialog.getByLabel('时区').fill('UTC')
+    assert.equal(
+      (await f.json('GET', action)).expression,
+      '30 9 * * *',
+      'reviewing an edit does not change the plan',
+    )
+    await dialog.getByRole('button', { name: '保存日程', exact: true }).click()
+    await dialog.waitFor({ state: 'hidden' })
+    await originalCard.locator('[data-plan-action="schedule"]').waitFor()
+    const changed = await f.json('GET', '/api/work/plans/' + firstId)
+    assert.deepEqual([changed.schedule, changed.timezone], ['20 11 * * 1', 'UTC'])
+    const next = await until(
+      () => f.json('GET', scheduleUrl),
+      (v) => v.state === 'scheduled' && v.timezone === 'UTC',
+      'the edited schedule applied',
+    )
+    assert.equal(new Date(next.nextAt).getUTCDay(), 1)
+    assert.equal(new Date(next.nextAt).toISOString().slice(11, 16), '11:20')
+    await manage()
+    await dialog.getByRole('button', { name: '暂停后续触发', exact: true }).click()
+    await dialog.waitFor({ state: 'hidden' })
+    await originalCard.locator('[data-plan-action="pause"]').waitFor()
+    const summary = await f.json('GET', action)
+    assert.deepEqual(
+      [summary.enabled, summary.expression, summary.timezone],
+      [false, '20 11 * * 1', 'UTC'],
+    )
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await originalCard.locator('[data-plan-action="pause"]').waitFor()
+    assert.equal(posts.length, 3)
+    assert.equal((await f.json('POST', action, posts[0])).action, 'enable')
+    assert.equal((await f.json('GET', action)).enabled, false)
   },
 )

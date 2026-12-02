@@ -792,3 +792,9 @@ Firefox 复现误接收同一项目的旧交办回执。按原请求编号核对
 以 `a62bdd9d` 为基线。串行运行 `tests/community/{dialogue-assignments,group-message-tasks}.test.mjs`，8/8 通过。项目对话中同团队的非项目成员未列为候选，直接提交也被拒绝。Firefox 从一条原消息确认两人，回执丢失后再次操作只查询原编号，两张任务卡留在原消息下。真实 Temporal Worker 分别提交两份报告，两个任务仅收到确认的工作要求。追加的私人助手用例确认切换团队后的经办人目录、拒绝旧上下文版本和两项任务的来源链接；包含该项的定向用例复验 1/1。
 
 平台和工作台构建、工作台类型检查、OpenSpec 严格校验及质量检查通过。宿主注册清单的待决项按已确认范围更新。源码审计先发现手动接续控件仍标记为只迁入源码，修正映射后 `pnpm check:workbench-sources --slots` 通过，2340 处文档链接校验均有效。
+
+## 从原对话办理持续计划 · 2026-12-02
+
+以 `a56d4dab` 为基线，平台和工作台构建及工作台类型检查通过。运行 `node --test --test-concurrency=1 tests/community/{conversation-plans,work-directory}.test.mjs`，3/3 通过。Firefox 从原计划卡操作同一个正式计划，核对同名团队的归属、只读预览、已提交但回执丢失、修改日程及暂停。真实 Temporal 计算改后的每周触发时间。计划归档、恢复、原链接和目录筛选同时复验。[对话卡证据](evidence/conversation-plan-cards.md#从同一个计划卡办理启用修改和暂停)
+
+另运行 `tests/community/{plan-handoffs,plan-schedule-summary}.test.mjs`，6/6 通过。仓库用例 25/25，源码注册、质量检查、OpenSpec 严格校验及现行 Markdown 链接检查均通过。

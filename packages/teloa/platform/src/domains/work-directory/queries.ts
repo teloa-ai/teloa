@@ -40,7 +40,7 @@ export const tasks = `SELECT t.id,t.title,t.state,d.id AS "teamId",d.name AS "te
 export const plans = `SELECT r.id,v.definition->>'title' AS title,d.id AS "teamId",d.name AS "teamName",w.id AS workspace,w.owner_id AS owner,r.id AS "planId",
    r.plan_archived_at AS "archivedAt",r.plan_archive_revision AS "archiveRevision",
    CASE WHEN r.enabled THEN 'active' ELSE 'paused' END AS state,v.id AS "versionId",v.version,v.definition->>'description' AS description,
-   v.definition->'definition'->>'trigger' AS trigger,v.definition->'definition'->>'schedule' AS schedule,s.timezone,
+   v.definition->'definition'->>'trigger' AS trigger,COALESCE(s.expression,v.definition->'definition'->>'schedule') AS schedule,s.timezone,
    period.opened_at AS "enabledAt",period.closed_at AS "pausedAt",date_trunc('milliseconds',GREATEST(period.closed_at,period.opened_at,prep.created_at,person.changed_at)) AS "updatedAt",
    person.employee_id AS "employeeId",person.name AS "employeeName",person.revision AS "assigneeRevision",template.id AS "templateId",template.version AS "templateVersionId",template.title AS "templateTitle",
    (SELECT count(*)::int FROM work_assignments a WHERE a.plan_id=r.id) AS "taskCount",

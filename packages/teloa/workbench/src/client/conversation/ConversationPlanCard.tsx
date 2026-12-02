@@ -6,6 +6,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import { directoryLink } from '../work/directory-route.ts'
 import { planScheduleStateLabels, usePlanSchedule } from '../work/use-plan-schedule.ts'
 import { useConversationPages } from './use-conversation-pages.ts'
+import { PlanActionDrawer } from './PlanActionDrawer.tsx'
 import css from './ConversationPlanCard.module.css'
 
 export function useConversationPlans(
@@ -156,11 +157,18 @@ export function ConversationPlanClock({ plans }: { plans: DialoguePlanCard[] }) 
 export function ConversationPlanCard({
   plan,
   revision,
+  conversation,
+  session,
+  manageable,
 }: {
   plan: DialoguePlanCard
   revision: number
+  conversation?: string | undefined
+  session: string
+  manageable: boolean
 }) {
   const { t, dateTime } = useI18n()
+  const [managing, setManaging] = useState(false)
   const active = plan.state === 'active' && !plan.teamArchived && !plan.backgroundPaused
   const schedule = usePlanSchedule(active && plan.trigger === 'schedule' ? plan : null, revision)
   const next = schedule.data?.state === 'scheduled' ? schedule.data.nextAt : null
@@ -222,6 +230,37 @@ export function ConversationPlanCard({
         </span>
         <small>{t('conversation.plans.independent')}</small>
       </footer>
+      {plan.latestAction && (
+        <p role="status" data-plan-action={plan.latestAction.action}>
+          {t(
+            plan.latestAction.action === 'enable'
+              ? 'status.enabled'
+              : plan.latestAction.action === 'pause'
+                ? 'status.paused'
+                : 'conversation.plans.scheduleSaved',
+          )}
+        </p>
+      )}
+      {manageable && !plan.archivedAt && !plan.teamArchived && conversation && (
+        <>
+          <button
+            className={css.manage}
+            type="button"
+            aria-label={t('conversation.plans.manage') + ' · ' + plan.title}
+            onClick={() => setManaging(true)}
+          >
+            {t('conversation.plans.manage')}
+          </button>
+          {managing && (
+            <PlanActionDrawer
+              conversation={conversation}
+              plan={plan}
+              session={session}
+              close={() => setManaging(false)}
+            />
+          )}
+        </>
+      )}
       {schedule.error && (
         <small className={css.error} role="alert">
           {t('plan.schedule.unavailable')}

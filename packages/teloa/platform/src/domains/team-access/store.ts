@@ -427,6 +427,7 @@ export class TeamAccess {
     teamId: string,
     id: string,
     { enabled: enable, timezone, initialTimezone, expectedAssigneeRevision }: ResourceEnabledInput,
+    scheduleExpression?: string,
   ) {
     const r = await this.resource(client, owner, teamId, id)
     if (!['employee-template', 'plan'].includes(r.kind))
@@ -487,17 +488,21 @@ export class TeamAccess {
         })
       }
     }
-    const cadenceChanged =
-      r.kind === 'plan' &&
-      r.definition.trigger === 'schedule' &&
-      (await configurePlanSchedule(
+    let cadenceChanged = false
+    if (r.kind === 'plan' && r.definition.trigger === 'schedule') {
+      const existing = await client.query<{ expression: string }>(
+        'SELECT expression FROM work_plan_schedules WHERE plan_id=$1',
+        [id],
+      )
+      cadenceChanged = await configurePlanSchedule(
         client,
         id,
-        r.definition.schedule!,
+        scheduleExpression ?? existing.rows[0]?.expression ?? r.definition.schedule!,
         enable,
         timezone,
         initialTimezone,
-      ))
+      )
+    }
     if (r.kind === 'plan' && (changed.rowCount || cadenceChanged))
       await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
     return { id, enabled: enable }

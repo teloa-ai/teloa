@@ -9,6 +9,7 @@ export function useWorkbenchWrite(
     | 'record-conversation'
     | 'conversation-management'
     | 'conversation-copy'
+    | 'conversation-plan'
     | 'dialogue-folders'
     | 'project-folders'
     | 'material-library'

@@ -200,7 +200,7 @@
 
 ### 从对话办理持续计划的启停与修改
 
-原 `plan-tools.ts` 支持在对话操作既有计划，现有计划详情已能管理同一实例。2026-12-02，项目负责人确认「这三条都按建议来」的第 1 条，采用 [C7 的对话操作与原消息回执](../../../docs/architecture/modules/c7-plans-and-task-templates.md#从对话管理持续计划)。这让用户可以从原消息核对所操作的计划。对话入口待接入及验收。[现有计划卡证据](evidence/conversation-plan-cards.md#原对话的三种计划回执)
+原 `plan-tools.ts` 支持在对话操作既有计划，现有计划详情已能管理同一实例。2026-12-02，项目负责人确认「这三条都按建议来」的第 1 条，采用 [C7 的对话操作与原消息回执](../../../docs/architecture/modules/c7-plans-and-task-templates.md#从对话管理持续计划)。本人可从原消息核对所操作的计划。[对话卡验收](evidence/conversation-plan-cards.md#从同一个计划卡办理启用修改和暂停)
 
 ### 持续计划的归档入口
 

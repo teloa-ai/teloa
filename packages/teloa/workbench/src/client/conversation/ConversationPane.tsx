@@ -593,6 +593,11 @@ export function ConversationPane({
                                 key={plan.id}
                                 plan={plan}
                                 revision={chat.workRevision}
+                                conversation={chat.id}
+                                session={chat.owner.sessionId}
+                                manageable={
+                                  !chat.archived && chat.place.data?.teamId === plan.teamId
+                                }
                               />
                             ))}
                             {taskCards.byMessage.get(item.id)?.map((card) => (

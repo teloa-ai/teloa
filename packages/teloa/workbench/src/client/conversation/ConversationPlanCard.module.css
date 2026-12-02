@@ -87,6 +87,17 @@
 .card footer small {
   font: inherit;
 }
+.manage {
+  margin: 0 16px 12px 62px;
+  padding: 4px 8px;
+  color: var(--teloa-text);
+  border: 1px solid var(--teloa-border);
+  border-radius: 5px;
+  background: var(--teloa-surface);
+}
+.manage:hover {
+  background: var(--teloa-hover);
+}
 .error {
   display: block;
   padding: 8px 16px;
