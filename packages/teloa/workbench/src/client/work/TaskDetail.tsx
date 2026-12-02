@@ -15,6 +15,7 @@ import { TaskExecutions } from './TaskExecutions.tsx'
 import { WorkBudgetPanel } from './WorkBudgetPanel.tsx'
 import { directoryLink } from './directory-route.ts'
 import { taskOwnerLabel, taskStateLabel } from './TaskList.tsx'
+import { TaskDialogueDraft } from './TaskDialogueDraft.tsx'
 import css from './TaskPage.module.css'
 export function TaskDetail({
   task,
@@ -25,6 +26,7 @@ export function TaskDetail({
   through,
   revision,
   session,
+  draftScope,
   refresh,
 }: {
   task: TaskDirectoryRow
@@ -35,6 +37,7 @@ export function TaskDetail({
   through: string | null
   revision: number
   session: string
+  draftScope: string
   refresh: () => void
 }) {
   const { t } = useI18n()
@@ -112,6 +115,7 @@ export function TaskDetail({
         </dl>
       )}
       <div className={css.buttons}>
+        <TaskDialogueDraft task={task} revision={revision} session={session} scope={draftScope} />
         {task.sourceGroupId && task.sourceMessageId && (
           <a href={groupLink(task.sourceGroupId, task.sourceMessageId)}>
             {t('memory.messageSource')}

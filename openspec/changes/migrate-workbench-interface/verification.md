@@ -798,3 +798,9 @@ Firefox 复现误接收同一项目的旧交办回执。按原请求编号核对
 以 `a56d4dab` 为基线，平台和工作台构建及工作台类型检查通过。运行 `node --test --test-concurrency=1 tests/community/{conversation-plans,work-directory}.test.mjs`，3/3 通过。Firefox 从原计划卡操作同一个正式计划，核对同名团队的归属、只读预览、已提交但回执丢失、修改日程及暂停。真实 Temporal 计算改后的每周触发时间。计划归档、恢复、原链接和目录筛选同时复验。[对话卡证据](evidence/conversation-plan-cards.md#从同一个计划卡办理启用修改和暂停)
 
 另运行 `tests/community/{plan-handoffs,plan-schedule-summary}.test.mjs`，6/6 通过。仓库用例 25/25，源码注册、质量检查、OpenSpec 严格校验及现行 Markdown 链接检查均通过。
+
+## 从任务详情准备对话草稿 · 2026-12-02
+
+以 `4784f67d` 为基线。本人从任务详情选接收对话和要带入的任务名称、工作目标或验收标准。Firefox 实测追加到已有私人草稿，发送前历史为空，只交付选中的目标。另一笔草稿指向有权限的同团队员工，准备后移出其项目成员资格，发送被拒且原草稿仍在，Node 未收到消息。不同团队或越权调用的候选和直接写入同样被拒。
+
+初次类型检查发现共用任务详情的侧栏还需传入草稿归属，补齐入口后通过。修正测试里「工作目标」的定位后，串行运行 `tests/community/{dialogue-assignments,conversation-drafts,prompt-rejection,conversation-stop,dsh-continuation}.test.mjs`，14/14 通过，包含真实 DSH 接续、停止生成、草稿和回执回归。

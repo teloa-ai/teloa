@@ -27,6 +27,7 @@
   "W05": [
     { "sourceOnly": "conversation/inspection/ReviewedDeliveryCard.tsx" },
     "work/TaskDetail.tsx",
+    "work/TaskDialogueDraft.tsx",
     "work/TaskResponsibility.tsx",
     "work/TaskControls.tsx",
     "work/TaskSkillFacts.tsx",

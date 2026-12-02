@@ -341,6 +341,7 @@ export function ConversationPane({
     record_version_missing: t('business.records.reference.unavailable'),
     too_many_record_references: t('business.records.reference.limit'),
     invalid_assistant_message: t('place.messageRejected'),
+    task_draft_source_changed: t('task.draft.sourceChanged'),
     message_receipt_unconfirmed: t('place.messageUnconfirmed'),
     employee_unavailable: t('employeeDialogue.unavailable'),
     employee_not_project_member: t('employeeDialogue.unavailable'),

@@ -10,6 +10,26 @@ export interface ConversationStopReceipt {
   commandId: string | null
   state: string
 }
+const distinct = (ids: string[]) => new Set(ids).size === ids.length
+export const draftTaskField = z.enum(['title', 'goal', 'criteria'])
+export type DraftTaskField = z.infer<typeof draftTaskField>
+export const prepareTaskDialogueDraft = z.strictObject({
+  requestId: z.uuid(),
+  conversationId: z.uuid(),
+  fields: z.array(draftTaskField).min(1).max(3).refine(distinct),
+})
+export interface TaskDialogueDraft {
+  id: string
+  requestId: string
+  taskId: string
+  conversationId: string
+  fields: { key: DraftTaskField; text: string }[]
+}
+export interface TaskDialogueDraftRecipients {
+  taskId: string
+  teamId: string
+  employees: { id: string; name: string }[]
+}
 export const assistantMessageInput = z
   .strictObject({
     requestId: z.uuid(),
@@ -23,6 +43,7 @@ export const assistantMessageInput = z
     environmentId: z.uuid().optional(),
     contextRevision: z.int().nonnegative().optional(),
     expectedAssistantMode: assistantMode.optional(),
+    taskDraftIds: z.array(z.uuid()).min(1).max(8).refine(distinct).optional(),
   })
   .refine((input) => input.text.length > 0 || Boolean(input.attachments?.length))
 
@@ -39,4 +60,5 @@ export const storedMessageReceipt = messageReceipt.extend({
   messageId: z.uuid(),
   text: z.string(),
   fileRequestIds: z.array(z.uuid()),
+  taskDraftIds: z.array(z.uuid()).optional(),
 })

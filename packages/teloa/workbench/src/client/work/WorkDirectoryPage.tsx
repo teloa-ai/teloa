@@ -410,6 +410,7 @@ export default function WorkDirectoryPage({
               taskRow(selected) ? (
                 <TaskDetail
                   session={owner.sessionId}
+                  draftScope={owner.sessionId + ':' + owner.workspace.id}
                   key={[
                     owner.sessionId,
                     selected.id,

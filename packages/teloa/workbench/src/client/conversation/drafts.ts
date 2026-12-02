@@ -6,7 +6,7 @@ const revisions = new Map<string, number>()
 const temporary = new Set<string>()
 const listeners = new Set<() => void>()
 const prefix = (scope: string) => 'teloa:draft:' + scope + ':'
-type Surface = 'full' | 'quick' | 'resource' | 'group-reply' | 'workspace-search'
+type Surface = 'full' | 'quick' | 'resource' | 'group-reply' | 'workspace-search' | 'task-sources'
 
 export function isDraftTemporary(scope: string, id: string, surface: Surface) {
   return temporary.has(prefix(scope) + surface + ':' + id)
@@ -25,6 +25,19 @@ export function readDraft(scope: string, id: string, surface: Surface) {
   } catch {
     return ''
   }
+}
+
+export function draftTaskIds(scope: string, id: string): string[] {
+  try {
+    const saved: unknown = JSON.parse(readDraft(scope, id, 'task-sources'))
+    return Array.isArray(saved) && saved.every((value) => typeof value === 'string') ? saved : []
+  } catch {
+    return []
+  }
+}
+
+export function saveDraftTaskIds(scope: string, id: string, sources: string[]) {
+  return saveDraft(scope, id, 'task-sources', sources.length ? JSON.stringify(sources) : '')
 }
 export function saveDraft(scope: string, id: string, surface: Surface, value: string) {
   const key = prefix(scope) + surface + ':' + id
@@ -67,7 +80,10 @@ export function useFullDraft(scope: string, id?: string) {
   return [
     value,
     (next: string) => {
-      if (id) saveDraft(scope, id, 'full', next)
+      if (id) {
+        if (!next.trim()) saveDraftTaskIds(scope, id, [])
+        saveDraft(scope, id, 'full', next)
+      }
     },
   ] as const
 }

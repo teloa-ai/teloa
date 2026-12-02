@@ -99,6 +99,7 @@ export async function startEmployeeDialogue(
   owner: TeamScope,
   id: string,
   input: ReturnType<typeof assistantMessageInput.parse>,
+  verifyDrafts: (client: PoolClient) => Promise<void>,
 ) {
   const member = await ctx.database.transaction((c) => dialogue(c, owner, id))
   const run = await ctx.executions.start(
@@ -109,6 +110,7 @@ export async function startEmployeeDialogue(
     input.environmentId ?? null,
     input.contextRevision ?? null,
     async (c) => {
+      await verifyDrafts(c)
       const target = await dialogue(c, owner, id),
         stored = await selection(c, owner, id)
       if (target.project)
@@ -162,6 +164,8 @@ export async function startEmployeeDialogue(
       },
     },
     input.attachments,
+    undefined,
+    { taskDraftIds: input.taskDraftIds },
   )
   await ctx.nodes.dispatch(run.nodeId, run.executionId)
   return run

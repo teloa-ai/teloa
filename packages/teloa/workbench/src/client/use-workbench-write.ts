@@ -10,6 +10,7 @@ export function useWorkbenchWrite(
     | 'conversation-management'
     | 'conversation-copy'
     | 'conversation-plan'
+    | 'task-dialogue-draft'
     | 'dialogue-folders'
     | 'project-folders'
     | 'material-library'

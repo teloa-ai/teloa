@@ -197,7 +197,7 @@ export function registerContinuation(ctx: Context) {
         undefined,
         [],
         'standard',
-        { executionId, prefixSha256, inputMessageId: original.message },
+        { continuation: { executionId, prefixSha256, inputMessageId: original.message } },
       )
       // Read the persisted proof before dispatch, including concurrent retries of the same request.
       const result = await replay()

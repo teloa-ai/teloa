@@ -18,7 +18,7 @@ import { observeWorkbench } from '../feeds/shared-events.ts'
 import { useConversationPlace } from './use-conversation-place.ts'
 import { forgetSentFiles } from './attachments/draft-files.ts'
 import { useMessageFiles } from './attachments/use-message-files.ts'
-import { readDraft, saveDraft, useFullDraft } from './drafts.ts'
+import { draftTaskIds, readDraft, saveDraft, saveDraftTaskIds, useFullDraft } from './drafts.ts'
 
 type Owner = Extract<DeploymentSession, { status: 'signed-in' }>
 interface DraftRequest {
@@ -26,6 +26,7 @@ interface DraftRequest {
   text: string
   grantId?: string
   fileRequestIds?: string[]
+  taskDraftIds?: string[]
   fileNames?: { id: string; name: string }[]
   contextRevision?: number
   expectedAssistantMode?: AssistantMode
@@ -207,8 +208,10 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     } catch {
       /* The in-memory receipt still applies in this tab. */
     }
-    if (readDraft(scope, conversation, 'full').trim() === input.text)
+    if (readDraft(scope, conversation, 'full').trim() === input.text) {
       saveDraft(scope, conversation, 'full', '')
+      saveDraftTaskIds(scope, conversation, [])
+    }
     if (row.current?.id === conversation) {
       pending.current = undefined
       setFileReview(null)
@@ -704,12 +707,14 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       archived
     )
       return false
-    if (grantId && fileRequestIds.length) return false
+    const taskDraftIds = draftTaskIds(scope, current.id)
+    if (grantId && (fileRequestIds.length || taskDraftIds.length)) return false
     const original = pending.current
     const sameRequest =
       original &&
       original.text === text &&
       original.grantId === grantId &&
+      JSON.stringify(original.taskDraftIds ?? []) === JSON.stringify(taskDraftIds) &&
       JSON.stringify(original.fileRequestIds ?? []) === JSON.stringify(fileRequestIds)
     if (original && !original.grantId && !original.fileRequestIds?.length && textReceipt) {
       if (textReceipt !== 'missing') {
@@ -731,6 +736,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       : {
           requestId: crypto.randomUUID(),
           text,
+          ...(taskDraftIds.length && { taskDraftIds }),
           ...(fileRequestIds.length
             ? {
                 fileRequestIds,
@@ -772,6 +778,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
             expectedAssistantMode: input.expectedAssistantMode,
           }),
           text,
+          ...(input.taskDraftIds?.length && { taskDraftIds: input.taskDraftIds }),
           ...(input.contextRevision !== undefined
             ? { contextRevision: input.contextRevision }
             : {}),

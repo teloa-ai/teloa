@@ -7,6 +7,7 @@ import { executionPlaceFor, selection } from '../environments/index.ts'
 import { requireConversation } from '../conversations/index.ts'
 import { startEmployeeDialogue } from '../employee-dialogues/index.ts'
 import { registerContinuation } from './continuation.ts'
+import { mountTaskDialogueDrafts, verifyTaskDrafts } from './task-drafts.ts'
 
 export const conversationMessagingPlugin = {
   inject: [
@@ -18,9 +19,11 @@ export const conversationMessagingPlugin = {
     'teamAccess',
     'employeeProfiles',
     'projectMemberInstructions',
+    'workDeliveries',
   ],
   apply(ctx: Context) {
     registerContinuation(ctx)
+    mountTaskDialogueDrafts(ctx)
     registerShellDetail(ctx)
     ctx.http.route(
       ctx,
@@ -48,14 +51,15 @@ export const conversationMessagingPlugin = {
         await requireConversation(ctx.database.pool, owner, params.id!)
         const { rows } = await ctx.database.pool.query(
           `SELECT m.id AS "messageId", e.id AS "executionId", e.conversation_id AS "conversationId",
-           e.request_id AS "requestId", m.body AS text,
+           e.request_id AS "requestId", m.body AS text,e.task_draft_ids AS "taskDraftIds",
            ARRAY(SELECT u.request_id FROM conversation_attachment_uploads u WHERE u.message_id=m.id ORDER BY u.position) AS "fileRequestIds"
          FROM executions e JOIN conversation_messages m ON m.id=e.input_id
          WHERE e.conversation_id=$1 AND e.request_id::text=$2 AND e.task_id IS NULL AND e.continuation_of IS NULL`,
           [params.id, params.requestId],
         )
         if (!rows.length) throw new HttpError(404, 'message_receipt_not_found')
-        return rows[0]
+        const { taskDraftIds, ...receipt } = rows[0]
+        return { ...receipt, ...(taskDraftIds.length && { taskDraftIds }) }
       },
     )
     ctx.http.route(ctx, 'POST', '/conversations/:id/messages', async ({ request, params, url }) => {
@@ -74,11 +78,14 @@ export const conversationMessagingPlugin = {
       if (employee.rowCount) {
         if (parsed.data.expectedAssistantMode) throw new HttpError(422, 'employee_mode_fixed')
         if (references.length) throw new HttpError(409, 'record_conversation_team_changed')
-        const run = await startEmployeeDialogue(ctx, scope, params.id!, parsed.data)
+        const run = await startEmployeeDialogue(ctx, scope, params.id!, parsed.data, (c) =>
+          verifyTaskDrafts(ctx, c, scope, params.id!, parsed.data.taskDraftIds),
+        )
         return { ...run, requestId: parsed.data.requestId }
       }
       const nodes = ctx.nodes
-      const { requestId, text, environmentId, contextRevision, attachments } = parsed.data
+      const { requestId, text, environmentId, contextRevision, attachments, taskDraftIds } =
+        parsed.data
       const run = await ctx.executions.start(
         scope,
         params.id!,
@@ -88,6 +95,7 @@ export const conversationMessagingPlugin = {
         contextRevision ?? null,
         async (client, modelId, mode) => {
           const context = await selection(client, scope, params.id!)
+          await verifyTaskDrafts(ctx, client, scope, params.id!, taskDraftIds)
           for (const ref of references)
             await checkConversationRecord(client, scope, context.teamId, ref)
           if (context.fixed) throw new HttpError(409, 'employee_environment_fixed')
@@ -122,6 +130,7 @@ export const conversationMessagingPlugin = {
         undefined,
         attachments,
         parsed.data.expectedAssistantMode,
+        { taskDraftIds },
       )
       await nodes.dispatch(run.nodeId, run.executionId)
       return { ...run, requestId }

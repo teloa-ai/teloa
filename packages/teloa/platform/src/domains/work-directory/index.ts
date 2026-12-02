@@ -45,6 +45,24 @@ function decode(cursor: string | undefined, key: string) {
   throw new HttpError(400, 'invalid_work_directory_cursor')
 }
 const relation = (kind: Kind) => '(' + (kind === 'tasks' ? tasks : plans) + ') AS item'
+export async function readWorkDirectoryItem(
+  client: Pick<PoolClient, 'query'>,
+  owner: TeamScope,
+  kind: Kind,
+  id: string,
+) {
+  const result = await client.query<Row>(
+    'SELECT ' +
+      exposedDirectoryItem('item') +
+      ' FROM ' +
+      relation(kind) +
+      ' WHERE workspace=$1 AND owner=$2 AND id::text=$3',
+    [owner.workspace.id, owner.userId, id],
+  )
+  if (!result.rows[0]) throw new HttpError(404, 'work_item_not_found')
+  return result.rows[0].item
+}
+
 async function list(client: PoolClient, owner: TeamScope, kind: Kind, input: WorkDirectoryQuery) {
   const { cursor, limit, ...filters } = input
   const key = sha256(canonicalJson({ workspace: owner.workspace.id, kind, filters })),
@@ -227,16 +245,7 @@ export const workDirectoryPlugin = {
       ctx.http.route(ctx, 'GET', path + '/:id', async ({ request, params, url }) => {
         const owner = await ctx.identity.require(request)
         if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
-        const result = await ctx.database.pool.query<Row>(
-          'SELECT ' +
-            exposedDirectoryItem('item') +
-            ' FROM ' +
-            relation(kind) +
-            ' WHERE workspace=$1 AND owner=$2 AND id::text=$3',
-          [owner.workspace.id, owner.userId, params.id],
-        )
-        if (!result.rows[0]) throw new HttpError(404, 'work_item_not_found')
-        return result.rows[0].item
+        return readWorkDirectoryItem(ctx.database.pool, owner, kind, params.id!)
       })
     }
   },

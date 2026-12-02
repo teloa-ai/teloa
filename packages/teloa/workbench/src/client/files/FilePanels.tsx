@@ -405,7 +405,12 @@ export default function FilePanels({
       render: () => (
         <div className={css.body} data-conversation-task-tab={taskTab.id}>
           <Suspense fallback={null}>
-            <TaskInspection key={taskTab.id} read={task} session={session} />
+            <TaskInspection
+              key={taskTab.id}
+              read={task}
+              session={session}
+              draftScope={session + ':' + owner.workspace.id}
+            />
           </Suspense>
         </div>
       ),

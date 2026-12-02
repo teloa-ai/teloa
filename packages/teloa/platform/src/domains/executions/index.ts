@@ -123,6 +123,7 @@ interface RunRow {
   model_account_id: string | null
   task_id: string | null
   continuation_of: string | null
+  task_draft_ids: string[]
   id: string
   conversation_id: string
   input_id: string
@@ -210,12 +211,12 @@ export class Executions {
     policy?: ConversationPolicy,
     attachments: string[] = [],
     expectedMode?: AssistantMode,
-    continuation?: {
-      executionId: string
-      prefixSha256: string
-      inputMessageId: string
+    options?: {
+      continuation?: { executionId: string; prefixSha256: string; inputMessageId: string }
+      taskDraftIds?: string[] | undefined
     },
   ) {
+    const { continuation, taskDraftIds = [] } = options ?? {}
     return this.db.transaction(async (client) => {
       if (policy) await policy.authorize(client)
       else await requireConversation(client, scope, conversationId)
@@ -236,6 +237,7 @@ export class Executions {
         if (
           prior.task_id ||
           prior.continuation_of !== (continuation?.executionId ?? null) ||
+          !isDeepStrictEqual(prior.task_draft_ids, taskDraftIds) ||
           (expectedMode !== undefined && expectedMode !== prior.mode) ||
           prior.body !== text ||
           prior.requested_environment !== requested ||
@@ -335,8 +337,8 @@ export class Executions {
           text,
         })
       const row = await client.query<RunRow>(
-        `INSERT INTO executions(id,conversation_id,request_id,node_id,requested_environment,input_id,reply_id,model_account_id,model_price,requested_context_revision,place,continuation_of)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,(SELECT settings->'price' FROM team_accounts WHERE id=$8),$9,$10,$11) RETURNING *`,
+        `INSERT INTO executions(id,conversation_id,request_id,node_id,requested_environment,input_id,reply_id,model_account_id,model_price,requested_context_revision,place,continuation_of,task_draft_ids)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,(SELECT settings->'price' FROM team_accounts WHERE id=$8),$9,$10,$11,$12) RETURNING *`,
         [
           id,
           conversationId,
@@ -349,6 +351,7 @@ export class Executions {
           requestedRevision,
           place ?? null,
           continuation?.executionId ?? null,
+          taskDraftIds,
         ],
       )
       if (attachments.length) {

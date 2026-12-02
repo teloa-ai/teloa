@@ -11,9 +11,11 @@ import type { useTaskInspection } from './use-task-inspection.ts'
 export default function TaskInspection({
   read,
   session,
+  draftScope,
 }: {
   read: ReturnType<typeof useTaskInspection>
   session: string
+  draftScope: string
 }) {
   const { t } = useI18n()
   const selection = read.view
@@ -91,6 +93,7 @@ export default function TaskInspection({
               through={null}
               revision={read.revision}
               session={session}
+              draftScope={draftScope}
               refresh={read.refresh}
             />
           </>

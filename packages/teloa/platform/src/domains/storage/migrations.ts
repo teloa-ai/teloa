@@ -1356,6 +1356,13 @@ const migrations = [
      PRIMARY KEY(workspace_id,request_id)
    );
    CREATE INDEX conversation_plan_action_history ON conversation_plan_actions(message_id,plan_id,position DESC);`,
+  `CREATE TABLE task_dialogue_drafts (
+     id uuid PRIMARY KEY,workspace_id uuid NOT NULL REFERENCES workspaces,
+     conversation_id uuid NOT NULL REFERENCES conversations,task_id uuid NOT NULL REFERENCES work_tasks,
+     request_id uuid NOT NULL,fields text[] NOT NULL,digest text NOT NULL,
+     UNIQUE(workspace_id,request_id)
+   );
+   ALTER TABLE executions ADD COLUMN task_draft_ids uuid[] NOT NULL DEFAULT '{}';`,
 ]
 
 export const businessSchemaVersion = migrations.length

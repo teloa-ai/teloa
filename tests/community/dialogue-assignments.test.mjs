@@ -566,3 +566,123 @@ test(
     }
   },
 )
+
+test(
+  'task details prepare a scoped draft and sending rechecks the recipient’s task access',
+  { timeout: 120000 },
+  async (t) => {
+    const f = await employeeDialogueFixture(t)
+    const staff = await f.staff('资料整理团队')
+    const remaining = await f.staff('项目管理团队')
+    const outsider = await f.open(remaining)
+    const settings = {
+      title: '确认草稿来源',
+      goal: '核对本周任务',
+      employeeIds: [staff.employee.id, remaining.employee.id],
+      leaderId: remaining.employee.id,
+    }
+    const project = await f.json('POST', '/api/projects', {
+      requestId: randomUUID(),
+      fields: settings,
+    })
+    const projectPath = '/api/projects/' + project.id
+    const task = await f.json('POST', projectPath + '/tasks', {
+      requestId: randomUUID(),
+      expectedRevision: 0,
+      employeeId: staff.employee.id,
+      title: '核对数据草稿',
+      goal: '只带入已选目标',
+      criteria: '未选择的验收内容',
+    })
+    const path = '/api/work/tasks/' + task.taskId + '/dialogue-drafts'
+    assert.deepEqual(
+      (await f.json('GET', path)).employees.map((e) => e.id),
+      [staff.employee.id],
+    )
+    assert.equal((await f.api('GET', path + '?asEmployee=' + staff.employee.id)).status, 403)
+    const denied = await f.api('POST', path, {
+      requestId: randomUUID(),
+      conversationId: outsider.id,
+      fields: ['goal'],
+    })
+    assert.equal(denied.status, 404)
+    const home = await f.json('POST', '/conversations/assistant', {})
+    const homePath = '/conversations/' + home.id
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 900 } })
+    page.setDefaultTimeout(16000)
+    assert.ok(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    const composer = page.locator('[data-composer-input]')
+    await page.goto(f.base + '/#conversation=' + home.id, { waitUntil: 'domcontentloaded' })
+    await composer.fill('原来未发送的文字')
+    const taskPage = f.base + '/#tasks?item=' + task.taskId + '&team=' + staff.team.id
+    await page.goto(taskPage, { waitUntil: 'domcontentloaded' })
+    const dialog = page.getByRole('dialog', { name: '准备对话草稿', exact: true })
+    const start = page.getByRole('button', { name: '准备对话草稿', exact: true })
+    const open = dialog.getByRole('button', { name: '打开草稿', exact: true })
+    const send = page.getByRole('button', { name: '发送消息', exact: true })
+    await start.click()
+    await dialog.getByRole('checkbox', { name: '任务名称', exact: true }).uncheck()
+    await dialog.getByRole('checkbox', { name: '工作目标', exact: true }).check()
+    await open.click()
+    await dialog.getByRole('button', { name: '追加到原草稿', exact: true }).click()
+    await page.waitForURL((u) => u.hash.includes(home.id))
+    await composer.waitFor()
+    assert.match(await composer.textContent(), /原来未发送的文字.*只带入已选目标/s)
+    assert.doesNotMatch(await composer.textContent(), /未选择的验收内容|核对数据草稿/)
+    assert.deepEqual((await f.json('GET', homePath + '/messages')).messages, [])
+    const [sent] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.url() === f.base + homePath + '/messages' && r.request().method() === 'POST',
+      ),
+      send.click(),
+    ])
+    assert.ok(sent.ok(), await sent.text())
+    const body = sent.request().postDataJSON()
+    assert.equal(body.taskDraftIds.length, 1)
+    const accepted = await f.json('GET', homePath + '/message-requests/' + body.requestId)
+    assert.deepEqual(accepted.taskDraftIds, body.taskDraftIds)
+    await until(
+      () => f.json('GET', homePath + '/messages'),
+      (state) => state.latestExecution?.state === 'completed',
+      'assistant receives the chosen task details',
+    )
+
+    await page.goto(taskPage, { waitUntil: 'domcontentloaded' })
+    await start.click()
+    await dialog.getByLabel('接收对话').selectOption(staff.employee.id)
+    await dialog.getByRole('checkbox', { name: '验收标准', exact: true }).check()
+    await open.click()
+    const ordinary = await f.open(staff)
+    await page.waitForURL((u) => u.hash.includes(ordinary.id))
+    await composer.waitFor()
+    assert.match(await composer.textContent(), /未选择的验收内容/)
+    const current = await f.json('GET', projectPath)
+    await f.json('POST', projectPath + '/changes', {
+      requestId: randomUUID(),
+      expectedRevision: current.revision,
+      change: { kind: 'settings', fields: { ...settings, employeeIds: [remaining.employee.id] } },
+    })
+    const employeePath = '/conversations/' + ordinary.id + '/messages'
+    const [rejected] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.url() === f.base + employeePath && r.request().method() === 'POST',
+      ),
+      send.click(),
+    ])
+    assert.equal(rejected.status(), 409)
+    assert.equal((await rejected.json()).error, 'task_draft_source_changed')
+    assert.match(await composer.textContent(), /未选择的验收内容/)
+    assert.deepEqual((await f.json('GET', employeePath)).messages, [])
+    assert.deepEqual(f.seen, [])
+  },
+)
