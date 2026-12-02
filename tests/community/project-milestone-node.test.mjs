@@ -433,9 +433,11 @@ for (const listener of [false, true]) {
       let holdRefresh = false
       let corrupt = true,
         corruptedReads = 0,
-        swapPositions = false
+        swapPositions = false,
+        omitProposalPosition = false
       await page.exposeFunction('allowProjectReceiptRetry', () => {
         corrupt = false
+        omitProposalPosition = false
       })
       const wrong = { ...submitted, items: [{ ...submitted.items[0], executionId: randomUUID() }] }
       await page.route(collectionRoute, async (route) => {
@@ -443,11 +445,13 @@ for (const listener of [false, true]) {
           refreshStarted.resolve()
           await releaseRefresh.promise
         }
-        if (swapPositions)
+        if (swapPositions || omitProposalPosition)
           return route.fulfill({
             json: {
               conversationId: chat.id,
               items: expected.map((item) => {
+                if (omitProposalPosition)
+                  return item.id === proposal.id ? { ...item, toolPosition: undefined } : item
                 if (item.id === plan.id) return { ...item, toolPosition: proposalCall.id }
                 if (item.id === proposal.id) return { ...item, toolPosition: planCall.id }
                 return item
@@ -582,6 +586,24 @@ for (const listener of [false, true]) {
       await retryTool.first().press('Enter')
       await proposalTool.card.waitFor()
       await planTool.card.waitFor()
+
+      omitProposalPosition = true
+      await f.ctx.database.transaction((client) =>
+        appendWorkbenchChange(client, workspace.id, { kind: 'workChanged' }),
+      )
+      const proposalReceipt = proposalTool.group.locator(
+        '[data-tool-project-receipt="' + proposalCall.id + '"]',
+      )
+      const retryMissingPosition = proposalReceipt
+        .getByRole('alert')
+        .getByRole('button', { name: '重试' })
+      await retryMissingPosition.waitFor({ timeout: 10000 })
+      assert.equal(await proposalTool.card.count(), 0)
+      await planTool.card.waitFor()
+      await cardButton(proposal.id).waitFor()
+      await retryMissingPosition.press('Enter')
+      await proposalTool.card.waitFor()
+      assert.equal(omitProposalPosition, false)
       await proposalTool.card.press('Enter')
       const showsReview = (id) => (url) =>
         url.hash.startsWith('#attention?') &&

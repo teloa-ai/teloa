@@ -486,6 +486,7 @@ export function ConversationPane({
                                     projectCards={projectReceipts.byExecution?.get(
                                       item.executionId!,
                                     )}
+                                    projectReceiptsCurrent={projectReceipts.current}
                                     retryProjectReceipt={() => {
                                       projectReceipts.retry()
                                       toolRange.retry()

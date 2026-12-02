@@ -68,9 +68,11 @@ export function useDialogueProjectCards(
     }
     return { byMessage, byExecution }
   }, [conversation, employee, messages, read.pages])
+  const current = read.current && !read.failed && !!cards
   return {
     byMessage: cards?.byMessage,
-    byExecution: read.current ? cards?.byExecution : undefined,
+    byExecution: current ? cards?.byExecution : undefined,
+    current,
     failed: read.failed || !cards,
     retry: () => retry((n) => n + 1),
   }

@@ -108,6 +108,7 @@ export function ChatToolGroup({
   materialEdits,
   materialEditsCurrent,
   projectCards,
+  projectReceiptsCurrent,
   retryProjectReceipt,
   revision,
   active,
@@ -121,6 +122,7 @@ export function ChatToolGroup({
   materialEdits: ReadonlyMap<number, DialogueMaterialEditCard> | undefined
   materialEditsCurrent: boolean
   projectCards: ReadonlyMap<number, DialogueProjectReceiptCard> | undefined
+  projectReceiptsCurrent: boolean
   retryProjectReceipt: () => void
   revision: number
   active: boolean
@@ -215,10 +217,9 @@ export function ChatToolGroup({
                 ? materialEdits?.get(call.id)
                 : undefined
             const hasObservation = call.hasCapabilityObservation === true
-            const projectCard =
-              state === 'succeeded' && call.parent === undefined
-                ? projectCards?.get(call.id)
-                : undefined
+            const projectCall = state === 'succeeded' && call.parent === undefined ? call : null
+            const projectCard = projectCall && projectCards?.get(projectCall.id)
+            const projectReceipt = projectCall?.projectReceipt
             const showing = hasObservation && open && inspectedCall === call.id
             const outputId = `${bodyId}-output-${call.id}`
             const identity = (
@@ -281,10 +282,11 @@ export function ChatToolGroup({
                     />
                   </ToolReceipt>
                 )}
-                {open && current && projectCard && (
+                {open && current && projectReceiptsCurrent && (projectCard || projectReceipt) && (
                   <ToolReceipt call={call.id} kind="project">
-                    {call.projectReceipt?.id === projectCard.id &&
-                    call.projectReceipt.kind === projectCard.kind ? (
+                    {projectCard &&
+                    projectReceipt?.id === projectCard.id &&
+                    projectReceipt.kind === projectCard.kind ? (
                       <DialogueProjectCard card={projectCard} />
                     ) : (
                       <p className={outputCss.feedback} role="alert">

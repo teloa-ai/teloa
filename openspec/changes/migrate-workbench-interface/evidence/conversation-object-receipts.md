@@ -82,6 +82,12 @@ macOS 另外串行运行 `tool-activity-browser`、`tool-activity` 与 `node-pro
 
 独立 Ubuntu 26.04.1 arm64 从已核验的 `a23fa69f` 源码包加入 `8868128a` 的代码和测试补丁，逐一核对补丁摘要，离线按锁文件安装并重新构建。工作台的 701 个文件路径及 SHA-256 与 macOS 一致。工作台类型检查通过，串行运行 `project-milestone-node`、`tool-activity-browser` 和 `tool-activity`，8/8 通过，零失败、取消或跳过，用时 174.9 秒。包含两种连接方向的回执换位、原回复保留和键盘重试。[项目回执测试](../../../../tests/community/project-milestone-node.test.mjs) · [浏览器相邻回归](../../../../tests/community/tool-activity-browser.test.mjs)
 
+### 摘要缺少调用位置时重读原工具行
+
+2026-12-02，在 Firefox 保留两笔成功调整、各自的工具记录和原回复，只让项目回执查询省去其中一笔的调用位置。修复前，该笔的原工具行失去卡片，也找不到重试按钮。现在等本轮摘要读完后，在原工具行提示重读。另一笔调整的工具卡和原回复里的两笔记录仍可查看。键盘触发重试后，工作台按原对话、执行、调用及回执编号重新核对，打开原申请详情。[浏览器用例](../../../../tests/community/project-milestone-node.test.mjs) · [原工具行](../../../../packages/teloa/workbench/src/client/conversation/tool-activity/ChatToolGroup.tsx)
+
+运行 `node --test --test-concurrency=1 --test-reporter=tap tests/community/project-milestone-node.test.mjs`。macOS 和独立 Ubuntu arm64 各 2/2 通过，零失败、取消或跳过，分别用时 38.1 秒和 48.8 秒。两端各用自己的 PostgreSQL、平台、固定 DSH 和 Firefox，Ubuntu 逐项核对了 701 个工作台文件与测试源码的 SHA-256。macOS 串行复验 `tool-activity-browser`、`capability-tool-card` 和 `project-milestone-delivery`，4/4 通过。工作台构建与类型检查通过。
+
 ### 历史成果返回另一版时重试
 
 2026-12-01，独立 Ubuntu 的 `46ef030b` 整轮第 315 项已从工具卡进入原成果地址，等待正文时超时。原构建专项复验中，同一连接方向通过。另在两个真实验收版本间回放读取，从历史打开第 1 版时返回第 2 版。旧构建不显示正文，但一直提示读取中。新版提示关联不符并开放重试，期间不显示下一版的报告和验收入口。重试仍从原编号打开第 1 版，并核对它引用的原报告。[版本历史与回执测试](../../../../tests/community/project-milestone-delivery.test.mjs)
