@@ -14,6 +14,7 @@ import { answerMatchesTurn, isAssistantReport, ControlError } from '@teloa/proto
 import { HttpError } from '../http/index.ts'
 import type { Database } from '../storage/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
+import { defaultTeamEnvironment } from '../teams/index.ts'
 
 export type TurnPurpose = 'submit' | 'review'
 export type TurnStatus =
@@ -123,6 +124,15 @@ export async function queueTurn(
     ).rows[0]
     if (!target) throw new HttpError(409, 'work_reviewer_changed')
     environmentTeam = target.team
+    if (environmentTeam !== input.team) {
+      const environment = await defaultTeamEnvironment(client, environmentTeam)
+      await client.query(
+        `INSERT INTO work_review_places(task_id,team_id,environment_id,directory)
+         VALUES($1,$2,$3,(SELECT profile->>'directory' FROM node_bindings WHERE environment_id=$3 AND revoked_at IS NULL))
+         ON CONFLICT(task_id,team_id) DO NOTHING`,
+        [input.task, environmentTeam, environment],
+      )
+    }
   }
   // Further submissions and reviews by this employee keep the role first attached to this task.
   const profile = input.employee

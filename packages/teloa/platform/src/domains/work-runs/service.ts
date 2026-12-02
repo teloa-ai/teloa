@@ -39,13 +39,16 @@ export class TeamWorkRuns {
     return this.ctx.database.transaction(async (client) => {
       const pick = (
         await client.query<
-          TurnState & Binding & { assistant_directory: string | null; team_name: string }
+          TurnState &
+            Binding & { directory: string | null; team_name: string; assignment_team: string }
         >(
-          `SELECT u.*,a.assistant_directory,team.name AS team_name,n.platform_id AS "platformId",n.owner_id AS "userId",n.workspace_id AS "workspaceId",n.team_id AS "teamId",n.environment_id AS "environmentId",n.node_id AS "nodeId"
+          `SELECT u.*,CASE WHEN u.employee_id IS NULL THEN a.assistant_directory WHEN u.team_id=a.team_id THEN a.employee_directory ELSE review.directory END AS directory,
+          team.name AS team_name,a.team_id AS assignment_team,n.platform_id AS "platformId",n.owner_id AS "userId",n.workspace_id AS "workspaceId",n.team_id AS "teamId",n.environment_id AS "environmentId",n.node_id AS "nodeId"
         FROM work_turns u JOIN work_assignments a ON a.task_id=u.task_id JOIN teams team ON team.id=a.team_id
-        JOIN workspaces w ON w.id=u.workspace_id LEFT JOIN team_environments env ON env.team_id=u.team_id AND u.employee_id IS NOT NULL
+        JOIN workspaces w ON w.id=u.workspace_id
+        LEFT JOIN work_review_places review ON review.task_id=u.task_id AND review.team_id=u.team_id
         JOIN node_bindings n ON n.workspace_id=u.workspace_id AND n.owner_id=w.owner_id AND
-          ((u.employee_id IS NOT NULL AND n.environment_id=env.environment_id AND n.team_id=u.team_id) OR
+          ((u.employee_id IS NOT NULL AND n.environment_id=CASE WHEN u.team_id=a.team_id THEN a.employee_environment ELSE review.environment_id END AND n.team_id=u.team_id) OR
            (u.employee_id IS NULL AND n.environment_id=a.assistant_environment AND n.team_id IS NULL))
         JOIN work_tasks t ON t.id=u.task_id JOIN conversations history ON history.id=t.conversation_id
           AND history.owner_id=w.owner_id AND history.workspace_id=u.workspace_id AND NOT history.is_side
@@ -89,25 +92,36 @@ export class TeamWorkRuns {
           owner,
           this.ctx.nodes?.supportsModelAttempts(pick.nodeId) ?? false,
         )
-        const place = pick.assistant_directory
-          ? {
-              directory: pick.assistant_directory,
-              team: { id: scope.task.teamId, name: pick.team_name },
-            }
-          : await executionPlaceFor(
-              client,
-              owner,
-              scope.task.conversationId,
-              binding,
-              binding.teamId,
-              this.ctx.nodes?.supportsWorkspace(pick.nodeId) ?? false,
-            )
+        const place =
+          pick.employee_id || !pick.directory
+            ? await executionPlaceFor(
+                client,
+                owner,
+                scope.task.conversationId,
+                binding,
+                binding.teamId,
+                this.ctx.nodes?.supportsWorkspace(pick.nodeId) ?? false,
+              )
+            : { directory: pick.directory, team: { id: scope.task.teamId, name: pick.team_name } }
+        if (place && pick.directory) place.directory = pick.directory
         admitted = { ...scope, estimate: estimatedInputTokens(prompt), backoff, place }
       } catch (error) {
         if (!(error instanceof HttpError)) throw error
         if (error.message === 'environment_profile_pending') return false
         await blockTurn(client, pick, error.message)
         return true
+      }
+      if (pick.employee_id && !pick.directory && admitted.place) {
+        if (pick.team_id === pick.assignment_team)
+          await client.query(
+            'UPDATE work_assignments SET employee_directory=$2 WHERE task_id=$1 AND employee_directory IS NULL',
+            [pick.task_id, admitted.place.directory],
+          )
+        else
+          await client.query(
+            'UPDATE work_review_places SET directory=$3 WHERE task_id=$1 AND team_id=$2 AND directory IS NULL',
+            [pick.task_id, pick.team_id, admitted.place.directory],
+          )
       }
       const inputId = randomUUID(),
         replyId = randomUUID(),
@@ -180,8 +194,10 @@ export class TeamWorkRuns {
           TurnState & { node_key: string; token: string; owner: string; environment: string }
         >(
           `SELECT u.*,n.public_key AS node_key,c.id AS token,n.owner_id AS owner,n.environment_id AS environment FROM work_tasks t JOIN work_turns u ON u.task_id=t.id JOIN work_assignments a ON a.task_id=t.id
+        LEFT JOIN work_review_places review ON review.task_id=u.task_id AND review.team_id=u.team_id
         JOIN node_bindings n ON n.node_id=u.node_id AND n.workspace_id=u.workspace_id AND n.revoked_at IS NULL AND
-          ((u.employee_id IS NOT NULL AND n.team_id=u.team_id) OR (u.employee_id IS NULL AND n.team_id IS NULL AND n.environment_id=a.assistant_environment))
+          ((u.employee_id IS NOT NULL AND n.team_id=u.team_id AND n.environment_id=CASE WHEN u.team_id=a.team_id THEN a.employee_environment ELSE review.environment_id END)
+           OR (u.employee_id IS NULL AND n.team_id IS NULL AND n.environment_id=a.assistant_environment))
         JOIN execution_commands c ON c.execution_id=u.execution_id WHERE u.id::text=$1 FOR NO KEY UPDATE OF t FOR UPDATE OF u FOR SHARE OF n`,
           [id],
         )

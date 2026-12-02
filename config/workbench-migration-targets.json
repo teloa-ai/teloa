@@ -28,6 +28,7 @@
     { "sourceOnly": "conversation/inspection/ReviewedDeliveryCard.tsx" },
     "work/TaskDetail.tsx",
     "work/TaskDialogueDraft.tsx",
+    "work/TaskEnvironmentCopy.tsx",
     "work/TaskResponsibility.tsx",
     "work/TaskControls.tsx",
     "work/TaskSkillFacts.tsx",

@@ -1370,6 +1370,42 @@ const migrations = [
      version_id uuid NOT NULL REFERENCES team_versions, detached_at timestamptz NOT NULL,
      PRIMARY KEY(resource_id,request_id)
    );`,
+  `CREATE TABLE task_environment_copy_requests (
+     workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,
+     source_task_id uuid NOT NULL REFERENCES work_assignments(task_id),
+     task_id uuid NOT NULL UNIQUE REFERENCES work_assignments(task_id),digest text NOT NULL,
+     PRIMARY KEY(workspace_id,request_id)
+   );`,
+  `ALTER TABLE work_assignments ADD COLUMN employee_environment uuid, ADD COLUMN employee_directory text;
+   INSERT INTO team_environments(team_id,environment_id)
+     SELECT DISTINCT team_id,gen_random_uuid() FROM work_assignments WHERE employee_id IS NOT NULL
+   ON CONFLICT(team_id) DO NOTHING;
+   UPDATE work_assignments a SET employee_environment=COALESCE(first.environment_id,e.environment_id),
+     employee_directory=COALESCE(first.directory,n.profile->>'directory')
+   FROM work_assignments x JOIN team_environments e ON e.team_id=x.team_id
+   LEFT JOIN LATERAL (
+     SELECT run.requested_environment AS environment_id,run.place->>'directory' AS directory
+     FROM executions run JOIN conversation_messages m ON m.id=run.input_id
+     WHERE run.task_id=x.task_id AND run.requested_environment IS NOT NULL
+     ORDER BY m.sequence,run.id LIMIT 1
+   ) first ON true
+   LEFT JOIN node_bindings n ON n.environment_id=COALESCE(first.environment_id,e.environment_id)
+   WHERE a.task_id=x.task_id AND a.employee_id IS NOT NULL;
+   CREATE TABLE work_review_places (
+     task_id uuid NOT NULL REFERENCES work_assignments(task_id),team_id uuid NOT NULL REFERENCES teams,
+     environment_id uuid NOT NULL,directory text,PRIMARY KEY(task_id,team_id)
+   );
+   INSERT INTO team_environments(team_id,environment_id)
+   SELECT DISTINCT u.team_id,gen_random_uuid() FROM work_turns u JOIN work_assignments a ON a.task_id=u.task_id
+   WHERE u.purpose='review' AND u.team_id<>a.team_id ON CONFLICT(team_id) DO NOTHING;
+   INSERT INTO work_review_places(task_id,team_id,environment_id,directory)
+   SELECT DISTINCT ON (u.task_id,u.team_id) u.task_id,u.team_id,
+     COALESCE(run.requested_environment,team.environment_id),COALESCE(run.place->>'directory',n.profile->>'directory')
+   FROM work_turns u JOIN work_assignments a ON a.task_id=u.task_id JOIN team_environments team ON team.team_id=u.team_id
+   LEFT JOIN executions run ON run.id=u.execution_id
+   LEFT JOIN node_bindings n ON n.environment_id=COALESCE(run.requested_environment,team.environment_id)
+   WHERE u.purpose='review' AND u.team_id<>a.team_id
+   ORDER BY u.task_id,u.team_id,(run.id IS NULL),u.created_at,u.id;`,
 ]
 
 export const businessSchemaVersion = migrations.length

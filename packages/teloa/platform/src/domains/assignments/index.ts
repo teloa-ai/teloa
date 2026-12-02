@@ -17,6 +17,7 @@ import {
   requireTeam,
   requireEmployeeIntake,
   requireTeamIntake,
+  defaultTeamEnvironment,
   type TeamScope,
 } from '../teams/index.ts'
 import type { Database } from '../storage/index.ts'
@@ -25,6 +26,7 @@ import { appendWorkbenchChange } from '../events/index.ts'
 
 import { recordWorkRound } from '../work-rounds/index.ts'
 export { conversationAssignmentsPlugin } from './from-conversation.ts'
+export { taskEnvironmentCopiesPlugin } from './environment-copy.ts'
 
 type PrivateWorkplace = { environmentId: string; directory: string }
 type AssignmentTarget = { title: string; reviewer: ReviewMethod } & (
@@ -128,6 +130,7 @@ export class Assignments {
     brief: Omit<DirectWorkBrief, 'id'>,
     budget?: AssignmentBudget,
     reviewer: ReviewMethod = { kind: 'owner' },
+    prior?: AssignmentSummary,
   ) {
     const id = randomUUID()
     await client.query(
@@ -148,7 +151,7 @@ export class Assignments {
         title,
         reviewer,
       },
-      undefined,
+      prior,
       reviewer.kind === 'owner',
       budget,
     )
@@ -174,6 +177,17 @@ export class Assignments {
       route.employeeId,
       reviewer.kind === 'employee' ? reviewer.employeeId : undefined,
     )
+    const teamEnvironment = route.employeeId
+      ? await defaultTeamEnvironment(client, origin.teamId)
+      : null
+    const teamDirectory = teamEnvironment
+      ? ((
+          await client.query<{ directory: string | null }>(
+            "SELECT profile->>'directory' AS directory FROM node_bindings WHERE environment_id=$1 AND revoked_at IS NULL",
+            [teamEnvironment],
+          )
+        ).rows[0]?.directory ?? null)
+      : null
     const id = randomUUID(),
       conversation = randomUUID()
     await client.query('INSERT INTO conversations(id,owner_id,workspace_id) VALUES($1,$2,$3)', [
@@ -186,8 +200,8 @@ export class Assignments {
       [id, origin.teamId, conversation, route.title],
     )
     await client.query(
-      `INSERT INTO work_assignments(task_id,team_id,plan_id,template_id,template_version_id,employee_id,record_id,first_fact,round,previous_task,reviewer,owner_assigned,parent_task,occurrence_id,brief_id,assistant_environment,assistant_directory)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+      `INSERT INTO work_assignments(task_id,team_id,plan_id,template_id,template_version_id,employee_id,record_id,first_fact,round,previous_task,reviewer,owner_assigned,parent_task,occurrence_id,brief_id,assistant_environment,assistant_directory,employee_environment,employee_directory)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
       [
         id,
         origin.teamId,
@@ -206,6 +220,8 @@ export class Assignments {
         'briefId' in origin ? origin.briefId : null,
         route.assistant?.environmentId ?? null,
         route.assistant?.directory ?? null,
+        teamEnvironment,
+        teamDirectory,
       ],
     )
     const task = await this.get(client, owner, origin.teamId, id)

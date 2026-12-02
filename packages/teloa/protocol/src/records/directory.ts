@@ -84,6 +84,7 @@ export interface TaskDirectoryRow extends WorkDirectoryRow {
   sourceConversationId: string | null
   sourceGroupId: string | null
   sourceMessageId: string | null
+  environmentCopyFrom?: string | null
   planId: string | null
   createdAt: string
   round: number | null

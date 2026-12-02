@@ -19,12 +19,14 @@ async function activeTurn(client: PoolClient, id: string, binding?: Binding) {
     await client.query<ActiveTurn>(
       `SELECT u.*,n.owner_id AS owner,n.public_key,n.platform_id,n.environment_id,cmd.id AS token FROM work_turns u
        JOIN node_bindings n ON n.node_id=u.node_id AND n.team_id=u.team_id AND n.workspace_id=u.workspace_id AND n.revoked_at IS NULL
-       JOIN team_environments env ON env.team_id=u.team_id AND env.environment_id=n.environment_id
+       JOIN work_assignments a ON a.task_id=u.task_id
+       LEFT JOIN work_review_places review ON review.task_id=u.task_id AND review.team_id=u.team_id
        JOIN workspaces w ON w.id=u.workspace_id AND w.owner_id=n.owner_id AND NOT w.background_paused
        JOIN execution_commands cmd ON cmd.execution_id=u.execution_id
        WHERE u.id::text=$1 AND u.employee_id IS NOT NULL AND u.status='running' AND u.issued_at IS NOT NULL AND u.stop_requested_at IS NULL
+         AND n.environment_id=CASE WHEN u.team_id=a.team_id THEN a.employee_environment ELSE review.environment_id END
          AND NOT EXISTS(SELECT 1 FROM work_handoff_holds h WHERE h.source_task=u.task_id)
-       FOR SHARE OF u,n,w,env`,
+       FOR SHARE OF u,n,w,a`,
       [id],
     )
   ).rows[0]

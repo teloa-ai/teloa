@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { mkdir, realpath } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
@@ -7,6 +8,7 @@ import { NodeJournal, TeloaNode } from '../../packages/teloa/node/lib/index.js'
 import {
   assistantReportCapability,
   chatCapability,
+  publicIdentity,
   workspaceCapability,
 } from '../../packages/teloa/protocol/lib/node/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
@@ -14,6 +16,7 @@ import { teamTurnWorker } from './background/team-turn-worker.mjs'
 import { until } from './compose-project.mjs'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 import { openPeer } from './scripted-node.mjs'
+import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
 
 async function readHostNotice(page) {
   const notice = page
@@ -23,6 +26,265 @@ async function readHostNotice(page) {
   await notice.locator('summary').click()
   await notice.locator('p').waitFor({ state: 'hidden' })
 }
+
+test(
+  'replacing a team default leaves already assigned employee work pinned to the original environment',
+  { timeout: 120000 },
+  async (t) => {
+    const f = await employeeDialogueFixture(t)
+    const staff = await f.staff('Synthetic dispatch group', {
+      driver: async () => {
+        throw Error('The retired Node must not receive work')
+      },
+    })
+    const team = '/api/teams/' + staff.team.id
+    await until(
+      async () =>
+        (
+          await f.ctx.database.pool.query('SELECT profile FROM node_bindings WHERE node_id=$1', [
+            staff.node,
+          ])
+        ).rows[0]?.profile,
+      (profile) => !!profile?.directory,
+      'initial team profile',
+    )
+    const assign = async (title) => {
+      const { teams } = await f.json('GET', '/api/teams')
+      const { lifecycleRevision } = teams.find((row) => row.id === staff.team.id)
+      return f.json('POST', team + '/assignments/manual', {
+        requestId: randomUUID(),
+        expectedRevision: lifecycleRevision,
+        employeeId: staff.employee.id,
+        title,
+        goal: 'Check a synthetic record',
+        criteria: 'Submit a short result',
+      })
+    }
+    const original = await assign('Original assignment')
+    await f.json('DELETE', '/api/nodes/' + staff.node)
+    await staff.stop()
+    const directory = join(await realpath(f.dir), 'replacement')
+    await mkdir(directory)
+    const journal = new NodeJournal(':memory:')
+    const pairing = await f.json('POST', '/api/nodes', {
+      nodeKey: publicIdentity(journal.key),
+      teamId: staff.team.id,
+    })
+    assert.notEqual(pairing.binding.environmentId, staff.environment)
+    const visits = []
+    const node = new TeloaNode(
+      journal,
+      pairing,
+      async (turn) => {
+        const context = JSON.parse(turn.text.split('\nWork context: ')[1])
+        visits.push({ title: context.work, directory: turn.workspace })
+        return JSON.stringify({
+          action: 'submit',
+          report: {
+            title: 'Synthetic report',
+            body: 'Done',
+            basis: context.source.basis,
+            evidence: [],
+            gaps: [],
+          },
+        })
+      },
+      undefined,
+      { kind: 'container', name: 'replacement', directory },
+    )
+    const abort = new AbortController(),
+      ready = Promise.withResolvers()
+    const loop = node.connect(f.endpoint, ready.resolve, abort.signal)
+    t.after(async () => {
+      abort.abort()
+      try {
+        await loop
+      } finally {
+        await node.stop()
+        journal.close()
+      }
+    })
+    await Promise.race([ready.promise, loop])
+    await until(
+      async () =>
+        (
+          await f.ctx.database.pool.query(
+            "SELECT profile->>'directory' AS directory FROM node_bindings WHERE node_id=$1",
+            [pairing.binding.nodeId],
+          )
+        ).rows[0],
+      (row) => row?.directory === directory,
+      'replacement profile',
+    )
+    const later = await assign('New assignment')
+    const worker = await teamTurnWorker(f.ctx.database.pool.options.connectionString)
+    try {
+      await until(
+        () => f.json('GET', team + '/assignments/' + later.taskId),
+        (r) => r.state === 'awaiting-review',
+        'new work reaches the replacement',
+      )
+      assert.deepEqual(visits, [{ title: 'New assignment', directory }])
+      const { rows } = await f.ctx.database.pool.query(
+        'SELECT employee_environment,employee_directory FROM work_assignments WHERE task_id=$1',
+        [original.taskId],
+      )
+      assert.deepEqual(rows, [
+        { employee_environment: staff.environment, employee_directory: await realpath(f.dir) },
+      ])
+      assert.ok(
+        (await f.json('GET', team + '/assignments/' + original.taskId + '/runs')).turns.every(
+          (turn) => turn.nodeId !== pairing.binding.nodeId && turn.issuedAt === null,
+        ),
+      )
+    } finally {
+      await worker.close()
+    }
+  },
+)
+
+test(
+  'changing a private task environment creates separate work and leaves the original execution and report readable',
+  { timeout: 120000 },
+  async (t) => {
+    const f = await pairedEnvironments(t, async (turn) => {
+      const raw = turn.text.split('\nWork context: ')[1]
+      if (!raw) return '这是合成交办来源。'
+      const work = JSON.parse(raw)
+      return JSON.stringify({
+        action: 'submit',
+        report: {
+          title: work.title,
+          body: '合成结果。',
+          basis: work.basis,
+          evidence: [],
+          gaps: [],
+        },
+      })
+    })
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    await f.json('POST', f.root + '/messages', { requestId: randomUUID(), text: '确认抽样工作' })
+    const { messages } = await until(
+      () => f.json('GET', f.root + '/messages'),
+      (state) => state.messages.some((m) => m.role === 'assistant'),
+      'confirmed source',
+    )
+    const source = messages.find((m) => m.role === 'assistant')
+    const context = await f.json('GET', f.root + '/context')
+    const { taskId, teamId } = await f.json('POST', f.root + '/messages/' + source.id + '/tasks', {
+      requestId: randomUUID(),
+      title: '核对样品',
+      goal: '按同一个目标核对',
+      criteria: '提交可验收的结果',
+      place: {
+        revision: context.revision,
+        environmentId: f.personal.id,
+        directory: f.personal.directory,
+      },
+    })
+    const task = (id) => '/api/work/tasks/' + id
+    const assigned = (id) => '/api/teams/' + teamId + '/assignments/' + id
+    const path = task(taskId) + '/environment-copies'
+    assert.equal(
+      (
+        await f.api('POST', path, {
+          requestId: randomUUID(),
+          environmentId: f.personal.id,
+          directory: null,
+        })
+      ).status,
+      409,
+    )
+    assert.equal(
+      (
+        await f.api('POST', path, {
+          requestId: randomUUID(),
+          environmentId: randomUUID(),
+          directory: null,
+        })
+      ).status,
+      404,
+    )
+    const worker = await teamTurnWorker(f.ctx.database.pool.options.connectionString)
+    try {
+      await until(
+        () => f.json('GET', assigned(taskId)),
+        (r) => r.state === 'awaiting-review',
+        'original report',
+      )
+      const originalReport = await f.json('GET', assigned(taskId) + '/delivery/versions/1')
+      const originalExecution = (await f.json('GET', task(taskId) + '/executions')).items[0]
+      const browser = await firefox.launch()
+      t.after(() => browser.close())
+      const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } })
+      assert.ok(
+        (
+          await page.request.post(f.base + '/api/session/login', {
+            data: { password: 'synthetic owner' },
+          })
+        ).ok(),
+      )
+      let sent,
+        accepted,
+        posts = 0
+      await page.route('**' + path, async (route) => {
+        posts++
+        sent = route.request().postDataJSON()
+        const result = await route.fetch()
+        assert.ok(result.ok(), await result.text())
+        accepted = await result.json()
+        return route.fulfill({ status: 503, json: { error: 'lost_reply' } })
+      })
+      await page.goto(f.base + '/#tasks?item=' + taskId)
+      const label = '在另一执行环境新建关联任务'
+      await page.getByRole('button', { name: label, exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: label, exact: true })
+      await dialog.getByRole('combobox').selectOption(f.container.id)
+      await dialog.getByRole('textbox').fill(f.container.project)
+      await dialog.getByRole('button', { name: '确认新建关联任务', exact: true }).click()
+      await dialog.getByRole('alert').waitFor()
+      await dialog.getByRole('button', { name: '核对未完成请求', exact: true }).click()
+      await dialog.getByRole('link', { name: /打开关联任务/ }).click()
+      await page.waitForURL((u) => u.hash.includes(accepted.taskId))
+      assert.equal(
+        await page.getByRole('link', { name: '查看原任务', exact: true }).getAttribute('href'),
+        '#tasks?item=' + taskId,
+      )
+      assert.equal(posts, 1)
+      assert.deepEqual(await f.json('POST', path, sent), accepted)
+      assert.equal(
+        (await f.api('POST', path, { ...sent, environmentId: f.personal.id })).status,
+        409,
+      )
+      const next = await until(
+        () => f.json('GET', assigned(accepted.taskId)),
+        (r) => r.state === 'awaiting-review',
+        'linked task report',
+      )
+      assert.equal(next.previousTaskId, taskId)
+      assert.notEqual(next.brief.id, (await f.json('GET', assigned(taskId))).brief.id)
+      assert.equal(next.brief.goal, '按同一个目标核对')
+      assert.equal(next.brief.criteria, '提交可验收的结果')
+      const newExecution = (await f.json('GET', task(next.taskId) + '/executions')).items[0]
+      assert.notEqual(newExecution.id, originalExecution.id)
+      assert.equal(originalExecution.nodeId, f.personal.nodeId)
+      assert.equal(newExecution.nodeId, f.container.nodeId)
+      const configured = await f.json(
+        'GET',
+        task(next.taskId) + '/executions/' + newExecution.id + '/configuration',
+      )
+      assert.equal(configured.directory, f.container.project)
+      assert.equal(
+        (await f.json('GET', assigned(taskId) + '/delivery/versions/1')).id,
+        originalReport.id,
+      )
+      assert.equal((await f.json('GET', assigned(taskId))).state, 'awaiting-review')
+    } finally {
+      await worker.close()
+    }
+  },
+)
 
 test(
   'the original assistant dock recovers one pause and checks an issued turn without repeating the work',

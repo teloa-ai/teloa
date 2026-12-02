@@ -11,6 +11,7 @@ export function useWorkbenchWrite(
     | 'conversation-copy'
     | 'conversation-plan'
     | 'task-dialogue-draft'
+    | 'task-environment-copy'
     | 'dialogue-folders'
     | 'project-folders'
     | 'material-library'

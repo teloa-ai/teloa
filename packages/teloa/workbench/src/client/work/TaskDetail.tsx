@@ -16,6 +16,7 @@ import { WorkBudgetPanel } from './WorkBudgetPanel.tsx'
 import { directoryLink } from './directory-route.ts'
 import { taskOwnerLabel, taskStateLabel } from './TaskList.tsx'
 import { TaskDialogueDraft } from './TaskDialogueDraft.tsx'
+import { TaskEnvironmentCopy } from './TaskEnvironmentCopy.tsx'
 import css from './TaskPage.module.css'
 export function TaskDetail({
   task,
@@ -168,6 +169,22 @@ export function TaskDetail({
       </div>
       {(task.planId || task.briefId) && (
         <TaskControls task={task} session={session} refresh={refresh} />
+      )}
+      {task.environmentCopyFrom && (
+        <p>
+          <a href={directoryLink('tasks', { item: task.environmentCopyFrom })}>
+            {t('task.environmentCopy.original')}
+          </a>
+        </p>
+      )}
+      {!task.employeeId && task.briefKind === 'conversation' && task.sourceConversationId && (
+        <TaskEnvironmentCopy
+          key={task.id}
+          task={task}
+          sourceConversation={task.sourceConversationId}
+          session={session}
+          revision={revision}
+        />
       )}
       {(task.planId || task.briefId) && (
         <CrossTeamHandoffs

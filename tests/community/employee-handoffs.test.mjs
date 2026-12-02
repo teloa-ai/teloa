@@ -241,6 +241,15 @@ function delegateWork(direction) {
       ).length,
       2,
     )
+    const reviewPlace = (
+      await ctx.database.pool.query(
+        `SELECT w.environment_id, e.environment_id AS "senderEnvironment" FROM work_review_places w
+           JOIN team_environments e ON e.team_id=w.team_id WHERE w.task_id=$1 AND w.team_id=$2`,
+        [h.childTask, a.id],
+      )
+    ).rows[0]
+    assert.ok(reviewPlace?.environment_id)
+    assert.equal(reviewPlace.environment_id, reviewPlace.senderEnvironment)
     const outside = await start(low)
     const attention = await until(
       () => json('GET', '/workbench/attention'),

@@ -63,7 +63,11 @@ import { sourcesPlugin } from './domains/sources/index.ts'
 import { recordChangesPlugin } from './domains/record-changes/index.ts'
 import { recordsPlugin } from './domains/records/index.ts'
 import { plansPlugin } from './domains/plans/index.ts'
-import { assignmentsPlugin, conversationAssignmentsPlugin } from './domains/assignments/index.ts'
+import {
+  assignmentsPlugin,
+  conversationAssignmentsPlugin,
+  taskEnvironmentCopiesPlugin,
+} from './domains/assignments/index.ts'
 import {
   handoffAccessPlugin,
   handoffRulesPlugin,
@@ -208,6 +212,7 @@ export async function createPlatform(options: {
   install('record-changes', recordChangesPlugin)
   install('assignments', assignmentsPlugin)
   install('conversation-assignments', conversationAssignmentsPlugin)
+  install('task-environment-copies', taskEnvironmentCopiesPlugin)
   install('employee-api', employeeApiPlugin)
   install('handoff-access', handoffAccessPlugin)
   install('deliveries', deliveriesPlugin)
