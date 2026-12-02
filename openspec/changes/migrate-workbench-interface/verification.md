@@ -864,3 +864,15 @@ Firefox 实测回环挑战、登录会话绑定、篡改拒绝、窄屏打开文
 用固定 DSH 源码运行 `pnpm check:workbench-sources --dsh <固定版源码> --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens`，53 行均有实现目标、迁移前画面及迁移后画面。W01–W09、C01–C09 和 T01–T07 按前述原请求及真实回执完成专项核对。团队清除与只读访问并行的修复专项 9/9 通过。[逐页档案](evidence/page-acceptance/work-and-conversations.md) · [项目、团队和业务](evidence/page-acceptance/teams-and-business.md) · [资料、市场与设置](evidence/page-acceptance/library-market-settings.md) · [只读兼容复验](../integrate-community-backend/verification/community-suite.md#团队清除与只读查询并行--2026-12-02)
 
 签署源码的独立检出、发行源码包与 Linux 平台镜像的 723 个工作台构建文件逐项一致。平台从安装包独立启动。凭据设置在十种界面语言的真实页面检查通过。桌面纯键盘、手机浏览器 TalkBack 的五项日常工作各 1/1 通过。首屏按正式源码包在 Firefox 和 Chrome 各测三次冷缓存与热缓存，记录了可输入时间与传输量。4.3 的独立全量回归另行记录。[页面与源文件清册](../../../config/workbench-migration-targets.json) · [桌面和手机复验](evidence/daily-work-accessibility.md#2026-12-02--4f56b345-的桌面和手机复验) · [首屏实测](evidence/first-screen.md#2026-12-02--4f56b345-正式包首页)
+
+## 72aefc3a 独立检出与发行产物复验 · 2026-12-02
+
+从签署的 `72aefc3a` 独立检出、冻结安装及构建，复核 723 个工作台文件在独立构建、发行源码包的构建及平台镜像中逐项一致。与上一轮逐页截图、读屏及首屏测量使用的工作台产物相同。平台从发行镜像独立加载上游 Cordis。[发行包验收](../integrate-community-backend/verification/release-72aefc3a.md)
+
+独立跑社区契约、工作台和 Node 的八个测试文件，23/23 通过。覆盖原对话与分组目录、两端目录分页、员工独立窗口、原 Node 文件对比、主聊与无工具侧聊、项目复盘，以及刷新后查询已清除团队的原回执。Firefox 用原有的回环直连装置确认网页实际读取了登录结果，再进入目录及员工页面。最初超时与其后复验分别留档。对打开系统应用的检查记录了发送给系统启动器的动作和路径，实际桌面应用窗口未验。[全量运行与复验](../integrate-community-backend/verification/community-suite.md) · [系统应用专项](evidence/desktop-open-actions.md)
+
+## c0c427b3 交付复核 · 2026-12-02
+
+签署的最终运行候选复用了四处取消和一处项目草稿的产品文案。独立检出和正式包实测 723 个工作台文件的 SHA-256 一致，2458 个源码实际调用的翻译键均可解析。独立测试保留各处原行为，覆盖交办、计划、草稿、团队技能及十种语言的首页。标准运行时有两处浏览器等待超时，使用原产品构建的回环直连复验两项均通过。[最终候选、首次结果与复验](../integrate-community-backend/verification/release-c0c427b3.md#工作台差异复验)
+
+逐页对照覆盖 53 行，实际平台镜像可独立加载上游 Cordis。独立轮的源文件、样本、桌面键盘、手机 TalkBack 与首屏计时分别留存基线。按已确认条件关闭的入口见[逐页状态](evidence/source-inventory.md#按页查实际验收)；九批后端联验和异常复验见 [R09](../integrate-community-backend/verification.md#r09-独立交付复核--2026-12-02)。

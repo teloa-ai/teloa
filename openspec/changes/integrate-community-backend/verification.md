@@ -780,3 +780,17 @@ Node 先按本次交办的授权下载选定文件并核对长度和摘要。适
 按 `tests/community/external-employee-work.test.mjs` 新增定向测试，1/1 通过。真实 Temporal 为两个分别授权的员工交付报告。同请求改员工拒绝，只获授权一位员工的调用方也无法交办给另一位。另行受理使第二位员工取得新工作号，原编号仍返回原员工的第 1 版报告。
 
 同日另串行执行 `tests/community/{delegated-approvals,managed-application-programs,component-status}.test.mjs`，5/5 通过。覆盖经核验的工具参与助手复核、撤回后重新等待本人处理、拒绝未固定或放错位置的程序，以及新部署核对固定的 CLI 和 stdio MCP 定义。按各项对应的测试范围记录。
+
+## R09 独立交付复核 · 2026-12-02
+
+运行源码以 DCO 签署的 `c0c427b3` 为交付基线。使用冻结全量回归、全部异常和条件用例的定向复验，以及最终候选的发行联验。各批验收映射和已知差异均保留原运行记录。[发行制品](verification/release-c0c427b3.md) · [全量与差异](verification/community-suite.md#独立全量回归及差异复验--2026-12-02)
+
+| 增量规范                         | 复核入口                                                                                                                                                                                                                        |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `team-resource-provisioning`     | 从新安装离线打开正式包示例、另建团队，核对采用、预览、固定版本和原回执。[R05](#r05-断网开箱与同包另建--2026-11-22) · [发行联验](verification/release-c0c427b3.md#发行包联验)                                                    |
+| `business-record-tracking`       | 从历史回查、第二来源到记录与看板下钻，区分明确撤回、漏采、定时与手动补采。[闭环复核](#r05-首个可用里程碑复核--2026-11-22) · [私网来源](verification/release-72aefc3a.md#恢复与隔离)                                             |
+| `versioned-work-delivery`        | 从原编号交办、批准、处理及验收报告，到失联、恢复和外部目标查回原结果。[后台恢复](verification/release-72aefc3a.md#恢复与隔离) · [审批与历史重放](verification/release-72aefc3a.md#安装与后台)                                   |
+| `collaboration-context`          | 原工作台验证任务、项目、群、资料及各自的可见范围。校验跨团队文件、前后版本和项目复盘原回执。[逐页核验](../migrate-workbench-interface/verification.md) · [Node 与浏览器复验](verification/release-72aefc3a.md#协议和工作台回归) |
+| `environment-capability-binding` | 从实际运行镜像验证平台与 DSH 解耦、两种协议方向、团队容器隔离、程序授权和撤权、执行器与原回执。[运行边界](verification/release-72aefc3a.md#恢复与隔离) · [执行器专项](verification/release-4f56b345.md#容器与执行器)            |
+
+用 `pnpm check:quality --base 92990181` 检查 253 个改动文件，Prettier、ESLint 和导入边界检查退出码 0。最终候选执行 `pnpm -r --if-present typecheck` 退出码 0。`pnpm test:repo` 检查 25 项，均通过。OpenSpec 严格校验在同步前通过 7 项，另核对工作台来源、截图和文档链接。运行环境、合成数据和实际桌面系统应用的验证边界见[交付记录](verification/release-c0c427b3.md)。

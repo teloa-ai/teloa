@@ -62,7 +62,7 @@
 - [x] 9.1 固定社区版依赖、组件及数据库结构版本，从无旧数据的本机 pnpm、本机 Compose 和服务器 Compose 按正式开箱清单逐项复验，发布清单列出实际验证的系统与组合。[R09 验收](../../../docs/architecture/foundation/a7-refactor-plan/release.md) · [本机两套安装的版本实测](verification/release-versions.md) · [同一发行包的三种开箱及版本清单](verification/release-first-use.md#48a74138-的三种空安装) · [从源码包安装](verification/community-source-package.md) · [首页空态、团队目录与首次交办](../migrate-workbench-interface/evidence/first-work.md)
 - [x] 9.2 在独立安装演练恢复全实例、内容、Node 数据、配置与凭据。对照业务记录、在途流程、Node 和原目标回执，记录恢复点、可恢复项和未知结果。为后续相邻正式版本留下升级起点。[A7 升级与恢复](../../../docs/architecture/foundation/a7-upgrade-and-recovery.md) · [独立安装的冷备还原实测](verification/cold-recovery.md) · [兼容程序切换](verification/cold-recovery.md#在同一套数据上来回切换兼容候选) · [数据库迁移后的恢复](verification/cold-recovery.md#数据库已迁移时恢复升级前的快照)
 - [x] 9.3 清理已替代的旧模块、入口、注册、依赖、部署接线及测试，自干净检出验证构建和主要链路。逐项对照审查复用记录与允许的引擎边界。[A7 重构边界](../../../docs/architecture/foundation/a7-reconstruction-boundary.md) · [旧包清理实测](verification/legacy-package-retirement.md#重构分支移除旧源码与入口) · [复用出处](verification/legacy-package-retirement.md#旧部件去向)
-- [ ] 9.4 由独立开发者或 CI 复验本变更五份增量规范与各批证据，核对使用说明和实际组合，运行质量与规范检查，将差异、未验证项和签署提交号登记在[验证记录](verification.md)。 [社区回归与正式安装](verification/community-suite.md)
+- [x] 9.4 由独立开发者或 CI 复验本变更五份增量规范与各批证据，核对使用说明和实际组合，运行质量与规范检查，将差异、未验证项和签署提交号登记在[验证记录](verification.md#r09-独立交付复核--2026-12-02)。[社区回归与正式安装](verification/release-c0c427b3.md)
 
 ## Workflow follow-up
 
