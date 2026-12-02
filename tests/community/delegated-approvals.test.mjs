@@ -490,11 +490,7 @@ test(
     )
     hold('expired')
     const expires = await request('expired')
-    const mandate = {
-        ...ruleInput(expires),
-        scope: 'record',
-        expiresAt: new Date(Date.now() + 12000).toISOString(),
-      },
+    const mandate = { ...ruleInput(expires), scope: 'record' },
       grant = await json('POST', approvals + expires.approvalId + '/delegation', mandate)
     assert.deepEqual(
       await json('POST', approvals + expires.approvalId + '/delegation', mandate),
@@ -520,11 +516,13 @@ test(
         .status,
       409,
     )
-    await until(
-      async () => Date.now(),
-      (now) => now >= Date.parse(mandate.expiresAt),
-      'record mandate expires',
+    // Expire this grant while its review is held, after the active scope checks.
+    const expiration = await ctx.database.pool.query(
+      `UPDATE approval_delegations SET expires_at=clock_timestamp()-interval '1 second'
+       WHERE id=$1 AND revoked_at IS NULL AND expires_at>clock_timestamp()`,
+      [grant.id],
     )
+    assert.equal(expiration.rowCount, 1)
     held.get('expired').resolve()
     await until(
       () => detail(expires),
