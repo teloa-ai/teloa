@@ -56,6 +56,32 @@ export const assignDialogueTask = assignProjectTask
       .optional(),
   })
 export type AssignDialogueTask = z.infer<typeof assignDialogueTask>
+
+export const assignDialogueTaskBatch = assignDialogueTask.omit({ place: true }).extend({
+  expectedRevision: z.int().nonnegative(),
+  teamId: z.uuid(),
+  employeeIds: z
+    .array(z.uuid())
+    .min(2)
+    .max(20)
+    .refine((ids) => new Set(ids).size === ids.length),
+})
+export type AssignDialogueTaskBatch = z.infer<typeof assignDialogueTaskBatch>
+export interface DialogueTaskBatchTargets {
+  conversationId: string
+  messageId: string
+  teamId: string
+  revision: number
+  employees: { id: string; name: string }[]
+}
+export interface DialogueTaskBatchReceipt {
+  requestId: string
+  conversationId: string
+  messageId: string
+  teamId: string
+  tasks: { employeeId: string; taskId: string }[]
+}
+
 export interface DialogueTaskLink {
   id: string
   teamId: string

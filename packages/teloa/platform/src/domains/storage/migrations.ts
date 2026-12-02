@@ -1344,6 +1344,11 @@ const migrations = [
      PRIMARY KEY(workspace_id,request_id),
      FOREIGN KEY(group_id,message_id) REFERENCES discussion_messages(group_id,id)
    );`,
+  `CREATE TABLE conversation_task_batches (
+     workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,
+     message_id uuid NOT NULL REFERENCES conversation_messages,digest text NOT NULL,receipt jsonb NOT NULL,
+     PRIMARY KEY(workspace_id,request_id)
+   );`,
 ]
 
 export const businessSchemaVersion = migrations.length

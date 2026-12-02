@@ -77,10 +77,21 @@ export async function employeeAssignmentTarget(
   id: string,
 ) {
   const actor = await dialogue(client, owner, id)
-  const { project } = await activeMember(client, owner, actor.team, actor.employee, actor.project)
-  if (project?.state === 'completed') throw new HttpError(409, 'project_closed')
-  await ctx.teamAccess.employeeAccounts(client, owner, actor.team, actor.employee)
+  await requireDialogueAssignee(ctx, client, owner, actor.team, actor.employee, actor.project)
   return actor
+}
+
+export async function requireDialogueAssignee(
+  ctx: Context,
+  client: PoolClient,
+  owner: TeamScope,
+  team: string,
+  employee: string,
+  projectId: string | null,
+) {
+  const { project } = await activeMember(client, owner, team, employee, projectId)
+  if (project?.state === 'completed') throw new HttpError(409, 'project_closed')
+  await ctx.teamAccess.employeeAccounts(client, owner, team, employee)
 }
 
 export async function startEmployeeDialogue(

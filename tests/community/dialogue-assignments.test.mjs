@@ -8,6 +8,7 @@ import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
 import { teamTurnWorker } from './background/team-turn-worker.mjs'
 import { until } from './compose-project.mjs'
 import { configurePlatformModel, textProvider } from './auxiliary-fixture.mjs'
+import { schedulePackage } from './schedule-package-fixture.mjs'
 
 const pathFor = (conversation, message) =>
   '/conversations/' + conversation + '/messages/' + message + '/tasks'
@@ -356,5 +357,212 @@ test(
     }
     assert.equal((await f.api('POST', root, request)).status, 409)
     assert.equal((await f.json('GET', root)).total, 1)
+  },
+)
+
+test(
+  'two project dialogue assignees receive only the confirmed brief and retain separate task cards',
+  { timeout: 120000 },
+  async (t) => {
+    const f = await employeeDialogueFixture(t)
+    const source = schedulePackage('0 9 * * *')
+    const pack = JSON.parse(source.document)
+    const template = pack.resources.find((r) => r.kind === 'employee-template')
+    template.title = 'A 班次负责人'
+    pack.resources.push(
+      { ...template, key: 'reviewer', title: 'B 项目复查员' },
+      { ...template, key: 'outside', title: 'C 同团队外部员工' },
+    )
+    const workRuns = []
+    const staff = await f.staff('资料核对团队', {
+      source: { ...source, document: JSON.stringify(pack) },
+      driver: async (turn) => {
+        if (!turn.text.includes('\nWork context: ')) return '未选择的私人原文'
+        const work = JSON.parse(turn.text.split('\nWork context: ')[1])
+        workRuns.push(work)
+        return JSON.stringify({
+          action: 'submit',
+          report: {
+            title: '核对已提交',
+            body: '已检查。',
+            basis: work.source.basis,
+            evidence: [],
+            gaps: [],
+          },
+        })
+      },
+    })
+    const primary = staff.employee
+    const extra = staff.team.employees.filter((e) => e.id !== primary.id)
+    const reviewer = extra.find((e) => e.name.startsWith('B '))
+    const outsider = extra.find((e) => e.name.startsWith('C '))
+    assert.equal(primary.name, 'A 班次负责人')
+    const teamRoot = '/api/teams/' + staff.team.id
+    const model = (await f.json('GET', teamRoot + '/readiness')).resources.find(
+      (r) => r.id === primary.resourceId,
+    ).bindings.model
+    for (const employee of [reviewer, outsider]) {
+      const account = await f.json('POST', '/api/accounts', {
+        teamId: staff.team.id,
+        kind: 'account',
+        name: employee.name,
+        settings: { principal: employee.name, secret: { mode: 'none' } },
+      })
+      const resource = teamRoot + '/resources/' + employee.resourceId
+      await f.json('PUT', resource + '/bindings', { type: 'account', reference: account.id })
+      await f.json('PUT', resource + '/bindings', { type: 'model', reference: model })
+      await f.json('PUT', resource + '/enabled', { enabled: true })
+    }
+    const project = await f.json('POST', '/api/projects', {
+      requestId: randomUUID(),
+      fields: {
+        title: '本次项目',
+        goal: '检查已选公开资料',
+        leaderId: primary.id,
+        employeeIds: [primary.id, reviewer.id],
+      },
+    })
+    const chat = await f.open(staff, project.id)
+    const message = (await f.send(chat.id, '只留在原对话的输入')).reply
+    const root = pathFor(chat.id, message.id)
+    const path = root.replace(/\/tasks$/, '/task-batches')
+    const candidates = await f.json('GET', path)
+    assert.deepEqual(
+      new Set(candidates.employees.map((e) => e.id)),
+      new Set([primary.id, reviewer.id]),
+    )
+    assert.equal((await f.api('GET', path + '?asEmployee=' + primary.id)).status, 403)
+    const goal = '只发送这段经确认的工作要求'
+    const fields = {
+      title: '双人复查',
+      criteria: '分别提交报告',
+      goal,
+      teamId: staff.team.id,
+      expectedRevision: candidates.revision,
+    }
+    assert.equal(
+      (
+        await f.api('POST', path, {
+          ...fields,
+          requestId: randomUUID(),
+          employeeIds: [primary.id, outsider.id],
+        })
+      ).status,
+      404,
+    )
+    assert.equal((await f.json('GET', root)).total, 0)
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 900 } })
+    page.setDefaultTimeout(15000)
+    assert.ok(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    await page.goto(f.base + '/#conversation=' + chat.id, { waitUntil: 'domcontentloaded' })
+    const sourceRow = page.locator('[data-message-id="' + message.id + '"]')
+    await sourceRow.hover()
+    await sourceRow.getByRole('button', { name: '新建任务', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByText('交给同团队多位员工', { exact: true }).click()
+    await dialog.getByRole('checkbox', { name: primary.name, exact: true }).check()
+    await dialog.getByRole('checkbox', { name: reviewer.name, exact: true }).check()
+    assert.equal(
+      await dialog.getByRole('checkbox', { name: outsider.name, exact: true }).count(),
+      0,
+    )
+    await dialog.getByRole('textbox').first().fill(fields.title)
+    await dialog.locator('textarea').first().fill(goal)
+    await dialog.locator('textarea').last().fill(fields.criteria)
+    const sent = []
+    let lookup = 0,
+      confirmed
+    await page.route(f.base + path, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      sent.push(route.request().postDataJSON())
+      const response = await route.fetch()
+      assert.ok(response.ok(), await response.text())
+      confirmed = await response.json()
+      await response.dispose()
+      return route.abort('connectionreset')
+    })
+    await page.route(f.base + path + '/*', async (route) => {
+      lookup++
+      return route.continue()
+    })
+    const save = dialog.getByRole('button', { name: '创建任务', exact: true })
+    await save.click()
+    await dialog.getByRole('alert').waitFor()
+    await save.click()
+    await dialog.getByText('已交办，任务分别办理和验收。', { exact: true }).waitFor()
+    assert.equal(sent.length, 1)
+    assert.equal(lookup, 1)
+    assert.equal((await f.json('GET', root)).total, 2)
+    assert.deepEqual(await f.json('POST', path, sent[0]), confirmed)
+    assert.equal((await f.api('GET', path + '/' + randomUUID())).status, 404)
+    await page.keyboard.press('Escape')
+    for (const { taskId, employeeId } of confirmed.tasks) {
+      await page.locator('[data-object-id="' + taskId + '"]').waitFor()
+      const projection = await f.json('GET', '/api/work/tasks/' + taskId)
+      assert.deepEqual(
+        [projection.projectId, projection.sourceMessageId, projection.employeeId],
+        [project.id, message.id, employeeId],
+      )
+    }
+    const worker = await teamTurnWorker(f.ctx.database.pool.options.connectionString)
+    try {
+      for (const { taskId } of confirmed.tasks)
+        await until(
+          () => f.json('GET', teamRoot + '/assignments/' + taskId),
+          (task) => task.state === 'awaiting-review',
+          'one report per employee',
+        )
+      assert.deepEqual(
+        new Set(workRuns.map((turn) => turn.employeeId)),
+        new Set([primary.id, reviewer.id]),
+      )
+      assert.ok(workRuns.every((turn) => turn.source.goal === goal))
+      assert.doesNotMatch(JSON.stringify(workRuns), /未选择的私人原文|只留在原对话的输入/)
+    } finally {
+      await worker.close()
+    }
+
+    const assistant = await f.json('POST', '/conversations/assistant', {})
+    const context = '/conversations/' + assistant.id + '/context'
+    const place = await f.json('GET', context)
+    await f.json('POST', context, {
+      requestId: randomUUID(),
+      expectedRevision: place.revision,
+      change: { kind: 'team', teamId: staff.team.id },
+    })
+    const question = (await f.send(assistant.id, '保留私人附件以外的文本')).reply
+    const privatePath = pathFor(assistant.id, question.id).replace(/\/tasks$/, '/task-batches')
+    const targets = await f.json('GET', privatePath)
+    assert.equal(targets.teamId, staff.team.id)
+    assert.deepEqual(
+      new Set(targets.employees.map((employee) => employee.id)),
+      new Set([primary.id, reviewer.id, outsider.id]),
+    )
+    const batch = { ...fields, requestId: randomUUID(), employeeIds: [reviewer.id, outsider.id] }
+    assert.equal(
+      (await f.api('POST', privatePath, { ...batch, expectedRevision: place.revision })).status,
+      409,
+    )
+    const accepted = await f.json('POST', privatePath, {
+      ...batch,
+      expectedRevision: targets.revision,
+    })
+    for (const { employeeId, taskId } of accepted.tasks) {
+      const work = await f.json('GET', '/api/work/tasks/' + taskId)
+      assert.deepEqual(
+        [work.projectId, work.sourceMessageId, work.employeeId],
+        [null, question.id, employeeId],
+      )
+    }
   },
 )

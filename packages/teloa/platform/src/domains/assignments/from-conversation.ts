@@ -1,4 +1,5 @@
 import { registerMessageTaskCards } from './message-cards.ts'
+import { registerDialogueTaskBatches } from './conversation-batches.ts'
 import { requireWritableConversation } from '../conversations/index.ts'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
@@ -98,6 +99,7 @@ async function assign(
 }
 function registerDialogueTasks(ctx: Context) {
   registerMessageTaskCards(ctx)
+  registerDialogueTaskBatches(ctx)
   const path = '/conversations/:id/messages/:message/tasks'
   ctx.http.route(ctx, 'POST', path, async ({ request, params, url }) => {
     const owner = await ctx.identity.require(request)
