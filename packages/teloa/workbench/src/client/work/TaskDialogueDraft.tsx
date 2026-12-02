@@ -152,7 +152,7 @@ function TaskDraftDrawer({
             {t('mcp.setup.append')}
           </button>
           <button type="button" onClick={() => setPending(undefined)}>
-            {t('common.cancel')}
+            {t('p5.cancel')}
           </button>
         </>
       ) : (

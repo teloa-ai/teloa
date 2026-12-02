@@ -210,7 +210,7 @@ export function DialogueAssignment({
                 })}
                 {batch.length > 0 && !batchAvailable && (
                   <button type="button" onClick={() => setBatch([])}>
-                    {t('common.cancel')}
+                    {t('p5.cancel')}
                   </button>
                 )}
               </fieldset>

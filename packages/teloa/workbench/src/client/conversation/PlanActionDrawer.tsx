@@ -228,7 +228,7 @@ function Actions({
           )}
           <footer>
             <button type="button" disabled={busy} onClick={() => setMode(undefined)}>
-              {t('common.cancel')}
+              {t('p5.cancel')}
             </button>
             <button type="submit" disabled={busy}>
               {t(

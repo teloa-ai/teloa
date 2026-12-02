@@ -70,7 +70,7 @@ export function SkillDetach({
       <p>{t('market.skill.detachImpact')}</p>
       {write.error && <p role="alert">{write.error}</p>}
       <button type="button" onClick={close} disabled={write.busy}>
-        {t('common.cancel')}
+        {t('p5.cancel')}
       </button>
       <button type="button" onClick={() => void confirm()} disabled={write.busy}>
         {t('market.skill.detach')}

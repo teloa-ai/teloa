@@ -87,7 +87,7 @@ export function useProjectCreation(
         title={proposal.title}
         label={t('project.create') + ' · ' + proposal.title}
         subtitle={t('project.create.description')}
-        state={t('status.draft')}
+        state={t('project.context.draft')}
         open={() => select({ conversation, id: message.id })}
       />
     )
