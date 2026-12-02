@@ -26,6 +26,15 @@
 
 平台镜像内的 701 个工作台文件逐项匹配正式包的离线构建。四个镜像均在禁网、只读条件下通过 28 份许可及声明的摘要核对。按 CI 的挂载和容器约束，从 Worker 镜像重放 5 份 Temporal 历史，5/5 通过，零失败、取消或跳过，用时 1.7 秒。[发行验收命令](../../../../.github/workflows/ci.yml) · [历史重放测试](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
 
+## 正式包空环境安装
+
+在独立 Ubuntu 从正式包的解包目录运行冻结源码中的 `node tests/community/run-suite.mjs --installers --release-dir <正式包解包目录>`，使用上节核对过的发行镜像。两种安装均通过，2/2，零失败、取消或跳过，用时 266.3 秒，退出码 0。
+
+- pnpm 安装从空目录启动宿主助手和两个独立团队环境，重启后保留原数据库、配对身份及各团队文件。
+- Compose 安装从工作台查阅实际宿主资料，配对、选用明确的工作目录，然后解除配对。
+
+[pnpm 安装用例](../../../../tests/community/native-installation.test.mjs) · [Compose 安装用例](../../../../tests/community/personal-node-compose.test.mjs)
+
 ## 独立 Ubuntu 的本地应用复验
 
 暂停早期 Node 测试进程继续启动新用例，保留它们正在办理的工作。用独立构建和原测试运行：
