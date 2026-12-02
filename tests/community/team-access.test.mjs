@@ -1,11 +1,158 @@
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, randomUUID } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { test } from 'node:test'
+import { employeeGrantProposalStatus } from '../../packages/teloa/protocol/lib/index.js'
 import { publicIdentity } from '../../packages/teloa/protocol/lib/node/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { openPeer } from './scripted-node.mjs'
+import { pairedEnvironments } from './conversation-environment-fixture.mjs'
+import { inventoryPackage, recordTeam } from './business-fixture.mjs'
+import { schedulePackage } from './schedule-package-fixture.mjs'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
+import { until } from './compose-project.mjs'
+
+test(
+  'the original assistant reply can propose grants, but only confirmation applies the reviewed group of changes',
+  { timeout: 90000 },
+  async (t) => {
+    let proposal
+    const f = await pairedEnvironments(
+      t,
+      async () =>
+        '请核对团队和员工。\n\n```teloa-permissions\n' + JSON.stringify(proposal) + '\n```',
+    )
+    const pack = JSON.parse(inventoryPackage().document)
+    const { resources } = JSON.parse(schedulePackage('0 9 * * *', { source: pack.source }).document)
+    pack.resources.push(resources.find((r) => r.kind === 'employee-template'))
+    const app = pack.resources.find((r) => r.kind === 'application')
+    app.definition.tools.push({ key: 'inspect', title: '检查设备', action: 'read' })
+    const team = await recordTeam(f.json, '综合检查组', {
+      kind: 'file',
+      document: JSON.stringify(pack),
+    })
+    const employee = team.employees[0]
+    const appId = team.resources.find((r) => r.resource.key === app.key).id
+    const account = await f.json('POST', '/api/accounts', {
+      teamId: team.id,
+      kind: 'account',
+      name: '合成读取账号',
+      settings: { principal: 'synthetic-grant-account', secret: { mode: 'none' } },
+    })
+    const base = '/api/teams/' + team.id + '/employees/' + employee.id + '/grants'
+    const snapshot = () => f.json('GET', base)
+    const old = await f.json('POST', base, {
+      applicationId: appId,
+      accountId: account.id,
+      tool: 'inspect',
+    })
+    const change = (action, tool) => ({
+      action,
+      application: app.title,
+      account: account.name,
+      tool,
+    })
+    proposal = {
+      team: team.name,
+      employee: employee.name,
+      changes: [change('grant', 'read'), change('revoke', 'inspect')],
+    }
+    await f.json('POST', f.root + '/messages', {
+      requestId: randomUUID(),
+      text: '请核对读权限和撤回检查权限。',
+    })
+    const original = await until(
+      async () =>
+        (await f.json('GET', f.root + '/messages')).messages.find((m) => m.role === 'assistant'),
+      Boolean,
+      'confirmed proposal',
+    )
+    const path = f.root + '/messages/' + original.id + '/tool-grants'
+    const view = await f.json('GET', path)
+    assert.equal(view.state, 'review')
+    assert.equal(view.review.employeeId, employee.id)
+    assert.equal(view.review.teamId, team.id)
+    assert.equal(
+      (await f.api('POST', path, { requestId: randomUUID(), proof: '0'.repeat(64) })).status,
+      409,
+    )
+    assert.equal((await f.api('GET', path + '?asEmployee=' + employee.id)).status, 403)
+    assert.deepEqual(
+      (await snapshot()).grants.filter((g) => g.revokedAt === null).map((g) => g.id),
+      [old.id],
+    )
+    await f.json('DELETE', base + '/' + old.id)
+    const currentGrant = await f.json('POST', base, {
+      applicationId: appId,
+      accountId: account.id,
+      tool: 'inspect',
+    })
+    const stale = await f.api('POST', path, { requestId: randomUUID(), proof: view.review.proof })
+    assert.equal(stale.status, 409)
+    assert.deepEqual(
+      (await snapshot()).grants.filter((g) => g.revokedAt === null).map((g) => g.id),
+      [currentGrant.id],
+    )
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await launchLoopbackFirefox()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } })
+    assert.ok(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    await openWorkbenchPage(page, f.base + '/#conversation=' + f.conversation.id, 'signed-in')
+    const item = page.locator('[data-object-id="' + original.id + ':tool-grants"]')
+    const dialog = page.getByRole('dialog', { name: '核对员工工具授权' })
+    const [reviewResponse] = await Promise.all([
+      page.waitForResponse(
+        (response) => response.url() === f.base + path && response.request().method() === 'GET',
+      ),
+      item.getByRole('button').click(),
+    ])
+    assert.ok(reviewResponse.ok(), await reviewResponse.text())
+    assert.equal(employeeGrantProposalStatus.parse(await reviewResponse.json()).state, 'review')
+    await dialog
+      .getByText('综合检查组 · ' + employee.name, { exact: true })
+      .waitFor({ timeout: 10000 })
+      .catch(async (error) => {
+        throw new Error(await dialog.innerText().catch(() => 'review dialog not available'), {
+          cause: error,
+        })
+      })
+    assert.match(await dialog.getByRole('list').innerText(), /授予.*read.*撤回.*inspect/s)
+    let posts = 0,
+      sent
+    await page.route('**' + path, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      posts++
+      sent = route.request().postDataJSON()
+      const response = await route.fetch()
+      assert.ok(response.ok(), await response.text())
+      return route.fulfill({ status: 503, json: { error: 'lost_response' } })
+    })
+    await dialog.getByRole('button', { name: '确认授权变更' }).click()
+    await dialog.getByRole('alert').waitFor()
+    await dialog.getByRole('button', { name: '核对未完成请求' }).click()
+    await dialog.getByRole('status').getByText('已完成').waitFor()
+    assert.equal(posts, 1)
+    const { grants } = await snapshot()
+    assert.equal(grants.filter((g) => g.revokedAt === null).length, 1)
+    assert.equal(grants.find((g) => g.revokedAt === null).tool, 'read')
+    assert.notEqual(grants.find((g) => g.id === currentGrant.id).revokedAt, null)
+    const approved = await f.json('GET', path)
+    assert.equal(approved.state, 'confirmed')
+    assert.deepEqual(await f.json('POST', path, sent), approved.receipt)
+    assert.equal((await f.api('POST', path, { ...sent, requestId: randomUUID() })).status, 409)
+  },
+)
 
 test(
   'team preparation checks live independent Node identities, account scope, encrypted secrets and per-employee grants',

@@ -214,6 +214,11 @@ export function apply(
               text: 'When the owner asks to create or draft a project, explain the proposed project and the people to add. Use one fenced block labeled teloa-project containing a JSON object with title and goal, and optionally scope, outOfScope, acceptance, dueDate, employeeIds and leaderId. Include employee IDs only if explicitly known, and describe other suggestions by name outside the block. This presents a review form to the owner, who chooses the members and confirms creation. Do not assume a project already exists.',
               interpolate: false,
             },
+            {
+              name: 'teloa-permission-proposals',
+              text: 'When the owner requests a change to an employee’s tool permissions, describe the exact requested team, employee, and tools. Use one fenced block labeled teloa-permissions containing a JSON object with team, employee and changes. Each change contains action ("grant" or "revoke"), application, account and the tool key. Use exact supplied names or IDs. Ask for missing details. Never include credentials. Teloa reviews this proposal with the owner before applying it.',
+              interpolate: false,
+            },
           ],
         }
       })

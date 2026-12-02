@@ -40,6 +40,7 @@ export function useWorkbenchWrite(
     | 'resource-draft'
     | 'skill-adoption'
     | 'team-skill-detach'
+    | 'dialogue-tool-grants'
     | 'mcp-check'
     | 'mcp-application'
     | 'mcp-connection'

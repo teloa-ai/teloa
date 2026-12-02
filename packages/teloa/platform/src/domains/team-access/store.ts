@@ -507,7 +507,7 @@ export class TeamAccess {
       await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
     return { id, enabled: enable }
   }
-  private async assigned(
+  async inspectGrant(
     client: PoolClient,
     owner: TeamScope,
     teamId: string,
@@ -541,79 +541,98 @@ export class TeamAccess {
     tool: string,
     expectedMcp?: McpToolIdentity,
   ) {
-    return this.db.transaction(async (client) => {
-      const { mcp } = await this.assigned(
-        client,
-        owner,
-        teamId,
-        employee,
-        application,
-        accountId,
-        tool,
-      )
-      if (!sameMcpTool(mcp, expectedMcp)) throw new HttpError(409, 'mcp_tool_changed')
-      if (mcp)
-        await client.query(
-          `UPDATE employee_tool_grants SET revoked_at=clock_timestamp() WHERE employee_id=$1 AND application_id=$2 AND account_id=$3 AND tool=$4 AND revoked_at IS NULL
+    return this.db.transaction((client) =>
+      this.grantIn(client, owner, teamId, employee, application, accountId, tool, expectedMcp),
+    )
+  }
+  async grantIn(
+    client: PoolClient,
+    owner: TeamScope,
+    teamId: string,
+    employee: string,
+    application: string,
+    accountId: string,
+    tool: string,
+    expectedMcp?: McpToolIdentity,
+  ) {
+    const { mcp } = await this.inspectGrant(
+      client,
+      owner,
+      teamId,
+      employee,
+      application,
+      accountId,
+      tool,
+    )
+    if (!sameMcpTool(mcp, expectedMcp)) throw new HttpError(409, 'mcp_tool_changed')
+    if (mcp)
+      await client.query(
+        `UPDATE employee_tool_grants SET revoked_at=clock_timestamp() WHERE employee_id=$1 AND application_id=$2 AND account_id=$3 AND tool=$4 AND revoked_at IS NULL
         AND (mcp_connection_id IS DISTINCT FROM $5::uuid OR mcp_node_id IS DISTINCT FROM $6::uuid OR mcp_tool_digest IS DISTINCT FROM $7
           OR mcp_installation IS DISTINCT FROM $8::jsonb)`,
-          [
-            employee,
-            application,
-            accountId,
-            tool,
-            mcp.connectionId ?? null,
-            mcp.nodeId,
-            mcp.digest,
-            mcp.installation ?? null,
-          ],
-        )
-      const grant = (
-        await client.query<{ id: string }>(
-          `INSERT INTO employee_tool_grants(id,employee_id,application_id,account_id,tool,mcp_connection_id,mcp_node_id,mcp_tool_digest,mcp_installation) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        [
+          employee,
+          application,
+          accountId,
+          tool,
+          mcp.connectionId ?? null,
+          mcp.nodeId,
+          mcp.digest,
+          mcp.installation ?? null,
+        ],
+      )
+    const grant = (
+      await client.query<{ id: string }>(
+        `INSERT INTO employee_tool_grants(id,employee_id,application_id,account_id,tool,mcp_connection_id,mcp_node_id,mcp_tool_digest,mcp_installation) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
     ON CONFLICT(employee_id,application_id,account_id,tool) WHERE revoked_at IS NULL DO UPDATE SET tool=EXCLUDED.tool RETURNING id`,
-          [
-            randomUUID(),
-            employee,
-            application,
-            accountId,
-            tool,
-            mcp?.connectionId ?? null,
-            mcp?.nodeId ?? null,
-            mcp?.digest ?? null,
-            mcp?.installation ?? null,
-          ],
-        )
-      ).rows[0]!
-      if (mcp)
-        await appendWorkbenchChange(client, owner.workspace.id, {
-          kind: 'mcpCatalogChanged',
-          teamId,
-          applicationId: application,
-        })
-      return grant
-    })
+        [
+          randomUUID(),
+          employee,
+          application,
+          accountId,
+          tool,
+          mcp?.connectionId ?? null,
+          mcp?.nodeId ?? null,
+          mcp?.digest ?? null,
+          mcp?.installation ?? null,
+        ],
+      )
+    ).rows[0]!
+    if (mcp)
+      await appendWorkbenchChange(client, owner.workspace.id, {
+        kind: 'mcpCatalogChanged',
+        teamId,
+        applicationId: application,
+      })
+    return grant
   }
   async revoke(owner: TeamScope, teamId: string, employee: string, id: string) {
-    return this.db.transaction(async (client) => {
-      await requireTeam(client, owner, teamId)
-      const updated = await client.query<{
-        application_id: string
-        mcp_node_id: string | null
-      }>(
-        'UPDATE employee_tool_grants g SET revoked_at=COALESCE(revoked_at,now()) FROM team_employees e WHERE g.id::text=$1 AND g.employee_id=e.id AND e.id::text=$2 AND e.team_id=$3 RETURNING g.application_id,g.mcp_node_id',
-        [id, employee, teamId],
-      )
-      if (!updated.rowCount) throw new HttpError(404, 'grant_missing')
-      const grant = updated.rows[0]!
-      if (grant.mcp_node_id)
-        await appendWorkbenchChange(client, owner.workspace.id, {
-          kind: 'mcpCatalogChanged',
-          teamId,
-          applicationId: grant.application_id,
-        })
-      return { id, revoked: true }
-    })
+    return this.db.transaction((client) => this.revokeIn(client, owner, teamId, employee, id))
+  }
+  async revokeIn(
+    client: PoolClient,
+    owner: TeamScope,
+    teamId: string,
+    employee: string,
+    id: string,
+  ) {
+    await requireTeam(client, owner, teamId)
+    const updated = await client.query<{
+      application_id: string
+      mcp_node_id: string | null
+    }>(
+      'UPDATE employee_tool_grants g SET revoked_at=COALESCE(revoked_at,now()) FROM team_employees e WHERE g.id::text=$1 AND g.employee_id=e.id AND e.id::text=$2 AND e.team_id=$3 RETURNING g.application_id,g.mcp_node_id',
+      [id, employee, teamId],
+    )
+    if (!updated.rowCount) throw new HttpError(404, 'grant_missing')
+    const grant = updated.rows[0]!
+    if (grant.mcp_node_id)
+      await appendWorkbenchChange(client, owner.workspace.id, {
+        kind: 'mcpCatalogChanged',
+        teamId,
+        applicationId: grant.application_id,
+      })
+    return { id, revoked: true }
   }
   async grants(owner: TeamScope, teamId: string, employee: string) {
     return this.db.transaction(async (client) => {
@@ -679,7 +698,7 @@ export class TeamAccess {
     tool: string,
     active: boolean,
   ) {
-    const p = await this.assigned(client, owner, teamId, employee, application, accountId, tool)
+    const p = await this.inspectGrant(client, owner, teamId, employee, application, accountId, tool)
     const grant = (
       await client.query<{ id: string }>(
         'SELECT id FROM employee_tool_grants WHERE employee_id=$1 AND application_id=$2 AND account_id=$3 AND tool=$4 AND revoked_at IS NULL AND mcp_connection_id IS NOT DISTINCT FROM $5::uuid AND mcp_node_id IS NOT DISTINCT FROM $6::uuid AND mcp_tool_digest IS NOT DISTINCT FROM $7 AND mcp_installation IS NOT DISTINCT FROM $8::jsonb FOR SHARE',

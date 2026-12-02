@@ -97,6 +97,7 @@
     "conversation/DialogueAssignment.tsx",
     "conversation/DialogueTaskCards.tsx",
     "conversation/ProjectCreation.tsx",
+    "conversation/EmployeeGrantProposal.tsx",
     "conversation/HomeWorkRequestsDock.tsx",
     "conversation/AssignmentReportResult.tsx",
     "library/KnowledgeSaveReceiptCard.tsx",

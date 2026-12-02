@@ -17,6 +17,7 @@ import { useMessageMaterial } from '../library/MessageMaterial.tsx'
 import { KnowledgeSaveReceiptCard } from '../library/KnowledgeSaveReceiptCard.tsx'
 import { useSavedMessageMaterials } from '../library/saved-message-materials.ts'
 import { useProjectCreation } from './ProjectCreation.tsx'
+import { EmployeeGrantProposal } from './EmployeeGrantProposal.tsx'
 import { Fragment, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import type { ConversationPlace, VisibleMessage } from '@teloa/protocol'
@@ -506,6 +507,14 @@ export function ConversationPane({
                               />
                             ))}
                             {projectCreation.card(item)}
+                            {assistantConversation && chat.id && (
+                              <EmployeeGrantProposal
+                                conversation={chat.id}
+                                message={item}
+                                session={chat.owner.sessionId}
+                                writable={!chat.archived}
+                              />
+                            )}
                             {chat.id &&
                               item.executionId &&
                               [...(toolRange.groups?.get(item.id)?.values() ?? [])].map(

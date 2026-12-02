@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { retrospectiveAdoption } from './retrospectives.ts'
 import { assignmentBudget } from '../records/turns.ts'
 import type { GroupParticipant } from '../workbench/groups.ts'
+import { readAssistantProposal } from '../assistant-proposals.ts'
 
 export const projectStates = ['planning', 'running', 'review', 'completed', 'archived'] as const
 const text = (max: number) =>
@@ -43,15 +44,9 @@ export const createProject = z.strictObject({
 })
 
 export function readProjectProposal(body: string) {
-  const blocks = [...body.matchAll(/^```teloa-project\s*\r?\n([\s\S]*?)\r?\n```[ \t]*$/gmu)]
-  if (blocks.length !== 1 || blocks[0]![1]!.length > 64000) return
-  try {
-    const value = JSON.parse(blocks[0]![1]!)
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return
-    return projectDefinition.safeParse({ employeeIds: [], ...value }).data
-  } catch {
-    return
-  }
+  const value = readAssistantProposal(body, 'project')
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return
+  return projectDefinition.safeParse({ employeeIds: [], ...value }).data
 }
 
 export const projectConversationReceipt = z.strictObject({

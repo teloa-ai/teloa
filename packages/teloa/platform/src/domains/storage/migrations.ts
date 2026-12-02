@@ -1411,6 +1411,11 @@ const migrations = [
      message_id uuid NOT NULL REFERENCES conversation_messages,title text NOT NULL,
      UNIQUE(conversation_id,message_id)
    );`,
+  `CREATE TABLE dialogue_tool_grant_requests(
+     workspace_id uuid NOT NULL REFERENCES workspaces,conversation_id uuid NOT NULL REFERENCES conversations,
+     message_id uuid NOT NULL REFERENCES conversation_messages,request_id uuid NOT NULL,receipt jsonb NOT NULL,
+     PRIMARY KEY(workspace_id,request_id),UNIQUE(conversation_id,message_id)
+   );`,
 ]
 
 export const businessSchemaVersion = migrations.length

@@ -8,6 +8,7 @@ import { mountTeamResumePreview } from './resume-preview.ts'
 import { accountDescriptor, enabledInput, employeeGrant, readinessBinding } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { TeamAccess } from './store.ts'
+import { mountDialogueGrants } from './dialogue-grants.ts'
 export { TeamAccess } from './store.ts'
 declare module 'cordis' {
   interface Events {
@@ -39,6 +40,7 @@ export const teamAccessPlugin = {
     mountEmployeeLifecycle(ctx, access)
     mountEmployeeRetirement(ctx, access)
     mountTeamResumePreview(ctx, access)
+    mountDialogueGrants(ctx, access)
     ctx.http.route(ctx, 'GET', '/api/teams/:team/readiness', async ({ request, params, url }) => {
       const readiness = await access.readiness(
         await ctx.identity.requireOwnerView(request, url),

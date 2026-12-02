@@ -20,6 +20,7 @@ import { appendWorkbenchChange } from '../events/index.ts'
 export { messageRange, messageSequence } from './message-range.ts'
 export { requireWritableConversation } from './management.ts'
 export { readAssistantMode } from './assistant-modes.ts'
+export { readPrivateProposalMessage } from './private-proposals.ts'
 
 export async function requireConversation(
   client: Pick<PoolClient, 'query'>,
