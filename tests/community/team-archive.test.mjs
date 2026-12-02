@@ -389,6 +389,37 @@ test(
   },
 )
 
+test('team restore closes a single archive window when the database clock has moved backwards', async (t) => {
+  const { ctx, json } = await protocolFixture(t, { pairAssistant: false })
+  const team = await recordTeam(json, 'Team with an adjusted database clock')
+  const lifecycle = '/api/teams/' + team.id + '/lifecycle'
+  await json('POST', lifecycle, {
+    action: 'archive',
+    requestId: randomUUID(),
+    expectedRevision: 0,
+  })
+  // Move only this fixture's stored archive start ahead of the clock used by restore.
+  await ctx.database.transaction(async (client) => {
+    await client.query(
+      "UPDATE team_archives SET started_at=clock_timestamp()+interval '1 hour' WHERE team_id=$1",
+      [team.id],
+    )
+    await client.query(
+      'UPDATE teams SET archived_at=(SELECT started_at FROM team_archives WHERE team_id=$1) WHERE id=$1',
+      [team.id],
+    )
+  })
+  const request = { action: 'restore', requestId: randomUUID(), expectedRevision: 1 }
+  const receipt = await json('POST', lifecycle, request)
+  assert.deepEqual(receipt, { archivedAt: null, lifecycleRevision: 2 })
+  assert.deepEqual(await json('POST', lifecycle, request), receipt)
+  const { rows } = await ctx.database.pool.query(
+    'SELECT ended_at=started_at AS clamped FROM team_archives WHERE team_id=$1',
+    [team.id],
+  )
+  assert.deepEqual(rows, [{ clamped: true }])
+})
+
 test(
   'the original team request is checked without resending: only a missing unchanged request can be explicitly retried, and later team decisions remain current',
   { timeout: 110000 },

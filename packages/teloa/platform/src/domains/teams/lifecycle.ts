@@ -138,7 +138,7 @@ export function mountTeamLifecycle(ctx: Context) {
           await ctx.parallel('team-archived', c, owner, current.id)
         } else
           await c.query(
-            'UPDATE team_archives SET ended_at=clock_timestamp() WHERE team_id=$1 AND ended_at IS NULL',
+            'UPDATE team_archives SET ended_at=GREATEST(clock_timestamp(),started_at) WHERE team_id=$1 AND ended_at IS NULL',
             [current.id],
           )
         receipt = {
