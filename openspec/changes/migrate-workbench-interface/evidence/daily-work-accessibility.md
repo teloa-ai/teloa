@@ -171,3 +171,9 @@ Node 用例通过 1/1，用时 194.4 秒，零失败、取消或跳过。用例�
 在独立 Ubuntu arm64 从同一签署 Git 归档离线安装并构建。Firefox 只用键盘，从原消息派活、查到任务待验收、查阅固定证据、允许一次并验收报告第 1 版。用例检查无指针输入、原消息编号、审批目标只写一次、证据摘要及最终报告回执。[桌面纯键盘断言](../../../../tests/community/daily-work-keyboard.test.mjs)
 
 同一构建还核对十种浏览器语言下的原首页空态和输入框、桌面与窄屏的外观设置、两端设置回读、终端字体更新，以及退出登录。`node --test --test-concurrency=1 --test-reporter=tap` 串行运行 `daily-work-keyboard.test.mjs`、`work-home.test.mjs` 和 `workbench-display.test.mjs`，8/8 通过，零失败、取消或跳过，用时 152.9 秒，退出码 0。[十种语言与首页真实入口](../../../../tests/community/work-home.test.mjs) · [跨设备外观和终端字体](../../../../tests/community/workbench-display.test.mjs)
+
+## 2026-12-02 · 94be3e5f 正式包的桌面键盘
+
+独立 Ubuntu arm64 从正式包构建启动平台及工作台。测试夹具取自同一 Git 归档，平台、Node 及协议导入使用解包后构建的程序。Firefox 只用键盘完成从原消息派活、查进度、打开固定证据、按完整参数批准和验收报告。断言核对无指针输入、合成目标只写入一次、证据摘要和报告第 1 版的 `accepted` 回执。
+
+`node --test --test-concurrency=1 --test-reporter=tap` 运行 `daily-work-keyboard.test.mjs`，1/1 通过，零失败、取消或跳过，用时 23.1 秒，退出码 0。[键盘用例](../../../../tests/community/daily-work-keyboard.test.mjs) · [共同的回执断言](../../../../tests/community/daily-work/flows.mjs)

@@ -34,6 +34,8 @@ macOS 和独立 Ubuntu arm64 分别在空目录核对两个归档，从源码和
 
 在解包目录启动发行包构建的实际平台及工作台。浏览器与测试夹具来自同一 Git 归档，测试中的平台、协议和 Node 导入指向正式包。串行运行项目交办、项目任务、退役成员、任务和计划目录及首页五份用例，macOS 和独立 Ubuntu 各 6/6 通过，零失败、取消或跳过，分别用时 109.7 秒和 100.7 秒。错项目与错回执均保留原选择，明确交办仍只生成一项任务。首页核对十种语言的原输入框及空态。[项目交办](../../../../tests/community/project-task-entry.test.mjs) · [项目任务](../../../../tests/community/project-tasks.test.mjs) · [首页](../../../../tests/community/work-home.test.mjs)
 
+独立 Ubuntu 使用同一正式包完成五项日常工作的纯键盘操作。另测得登录后首页冷缓存中位数 1,323 毫秒，热缓存中位数 1,154 毫秒。[桌面键盘与业务回执](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#2026-12-02--94be3e5f-正式包的桌面键盘) · [首屏样本](../../migrate-workbench-interface/evidence/first-screen.md#2026-12-02--94be3e5f-正式包首页)
+
 ## 断网开箱的版本组合
 
 首轮复用了 `6686e054` 的 Worker 镜像。两台机器从断网空安装打开了示例，随后版本核对发现 Worker 内嵌的 `@teloa/platform` 库摘要为 `42883d803a7a8593c5d99a1009da34c79ffe764d30fe34284880630aaa7cf4be`，实际平台摘要为 `cbb90967e32e177f371bf091924b498d4bbcc9d7dedd9ffb260c27af7ab8d178`。两次均退出 1，初次结果保留。用同一候选源码包重建 Worker 后，再运行镜像重放、开箱、安装和版本比较。[Worker 的镜像构建](../../../../deploy/community/Worker.Dockerfile) · [实际组合验收](../../../../tests/community/release-versions.mjs)
