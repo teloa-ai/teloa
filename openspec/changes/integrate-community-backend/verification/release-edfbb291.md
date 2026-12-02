@@ -114,6 +114,10 @@ macOS 分片 1/4 共 122 项，120 项通过、1 项失败、1 项按本地语�
 
 macOS 分片 1 的双 Firefox 会话用例到达助手拟稿，随后在「至少收到一次由测试夹具延迟的完成读取」断言处失败。夹具原先等页面显示正在起草才登记网络拦截，已发出的读取可以绕过该拦截。把登记移到发起起草之前，并保留 1,200 毫秒响应延迟、只发起一次起草以及丢失回执后读回唯一原消息的断言。沿用本候选的产物，仅替换测试文件，按 `node --test --test-concurrency=1 --test-name-pattern='two Firefox sessions compare' tests/community/group-reply-drafts.test.mjs` 复验，1/1 通过，零失败、取消或跳过，用例用时 72.4 秒，退出码 0。分片原结果保留。[双会话用例](../../../../tests/community/group-reply-drafts.test.mjs)
 
+macOS 分片 2/4 共 120 项，119 项通过、1 项失败，零取消或跳过，用时 2,243.8 秒，退出码 1。HTML 文件预览用例在读取 DOMPurify 许可声明时连接重置。用同一冻结构建及未改动的用例独立复验，1/1 通过，零失败、取消或跳过，用例用时 16.8 秒，退出码 0。读取许可声明、静态预览、源码及固定版本下载的断言均通过。前次连接重置未复现。[HTML 预览用例](../../../../tests/community/working-html-preview.test.mjs)
+
+独立 Ubuntu 分片 4/4 共 116 项，114 项通过、1 项失败、1 项按本地语音模型条件跳过，零取消，用时 2,459.1 秒，退出码 1。团队恢复用例读到 HTTP 500。正常时钟下复跑该用例未复现。另用临时数据库构造归档开始时间晚于当前数据库时钟的场景，确认可触发相同状态码。`99675075` 修复了这一可复现的回拨场景，两端各 6/6 通过。原分片的失败原因未单独确认。[团队恢复两端复验](team-lifecycle-receipts.md)
+
 夹具修订随 `55c127a5` 提交。从该签署提交另行执行 `pnpm community:pack`，所得归档 SHA-256 为 `8f80007baaec95d3a82071b93ad1dd5b1d1a4a2a442a2d260bdcf2255e6dc47f`。逐项比较两份归档，1,874 个文件和 203 个目录的路径和权限位相同，唯一不同的文件是发行清单，其中只有 `sourceCommit` 变化。此比较确认发行输入一致，安装和回归结果仍按原运行记录登记。
 
 macOS 从本候选冻结构建直接串行运行 `tests/community/node-protocol-versions.test.mjs` 和 `packages/teloa/sdk/tests/employee-api.test.mjs`，12/12 通过，零失败、取消或跳过，用时 1.4 秒，退出码 0。核对了版本协商、低版本暂留原回执和员工 API 的请求契约。[Node 协议](../../../../tests/community/node-protocol-versions.test.mjs) · [员工 SDK](../../../../packages/teloa/sdk/tests/employee-api.test.mjs)
@@ -144,3 +148,16 @@ macOS 从本候选冻结构建直接串行运行 `tests/community/node-protocol-
 同一工作台包在 macOS 核对六页共享事件流、慢终端和原环境文件的读取与解除配对。[对话和终端复验](../../migrate-workbench-interface/evidence/message-actions.md#e4a7e02d-的发行工作台对话和终端)
 
 在独立 Ubuntu 用这四个镜像与解包目录执行正式安装器套件。pnpm 宿主助手和 Compose 两种空环境安装 2/2 通过，零失败、取消或跳过，用时 287.1 秒，退出码 0。执行 `compare-release-modes.mjs` 后，两种安装实际运行的组件、数据库结构与 Worker 程序相同。断网开箱脚本在两条内部网络从空目录缓存和空团队列表开始，示例有 3 条记录，从同一包另建的正式团队有 0 条记录和 0 个连接，浏览器外部请求为 0。两份检查均退出 0。[正式安装器与合成开箱脚本](../../../../tests/community/run-suite.mjs)
+
+## 团队恢复修正后的发行包
+
+独立 Ubuntu 从签署提交 `10ecd3c3` 的正式社区版源码包离线安装并构建。归档 SHA-256 为 `1a36bdac0d0a09a0b8c7cb58c655bc4e3ba14cf26a018fad605f0348f337f28a`。与上节比较，包内变化为团队归档结束时间的修复及发行清单。重新构建平台和 Worker，沿用构建输入相同的 Node 和工具执行器镜像。平台镜像内的 701 个工作台文件与离线构建逐项核对，四个镜像均通过只读、禁网的许可及声明摘要检查。
+
+| 镜像       | 镜像 ID 的 SHA-256                                                 |
+| ---------- | ------------------------------------------------------------------ |
+| 平台       | `fbeda7d04e1d07523a565aa2c7e323da02dff6d451bf6a6ef055e9c77599d0a8` |
+| Node       | `3b6089fa9328a3a3b247fc241a4ad5bf0f1f2048451407e8771d5f6d4a356c86` |
+| Worker     | `0daf70ac3340691a68d2d6568982404d7cc0f1178f32a54a5a0929d08d565e22` |
+| 工具执行器 | `be6f2ccbc1fcacb74a4a10e047261a0ba4f395901110d3ba9be33e437eb14612` |
+
+两种安装 2/2 通过，用时 326.4 秒。Temporal 历史重放 5/5 通过，用时 2.2 秒。两组均无失败、取消或跳过。两种安装的运行版本一致。断网开箱从 3 条示例记录另建空团队，全程无浏览器外部请求。冷备恢复核对了三库、11 个卷、70,016 字节的已确认回复和外部操作回执。各脚本均退出 0。本次证据对应 `10ecd3c3`，首页后续调整见[工作台首页](../../migrate-workbench-interface/evidence/first-work.md)。
