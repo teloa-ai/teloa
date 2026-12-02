@@ -1,10 +1,14 @@
+import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import {
   assignGroupTask,
+  assignGroupTasks,
   type AssignGroupTask,
+  type AssignGroupTasks,
   type GroupMessageTasks,
   type GroupParticipant,
+  type GroupTaskBatchReceipt,
 } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { appendWorkbenchChange } from '../events/index.ts'
@@ -65,6 +69,31 @@ async function assign(
   const position = await messagePosition(c, group, message)
   const [recipient] = await recipients(c, group, position, fields.employeeId)
   if (!recipient) throw new HttpError(404, 'group_message_not_visible_to_employee')
+  const task = await assignVisibleTask(
+    ctx,
+    c,
+    owner,
+    group,
+    message,
+    recipient,
+    fields,
+    requestId,
+    digest,
+  )
+  await appendWorkbenchChange(c, owner.workspace.id, { kind: 'groupChanged', groupId: group })
+  return task
+}
+async function assignVisibleTask(
+  ctx: Context,
+  c: PoolClient,
+  owner: TeamScope,
+  group: string,
+  message: string,
+  recipient: GroupParticipant,
+  fields: Pick<AssignGroupTask, 'title' | 'goal' | 'criteria' | 'budget'>,
+  requestId: string,
+  digest: string,
+) {
   await ctx.teamAccess.employeeAccounts(c, owner, recipient.teamId, recipient.id)
   const task = await ctx.assignments.direct(
     c,
@@ -86,8 +115,76 @@ async function assign(
     'INSERT INTO discussion_task_sources(task_id,workspace_id,group_id,message_id,request_id,digest)VALUES($1,$2,$3,$4,$5,$6)',
     [task.taskId, owner.workspace.id, group, message, requestId, digest],
   )
-  await appendWorkbenchChange(c, owner.workspace.id, { kind: 'groupChanged', groupId: group })
   return { taskId: task.taskId, teamId: task.teamId }
+}
+
+async function findTaskBatch(c: PoolClient, owner: TeamScope, requestId: string) {
+  return (
+    await c.query<{ digest: string; receipt: GroupTaskBatchReceipt }>(
+      'SELECT digest,receipt FROM discussion_task_batches WHERE workspace_id=$1 AND request_id::text=$2',
+      [owner.workspace.id, requestId],
+    )
+  ).rows[0]
+}
+
+async function assignBatch(
+  ctx: Context,
+  c: PoolClient,
+  owner: TeamScope,
+  group: string,
+  message: string,
+  input: AssignGroupTasks,
+): Promise<GroupTaskBatchReceipt> {
+  const { requestId, ...fields } = input
+  const digest = sha256(canonicalJson([group, message, fields]))
+  await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+    owner.workspace.id + ':discussion-task-batch:' + requestId,
+  ])
+  const source = await groupRecord(c, owner, group, true)
+  const saved = await findTaskBatch(c, owner, requestId)
+  if (saved) {
+    if (saved.digest !== digest) throw new HttpError(409, 'assignment_request_changed')
+    return saved.receipt
+  }
+  if (source.revision !== fields.expectedRevision) throw new HttpError(409, 'group_changed')
+  const position = await messagePosition(c, group, message)
+  const candidates = new Map(
+    (await recipients(c, group, position))
+      .filter((p) => p.teamId === fields.teamId)
+      .map((p) => [p.id, p]),
+  )
+  const selected = fields.employeeIds.map((id) => {
+    const candidate = candidates.get(id)
+    if (!candidate) throw new HttpError(404, 'group_message_not_visible_to_employee')
+    return candidate
+  })
+  const result: GroupTaskBatchReceipt = {
+    requestId,
+    groupId: group,
+    messageId: message,
+    teamId: fields.teamId,
+    tasks: [],
+  }
+  for (const employee of selected) {
+    const task = await assignVisibleTask(
+      ctx,
+      c,
+      owner,
+      group,
+      message,
+      employee,
+      fields,
+      randomUUID(),
+      digest,
+    )
+    result.tasks.push({ employeeId: employee.id, taskId: task.taskId })
+  }
+  await c.query(
+    'INSERT INTO discussion_task_batches(workspace_id,request_id,group_id,message_id,digest,receipt) VALUES($1,$2,$3,$4,$5,$6)',
+    [owner.workspace.id, requestId, group, message, digest, result],
+  )
+  await appendWorkbenchChange(c, owner.workspace.id, { kind: 'groupChanged', groupId: group })
+  return result
 }
 async function list(
   c: PoolClient,
@@ -106,7 +203,8 @@ async function list(
     if (!known.rowCount) throw new HttpError(400, 'invalid_group_task_cursor')
   }
   const { rows } = await c.query<GroupMessageTasks['tasks'][number]>(
-    `SELECT t.id,t.team_id AS "teamId",t.title,t.state FROM discussion_task_sources s JOIN work_tasks t ON t.id=s.task_id
+    `SELECT t.id,t.team_id AS "teamId",t.title,t.state,e.name AS "employeeName" FROM discussion_task_sources s JOIN work_tasks t ON t.id=s.task_id
+     JOIN work_assignments a ON a.task_id=t.id LEFT JOIN team_employees e ON e.id=a.employee_id
      WHERE s.group_id=$1 AND s.message_id=$2 AND ($3::uuid IS NULL OR (t.created_at,t.id)<(SELECT created_at,id FROM work_tasks WHERE id=$3))
      ORDER BY t.created_at DESC,t.id DESC LIMIT 41`,
     [group, message, cursor],
@@ -117,6 +215,29 @@ async function list(
 }
 export function registerGroupTasks(ctx: Context) {
   const path = '/api/groups/:group/messages/:message/tasks'
+  const batches = '/api/groups/:group/messages/:message/task-batches'
+  ctx.http.route(ctx, 'POST', batches, async ({ request, params, url }) => {
+    const owner = await ctx.identity.requireOwnerView(request, url)
+    const input = assignGroupTasks.safeParse(await jsonBody(request))
+    if (!input.success) throw new HttpError(422, 'invalid_group_assignment')
+    return ctx.database.transaction((c) =>
+      assignBatch(ctx, c, owner, params.group!, params.message!, input.data),
+    )
+  })
+  ctx.http.route(ctx, 'GET', batches + '/:id', async ({ request, params, url }) => {
+    const owner = await ctx.identity.requireOwnerView(request, url)
+    return ctx.database.transaction(async (c) => {
+      await groupRecord(c, owner, params.group!)
+      const saved = await findTaskBatch(c, owner, params.id!)
+      if (
+        !saved ||
+        saved.receipt.groupId !== params.group ||
+        saved.receipt.messageId !== params.message
+      )
+        throw new HttpError(404, 'group_task_batch_not_found')
+      return saved.receipt
+    })
+  })
   ctx.http.route(ctx, 'POST', path, async ({ request, params, url }) => {
     const owner = await ctx.identity.require(request)
     if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')

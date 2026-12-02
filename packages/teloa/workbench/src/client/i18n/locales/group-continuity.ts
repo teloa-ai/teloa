@@ -1,5 +1,5 @@
 // 群聊连续协作（2026-10-14 规格 §3.2、§5）：引用回复预览与本人消息的真实处理状态。
-// 4 列：[key, zh-CN, zh-Hant, en]；其余语言按核心词表统一回退英文，待成熟版本按用户指令补译。
+// 语言顺序沿用核心词表。未提供译文的语言使用英文。
 // 状态文案只描述可信依据对应的结果与下一步，不含内部 ID、异常串或调度术语。
 export const GROUP_CONTINUITY_MESSAGE_ROWS = [
   ['group.task.allTeams', '所有成员团队', '所有成員團隊', 'All member teams'],
@@ -11,6 +11,32 @@ export const GROUP_CONTINUITY_MESSAGE_ROWS = [
     'Group settings changed. Review the assignee again.',
   ],
   ['group.task.confirmDispatch', '确认交办', '確認交辦', 'Confirm assignment'],
+  [
+    'group.task.additionalEmployees',
+    '添加同团队员工',
+    '加入同團隊員工',
+    'Add employees from this team',
+    '同じチームの担当者を追加',
+    '같은 팀의 직원 추가',
+    'Thêm nhân viên cùng nhóm',
+    'Añadir empleados de este equipo',
+    'Ajouter des employés de cette équipe',
+    'Mitarbeitende aus diesem Team hinzufügen',
+    'Adicionar funcionários desta equipe',
+  ],
+  [
+    'group.task.batchAccepted',
+    '已交办，任务分别办理和验收。',
+    '已交辦，各任務分別辦理和驗收。',
+    'Assigned. Each task is completed and reviewed separately.',
+    '割り当てました。各タスクは個別に対応し、検収します。',
+    '할당했습니다. 각 작업은 별도로 처리하고 검토합니다.',
+    'Đã giao việc. Mỗi nhiệm vụ được thực hiện và nghiệm thu riêng.',
+    'Asignación realizada. Cada tarea se realiza y revisa por separado.',
+    'Attribution effectuée. Chaque tâche est traitée et contrôlée séparément.',
+    'Zugewiesen. Jede Aufgabe wird separat bearbeitet und geprüft.',
+    'Atribuição concluída. Cada tarefa é realizada e revisada separadamente.',
+  ],
   [
     'group.task.dispatchHint',
     '确认后，承办员工将按这份目标和验收条件办理。',

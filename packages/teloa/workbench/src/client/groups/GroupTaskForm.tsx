@@ -1,12 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
-import type { GroupDetail, GroupMessage, GroupMessageTasks } from '@teloa/protocol'
+import type {
+  GroupDetail,
+  GroupMessage,
+  GroupMessageTasks,
+  GroupTaskBatchReceipt,
+} from '@teloa/protocol'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useLightDraft } from '../light-dialog-drafts.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
+import { TeamRequestError, teamRequest } from '../teams-client.ts'
 import { directoryLink } from '../work/directory-route.ts'
+import { taskStateLabel } from '../work/TaskList.tsx'
 import css from './CollaborationPage.module.css'
 
 interface Draft {
@@ -15,6 +22,7 @@ interface Draft {
   criteria: string
   team: string
   employee: string
+  additionalEmployees?: string[]
   reviewedRevision: number | null
 }
 
@@ -38,10 +46,12 @@ export function GroupTaskForm({
   const titleInput = useRef<HTMLInputElement>(null)
   const path = '/api/groups/' + group.id + '/messages/' + message.id + '/tasks'
   const [cursors, setCursors] = useState<string[]>([])
+  const [added, setAdded] = useState(false)
+  const [listRevision, refreshTasks] = useState(0)
   const cursor = cursors.at(-1)
   const read = useBusinessRead<GroupMessageTasks>(
     path + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''),
-    revision,
+    revision + listRevision,
   )
   const write = useWorkbenchWrite(scope, 'group')
   const authorId = message.author.kind === 'employee' ? message.author.id : ''
@@ -61,9 +71,17 @@ export function GroupTaskForm({
   const person = candidates.find(
     (p) => p.id === draft.employee && (!draft.team || p.teamId === draft.team),
   )
+  const additional = candidates.filter(
+    (candidate) => person && candidate.teamId === person.teamId && candidate.id !== person.id,
+  )
+  const selected = additional.filter((candidate) =>
+    draft.additionalEmployees?.includes(candidate.id),
+  )
+  const staleSelection = selected.length !== (draft.additionalEmployees?.length ?? 0)
   const prepared = draft.reviewedRevision !== null
   const available =
     !!person &&
+    !staleSelection &&
     !!draft.goal.trim() &&
     (!prepared || (!!draft.title.trim() && !!draft.criteria.trim()))
   useEffect(() => {
@@ -78,7 +96,7 @@ export function GroupTaskForm({
       person && (!team || person.teamId === team)
         ? person
         : candidates.find((p) => p.teamId === team && p.isTeamCoordinator)
-    change({ team, employee: selected?.id ?? '' })
+    change({ team, employee: selected?.id ?? '', additionalEmployees: [] })
   }
   async function submit() {
     if (!read.data || !available || changed || write.busy) return
@@ -86,12 +104,58 @@ export function GroupTaskForm({
       edit((prev) => ({ ...prev, reviewedRevision: read.data!.revision }))
       return
     }
-    const saved = await write.send<{ taskId: string; teamId: string }>(path, {
+    const brief = {
       expectedRevision: draft.reviewedRevision,
-      employeeId: draft.employee,
       title: draft.title.trim(),
       goal: draft.goal.trim(),
       criteria: draft.criteria.trim(),
+    }
+    if (person && selected.length) {
+      const batchPath = path.replace(/\/tasks$/, '/task-batches')
+      const employeeIds = [person.id, ...selected.map((p) => p.id)]
+      const command = { ...brief, employeeIds, teamId: person.teamId }
+      const saved = await write.withRequest(batchPath, command, async (requestId, retrying) => {
+        let receipt: GroupTaskBatchReceipt | undefined
+        if (retrying) {
+          try {
+            receipt = await teamRequest<GroupTaskBatchReceipt>(batchPath + '/' + requestId)
+          } catch (error) {
+            if (
+              !(error instanceof TeamRequestError) ||
+              error.status !== 404 ||
+              error.message !== 'group_task_batch_not_found'
+            )
+              throw error
+          }
+        }
+        receipt ??= await teamRequest<GroupTaskBatchReceipt>(batchPath, 'POST', {
+          ...command,
+          requestId,
+        })
+        if (
+          receipt.requestId !== requestId ||
+          receipt.groupId !== group.id ||
+          receipt.messageId !== message.id ||
+          receipt.teamId !== person.teamId ||
+          !Array.isArray(receipt.tasks) ||
+          receipt.tasks.length !== employeeIds.length ||
+          receipt.tasks.some((task, i) => !task.taskId || task.employeeId !== employeeIds[i]) ||
+          new Set(receipt.tasks.map((task) => task.taskId)).size !== employeeIds.length
+        )
+          throw Error(t('place.messageUnconfirmed'))
+        return receipt
+      })
+      if (saved) {
+        clear()
+        setAdded(true)
+        setCursors([])
+        refreshTasks((value) => value + 1)
+      }
+      return
+    }
+    const saved = await write.send<{ taskId: string; teamId: string }>(path, {
+      ...brief,
+      employeeId: draft.employee,
     })
     if (saved) {
       clear()
@@ -121,6 +185,9 @@ export function GroupTaskForm({
               <span>·</span>
               <span>{person.teamName}</span>
               <strong>{person.name}</strong>
+              {selected.map((candidate) => (
+                <strong key={candidate.id}>{candidate.name}</strong>
+              ))}
             </>
           )}
         </p>
@@ -180,7 +247,7 @@ export function GroupTaskForm({
               {t('collaboration.task.assignee')}
               <select
                 value={person?.id ?? ''}
-                onChange={(e) => change({ employee: e.target.value })}
+                onChange={(e) => change({ employee: e.target.value, additionalEmployees: [] })}
               >
                 <option value="">{t('collaboration.task.unassigned')}</option>
                 {candidates
@@ -192,11 +259,39 @@ export function GroupTaskForm({
                   ))}
               </select>
             </label>
+            {additional.length > 0 && (
+              <fieldset>
+                <legend>{t('group.task.additionalEmployees')}</legend>
+                {additional.map((candidate) => {
+                  const checked = draft.additionalEmployees?.includes(candidate.id) ?? false
+                  return (
+                    <label key={candidate.id}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={!checked && selected.length >= 19}
+                        onChange={() =>
+                          change({
+                            additionalEmployees: checked
+                              ? (draft.additionalEmployees ?? []).filter(
+                                  (id) => id !== candidate.id,
+                                )
+                              : [...(draft.additionalEmployees ?? []), candidate.id],
+                          })
+                        }
+                      />
+                      {candidate.name}
+                    </label>
+                  )
+                })}
+              </fieldset>
+            )}
             <p className={css.hint}>{t('group.task.targetHint')}</p>
           </details>
         )}
-        {changed && <p role="alert">{t('group.task.membersChanged')}</p>}
+        {(changed || staleSelection) && <p role="alert">{t('group.task.membersChanged')}</p>}
         {write.error && <p role="alert">{write.error}</p>}
+        {added && <p role="status">{t('group.task.batchAccepted')}</p>}
         {!!read.data?.tasks.length && (
           <section>
             <h3>{t('project.tasks')}</h3>
@@ -206,6 +301,9 @@ export function GroupTaskForm({
                   <a href={directoryLink('tasks', { item: task.id, team: task.teamId })}>
                     {task.title}
                   </a>
+                  {' · '}
+                  {task.employeeName ? task.employeeName + ' · ' : null}
+                  {taskStateLabel(task.state, t)}
                 </li>
               ))}
             </ul>
@@ -240,7 +338,7 @@ export function GroupTaskForm({
               disabled={write.busy}
               onClick={() => {
                 write.clearError()
-                change({})
+                change({ additionalEmployees: selected.map((candidate) => candidate.id) })
               }}
             >
               {t('task.detail.reviewCurrent')}

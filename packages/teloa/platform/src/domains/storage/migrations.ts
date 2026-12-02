@@ -1338,6 +1338,12 @@ const migrations = [
   `ALTER TABLE executions DROP CONSTRAINT executions_input_id_key,
      ADD COLUMN continuation_of uuid UNIQUE REFERENCES executions;
    CREATE UNIQUE INDEX original_execution_per_input ON executions(input_id) WHERE continuation_of IS NULL;`,
+  `CREATE TABLE discussion_task_batches (
+     workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,
+     group_id uuid NOT NULL,message_id uuid NOT NULL,digest text NOT NULL,receipt jsonb NOT NULL,
+     PRIMARY KEY(workspace_id,request_id),
+     FOREIGN KEY(group_id,message_id) REFERENCES discussion_messages(group_id,id)
+   );`,
 ]
 
 export const businessSchemaVersion = migrations.length

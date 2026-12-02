@@ -780,3 +780,9 @@ Firefox 复现误接收同一项目的旧交办回执。按原请求编号核对
 以 `1926ddff` 为基线。平台和工作台构建、工作台类型检查通过。首次联验发现浏览器请求路径与平台注册不一致，修正后通过；同时修正测试对可编辑输入框和消息外层的定位。运行 `node --test --test-concurrency=1 tests/community/{dsh-continuation,session-continuation,conversation-turn-outcomes,conversation-stop}.test.mjs`，13/13 通过。浏览器使用原输入框按钮，真实 DSH 接续的结果留在原问题下；回执丢失后只发生一次有效接续，离线恢复、原草稿和停止生成回归通过。[核对过程](evidence/manual-continuation.md#从输入框接续并在原问题下查结果)
 
 同一基线的 `prompt-rejection`、`reviewed-delivery-card`、`desktop-open-control` 定向验收 3/3，分别覆盖草稿保留、独立复核卡及系统应用控件。最后一项使用单独的控件样本，正式工作台入口仍需验证。
+
+## 从群消息一次交办给多名员工 · 2026-12-02
+
+以 `1b9742e6` 为基线，运行 `node --test --test-concurrency=1 tests/community/group-message-tasks.test.mjs`，5/5 通过。早期新增用例的两次失败分别来自选中了同一个测试员工、把消息回执当成正文。修正测试数据后复验成功。390 像素的 Firefox 从群消息选择同团队两名员工，确认前没有任务，写入回执丢失后重查原编号，仍只提交一次。真实 Temporal Worker 分别推动两项工作，仅交付所选群消息。验收第一份报告后，原消息显示第一项已完成、第二项仍待验收。跨团队候选、重复员工、员工身份读取回执和改变已确认请求均被拒绝。
+
+平台和工作台构建、工作台类型检查、质量检查、OpenSpec 严格校验及 `git diff --check` 通过。本条验收从群消息发起的入口。

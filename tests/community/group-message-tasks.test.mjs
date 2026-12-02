@@ -9,6 +9,7 @@ import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
 import { recordTeam } from './business-fixture.mjs'
 import { teamTurnWorker } from './background/team-turn-worker.mjs'
 import { until } from './compose-project.mjs'
+import { schedulePackage } from './schedule-package-fixture.mjs'
 
 async function groupFor(f, name, employeeIds, coordinatorId = null) {
   const { id } = await f.json('POST', '/api/groups', {
@@ -488,5 +489,190 @@ test(
     await dlg.getByRole('link', { name: '仪表复核', exact: true }).waitFor()
     assert.equal(await dlg.getByLabel('任务名称').count(), 0)
     await dlg.getByText('选择员工', { exact: true }).waitFor()
+  },
+)
+
+test(
+  'one group confirmation assigns separate tasks to two employees with the same source and independent acceptance',
+  { timeout: 120000 },
+  async (t) => {
+    const f = await employeeDialogueFixture(t)
+    const source = schedulePackage('0 9 * * *')
+    const pack = JSON.parse(source.document)
+    const template = pack.resources.find((r) => r.kind === 'employee-template')
+    template.title = '读数核对员'
+    pack.resources.push({ ...template, key: 'second', title: '旁路核对员' })
+    const received = []
+    const staff = await f.staff('现场核对', {
+      source: { ...source, document: JSON.stringify(pack) },
+      driver: async (turn) => {
+        const work = JSON.parse(turn.text.split('\nWork context: ')[1])
+        received.push(work)
+        return JSON.stringify({
+          action: 'submit',
+          report: {
+            title: '核对结果',
+            body: '已检查。',
+            basis: work.source.basis,
+            evidence: [],
+            gaps: [],
+          },
+        })
+      },
+    })
+    const other = await f.staff('另一个组')
+    const second = staff.team.employees.find((e) => e.id !== staff.employee.id)
+    assert.ok(second)
+    const teamRoot = '/api/teams/' + staff.team.id
+    const model = (await f.json('GET', teamRoot + '/readiness')).resources.find(
+      (r) => r.id === staff.employee.resourceId,
+    ).bindings.model
+    const account = await f.json('POST', '/api/accounts', {
+      teamId: staff.team.id,
+      kind: 'account',
+      name: second.name,
+      settings: { principal: second.name, secret: { mode: 'none' } },
+    })
+    const secondResource = teamRoot + '/resources/' + second.resourceId
+    await f.json('PUT', secondResource + '/bindings', { type: 'account', reference: account.id })
+    await f.json('PUT', secondResource + '/bindings', { type: 'model', reference: model })
+    await f.json('PUT', secondResource + '/enabled', { enabled: true })
+    const group = await groupFor(f, '交接群', [staff.employee.id, second.id, other.employee.id])
+    const body = '本次只核对设备的合成读数 81。'
+    const message = await group.message(body)
+    const list = group.tasks(message.id)
+    const endpoint = list.replace(/\/tasks$/, '/task-batches')
+    const crossTeam = {
+      requestId: randomUUID(),
+      teamId: staff.team.id,
+      expectedRevision: 0,
+      employeeIds: [staff.employee.id, other.employee.id],
+      title: '现场读数',
+      goal: body,
+      criteria: '各自核对并提交一份报告',
+    }
+    assert.equal((await f.api('POST', endpoint, crossTeam)).status, 404)
+    assert.equal(
+      (
+        await f.api('POST', endpoint, {
+          ...crossTeam,
+          employeeIds: [staff.employee.id, staff.employee.id],
+        })
+      ).status,
+      422,
+    )
+    assert.equal((await f.json('GET', list)).tasks.length, 0)
+
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await launchLoopbackFirefox()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 900 } })
+    page.setDefaultTimeout(16000)
+    assert.ok(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    const postBodies = []
+    let confirmed,
+      lookupCount = 0
+    await page.route(f.base + endpoint, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      postBodies.push(route.request().postDataJSON())
+      const response = await route.fetch()
+      assert.ok(response.ok(), await response.text())
+      confirmed = await response.json()
+      await response.dispose()
+      await route.abort('connectionreset')
+    })
+    await page.route(f.base + endpoint + '/*', async (route) => {
+      lookupCount++
+      return route.continue()
+    })
+    await page.goto(f.base + '/#groups?group=' + group.id, { waitUntil: 'domcontentloaded' })
+    const row = page.locator('[data-group-message="' + message.id + '"]')
+    await row.hover()
+    await row.getByRole('button', { name: '创建任务', exact: true }).click()
+    const drawer = page.getByRole('dialog')
+    await drawer.getByText('选择员工', { exact: true }).click()
+    await drawer.getByLabel('目标业务').selectOption(staff.team.id)
+    await drawer.getByLabel('交给员工').selectOption(staff.employee.id)
+    await drawer.getByRole('checkbox', { name: second.name, exact: true }).check()
+    assert.equal(await drawer.getByRole('checkbox', { name: other.employee.name }).count(), 0)
+    await drawer.getByRole('button', { name: '创建任务', exact: true }).click()
+    await drawer.getByLabel('任务名称').fill('现场读数')
+    await drawer.getByLabel('验收标准').fill('各自核对并提交一份报告')
+    assert.equal((await f.json('GET', list)).tasks.length, 0)
+    const confirm = drawer.getByRole('button', { name: '确认交办', exact: true })
+    await confirm.click()
+    await drawer.getByRole('alert').waitFor()
+    await confirm.click()
+    await drawer.getByText('已交办，任务分别办理和验收。', { exact: true }).waitFor()
+    assert.equal(postBodies.length, 1)
+    assert.equal(lookupCount, 1)
+    assert.deepEqual(
+      confirmed.tasks.map((entry) => entry.employeeId),
+      [staff.employee.id, second.id],
+    )
+    assert.equal(new Set(confirmed.tasks.map((entry) => entry.taskId)).size, 2)
+    assert.equal(
+      (
+        await f.api(
+          'GET',
+          endpoint + '/' + confirmed.requestId + '?asEmployee=' + staff.employee.id,
+        )
+      ).status,
+      403,
+    )
+    assert.deepEqual(await f.json('POST', endpoint, postBodies[0]), confirmed)
+    assert.equal(
+      (
+        await f.api('POST', endpoint, {
+          ...postBodies[0],
+          employeeIds: [second.id, staff.employee.id],
+        })
+      ).status,
+      409,
+    )
+    const paths = confirmed.tasks.map((task) => teamRoot + '/assignments/' + task.taskId)
+    const worker = await teamTurnWorker(f.ctx.database.pool.options.connectionString)
+    try {
+      for (const path of paths)
+        await until(
+          () => f.json('GET', path),
+          (task) => task.state === 'awaiting-review',
+          'independent group report',
+        )
+      assert.equal(received.length, 2)
+      for (const work of received)
+        assert.deepEqual(
+          work.sharedGroupMessages.messages.map((item) => item.messageId),
+          [message.id],
+        )
+      const first = await f.json('GET', paths[0] + '/delivery/versions/1')
+      const otherReport = await f.json('GET', paths[1] + '/delivery/versions/1')
+      assert.notEqual(first.id, otherReport.id)
+      await f.json('POST', paths[0] + '/delivery/commands', {
+        requestId: randomUUID(),
+        action: 'review',
+        decision: 'accept',
+        reportId: first.id,
+        version: 1,
+        reason: '读数已核对',
+      })
+      const saved = await f.json('GET', list)
+      const states = new Map(saved.tasks.map((task) => [task.id, task.state]))
+      assert.deepEqual(
+        confirmed.tasks.map((task) => states.get(task.taskId)),
+        ['completed', 'awaiting-review'],
+      )
+      await drawer.getByText(staff.employee.name + ' · 已完成').waitFor()
+      await drawer.getByText(second.name + ' · 待验收').waitFor()
+    } finally {
+      await worker.close()
+    }
   },
 )
