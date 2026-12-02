@@ -46,6 +46,20 @@ node --test --test-reporter=tap --test-concurrency=1 \
 
 以发行组件读取脚本核对实际安装的依赖。平台使用上游 `cordis@3.18.1`，镜像依赖目录中未找到 DSH、DSH 配套 Cordis 或 `dsh-context`。Node 使用 DSH `0.2.1-rc.2` 与配套 `@deepseek-ai/cordis@4.0.5`。两端安装的 Teloa 协议包均为 `0.1.0`，支持的协议编号为 19。[组件读取脚本](../../../../deploy/community/release/components.mjs)
 
+## 独立 Ubuntu 正式安装
+
+从正式源码包执行 `node <冻结源码>/tests/community/run-suite.mjs --installers --release-dir <正式源码包目录>`。新建的宿主 pnpm 安装与服务器 Compose 安装各通过一项，合计 2/2，零失败、取消或跳过，用时 203.0 秒。前者核对助手和团队环境、搬回原数据库以及重启后的原 Node 身份。后者从工作台查阅实际宿主资料，完成配对、显式选用和解除配对。[pnpm 用例](../../../../tests/community/native-installation.test.mjs) · [Compose 用例](../../../../tests/community/personal-node-compose.test.mjs)
+
+`compare-release-modes.mjs` 对照两套实际安装的组件、数据库和 Worker 程序，退出码 0。两端 Teloa 为 `0.1.0`，PostgreSQL 为 `16.15`，业务结构为 `151`，Node 日志结构为 `5`，Temporal `1.32.2` 的持久化与可见性结构分别为 `1.19` 和 `1.14`。[实际安装对照](../../../../tests/community/compare-release-modes.mjs)
+
+同一正式包通过断网开箱测试。控制网和数据网均为内部网络，初始目录缓存和团队数均为零。示例出现 3 条合成记录，正式团队的记录和外部连接绑定均为零，浏览器外部请求数也为零。[断网开箱](../../../../tests/community/example/release.mjs)
+
+最初从正式包目录启动审批用例，因该目录不带仓库测试夹具而在启动前返回错误。保持同一套镜像，改由冻结源码目录启动审批用例，恢复用例从正式包目录执行。两项另按实际回执记录。
+
+`node tests/community/background/acceptance.mjs --evidence <测试目录>` 通过。批准后断开 Node 与 Worker，经原请求核对并继续，同一合成目标只有 1 次写入、1 次查询、1 条记录。真实 Temporal 流程有 35 条历史事件，自批和错误参数摘要被拒绝，拒绝、撤回、过期及收回权限均为零写入。无模型调用、无团队工作容器时，平台、Node、数据库、Temporal 与 Worker 的空闲和高峰内存分别为 556.5 MiB、631.9 MiB。[审批用例与采样](../../../../tests/community/background/acceptance.mjs)
+
+从正式包目录运行 `node <冻结源码>/tests/community/recovery/acceptance.mjs --evidence <测试目录>`，退出码 0。从同一停写点将 11 个卷、三套数据库、原生会话、失败输入检查点和第 1 版已验收报告恢复到独立安装。缺原凭据主密钥时返回 503，损坏备份的部分恢复回滚。被拒绝的操作保持零写入，结果待核对与此前已完成的操作各有 1 次写入、1 次查询、1 条记录。除停写时刻外，14 个回执字段与 `a23fa69f` 的独立 Ubuntu 结果一致。[恢复断言](../../../../tests/community/recovery/acceptance.mjs) · [本候选的合成回执](../evidence/cold-recovery-ea2c21a3-ubuntu.json)
+
 ## 整轮排队
 
 本候选的两端构建已就绪。常规整轮按 `node tests/community/run-suite.mjs --serial` 排在各自仍运行的 `a23fa69f` 之后，前一轮及其原始结果继续保留。四份源码构建、上述专项及旧候选的结果按各自提交记录。整轮与最后交接仍待核对。
