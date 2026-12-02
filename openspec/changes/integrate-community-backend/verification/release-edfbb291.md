@@ -98,6 +98,8 @@ macOS 从同一冻结构建串行运行 `tests/community/executor/*.test.mjs`，
 
 同一构建的首屏用例 1/1 通过，冷缓存到首次有效按键的中位时间为 2,234 毫秒，热缓存为 1,847 毫秒。[样本和测试条件](../../migrate-workbench-interface/evidence/first-screen.md#2026-12-01--edfbb291-的-ubuntu-首屏)
 
+macOS 从与同一正式包逐文件对应的构建进行手机读屏复验。用 TalkBack 办完五项工作，1/1 通过。首次浏览器连接异常及复验回执均已保留。[手机读屏复验](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#2026-12-01--edfbb291-的手机读屏复验)
+
 ## macOS 委托审批复验
 
 从同一 Git 归档离线安装并构建。等早期用例清场后，在隔离的 PostgreSQL、Temporal 和测试模型下用原测试的时限和断言，串行运行 `tests/community/delegated-approvals.test.mjs` 的委托审批用例。1/1 通过，零失败、取消或跳过，用时 73.0 秒，退出码 0。覆盖了首次审批和原回执、超长参数、拒绝与暂不能判断的结果、撤权以及未发出的操作。早期并发运行取消的结果见[上一候选记录](release-c14e9f94.md#常规回归四个分片)。[委托审批用例](../../../../tests/community/delegated-approvals.test.mjs)
@@ -111,5 +113,7 @@ macOS 分片 1 的双 Firefox 会话用例到达助手拟稿，随后在「至�
 夹具修订随 `55c127a5` 提交。从该签署提交另行执行 `pnpm community:pack`，所得归档 SHA-256 为 `8f80007baaec95d3a82071b93ad1dd5b1d1a4a2a442a2d260bdcf2255e6dc47f`。逐项比较两份归档，1,874 个文件和 203 个目录的路径和权限位相同，唯一不同的文件是发行清单，其中只有 `sourceCommit` 变化。此比较确认发行输入一致，安装和回归结果仍按原运行记录登记。
 
 macOS 从本候选冻结构建直接串行运行 `tests/community/node-protocol-versions.test.mjs` 和 `packages/teloa/sdk/tests/employee-api.test.mjs`，12/12 通过，零失败、取消或跳过，用时 1.4 秒，退出码 0。核对了版本协商、低版本暂留原回执和员工 API 的请求契约。[Node 协议](../../../../tests/community/node-protocol-versions.test.mjs) · [员工 SDK](../../../../packages/teloa/sdk/tests/employee-api.test.mjs)
+
+同一构建在平台包目录运行 `node --test --test-concurrency=1 --test-reporter=tap tests/*.test.ts`，8/8 通过，零失败、取消或跳过，用时 171.4 秒，退出码 0。覆盖模块卸载及替换、平台重启保留会话撤销结果、数据源游标续传，以及撤销会话后停止发送工作台事件。[平台测试](../../../../packages/teloa/platform/tests)
 
 当前分支执行 `pnpm test:repo`，25/25 通过。以 `pnpm check:quality --base 0a13f393` 检查整条实施分支的 3,274 个改动文件，退出码 0。
