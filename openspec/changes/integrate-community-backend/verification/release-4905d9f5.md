@@ -10,6 +10,19 @@
 
 macOS 另从正式源码包核对摘要、解压至空目录，运行 `pnpm install --frozen-lockfile --offline`、`pnpm build` 和 `pnpm -r --if-present run typecheck`，三个命令均退出 0。包内构建的 701 个工作台文件逐项匹配上述两份 Git 归档产物。七个包的独立类型检查全部通过。协议包由 TypeScript 编译，员工 SDK 的构建生成 OpenAPI 文件。验收期间核对仓库的 `packages/` 仅含 `teloa/`，工作台旧源仍从冻结基准读取。[发行打包入口](../../../../scripts/release/community-package.mjs) · [原界面来源核对](../../../../scripts/architecture/workbench-source-inventory.mjs)
 
+## macOS Docker Desktop 的发行镜像
+
+2026-12-02，用上节解包目录内的 Dockerfile 构建四个 Linux arm64 镜像。从只读、禁网的容器读取平台工作台，701 个文件的路径和 SHA-256 与解包构建一致。在同样的条件下，从四个镜像分别核验 28 份许可及第三方声明。Worker 镜像按发行验收命令挂载只读测试历史，5/5 重放通过，零失败、取消或跳过，用时 1.2 秒。各阶段退出码为 0。[发行验收步骤](../../../../.github/workflows/ci.yml)
+
+| 镜像       | 镜像 ID 的 SHA-256                                                 |
+| ---------- | ------------------------------------------------------------------ |
+| 平台       | `a406041b82c7561064386ba2e30b1ddd4040d123d09f9007c5abcb7bbb9770df` |
+| Node       | `7e68718aff948c63063c6aae473fe892c16e52260ee985a727765e9e13b7f3f4` |
+| Worker     | `06946185a7a91d4ee51c6496797eda2e8e396b7fa9235389ad11a0a0d8943c41` |
+| 工具执行器 | `cb836666b0cd6a00a75d6b07140cbb7893e8ff708de2f0e2e485ec4377d5bc16` |
+
+使用这组镜像和同一源码包执行断网开箱，退出码 0。全新安装的目录缓存和团队数均为零。测试的控制网和数据网均为内部网络。浏览器打开随包安全运营示例，读到三条虚构记录及看板数字 1、1、0，再从同一版本另建正式团队。正式团队有零条记录和零个连接绑定，浏览器对外请求数为零。[断网开箱用例](../../../../tests/community/example/release.mjs)
+
 ## 同一构建的专项证据
 
 - 独立 Ubuntu 复验桌面纯键盘、十种语言的首页、跨设备设置及终端字体，8/8 通过。另在 macOS 使用专用模拟器的手机读屏办完五项日常工作，并实测两种浏览器的首次有效输入时间。[桌面与手机](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#2026-12-01--4905d9f5-的桌面键盘和十种语言) · [首屏样本](../../migrate-workbench-interface/evidence/first-screen.md#2026-12-01--4905d9f5-首页复验) · [手机网页录音](voice-and-terminal-return.md#4905d9f5-的手机网页录音)
