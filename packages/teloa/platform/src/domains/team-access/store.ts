@@ -432,6 +432,16 @@ export class TeamAccess {
     if (!['employee-template', 'plan'].includes(r.kind))
       throw new HttpError(409, 'resource_has_no_lifecycle')
     if (enable) {
+      if (
+        r.kind === 'plan' &&
+        (
+          await client.query(
+            'SELECT 1 FROM team_resources WHERE id=$1 AND plan_archived_at IS NOT NULL',
+            [id],
+          )
+        ).rowCount
+      )
+        throw new HttpError(409, 'plan_archived')
       const item = (await this.readinessIn(client, owner, teamId)).resources.find(
         (x) => x.id === id,
       )

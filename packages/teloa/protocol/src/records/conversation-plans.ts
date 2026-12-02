@@ -11,6 +11,7 @@ export interface DialoguePlanCard extends Pick<
   | 'timezone'
   | 'state'
   | 'employeeName'
+  | 'archivedAt'
 > {
   messageId: string
   teamArchived: boolean

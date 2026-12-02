@@ -198,6 +198,8 @@ test(
     await page.goBack()
     await tab('协作').waitFor()
     await tab('协作').press('End')
+    assert.equal(await tab('工作日志').getAttribute('aria-selected'), 'true')
+    await tab('工作日志').press('ArrowLeft')
     await tab('能力').waitFor()
     const visible = drawer.getByRole('link', { name: /获准参考的资料/ })
     await visible.waitFor()
@@ -344,6 +346,15 @@ test(
         ),
       [plan.id],
     )
+    await f.ctx.database.pool.query(
+      'UPDATE work_turns SET issued_at=clock_timestamp() WHERE task_id=$1 AND employee_id=$2',
+      [task.taskId, person.id],
+    )
+    await page.goto(locationFor(a, person, 'log'), { waitUntil: 'domcontentloaded' })
+    const log = drawer.getByRole('region', { name: '工作日志' })
+    await log.getByRole('link', { name: /核对三处来源.*办理任务/u }).waitFor()
+    await log.getByLabel('日志日期').fill('2001-01-01')
+    await log.getByText('当天没有工作记录', { exact: true }).waitFor()
     assert.deepEqual(errors, [])
   },
 )

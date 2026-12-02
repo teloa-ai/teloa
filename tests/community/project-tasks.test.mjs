@@ -194,6 +194,26 @@ test(
       reason: '核对了约定的三项依据',
     }
     assert.equal((await json('POST', path + '/delivery/commands', review)).state, 'completed')
+    const log = '/api/teams/' + team.id + '/employees/' + employee + '/profile/activity?'
+    const dates = new URLSearchParams({
+      section: 'log',
+      from: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+      until: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      limit: '1',
+    })
+    const logged = []
+    do {
+      const page = await json('GET', log + dates)
+      logged.push(...page.items)
+      if (!page.next) break
+      dates.set('cursor', page.next)
+    } while (logged.length < 5)
+    assert.deepEqual(
+      logged.map((entry) => entry.event),
+      ['accepted', 'submitted', 'ran'],
+    )
+    assert.ok(logged.every((entry) => entry.taskId === task.taskId && !('body' in entry)))
+    assert.equal((await api('GET', log + dates + '&asEmployee=' + employee)).status, 403)
     await expectCard(p.id, 'archived', { completed: 1, total: 1, attention: 0 })
     await stopNode()
     await state('restore', 1)

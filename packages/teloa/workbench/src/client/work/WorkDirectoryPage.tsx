@@ -58,6 +58,7 @@ export default function WorkDirectoryPage({
   if (route.team) params.set('team', route.team)
   if (route.plan) params.set('plan', route.plan)
   if (route.project) params.set('project', route.project)
+  if (route.archived) params.set('archived', route.archived)
   if (query.trim()) params.set('query', query.trim())
   if (state) params.set('state', state)
   if (employee) params.set('employee', employee)
@@ -170,7 +171,15 @@ export default function WorkDirectoryPage({
     lastDetail.current = null
     route.change(...args)
   }
-  const hasFilters = !!(route.team || route.plan || route.project || query || state || employee)
+  const hasFilters = !!(
+    route.team ||
+    route.plan ||
+    route.project ||
+    query ||
+    state ||
+    employee ||
+    route.archived
+  )
   return (
     <section
       data-task-directory-mode={kind}
@@ -290,6 +299,16 @@ export default function WorkDirectoryPage({
                       {e.name}
                     </option>
                   ))}
+                </select>
+              )}
+              {!isTasks && (
+                <select
+                  aria-label={t('continuous.detail.archive')}
+                  value={route.archived}
+                  onChange={(e) => changeFilters({ archived: e.target.value })}
+                >
+                  <option value="">{t('workDirectory.tab.active')}</option>
+                  <option value="yes">{t('workDirectory.tab.archived')}</option>
                 </select>
               )}
             </DirectoryFilterPopover>

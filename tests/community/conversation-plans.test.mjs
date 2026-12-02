@@ -393,6 +393,24 @@ test(
     assert.equal(await singleClock.evaluate((el) => el === el.ownerDocument.activeElement), true)
     await page.keyboard.press('Enter')
     await page.waitForURL((url) => url.hash.includes('item=' + secondId))
+    const secondPlan = await f.json('GET', '/api/work/plans/' + secondId)
+    await f.json('POST', '/api/teams/' + second.id + '/plans/' + secondId + '/archive', {
+      requestId: randomUUID(),
+      action: 'archive',
+      expectedArchiveRevision: secondPlan.archiveRevision,
+      expectedVersionId: secondPlan.versionId,
+      expectedAssigneeRevision: secondPlan.assigneeRevision ?? 0,
+      expectedTimezone: secondPlan.timezone,
+    })
+    await page.goto(original, { waitUntil: 'domcontentloaded' })
+    const archivedCard = page.locator('[data-plan-id="' + secondId + '"]')
+    await archivedCard.getByText('已归档', { exact: true }).first().waitFor()
+    assert.equal(await clock.count(), 0)
+    await archivedCard.getByRole('button').click()
+    await page.waitForURL(
+      (url) => url.hash.includes('item=' + secondId) && url.hash.includes('archived=yes'),
+    )
+    await page.getByRole('heading', { name: '定时简报', exact: true }).waitFor()
     await page.goto(f.base + '/#conversation=' + other.id)
     await page.locator('[data-conversation-session="' + other.id + '"]').waitFor()
     assert.equal(await clock.count(), 0)

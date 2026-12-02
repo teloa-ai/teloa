@@ -20,6 +20,7 @@ export const workDirectoryQuery = z.strictObject({
   assignment: z.literal('outstanding').optional(),
   attention: z.literal('required').optional(),
   plan: z.uuid().optional(),
+  archived: z.literal('yes').optional(),
   project: z.uuid().optional(),
   group: z.uuid().optional(),
   record: z.uuid().optional(),
@@ -35,6 +36,22 @@ export const directoryCursor = z.strictObject({
   id: z.uuid(),
 })
 export type WorkDirectoryQuery = z.infer<typeof workDirectoryQuery>
+
+export const changePlanArchive = z.strictObject({
+  requestId: z.uuid(),
+  action: z.enum(['archive', 'restore']),
+  expectedArchiveRevision: z.int().nonnegative(),
+  expectedVersionId: z.uuid(),
+  expectedAssigneeRevision: z.int().nonnegative(),
+  expectedTimezone: z.string().max(100).nullable(),
+})
+export type PlanArchiveReceipt = {
+  requestId: string
+  planId: string
+  teamId: string
+  archiveRevision: number
+  archivedAt: string | null
+}
 
 export const planActivityQuery = z
   .object({
@@ -85,6 +102,8 @@ export interface TaskDirectoryRow extends WorkDirectoryRow {
   executionId: string | null
 }
 export interface PlanDirectoryRow extends WorkDirectoryRow {
+  archivedAt: string | null
+  archiveRevision: number
   assigneeRevision: number
   timezone: string | null
   state: 'active' | 'paused'

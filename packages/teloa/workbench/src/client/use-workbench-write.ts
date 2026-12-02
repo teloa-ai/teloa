@@ -8,6 +8,7 @@ export function useWorkbenchWrite(
   area:
     | 'record-conversation'
     | 'conversation-management'
+    | 'conversation-copy'
     | 'dialogue-folders'
     | 'project-folders'
     | 'material-library'
@@ -17,6 +18,7 @@ export function useWorkbenchWrite(
     | 'employee-profile'
     | 'employee-lifecycle'
     | 'plan-handoff'
+    | 'plan-archive'
     | 'task-responsibility'
     | 'task-control'
     | 'work-delivery'

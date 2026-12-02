@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import type { EmployeeActivityItem, EmployeeActivitySection } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { useDirectoryPages } from '../work/directory-data.ts'
@@ -9,6 +9,13 @@ import css from '../TeamPage.module.css'
 
 export function activityPath(path: string, section: EmployeeActivitySection, q = '') {
   return path + '/activity?' + new URLSearchParams({ section, ...(q ? { q } : {}) })
+}
+
+function localDay() {
+  const now = new Date()
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+    .map((v) => String(v).padStart(2, '0'))
+    .join('-')
 }
 
 export function EmployeeActivity({
@@ -26,13 +33,45 @@ export function EmployeeActivity({
 }) {
   const { t, number, dateTime } = useI18n()
   const container = useRef<HTMLElement>(null)
+  const [day, setDay] = useState(localDay)
+  let endpoint: string | null = activityPath(path, section)
+  if (section === 'log') {
+    const from = new Date(day + 'T00:00:00')
+    if (Number.isNaN(from.getTime())) endpoint = null
+    else {
+      const until = new Date(from)
+      until.setDate(until.getDate() + 1)
+      endpoint +=
+        '&' + new URLSearchParams({ from: from.toISOString(), until: until.toISOString() })
+    }
+  }
   const { page, more, loadingMore, error, fresh } = useDirectoryPages<EmployeeActivityItem>(
-    activityPath(path, section),
+    endpoint,
     revision,
     { preserveVisibleRange: true },
   )
   function entry(row: EmployeeActivityItem) {
     switch (row.kind) {
+      case 'log':
+        return {
+          href: directoryLink('tasks', {
+            item: row.taskId,
+            report: row.version ? String(row.version) : null,
+          }),
+          detail:
+            t(
+              (
+                {
+                  ran: 'employeeProfile.log.ran',
+                  submitted: 'delivery.submitted',
+                  accepted: 'delivery.accepted',
+                  returned: 'delivery.returned',
+                } as const
+              )[row.event],
+            ) +
+            ' · ' +
+            dateTime(row.at),
+        }
       case 'task':
         return {
           href: directoryLink('tasks', { item: row.id }),
@@ -81,6 +120,7 @@ export function EmployeeActivity({
     reports: 'employeeProfile.results',
     groups: 'employeeProfile.groups',
     coworkers: 'employeeProfile.coworkers',
+    log: 'employeeProfile.log',
   } as const
   const empty = {
     tasks: 'team.work.empty',
@@ -88,6 +128,7 @@ export function EmployeeActivity({
     reports: 'employeeProfile.noResults',
     groups: 'employeeProfile.noGroups',
     coworkers: 'employeeProfile.noCoworkers',
+    log: 'employeeProfile.log.empty',
   } as const
   return (
     <section ref={container} aria-label={t(headings[section])} tabIndex={-1}>
@@ -96,6 +137,18 @@ export function EmployeeActivity({
         {action}
         {page && page.total > 0 && <small>{number(page.total)}</small>}
       </header>
+      {section === 'log' && (
+        <label>
+          {t('employeeProfile.log.date')}{' '}
+          <input
+            type="date"
+            value={day}
+            min="0001-01-01"
+            max="9999-12-30"
+            onChange={(event) => setDay(event.target.value)}
+          />
+        </label>
+      )}
       {error && (
         <p role="alert">
           {t('business.home.directory.failed')}{' '}
@@ -110,7 +163,7 @@ export function EmployeeActivity({
           </button>
         </p>
       )}
-      {!page && !error && <p role="status">{t('business.home.directory.loading')}</p>}
+      {endpoint && !page && !error && <p role="status">{t('business.home.directory.loading')}</p>}
       {page &&
         (page.total ? (
           <div className={css.employeeWork}>

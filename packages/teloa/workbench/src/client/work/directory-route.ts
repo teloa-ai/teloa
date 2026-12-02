@@ -19,6 +19,7 @@ interface DirectoryFilters {
   state: string
   plan: string
   project: string
+  archived: string
   q: string
 }
 export function useDirectorySelection(kind: DirectoryKind) {
@@ -30,6 +31,7 @@ export function useDirectorySelection(kind: DirectoryKind) {
     state: params.get('state') ?? '',
     plan: kind === 'tasks' ? (params.get('plan') ?? '') : '',
     project: kind === 'tasks' ? (params.get('project') ?? '') : '',
+    archived: kind === 'plans' && params.get('archived') === 'yes' ? 'yes' : '',
     q: params.get('q')?.slice(0, 240) ?? '',
   }
   const list = directoryLink(kind, { ...filters })

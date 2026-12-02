@@ -8,6 +8,7 @@ import {
 } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { registerConversationManagement } from './management.ts'
+import { registerConversationCopies } from './copies.ts'
 import { registerDialogueFolders } from './folders.ts'
 import { registerConversationDirectory } from './directory.ts'
 import { registerAssistantModes } from './assistant-modes.ts'
@@ -63,6 +64,7 @@ export const conversationsPlugin = {
   apply(ctx: Context) {
     registerConversationDirectory(ctx)
     registerConversationManagement(ctx)
+    registerConversationCopies(ctx)
     registerDialogueFolders(ctx)
     registerAssistantModes(ctx)
     registerTurnOutcomes(ctx)
@@ -171,7 +173,13 @@ export const conversationsPlugin = {
       const { rows } = await ctx.database.pool.query(
         `SELECT id,role,body,execution_id AS "executionId",sequence::text AS cursor,created_at AS "createdAt",
          (SELECT jsonb_agg(jsonb_build_object('id',u.file_id,'name',u.name,'mediaType',u.media_type,'bytes',u.bytes,'digest',u.digest) ORDER BY u.position)
-          FROM conversation_attachment_uploads u WHERE u.message_id=m.id AND u.conversation_id=m.conversation_id) AS attachments
+          FROM conversation_attachment_uploads u WHERE u.message_id=COALESCE(m.copied_from,m.id)
+            AND (u.conversation_id=m.conversation_id OR (m.copied_from IS NOT NULL AND EXISTS(
+              SELECT 1 FROM execution_files f JOIN executions e ON e.id=f.execution_id
+              JOIN conversations original ON original.id=e.conversation_id AND original.id=u.conversation_id
+              WHERE f.id=u.file_id AND original.workspace_id=$3 AND original.owner_id=$4
+                AND f.complete AND f.linked_at IS NOT NULL AND f.purpose->>'kind'='attachment'
+            )))) AS attachments
          ,CASE WHEN m.working_files IS NOT NULL THEN (
             SELECT jsonb_build_object('environmentId',n.environment_id,'directory',e.place->>'directory','paths',m.working_files)
             FROM executions e JOIN node_bindings n ON n.node_id=e.node_id
@@ -182,7 +190,7 @@ export const conversationsPlugin = {
          FROM conversation_messages m WHERE conversation_id=$1 AND ` +
           direction +
           ' LIMIT 101',
-        [params.id, tail ? null : cursor],
+        [params.id, tail ? null : cursor, scope.workspace.id, scope.userId],
       )
       const messages = rows
         .slice(0, 100)

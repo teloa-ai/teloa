@@ -1,5 +1,6 @@
 import { ProjectEmployees } from './ProjectEmployees.tsx'
 import { ProjectConversations } from './ProjectConversations.tsx'
+import { ProjectGroupLinks } from './ProjectGroupLinks.tsx'
 import { useState } from 'react'
 import clsx from 'clsx'
 import { ArrowLeft, CalendarDays, FolderKanban, Plus, RefreshCw } from 'lucide-react'
@@ -296,6 +297,13 @@ export default function ProjectsPage({
                   key={'conversations:' + scope + ':' + project.id}
                   project={project}
                   owner={owner}
+                  revision={revision}
+                  refresh={refresh}
+                />
+                <ProjectGroupLinks
+                  key={'groups:' + project.id}
+                  project={project}
+                  scope={scope}
                   revision={revision}
                   refresh={refresh}
                 />

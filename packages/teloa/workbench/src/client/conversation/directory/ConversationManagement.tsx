@@ -1,12 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Archive, Pencil, X } from 'lucide-react'
+import { Archive, Copy, Pencil, X } from 'lucide-react'
 import type {
+  ConversationCopyReceipt,
   ConversationDirectoryItem,
   ConversationManagementChange,
   ConversationPresentation,
 } from '@teloa/protocol'
 import { useWorkbenchWrite } from '../../use-workbench-write.ts'
 import { useBusinessRead } from '../../business/read.tsx'
+import { teamRequest, TeamRequestError } from '../../teams-client.ts'
 import { useI18n } from '../../i18n/provider.tsx'
 import { useLightDraft } from '../../light-dialog-drafts.ts'
 import { useDialogDismiss } from '../../use-dialog-dismiss.ts'
@@ -17,8 +19,13 @@ import css from './ConversationActions.module.css'
 type Target = { id: string; title: string; revision: number }
 type Change = ConversationManagementChange['change']
 const path = (id: string) => '/api/work/conversations/' + encodeURIComponent(id) + '/presentation'
-export function useConversationManagement(scope: string, refresh: () => void) {
+export function useConversationManagement(
+  scope: string,
+  refresh: () => void,
+  openCopy: (id: string) => void,
+) {
   const write = useWorkbenchWrite(scope, 'conversation-management')
+  const copyWrite = useWorkbenchWrite(scope, 'conversation-copy')
   const [editing, setEditing] = useState<Target>(),
     [failed, setFailed] = useState<{ target: Target; change: Change }>()
   const [notice, setNotice] = useState<{
@@ -48,6 +55,33 @@ export function useConversationManagement(scope: string, refresh: () => void) {
     setNotice({ target, action: change.kind, receipt })
     return true
   }
+  async function copy(id: string) {
+    const endpoint = '/api/work/conversations/' + encodeURIComponent(id) + '/copies'
+    const result = await copyWrite.withRequest(endpoint, { id }, async (requestId, retrying) => {
+      function check(receipt: ConversationCopyReceipt) {
+        if (
+          receipt.requestId !== requestId ||
+          receipt.sourceConversationId !== id ||
+          !receipt.conversationId ||
+          receipt.conversationId === id
+        )
+          throw Error('conversation_copy_receipt_mismatch')
+        return receipt
+      }
+      if (retrying) {
+        try {
+          return check(await teamRequest<ConversationCopyReceipt>(endpoint + '/' + requestId))
+        } catch (error) {
+          if (!(error instanceof TeamRequestError) || error.status !== 404) throw error
+        }
+      }
+      return check(await teamRequest<ConversationCopyReceipt>(endpoint, 'POST', { requestId }))
+    })
+    if (result) {
+      refresh()
+      openCopy(result.conversationId)
+    }
+  }
   return {
     scope,
     editing,
@@ -58,6 +92,8 @@ export function useConversationManagement(scope: string, refresh: () => void) {
       setFailed(undefined)
     },
     apply,
+    copy,
+    copyWrite,
     notice,
     failed,
     write,
@@ -86,6 +122,17 @@ export function ManagementMenuItems({
         <Pencil size={16} />
         {t('workDirectory.rename.title')}
       </button>
+      {!row.employee && (
+        <button
+          type="button"
+          className={css.menuItem}
+          disabled={manage.copyWrite.busy}
+          onClick={() => void manage.copy(row.id)}
+        >
+          <Copy size={16} />
+          {t('workDirectory.copy.create')}
+        </button>
+      )}
       <button
         type="button"
         className={css.menuItem}
@@ -115,6 +162,7 @@ export function ConversationManagementStatus({
     { editing, notice, failed, write } = manage
   return (
     <>
+      {manage.copyWrite.error && <p role="alert">{t('workDirectory.managementUnavailable')}</p>}
       {editing ? (
         <RenameDialog key={editing.id} manage={manage} target={editing} revision={revision} />
       ) : (

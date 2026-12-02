@@ -59,6 +59,9 @@ async function list(client: PoolClient, owner: TeamScope, kind: Kind, input: Wor
     throw new HttpError(400, 'invalid_work_directory_query')
   if (kind === 'plans' && (input.project || input.group || input.attention))
     throw new HttpError(400, 'invalid_work_directory_query')
+  if (kind === 'tasks' && input.archived) throw new HttpError(400, 'invalid_work_directory_query')
+  const archiveFilter =
+    kind === 'plans' ? 'AND ("archivedAt" IS NOT NULL)=$15::boolean' : 'AND NOT $15::boolean'
   if (input.assignment && (kind !== 'tasks' || !input.team || !input.employee))
     throw new HttpError(400, 'invalid_work_directory_query')
   const assignedWork = input.assignment
@@ -73,7 +76,7 @@ async function list(client: PoolClient, owner: TeamScope, kind: Kind, input: Wor
     `WITH visible AS (SELECT item.* FROM ` +
       relation(kind) +
       `
-     WHERE workspace=$1 AND owner=$2 AND ${taskFilters} ${assignedWork} ${needsAttention} AND ($3::uuid IS NULL OR "teamId"=$3) AND ($4::uuid IS NULL OR "employeeId"=$4)
+     WHERE workspace=$1 AND owner=$2 AND ${taskFilters} ${assignedWork} ${needsAttention} ${archiveFilter} AND ($3::uuid IS NULL OR "teamId"=$3) AND ($4::uuid IS NULL OR "employeeId"=$4)
      AND ($5::text IS NULL OR state=$5) AND ($6::uuid IS NULL OR "planId"=$6)
      AND ($7::text='' OR position(lower($7) IN lower(concat_ws(' ',title,"teamName","employeeName",id::text,` +
       (kind === 'tasks' ? 'goal' : 'description') +
@@ -100,6 +103,7 @@ async function list(client: PoolClient, owner: TeamScope, kind: Kind, input: Wor
       input.project ?? null,
       input.record ?? null,
       input.group ?? null,
+      input.archived === 'yes',
     ],
   )
   const rows = result.rows.filter((row): row is Row => row.id !== null)

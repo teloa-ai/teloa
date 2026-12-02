@@ -11,11 +11,16 @@ export async function conversationHistory(
   const {
     rows: [scope],
   } = await client.query<{ revision: string }>(
-    `SELECT coalesce(sum(me.head-1+me.withdrawn::int),0)::text AS revision
+    `WITH origins AS (
+       SELECT $1::uuid AS id UNION
+       SELECT original.conversation_id FROM conversation_messages copied
+       JOIN conversation_messages original ON original.id=copied.copied_from
+       WHERE copied.conversation_id=$1
+     ) SELECT coalesce(sum(me.head-1+me.withdrawn::int),0)::text AS revision
      FROM memory_entries me JOIN conversations v ON v.owner_id=me.owner_id AND v.workspace_id=me.workspace_id
      WHERE v.id=$1 AND me.kind='private' AND (me.head>1 OR me.withdrawn) AND EXISTS(
-       SELECT 1 FROM memory_versions mv WHERE mv.entry_id=me.id AND mv.evidence @>
-         jsonb_build_array(jsonb_build_array(jsonb_build_object('kind','message','conversationId',v.id::text))))`,
+       SELECT 1 FROM memory_versions mv CROSS JOIN origins WHERE mv.entry_id=me.id AND mv.evidence @>
+         jsonb_build_array(jsonb_build_array(jsonb_build_object('kind','message','conversationId',origins.id::text))))`,
     [conversation],
   )
   const revision = scope!.revision
@@ -34,14 +39,17 @@ export async function conversationHistory(
        SELECT e.node_id,e.place,i.sequence FROM executions e JOIN conversation_messages i ON i.id=e.input_id WHERE e.id=$1
      ), recent AS (
        SELECT m.role,left(m.body,2048) AS text,m.sequence
-       FROM conversation_messages m LEFT JOIN executions previous ON previous.id=m.execution_id
+       FROM conversation_messages m
+       LEFT JOIN conversation_messages original ON original.id=m.copied_from
+       LEFT JOIN executions previous ON previous.id=COALESCE(m.execution_id,original.execution_id)
        LEFT JOIN assistant_context_sources used ON used.execution_id=previous.id CROSS JOIN current_input
        WHERE m.conversation_id=$2 AND m.sequence<current_input.sequence AND (
          (previous.task_id IS NULL AND previous.state='completed' AND used.source_keys <@ $3::text[] AND (m.role='user' OR used.privacy_revision=$4))
-         OR EXISTS(SELECT 1 FROM side_returns r WHERE r.parent_id=$2 AND r.message_id=m.id))
+         OR EXISTS(SELECT 1 FROM side_returns r WHERE r.parent_id=COALESCE(original.conversation_id,$2) AND r.message_id=COALESCE(original.id,m.id)))
          AND NOT EXISTS(SELECT 1 FROM memory_versions mv JOIN memory_entries me ON me.id=mv.entry_id
            WHERE me.kind='private' AND (me.withdrawn OR mv.version<>me.head)
-           AND mv.evidence @> jsonb_build_array(jsonb_build_array(jsonb_build_object('kind','message','conversationId',$2::text,'messageId',m.id::text))))
+           AND (mv.evidence @> jsonb_build_array(jsonb_build_array(jsonb_build_object('kind','message','conversationId',$2::text,'messageId',m.id::text)))
+             OR (original.id IS NOT NULL AND mv.evidence @> jsonb_build_array(jsonb_build_array(jsonb_build_object('kind','message','conversationId',original.conversation_id::text,'messageId',original.id::text))))))
        ORDER BY m.sequence DESC LIMIT 20
      ), last_other AS (
        SELECT m.id FROM conversation_messages m LEFT JOIN executions previous ON m.execution_id=previous.id CROSS JOIN current_input

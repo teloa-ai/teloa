@@ -40,6 +40,22 @@ function groupRows(invitable: boolean) {
       (SELECT 1 FROM discussion_members m WHERE m.group_id=g.id AND m.employee_id=staff.id AND m.active)`
 }
 const sections: Record<EmployeeActivitySection, string> = {
+  log: `SELECT id,title,(-(extract(epoch FROM event_at)*1000000))::bigint AS rank,
+    jsonb_strip_nulls(jsonb_build_object('kind','log','id',id,'title',title,'taskId',task_id,
+      'event',event,'at',event_at,'version',version)) AS item FROM (
+    SELECT u.id::text AS id,t.title,t.id AS task_id,'ran' AS event,u.issued_at AS event_at,NULL::integer AS version
+      FROM staff JOIN work_turns u ON u.employee_id=staff.id JOIN work_tasks t ON t.id=u.task_id
+      JOIN visible_teams team ON team.id=t.team_id AND team.workspace_id=$1
+    UNION ALL
+    SELECT r.id::text,r.title,t.id,'submitted',r.created_at,r.version
+      FROM staff JOIN work_report_versions r ON r.author->>'kind'='employee' AND r.author->>'id'=staff.id::text
+      JOIN work_tasks t ON t.id=r.task_id JOIN visible_teams team ON team.id=t.team_id AND team.workspace_id=$1
+    UNION ALL
+    SELECT 'decision:'||d.id,r.title,t.id,CASE WHEN d.decision='accept' THEN 'accepted' ELSE 'returned' END,d.created_at,r.version
+      FROM staff JOIN work_report_versions r ON r.author->>'kind'='employee' AND r.author->>'id'=staff.id::text
+      JOIN work_report_decisions d ON d.report_id=r.id AND d.decision IN ('accept','return')
+      JOIN work_tasks t ON t.id=r.task_id JOIN visible_teams team ON team.id=t.team_id AND team.workspace_id=$1
+    ) log WHERE event_at>=$10::timestamptz AND event_at<$11::timestamptz`,
   tasks: taskRows(false),
   running: taskRows(true),
   groups: groupRows(false),
@@ -62,7 +78,7 @@ const cursor = z.tuple([
   z.hash('sha256'),
   z.string().regex(/^(?:0|-[0-9]{1,18})$/),
   z.string().max(480),
-  z.uuid(),
+  z.union([z.uuid(), z.string().regex(/^decision:[1-9][0-9]{0,18}$/u)]),
 ])
 function decode(input: string, scope: string) {
   try {
@@ -84,14 +100,24 @@ export function mountEmployeeActivity(ctx: Context) {
       if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
       const query = employeeActivityQuery.safeParse(Object.fromEntries(url.searchParams))
       if (!query.success) throw new HttpError(400, 'invalid_employee_activity_query')
-      const { section, limit, q } = query.data
+      const { section, limit, q, from, until } = query.data
       const scope = sha256(
-        canonicalJson([owner.workspace.id, owner.userId, params.team, params.employee, section, q]),
+        canonicalJson([
+          owner.workspace.id,
+          owner.userId,
+          params.team,
+          params.employee,
+          section,
+          q,
+          ...(from ? [from, until] : []),
+        ]),
       )
       const after = query.data.cursor ? decode(query.data.cursor, scope) : null
       if (!z.uuid().safeParse(params.team).success || !z.uuid().safeParse(params.employee).success)
         throw new HttpError(404, 'employee_not_found')
       type Row = { id: string; title: string; rank: string; item: EmployeeActivityItem }
+      const dateGuard =
+        section === 'log' ? '' : 'AND $10::timestamptz IS NULL AND $11::timestamptz IS NULL'
       const { rows } = await ctx.database.pool.query<{
         known: boolean
         total: number
@@ -100,11 +126,11 @@ export function mountEmployeeActivity(ctx: Context) {
         `WITH staff AS MATERIALIZED (SELECT e.id,e.status,d.is_example,d.archived_at FROM team_employees e
         JOIN visible_teams d ON d.id=e.team_id JOIN workspaces w ON w.id=d.workspace_id
         WHERE w.id=$1 AND w.owner_id=$2 AND d.id=$3 AND e.id=$4), entries AS (${sections[section]}),
-       matches AS MATERIALIZED (SELECT * FROM entries WHERE strpos(lower(title),lower($9))>0),
-       page AS (SELECT id,title,rank,item FROM matches WHERE $5::bigint IS NULL OR (rank,lower(title) COLLATE "C",id)>($5,lower($6) COLLATE "C",$7::uuid)
-        ORDER BY rank,lower(title) COLLATE "C",id LIMIT $8)
+       matches AS MATERIALIZED (SELECT id::text AS id,title,rank,item FROM entries WHERE strpos(lower(title),lower($9))>0 ${dateGuard}),
+       page AS (SELECT id,title,rank,item FROM matches WHERE $5::bigint IS NULL OR (rank,lower(title) COLLATE "C",id COLLATE "C")>($5,lower($6) COLLATE "C",$7::text COLLATE "C")
+        ORDER BY rank,lower(title) COLLATE "C",id COLLATE "C" LIMIT $8)
        SELECT EXISTS(SELECT 1 FROM staff) AS known,(SELECT count(*)::int FROM matches) AS total,
-       COALESCE((SELECT jsonb_agg(jsonb_build_object('id',id,'title',title,'rank',rank::text,'item',item) ORDER BY rank,lower(title) COLLATE "C",id) FROM page),'[]'::jsonb) AS page`,
+       COALESCE((SELECT jsonb_agg(jsonb_build_object('id',id,'title',title,'rank',rank::text,'item',item) ORDER BY rank,lower(title) COLLATE "C",id COLLATE "C") FROM page),'[]'::jsonb) AS page`,
         [
           owner.workspace.id,
           owner.userId,
@@ -115,6 +141,8 @@ export function mountEmployeeActivity(ctx: Context) {
           after?.[3] ?? null,
           limit + 1,
           q,
+          from ?? null,
+          until ?? null,
         ],
       )
       const result = rows[0]!

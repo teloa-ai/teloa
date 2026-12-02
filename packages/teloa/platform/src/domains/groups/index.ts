@@ -188,4 +188,4 @@ export {
   readMemorySource as readGroupMemorySource,
   postMessage as postGroupMessage,
 } from './messages.ts'
-export { groupRecord } from './access.ts'
+export { groupRecord, requireGroupView } from './access.ts'

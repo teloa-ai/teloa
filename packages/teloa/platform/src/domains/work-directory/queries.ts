@@ -38,6 +38,7 @@ export const tasks = `SELECT t.id,t.title,t.state,d.id AS "teamId",d.name AS "te
     ORDER BY CASE n.category WHEN 'approval' THEN 0 WHEN 'quota' THEN 1 ELSE 2 END,n.id LIMIT 1) notice ON true`
 
 export const plans = `SELECT r.id,v.definition->>'title' AS title,d.id AS "teamId",d.name AS "teamName",w.id AS workspace,w.owner_id AS owner,r.id AS "planId",
+   r.plan_archived_at AS "archivedAt",r.plan_archive_revision AS "archiveRevision",
    CASE WHEN r.enabled THEN 'active' ELSE 'paused' END AS state,v.id AS "versionId",v.version,v.definition->>'description' AS description,
    v.definition->'definition'->>'trigger' AS trigger,v.definition->'definition'->>'schedule' AS schedule,s.timezone,
    period.opened_at AS "enabledAt",period.closed_at AS "pausedAt",date_trunc('milliseconds',GREATEST(period.closed_at,period.opened_at,prep.created_at,person.changed_at)) AS "updatedAt",

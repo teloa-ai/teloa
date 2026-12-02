@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { clickAcrossTaskLayouts, clickDuringUpdate, pressMouseOn } from './pointer-fixture.mjs'
 import { openWorkbenchPage } from './open-workbench-page.mjs'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import {
   recordTeam,
@@ -16,6 +17,97 @@ import {
 import { until } from './compose-project.mjs'
 import { schedulePackage } from './schedule-package-fixture.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+
+test(
+  'archives an individual paused plan, preserves its history and links, and restores it without resuming',
+  { timeout: 95000 },
+  async (t) => {
+    const f = await protocolFixture(t)
+    const team = await recordTeam(f.json, '归档计划组', schedulePackage('30 9 * * *'))
+    const other = await recordTeam(f.json, '其他计划组', schedulePackage('30 9 * * *'))
+    const plan = team.resources.find(({ resource }) => resource.kind === 'plan')
+    const id = plan.id,
+      directory = '/api/work/plans?team=' + team.id
+    const detail = '/api/work/plans/' + id
+    const root = '/api/teams/' + team.id + '/plans/' + id
+    const history = await f.json('GET', root + '/occurrences')
+    const before = await f.json('GET', detail)
+    const command = {
+      requestId: randomUUID(),
+      action: 'archive',
+      expectedArchiveRevision: before.archiveRevision,
+      expectedVersionId: before.versionId,
+      expectedAssigneeRevision: before.assigneeRevision ?? 0,
+      expectedTimezone: before.timezone,
+    }
+    assert.equal(
+      (await f.api('POST', root + '/archive', { ...command, expectedArchiveRevision: 10 })).status,
+      409,
+    )
+    assert.equal(
+      (await f.api('POST', root.replace(team.id, other.id) + '/archive', command)).status,
+      404,
+    )
+    assert.equal(
+      (await f.api('POST', root + '/archive?asEmployee=' + team.employees[0].id, command)).status,
+      403,
+    )
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await launchLoopbackFirefox()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN' })
+    page.setDefaultTimeout(13000)
+    assert.ok(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    const url = f.base + '/#plans?team=' + team.id + '&item=' + id
+    await page.goto(url, { waitUntil: 'domcontentloaded' })
+    const writes = [],
+      archivePath = root + '/archive'
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === archivePath && request.method() === 'POST')
+        writes.push(request.postDataJSON())
+    })
+    const response = page.waitForResponse(
+      (entry) =>
+        new URL(entry.url()).pathname === archivePath && entry.request().method() === 'POST',
+    )
+    await page.getByRole('button', { name: '归档计划', exact: true }).click()
+    const receipt = await (await response).json()
+    assert.equal(receipt.planId, id)
+    assert.ok(receipt.archivedAt)
+    assert.equal((await f.json('GET', directory)).total, 0)
+    assert.equal((await f.json('GET', directory + '&archived=yes')).items[0].id, id)
+    const snapshot = await f.json('GET', detail)
+    assert.equal(snapshot.state, 'paused')
+    assert.deepEqual(await f.json('POST', archivePath, writes[0]), receipt)
+    assert.equal(
+      (
+        await f.api('PUT', '/api/teams/' + team.id + '/resources/' + id + '/enabled', {
+          enabled: true,
+        })
+      ).status,
+      409,
+    )
+    assert.deepEqual(await f.json('GET', root + '/occurrences'), history)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    const restore = page.waitForResponse(
+      (entry) =>
+        new URL(entry.url()).pathname === archivePath && entry.request().method() === 'POST',
+    )
+    await page.getByRole('button', { name: '撤销', exact: true }).click()
+    assert.ok((await restore).ok())
+    const restored = await f.json('GET', detail)
+    assert.deepEqual([restored.archivedAt, restored.state], [null, 'paused'])
+    assert.deepEqual(await f.json('POST', archivePath, writes[0]), receipt)
+    assert.equal((await f.json('GET', directory)).items[0].id, id)
+  },
+)
 
 test(
   'original task and plan directories preserve team filters, pinned sources and deliberate catch-up with the Worker offline',

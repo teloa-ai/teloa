@@ -1306,6 +1306,35 @@ const migrations = [
      task_id uuid NOT NULL UNIQUE REFERENCES work_assignments(task_id) ON DELETE CASCADE,
      PRIMARY KEY(team_id,request_id)
    );`,
+  `ALTER TABLE team_resources ADD COLUMN plan_archived_at timestamptz,
+      ADD COLUMN plan_archive_revision integer NOT NULL DEFAULT 0,
+      ADD CHECK (plan_archived_at IS NULL OR (kind='plan' AND NOT enabled));
+   CREATE TABLE work_plan_archive_requests (
+     plan_id uuid NOT NULL REFERENCES team_resources ON DELETE CASCADE,
+     request_id uuid NOT NULL, digest text NOT NULL, receipt jsonb NOT NULL,
+     PRIMARY KEY(plan_id,request_id)
+   );`,
+  `ALTER TABLE conversation_messages ADD COLUMN copied_from uuid REFERENCES conversation_messages ON DELETE SET NULL;
+   CREATE INDEX conversation_message_copy_source ON conversation_messages(copied_from) WHERE copied_from IS NOT NULL;
+   DROP TRIGGER conversation_auxiliary_after_message ON conversation_messages;
+   CREATE TRIGGER conversation_auxiliary_after_message AFTER INSERT ON conversation_messages
+     FOR EACH ROW WHEN (NEW.copied_from IS NULL) EXECUTE FUNCTION enqueue_conversation_model();
+   CREATE TABLE conversation_copy_requests (
+      source_conversation_id uuid NOT NULL REFERENCES conversations ON DELETE CASCADE,
+      request_id uuid NOT NULL, conversation_id uuid NOT NULL UNIQUE REFERENCES conversations ON DELETE CASCADE,
+      PRIMARY KEY(source_conversation_id, request_id)
+   );`,
+  `CREATE TABLE project_private_conversation_links (
+      project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE,
+      conversation_id uuid NOT NULL REFERENCES conversations ON DELETE CASCADE,
+      PRIMARY KEY(project_id,conversation_id)
+   );`,
+  `CREATE TABLE project_group_links (
+      project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE,
+      group_id uuid NOT NULL REFERENCES discussion_groups ON DELETE CASCADE,
+      PRIMARY KEY(project_id,group_id)
+   );
+   CREATE INDEX group_linked_projects ON project_group_links(group_id,project_id);`,
 ]
 
 export const businessSchemaVersion = migrations.length

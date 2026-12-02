@@ -18,6 +18,7 @@ import { usePendingCommand } from '../use-pending-command.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { type DirectoryOwner, useDirectoryPages } from '../work/directory-data.ts'
 import { projectLink, useProjectRoute } from './route.ts'
+import { ProjectConversationLinks } from './ProjectConversationLinks.tsx'
 import css from './ProjectConversations.module.css'
 import formCss from './ProjectWorkspace.module.css'
 
@@ -210,6 +211,13 @@ export function ProjectConversations({
           {t('project.overview.loadMore')}
         </button>
       )}
+      <ProjectConversationLinks
+        key={project.id}
+        project={project}
+        scope={scope}
+        revision={revision}
+        refresh={refresh}
+      />
       {editing && (
         <ContextDrawer
           title={t('project.chat.new')}

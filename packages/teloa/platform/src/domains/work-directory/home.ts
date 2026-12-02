@@ -29,7 +29,7 @@ export async function readWorkHome(db: Database, owner: TeamScope): Promise<Work
         ORDER BY last.created_at DESC,c.id LIMIT 5)
     ), recent AS (SELECT * FROM recent_items ORDER BY "updatedAt" DESC,id,kind LIMIT 5)
     SELECT (SELECT count(*)::int FROM my_tasks) AS "taskCount",
-      (SELECT count(*)::int FROM team_resources r JOIN teams_in_scope t ON t.id=r.team_id WHERE r.kind='plan') AS "planCount",
+      (SELECT count(*)::int FROM team_resources r JOIN teams_in_scope t ON t.id=r.team_id WHERE r.kind='plan' AND r.plan_archived_at IS NULL) AS "planCount",
       (SELECT count(*)::int FROM open_tasks WHERE employee IS NOT NULL AND NOT owner_handles) AS "employeeTasks",
       (SELECT count(DISTINCT employee)::int FROM open_tasks WHERE NOT owner_handles) AS employees,
       COALESCE((SELECT jsonb_agg(to_jsonb(r) ORDER BY r."updatedAt" DESC,r.id,r.kind) FROM recent r),'[]'::jsonb) AS recent

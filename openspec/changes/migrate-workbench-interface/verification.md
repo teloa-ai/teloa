@@ -764,3 +764,13 @@ Firefox 复现误接收同一项目的旧交办回执。按原请求编号核对
 本轮以 `27deb613` 为基线，记录[首版 29 项确认](design.md#2026-12-02-首版行为确认)。主聊与普通对话管理、首页的现有浏览器回归共 9/9。平台及工作台构建、工作台类型检查和分支质量检查通过。
 
 加入团队目录手动交办后，运行 `node --test --test-concurrency=1 --test-name-pattern='team-filtered task directory|project-filtered task directory|after archiving the primary chat' tests/community/{project-task-entry,assistant-quick-chat}.test.mjs`，3/3 通过。Firefox 从已打开的小窗和首页继续同一段新主聊，再恢复旧对话并核对其历史。任务目录实际确认所选团队及经办人，回执丢失后从原编号核对，只有一项任务。项目原交办路径同轮复验。余下入口按各批次继续实施与验证。
+
+## 计划归档、对话副本与项目入口 · 2026-12-02
+
+以 `ab74584d` 为基线，平台和工作台构建及工作台类型检查通过。运行下列社区回归，使用本地测试数据库、Firefox 及测试 Node：
+
+- `assistant-quick-chat`、`conversation-plans`、`work-directory` 共 9/9。单项计划归档后从原对话可打开，恢复为暂停。修正新增筛选控件的顺序后，原目录筛选通过。私人助手副本沿用附件读权，HTTP 回执丢失后找到同一副本，续聊经不同的 Node 会话。
+- `employee-activity`、`project-conversation-directory` 共 4/4。修正选择器的无障碍名称及更新页签键盘断言后，员工日志按日浏览并能打开任务；项目中仅本人可见的对话入口指向原对话，移除入口保留消息。`project-tasks` 另验 1/1，日志实际读取工作执行、提交与验收时间，按页返回且没有正文。
+- `project-conversation-directory`、`group-message-tasks`、`daily-memory-schedule` 共 8/8。群成员只在有项目读权时获得关联项目名称和状态，撤权后立即隐藏。每日整理测试覆盖当地时间触发、读权撤回以及排队后重新检查读权与额度。
+
+计划在原对话中的启用、调整和暂停仍需单独验收；本条仅记录已运行的路径。

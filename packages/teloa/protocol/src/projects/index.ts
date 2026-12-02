@@ -73,6 +73,28 @@ export const assignProjectTask = z.strictObject({
   criteria: text(4000).refine(Boolean),
   budget: assignmentBudget.optional(),
 })
+export const updateProjectConversationLink = z.strictObject({
+  requestId: z.uuid(),
+  conversationId: z.uuid(),
+  linked: z.boolean(),
+})
+export interface ProjectConversationLink {
+  conversationId: string
+  title: string | null
+  archived: boolean
+}
+export const updateProjectGroupLink = updateProjectConversationLink
+  .omit({ conversationId: true })
+  .extend({ groupId: z.uuid() })
+export interface ProjectGroupLink {
+  id: string
+  name: string
+}
+export interface GroupProjectLink {
+  id: string
+  title: string
+  state: (typeof projectStates)[number]
+}
 export const confirmProjectMilestones = z
   .strictObject({
     requestId: z.uuid(),

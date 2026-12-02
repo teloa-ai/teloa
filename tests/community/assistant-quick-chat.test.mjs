@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { contentDigest, sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
@@ -44,6 +45,118 @@ test('reading the primary assistant does not create it; backward and forward his
     404,
   )
 })
+
+test(
+  'copies confirmed private messages with their original attachment scope and reconciles the copy receipt',
+  { timeout: 95000 },
+  async (t) => {
+    const f = await pairedEnvironments(t)
+    const source = f.conversation.id
+    const uploadRoot = f.root + '/attachment-uploads'
+    const attachment = Buffer.from('immutable synthetic attachment')
+    const digest = sha256(attachment)
+    const file = await f.json('POST', uploadRoot, {
+      requestId: randomUUID(),
+      name: '资料.txt',
+      mediaType: 'text/plain',
+      bytes: attachment.length,
+      digest,
+    })
+    const login = await f.api('POST', '/api/session/login', { password: 'synthetic owner' })
+    const cookie = login.headers.get('set-cookie').split(';')[0]
+    const put = await fetch(f.base + uploadRoot + '/' + file.id + '/parts/0', {
+      method: 'PUT',
+      headers: {
+        cookie,
+        'content-type': 'application/octet-stream',
+        'content-digest': contentDigest(digest),
+      },
+      body: attachment,
+    })
+    assert.ok(put.ok)
+    await f.json('POST', uploadRoot + '/' + file.id + '/complete', {})
+    await f.json('POST', '/api/work/conversations/' + source + '/presentation', {
+      requestId: randomUUID(),
+      expectedRevision: 0,
+      change: { kind: 'rename', title: '可复制的私人对话' },
+    })
+    await f.json('POST', f.root + '/messages', {
+      requestId: randomUUID(),
+      text: '先保存这一轮的私人原话',
+      attachments: [file.id],
+    })
+    const history = await until(
+      () => f.json('GET', f.root + '/messages'),
+      (value) => value.latestExecution?.state === 'completed',
+      'source reply confirmed',
+    )
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await launchLoopbackFirefox()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN' })
+    page.setDefaultTimeout(14000)
+    assert.ok(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    await page.goto(f.base + '/#conversations', { waitUntil: 'domcontentloaded' })
+    const copyPath = '/api/work/conversations/' + source + '/copies'
+    const sent = []
+    await page.route(f.base + copyPath, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      sent.push(route.request().postDataJSON())
+      if (sent.length !== 1) return route.continue()
+      const committed = await route.fetch()
+      assert.ok(committed.ok())
+      await committed.dispose()
+      await route.abort('connectionreset')
+    })
+    const row = page.locator('[data-session-id="' + source + '"]')
+    const directory = page.locator('[data-teloa-pane="directory"]')
+    async function copy() {
+      await row.getByRole('button', { name: '管理「可复制的私人对话」', exact: true }).click()
+      await directory.getByRole('button', { name: '创建副本', exact: true }).click()
+    }
+    await copy()
+    await directory.getByRole('alert').waitFor()
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await copy()
+    const receipt = await f.json('GET', copyPath + '/' + sent[0].requestId)
+    assert.equal(sent.length, 1)
+    const target = receipt.conversationId,
+      path = '/conversations/' + target + '/messages'
+    await page.waitForURL((url) => url.hash.includes(target))
+    const copied = await f.json('GET', path)
+    assert.deepEqual(
+      copied.messages.map((row) => [row.body, row.role]),
+      history.messages.map((row) => [row.body, row.role]),
+    )
+    assert.ok(copied.messages.every((row) => !row.executionId))
+    assert.deepEqual(copied.messages[0].attachments, history.messages[0].attachments)
+    const attachmentId = copied.messages[0].attachments[0].id
+    assert.equal((await f.api('GET', '/api/files/' + attachmentId, undefined, '')).status, 401)
+    assert.deepEqual(
+      Buffer.from(await (await f.api('GET', '/api/files/' + attachmentId)).arrayBuffer()),
+      attachment,
+    )
+    assert.equal(copied.latestExecution, null)
+    await f.json('POST', path, { requestId: randomUUID(), text: '从副本问第二句' })
+    await until(
+      () => f.json('GET', path),
+      (value) => value.latestExecution?.state === 'completed',
+      'independent copy reply',
+    )
+    assert.equal(f.turns.length, 2)
+    assert.equal(f.turns[1].prior, undefined)
+    assert.notEqual(f.turns[1].native, f.turns[0].native)
+    assert.match(f.turns[1].text, /先保存这一轮的私人原话/u)
+    assert.deepEqual((await f.json('GET', f.root + '/messages')).messages, history.messages)
+  },
+)
 
 test(
   'after archiving the primary chat, the home and an already open mini chat use the same new conversation',

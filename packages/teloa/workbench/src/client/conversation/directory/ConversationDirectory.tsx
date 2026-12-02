@@ -70,7 +70,14 @@ export function ConversationDirectory({
     [archived, showArchived] = useState(false)
   const org = useDialogueFolders(session, revision + retry)
   const stateName = useId()
-  const manage = useConversationManagement(session, () => setRetry((n) => n + 1))
+  const manage = useConversationManagement(
+    session,
+    () => setRetry((n) => n + 1),
+    (id) => {
+      showArchived(false)
+      open(id)
+    },
+  )
   const keyboard = useKeyboard()
   const presentation = useBusinessRead<ConversationPresentation>(
     selected ? '/api/work/conversations/' + encodeURIComponent(selected) + '/presentation' : null,

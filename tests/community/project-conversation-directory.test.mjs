@@ -6,6 +6,119 @@ import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
+
+test(
+  'links an existing conversation for the owner without turning it into project context',
+  { timeout: 95000 },
+  async (t) => {
+    const f = await employeeDialogueFixture(t)
+    const staff = await f.staff('项目关系验收组')
+    const project = await f.json('POST', '/api/projects', {
+      requestId: randomUUID(),
+      fields: {
+        title: '关联已有对话的项目',
+        goal: '项目独有的合成工作目标',
+        employeeIds: [staff.employee.id],
+      },
+    })
+    const chat = await f.open(staff)
+    await f.json('POST', '/api/work/conversations/' + chat.id + '/presentation', {
+      requestId: randomUUID(),
+      expectedRevision: 0,
+      change: { kind: 'rename', title: '原员工对话' },
+    })
+    const path = '/api/projects/' + project.id + '/private-conversation-links'
+    const viewer = '?asEmployee=' + staff.employee.id
+    const input = { requestId: randomUUID(), conversationId: chat.id, linked: true }
+    assert.equal((await f.api('POST', path + viewer, input)).status, 403)
+    assert.equal(
+      (await f.api('POST', path, { ...input, conversationId: randomUUID() })).status,
+      404,
+    )
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await launchLoopbackFirefox()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN' })
+    page.setDefaultTimeout(14000)
+    assert.ok(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    await page.goto(f.base + '/#projects?project=' + project.id, { waitUntil: 'domcontentloaded' })
+    const panel = page.getByRole('region', { name: '项目对话' }),
+      action = panel.getByRole('button', { name: '关联已有对话', exact: true })
+    await action.click()
+    await panel.getByLabel('关联已有对话', { exact: true }).selectOption(chat.id)
+    await action.click()
+    const link = panel.getByRole('link', { name: '原员工对话', exact: true })
+    await link.waitFor()
+    assert.equal((await f.api('GET', path + viewer)).status, 403)
+    assert.deepEqual(
+      (await f.json('GET', path)).links.map((row) => row.conversationId),
+      [chat.id],
+    )
+    assert.deepEqual(
+      (await f.json('GET', '/api/work/conversations?kind=employee&project=' + project.id)).items,
+      [],
+    )
+    await link.click()
+    await page.waitForURL((url) => url.hash === '#conversation=' + chat.id)
+    await f.send(chat.id, '接着在原处问')
+    assert.doesNotMatch(f.seen.at(-1).text, /项目独有的合成工作目标/u)
+    await page.goBack()
+    await panel.getByRole('button', { name: '移除关联', exact: true }).click()
+    await link.waitFor({ state: 'hidden' })
+    assert.equal(
+      (await f.json('GET', '/conversations/' + chat.id + '/messages')).messages.at(0).body,
+      '接着在原处问',
+    )
+    const guest = await f.staff('只参加群的员工')
+    const group = await f.json('POST', '/api/groups', {
+      requestId: randomUUID(),
+      name: '项目协作群',
+      employeeIds: [staff.employee.id, guest.employee.id],
+    })
+    const relation = page.getByRole('region', { name: '关联协作群' })
+    const addGroup = relation.getByRole('button', { name: '添加协作群关联', exact: true })
+    await addGroup.click()
+    await relation.getByLabel('添加协作群关联', { exact: true }).selectOption(group.id)
+    await addGroup.click()
+    const groupEntry = relation.getByRole('link', { name: '项目协作群', exact: true })
+    await groupEntry.waitFor()
+    const projects = '/api/groups/' + group.id + '/project-links'
+    assert.deepEqual(
+      (await f.json('GET', projects + viewer)).projects.map((p) => p.id),
+      [project.id],
+    )
+    assert.deepEqual(
+      (await f.json('GET', projects + '?asEmployee=' + guest.employee.id)).projects,
+      [],
+    )
+    await groupEntry.click()
+    await page.getByRole('button', { name: '工作概览', exact: true }).click()
+    const overview = page.getByRole('complementary', { name: '工作概览', exact: true })
+    await overview.getByRole('link', { name: '关联已有对话的项目', exact: true }).waitFor()
+    await f.json('POST', '/api/projects/' + project.id + '/changes', {
+      requestId: randomUUID(),
+      expectedRevision: 0,
+      change: {
+        kind: 'settings',
+        fields: {
+          title: '关联已有对话的项目',
+          goal: '项目独有的合成工作目标',
+          employeeIds: [],
+          leaderId: null,
+        },
+      },
+    })
+    assert.deepEqual((await f.json('GET', projects + viewer)).projects, [])
+  },
+)
 
 test(
   'project conversation directory uses actual member bindings, recovers the original draft and applies memory options to the signed turn',

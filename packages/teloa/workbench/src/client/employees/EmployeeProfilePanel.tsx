@@ -47,7 +47,7 @@ export function EmployeeProfilePanel({
     teamName = context.team.name,
     employee = context.person.id
   const navigateBusiness = useBusinessNavigate()
-  const tabs = ['work', 'collaboration', 'capabilities'] as const
+  const tabs = ['work', 'collaboration', 'capabilities', 'log'] as const
   type Tab = (typeof tabs)[number]
   const [chatTab, setChatTab] = useState<Tab>('work')
   const current = inConversation ? chatTab : tabs.find((value) => value === route.get('profile'))
@@ -293,7 +293,9 @@ export function EmployeeProfilePanel({
                           ? 'employeeProfile.work'
                           : tab === 'collaboration'
                             ? 'employeeProfile.collaboration'
-                            : 'employeeProfile.capabilities',
+                            : tab === 'capabilities'
+                              ? 'employeeProfile.capabilities'
+                              : 'employeeProfile.log',
                       )}
                     </button>
                   ))}
@@ -315,6 +317,15 @@ export function EmployeeProfilePanel({
                           revision={revision}
                           {...(editable ? { edit: () => setEditing(true) } : {})}
                         />
+                      ) : tab === 'log' ? (
+                        <div className={css.profileSections}>
+                          <EmployeeActivity
+                            section="log"
+                            path={path}
+                            revision={revision}
+                            refresh={refresh}
+                          />
+                        </div>
                       ) : (
                         <div className={css.profileSections}>
                           {(tab === 'work'

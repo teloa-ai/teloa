@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react'
-import type { PlanDirectoryRow, TeamReadiness } from '@teloa/protocol'
+import type { PlanArchiveReceipt, PlanDirectoryRow, TeamReadiness } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest } from '../teams-client.ts'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { useMousePress } from '../use-mouse-press.ts'
+import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { PlanQuotaSettings } from './WorkBudgetPanel.tsx'
 import { PlanHandoff } from './PlanHandoff.tsx'
 import { PlanCatchupPanel } from './PlanCatchupPanel.tsx'
@@ -36,6 +37,21 @@ export function PlanDetail({
     ),
     resource = ready.data?.resources.find((r) => r.id === plan.id)
   const active = plan.state === 'active'
+  const archived = Boolean(plan.archivedAt)
+  const archiveWrite = useWorkbenchWrite(session, 'plan-archive')
+  async function changeArchive() {
+    await archiveWrite.send<PlanArchiveReceipt>(
+      '/api/teams/' + plan.teamId + '/plans/' + plan.id + '/archive',
+      {
+        action: archived ? 'restore' : 'archive',
+        expectedArchiveRevision: plan.archiveRevision,
+        expectedVersionId: plan.versionId,
+        expectedAssigneeRevision: plan.assigneeRevision ?? 0,
+        expectedTimezone: plan.timezone,
+      },
+    )
+    refresh()
+  }
   async function save(enabled: boolean) {
     setBusy(true)
     setError('')
@@ -60,6 +76,7 @@ export function PlanDetail({
           <h2>{plan.title}</h2>
           <p>
             {plan.teamName} · v{plan.version}
+            {archived && <> · {t('status.archived')}</>}
           </p>
         </div>
       </header>
@@ -82,7 +99,7 @@ export function PlanDetail({
         <dt>{t('status.paused')}</dt>
         <dd>{plan.pausedAt ? dateTime(plan.pausedAt) : '—'}</dd>
       </dl>
-      {plan.trigger === 'schedule' && (
+      {plan.trigger === 'schedule' && !archived && (
         <form
           onSubmit={(e) => {
             e.preventDefault()
@@ -111,40 +128,58 @@ export function PlanDetail({
         </p>
       ) : null}
       <div className={css.buttons}>
-        <button
-          type="button"
-          disabled={busy || (!active && (!resource || resource.missing.length > 0))}
-          {...mouse}
-          onPointerDown={(event) => {
-            mouse.onPointerDown(event)
-            if (event.isPrimary && event.button === 0)
-              pressed.current = { enabled: !active, pointer: true }
-          }}
-          onPointerCancel={() => {
-            pressed.current = undefined
-          }}
-          onKeyDown={(event) => {
-            if (!event.repeat && (event.key === ' ' || event.key === 'Enter'))
-              pressed.current = { enabled: !active, pointer: false }
-          }}
-          onBlur={() => {
-            if (pressed.current?.pointer === false) pressed.current = undefined
-          }}
-          onClick={(event) => {
-            const action = pressed.current
-            pressed.current = undefined
-            // Refresh can turn the same button into the opposite action during a press.
-            if (action?.pointer === event.detail > 0 && action.enabled !== !active) return
-            void save(!active)
-          }}
-        >
-          {t(active ? 'continuous.detail.pause' : 'continuous.detail.resume')}
-        </button>
+        {!archived && (
+          <button
+            type="button"
+            disabled={
+              busy || archiveWrite.busy || (!active && (!resource || resource.missing.length > 0))
+            }
+            {...mouse}
+            onPointerDown={(event) => {
+              mouse.onPointerDown(event)
+              if (event.isPrimary && event.button === 0)
+                pressed.current = { enabled: !active, pointer: true }
+            }}
+            onPointerCancel={() => {
+              pressed.current = undefined
+            }}
+            onKeyDown={(event) => {
+              if (!event.repeat && (event.key === ' ' || event.key === 'Enter'))
+                pressed.current = { enabled: !active, pointer: false }
+            }}
+            onBlur={() => {
+              if (pressed.current?.pointer === false) pressed.current = undefined
+            }}
+            onClick={(event) => {
+              const action = pressed.current
+              pressed.current = undefined
+              // Refresh can turn the same button into the opposite action during a press.
+              if (action?.pointer === event.detail > 0 && action.enabled !== !active) return
+              void save(!active)
+            }}
+          >
+            {t(active ? 'continuous.detail.pause' : 'continuous.detail.resume')}
+          </button>
+        )}
+        {!active && (
+          <button
+            type="button"
+            disabled={busy || archiveWrite.busy}
+            onClick={() => void changeArchive()}
+          >
+            {t(archived ? 'workDirectory.archive.undo' : 'continuous.detail.archive')}
+          </button>
+        )}
         <a href={directoryLink('tasks', { team: plan.teamId, plan: plan.id })}>
           {t('navigation.tasks')} · {plan.taskCount}
         </a>
       </div>
       {error && <p role="alert">{error}</p>}
+      {archiveWrite.error && (
+        <p role="alert">
+          {archiveWrite.error === 'plan_archive_changed' ? t('error.conflict') : archiveWrite.error}
+        </p>
+      )}
       {plan.employeeId && (
         <PlanHandoff
           key={plan.id}

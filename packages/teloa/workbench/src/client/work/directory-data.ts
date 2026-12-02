@@ -68,7 +68,7 @@ async function appendPage<T extends { id: string }>(
 
 /** Every page of a refreshed range uses cursors from that same read and filter. */
 export function useDirectoryPages<T extends { id: string }>(
-  path: string,
+  path: string | null,
   revision: number,
   { preserveVisibleRange = false, cursorParameter = 'cursor' } = {},
 ) {
@@ -98,33 +98,38 @@ export function useDirectoryPages<T extends { id: string }>(
     [selection],
   )
   useEffect(() => {
+    const { path } = selection
+    if (path === null) return
     const current = new AbortController()
     controller.current = current
     setLoadingMore(false)
     const count = preserveVisibleRange ? requestedRows.current : 0
-    async function reload() {
-      let page = await teamRequest<WorkDirectoryPage<T>>(
-        selection.path,
-        'GET',
-        undefined,
-        current.signal,
-      )
+    async function reload(endpoint: string) {
+      let page = await teamRequest<WorkDirectoryPage<T>>(endpoint, 'GET', undefined, current.signal)
       while (page.next && page.items.length < count) {
-        page = await appendPage(selection.path, page, page.next, cursorParameter, current.signal)
+        page = await appendPage(endpoint, page, page.next, cursorParameter, current.signal)
       }
       if (!current.signal.aborted) {
         setData({ selection, revision, page })
         setFailure(undefined)
       }
     }
-    void reload().catch((error: Error) => {
+    void reload(path).catch((error: Error) => {
       if (!current.signal.aborted) fail(error)
     })
     return () => current.abort()
   }, [selection, revision, preserveVisibleRange, cursorParameter, fail])
   const fetchMore = useCallback(async () => {
     const current = controller.current
-    if (!live?.next || !fresh || loadingMore || !current || current.signal.aborted) return
+    if (
+      selection.path === null ||
+      !live?.next ||
+      !fresh ||
+      loadingMore ||
+      !current ||
+      current.signal.aborted
+    )
+      return
     // A refresh can replace this read before the next page reaches the screen.
     if (preserveVisibleRange) requestedRows.current = live.items.length + 1
     setLoadingMore(true)

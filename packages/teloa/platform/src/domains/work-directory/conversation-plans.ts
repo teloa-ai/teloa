@@ -36,6 +36,7 @@ export function mountConversationPlans(ctx: Context) {
         SELECT * FROM links WHERE $4::bigint IS NULL OR position>$4 ORDER BY position LIMIT $5
       ), cards AS (
         SELECT p.position,jsonb_build_object('messageId',p.message_id,'id',r.id,'teamId',t.id,'teamName',t.name,'teamArchived',t.archived_at IS NOT NULL,'backgroundPaused',p.background_paused,
+          'archivedAt',r.plan_archived_at,
           'timezone',sc.timezone,'title',v.definition->>'title','trigger',v.definition->'definition'->>'trigger','schedule',v.definition->'definition'->>'schedule',
           'state',CASE WHEN r.enabled THEN 'active' ELSE 'paused' END,'employeeName',assignee.name) AS card
         FROM picked p JOIN team_resources r ON r.id=p.plan_id JOIN team_versions v ON v.id=r.version_id JOIN visible_teams t ON t.id=p.team

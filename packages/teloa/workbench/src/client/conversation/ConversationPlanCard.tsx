@@ -28,7 +28,7 @@ export function useConversationPlans(
         const summary = summaries.get(plan.messageId) ?? new Map<string, DialoguePlanCard>()
         summary.set(plan.id, plan)
         summaries.set(plan.messageId, summary)
-        if (plan.teamArchived) byPlan.delete(plan.id)
+        if (plan.teamArchived || plan.archivedAt) byPlan.delete(plan.id)
         else byPlan.set(plan.id, plan)
       }
     }
@@ -40,7 +40,11 @@ export function useConversationPlans(
 }
 
 function openPlan(plan: DialoguePlanCard) {
-  location.hash = directoryLink('plans', { team: plan.teamId, item: plan.id })
+  location.hash = directoryLink('plans', {
+    team: plan.teamId,
+    item: plan.id,
+    archived: plan.archivedAt ? 'yes' : undefined,
+  })
 }
 
 export function ConversationPlanClock({ plans }: { plans: DialoguePlanCard[] }) {
@@ -161,7 +165,8 @@ export function ConversationPlanCard({
   const schedule = usePlanSchedule(active && plan.trigger === 'schedule' ? plan : null, revision)
   const next = schedule.data?.state === 'scheduled' ? schedule.data.nextAt : null
   let timing = t('conversation.plans.paused')
-  if (plan.teamArchived) timing = t('teamWork.archived.detail')
+  if (plan.archivedAt) timing = t('status.archived')
+  else if (plan.teamArchived) timing = t('teamWork.archived.detail')
   else if (plan.backgroundPaused && plan.state === 'active') timing = t('background.paused')
   else if (active && plan.trigger === 'record-changed') timing = t('conversation.plans.onMatch')
   else if (active && next)
@@ -200,7 +205,13 @@ export function ConversationPlanCard({
           <small>{planTriggerLabel(plan, t)}</small>
         </span>
         <span className={css.state} data-active={active}>
-          {t(plan.state === 'active' ? 'status.enabled' : 'status.paused')}
+          {t(
+            plan.archivedAt
+              ? 'status.archived'
+              : plan.state === 'active'
+                ? 'status.enabled'
+                : 'status.paused',
+          )}
         </span>
         <ChevronRight size={16} aria-hidden />
       </button>

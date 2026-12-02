@@ -1,13 +1,14 @@
 import { useEffect, useId, useRef } from 'react'
 import { X } from 'lucide-react'
-import type { GroupDetail, TaskDirectoryRow } from '@teloa/protocol'
+import type { GroupDetail, GroupProjectLink, TaskDirectoryRow } from '@teloa/protocol'
 import { EmployeeAvatar } from '../EmployeeAvatar.tsx'
-import { RequestStatus } from '../business/read.tsx'
+import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { setWorkbenchHash, useRouteQuery } from '../route-query.ts'
 import { taskStateLabel } from '../work/TaskList.tsx'
 import { useDirectoryPages } from '../work/directory-data.ts'
 import { directoryLink } from '../work/directory-route.ts'
+import { projectLink } from '../projects/route.ts'
 import memberCss from './GroupMembersPanel.module.css'
 import css from './CollaborationPage.module.css'
 
@@ -53,6 +54,12 @@ export function GroupWorkOverview({
   const list = useDirectoryPages<TaskDirectoryRow>('/api/work/tasks?group=' + group.id, revision, {
     preserveVisibleRange: true,
   })
+  const related = useBusinessRead<{ groupId: string; projects: GroupProjectLink[] }>(
+    '/api/groups/' + group.id + '/project-links',
+    revision,
+    true,
+  )
+  const projects = related.data?.groupId === group.id ? related.data.projects : []
   const page =
     list.page?.sourceGroupId === group.id &&
     list.page.items.every((row) => row.sourceGroupId === group.id)
@@ -132,6 +139,22 @@ export function GroupWorkOverview({
           hidden={tab !== 'work'}
         >
           <section className={css.workSummary}>
+            {projects.length > 0 && (
+              <div className={css.workRows} aria-label={t('project.relationships')}>
+                {projects.map((project) => (
+                  <article key={project.id} className={css.workRow}>
+                    <div className={css.workMeta}>
+                      <span>{t('project.overview.title')}</span>
+                      <span>{t('project.state.' + project.state)}</span>
+                    </div>
+                    <a className={css.objectName} href={projectLink(project.id)}>
+                      {project.title}
+                    </a>
+                  </article>
+                ))}
+              </div>
+            )}
+            {related.error && <RequestStatus error={related.error} retry={refresh} />}
             {error || !page ? (
               <RequestStatus error={error} retry={refresh} />
             ) : (
