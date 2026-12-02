@@ -838,3 +838,7 @@ Firefox 复现误接收同一项目的旧交办回执。按原请求编号核对
 ## 私人助手提及员工与选段交付 · 2026-12-02
 
 以 `699f1a3f` 为基线，协议、平台和工作台构建及工作台类型检查通过。串行运行 `node --test --test-concurrency=1 tests/community/{conversation-attachments-browser,conversation-attachments,employee-dialogues,conversation-drafts}.test.mjs`，11/11 通过。390 像素的 Firefox 从私人主聊提及员工，Node 先只收到助手对话。本人选中一句原文和一个附件并确认后，目标员工收到精确选段与独立附件副本。越权身份和伪造附件版本被拒。模拟确认回执丢失时查询原发送结果，目标仍只有一次执行。原私人消息和两个附件继续完整可读。
+
+## 按轮留存并查看文件差异 · 2026-12-02
+
+以 `3be6fc8f` 为基线。固定版 DSH 工作树差异组件仅在标准私人主聊明确开启时载入，平台、Node、DSH 适配器和工作台构建及工作台类型检查通过。串行运行 `node --test --test-concurrency=1 tests/community/{personal-environment-tools,node-protocol-versions,file-change-review,prompt-rejection,conversation-drafts}.test.mjs`，15/15 通过。窄屏验收修正了工具栏遮挡和原文件菜单落到模态窗外的问题。正式对话同时核对 Git 内 Shell 写入、文件工具变更、按轮消耗开关、历史不随磁盘更新、原 Node 离线、越权拒绝及正文未存平台。既有工具详情、版本降级、侧聊和丢回执草稿一并复验。[实测](evidence/turn-file-review.md#从正式对话打开本轮差异)

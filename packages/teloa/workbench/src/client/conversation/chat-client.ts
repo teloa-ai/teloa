@@ -27,6 +27,7 @@ interface DraftRequest {
   grantId?: string
   fileRequestIds?: string[]
   taskDraftIds?: string[]
+  reviewFiles?: true
   fileNames?: { id: string; name: string }[]
   contextRevision?: number
   expectedAssistantMode?: AssistantMode
@@ -66,6 +67,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const [stopping, setStopping] = useState<string>()
   const [suggestion, setSuggestion] = useState<{ anchor: string; text: string }>()
   const scope = owner.sessionId + ':' + owner.workspace.id
+  const [reviewFiles, setReviewFiles] = useState(false)
   const [draft, setDraft] = useFullDraft(scope, id)
   const [error, setError] = useState('')
   const [promptRejection, setPromptRejection] = useState<{ reason: string; serial: number }>()
@@ -172,6 +174,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     row.current = undefined
     primaryId.current = undefined
     pending.current = undefined
+    setReviewFiles(false)
     setPromptRejection(undefined)
     setStopTarget(undefined)
     setStopping(undefined)
@@ -214,6 +217,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     }
     if (row.current?.id === conversation) {
       pending.current = undefined
+      setReviewFiles(false)
       setFileReview(null)
       setTextReceipt(undefined)
     }
@@ -488,6 +492,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       /* Private browsing can disable storage. */
     }
     pending.current = carry
+    setReviewFiles(carry?.reviewFiles === true)
     if (carry && !readDraft(scope, next, 'full')) saveDraft(scope, next, 'full', carry.text)
     if (carry && !carry.grantId && !carry.fileRequestIds?.length) {
       void checkTextReceipt()
@@ -709,11 +714,14 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       return false
     const taskDraftIds = draftTaskIds(scope, current.id)
     if (grantId && (fileRequestIds.length || taskDraftIds.length)) return false
+    const requestedReview =
+      !grantId && !place.data.fixed && modeState?.mode !== 'creator' && reviewFiles
     const original = pending.current
     const sameRequest =
       original &&
       original.text === text &&
       original.grantId === grantId &&
+      Boolean(original.reviewFiles) === requestedReview &&
       JSON.stringify(original.taskDraftIds ?? []) === JSON.stringify(taskDraftIds) &&
       JSON.stringify(original.fileRequestIds ?? []) === JSON.stringify(fileRequestIds)
     if (original && !original.grantId && !original.fileRequestIds?.length && textReceipt) {
@@ -737,6 +745,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
           requestId: crypto.randomUUID(),
           text,
           ...(taskDraftIds.length && { taskDraftIds }),
+          ...(requestedReview && { reviewFiles: true as const }),
           ...(fileRequestIds.length
             ? {
                 fileRequestIds,
@@ -778,6 +787,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
             expectedAssistantMode: input.expectedAssistantMode,
           }),
           text,
+          ...(input.reviewFiles && { reviewFiles: true }),
           ...(input.taskDraftIds?.length && { taskDraftIds: input.taskDraftIds }),
           ...(input.contextRevision !== undefined
             ? { contextRevision: input.contextRevision }
@@ -826,6 +836,8 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     id,
     ...messageFiles,
     fileReview,
+    reviewFiles,
+    setReviewFiles,
     checkFileReceipt,
     keepCurrentDraft,
     textReceipt,

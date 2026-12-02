@@ -24,6 +24,8 @@ import {
   projectDialogReceiptProtocolVersion,
   canReportProjectReceipts,
   shellDetailProtocolVersion,
+  turnReviewProtocolVersion,
+  turnReviewCapability,
   privateFileDetailProtocolVersion,
   type NativeShellSource,
   canReportSavedMaterial,
@@ -53,9 +55,11 @@ import {
   type ChatDriver,
   type ChatTurn,
 } from '@teloa/protocol/node'
+import { TurnFileReviews } from './turn-file-reviews.ts'
 import { LocalModelInventory } from './local-models/inventory.ts'
 import {
   executionTeamSnapshot,
+  type TurnReviewCapture,
   presetDocument,
   privateFileToolName,
   privateToolDetailName,
@@ -176,6 +180,8 @@ export class TeloaNode {
   private readonly operationJobs = new Set<Promise<void>>()
   private readonly jobs = new Map<string, AbortController>()
   private readonly conversationTails = new Map<string, Promise<void>>()
+  private readonly turnReviews = new TurnFileReviews()
+  private readonly turnReviewSockets = new WeakSet<WebSocket>()
   private readonly shellReads = new WeakMap<WebSocket, number>()
   private readonly continuationReads = new WeakMap<WebSocket, number>()
   private readonly queued = new Set<string>()
@@ -336,6 +342,11 @@ export class TeloaNode {
               localModelInventoryCapability,
               workingFileCapability,
               exactFilePathCapability,
+              ...(this.runChat.reviewsTurnFiles &&
+              !this.pairing.binding.teamId &&
+              versions.includes(turnReviewProtocolVersion)
+                ? [turnReviewCapability]
+                : []),
               ...(this.runChat.reportsWorkingFiles ? [replyWorkingFilesCapability] : []),
               ...(this.localFiles?.office ? [officePdfCapability] : []),
               terminalCapability,
@@ -417,6 +428,12 @@ export class TeloaNode {
         throw new ControlError('platform_scope_rejected')
       verifyHandshake(this.pairing.platformKey, 'platform', hello, challenge, challenge.signature)
       this.protocolVersions.set(socket, challenge.version)
+      if (
+        challenge.version >= turnReviewProtocolVersion &&
+        challenge.capabilities.includes(turnReviewCapability) &&
+        !this.pairing.binding.teamId
+      )
+        this.turnReviewSockets.add(socket)
       if (challenge.version >= shellDetailProtocolVersion && !this.pairing.binding.teamId)
         this.shellReads.set(socket, 0)
       if (challenge.version >= continuationProtocolVersion && !this.pairing.binding.teamId)
@@ -665,6 +682,21 @@ export class TeloaNode {
       void this.localFiles
         .serve(socket, connection.origin, frame)
         .catch(() => socket.close(1008, 'invalid_file_read'))
+    } else if (frame.type === 'turnReviewQuery') {
+      const socket = this.active
+      if (!socket || !this.turnReviewSockets.has(socket))
+        throw new ControlError('turn_review_not_negotiated')
+      const busy = socket.bufferedAmount > 8 * controlLimit
+      const review = busy ? null : this.turnReviews.read(frame.source, frame.page)
+      socket.send(
+        encodeControl({
+          type: 'turnReviewReply',
+          id: frame.id,
+          result: review
+            ? { source: frame.source, page: frame.page, review }
+            : { error: busy ? 'turn_review_busy' : 'turn_review_unavailable' },
+        }),
+      )
     } else if (frame.type === 'shellDetailQuery') {
       const socket = this.active
       if (
@@ -861,6 +893,18 @@ export class TeloaNode {
           frame.place)
       )
         throw new ControlError('question_not_negotiated')
+      if (
+        frame.reviewFiles &&
+        (!frame.place ||
+          frame.questionOnly ||
+          frame.continueFrom ||
+          binding.teamId ||
+          !['start', 'startWithFile'].includes(frame.action.kind) ||
+          ('assistantMode' in frame.action && frame.action.assistantMode) ||
+          !this.active ||
+          !this.turnReviewSockets.has(this.active))
+      )
+        throw new ControlError('turn_review_not_negotiated')
       if (
         frame.reportWorkingFiles &&
         (!frame.place ||
@@ -1080,6 +1124,7 @@ export class TeloaNode {
     delete this.active
     for (const controller of this.jobs.values()) controller.abort()
     await Promise.allSettled(this.conversationTails.values())
+    this.turnReviews.close()
     await Promise.allSettled(this.operationJobs)
     await this.collector.stop()
     await this.mcpDiscovery.stop()
@@ -1362,6 +1407,7 @@ export class TeloaNode {
       if (previous && previous.anchor.sessionId !== prepared.nativeSessionId)
         throw new Error('continuation_source_changed')
       const produced = new Set<string>()
+      let review: { files: TurnReviewCapture[]; total: number } = { files: [], total: 0 }
       const directory = command.place?.directory
       if (command.attachments) {
         try {
@@ -1403,6 +1449,13 @@ export class TeloaNode {
           : {}),
         signal: controller.signal,
         ...observation.driverOptions,
+        ...(command.reviewFiles && directory
+          ? {
+              onFileReview: (files: TurnReviewCapture[], total: number) => {
+                review = { files, total }
+              },
+            }
+          : {}),
         ...(directory &&
         !shared &&
         sources &&
@@ -1514,6 +1567,16 @@ export class TeloaNode {
           text,
           ...(produced.size ? { workingFiles: [...produced] } : {}),
         })
+        if (command.reviewFiles)
+          this.turnReviews.remember(
+            {
+              conversationId: input.conversationId,
+              messageId: input.replyMessageId,
+              executionId: id,
+            },
+            review.files,
+            review.total,
+          )
         this.record(id, { kind: 'completed' })
       }
     } catch (error) {

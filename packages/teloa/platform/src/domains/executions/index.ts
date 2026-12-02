@@ -65,6 +65,7 @@ interface PeerCapabilities {
   privateCapabilities: boolean
   executionTeam: boolean
   replyWorkingFiles: boolean
+  turnReview: boolean
   assistantCreator: boolean
   operations: boolean
   teamWork: boolean
@@ -85,6 +86,7 @@ function missingCapability(
   modelAccount: string | null,
 ) {
   if (command.continueFrom && !peer.continuation) return 'node_continuation_capability_required'
+  if (command.reviewFiles && !peer.turnReview) return 'node_turn_review_capability_required'
   const action = command.action
   if ('assistantMode' in action && action.assistantMode && !peer.assistantCreator)
     return 'node_creator_capability_required'
@@ -214,9 +216,10 @@ export class Executions {
     options?: {
       continuation?: { executionId: string; prefixSha256: string; inputMessageId: string }
       taskDraftIds?: string[] | undefined
+      reviewFiles?: true | undefined
     },
   ) {
-    const { continuation, taskDraftIds = [] } = options ?? {}
+    const { continuation, taskDraftIds = [], reviewFiles } = options ?? {}
     return this.db.transaction(async (client) => {
       if (policy) await policy.authorize(client)
       else await requireConversation(client, scope, conversationId)
@@ -227,8 +230,10 @@ export class Executions {
         'conversation-admission:' + conversationId,
       ])
       const prior = (
-        await client.query<RunRow & { body: string; mode: AssistantMode }>(
-          `SELECT e.*,m.body,c.assistant_mode AS mode FROM executions e JOIN conversation_messages m ON m.id=e.input_id
+        await client.query<RunRow & { body: string; mode: AssistantMode; reviewFiles: boolean }>(
+          `SELECT e.*,m.body,c.assistant_mode AS mode,
+           EXISTS(SELECT 1 FROM execution_commands cmd WHERE cmd.execution_id=e.id AND cmd.payload @> '{"reviewFiles":true}') AS "reviewFiles"
+           FROM executions e JOIN conversation_messages m ON m.id=e.input_id
            JOIN conversations c ON c.id=e.conversation_id WHERE e.conversation_id=$1 AND e.request_id=$2`,
           [conversationId, requestId],
         )
@@ -240,6 +245,7 @@ export class Executions {
           !isDeepStrictEqual(prior.task_draft_ids, taskDraftIds) ||
           (expectedMode !== undefined && expectedMode !== prior.mode) ||
           prior.body !== text ||
+          prior.reviewFiles !== Boolean(reviewFiles) ||
           prior.requested_environment !== requested ||
           prior.requested_context_revision !== requestedRevision ||
           (!continuation &&
@@ -269,6 +275,8 @@ export class Executions {
               text
             : text
       const { target, place, reportWorkingFiles } = await resolve(client, modelId, mode)
+      if (reviewFiles && (!place || target.teamId || policy || mode !== 'standard' || continuation))
+        throw new HttpError(409, 'turn_review_context_unavailable')
       if (mode === 'creator' && (!place || target.teamId))
         throw new HttpError(409, 'creator_environment_required')
       const backoff = await this.models.policyForNode(client, scope, acceptsPolicy(target.nodeId))
@@ -301,6 +309,7 @@ export class Executions {
         }),
         ...(policy?.kind === 'question' ? { questionOnly: true as const } : {}),
         ...(place ? { place } : {}),
+        ...(reviewFiles && { reviewFiles }),
         ...(place && reportWorkingFiles && policy?.kind !== 'question'
           ? { reportWorkingFiles: true }
           : {}),

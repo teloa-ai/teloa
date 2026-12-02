@@ -8,6 +8,7 @@ export interface AssistantText {
   contextRevision?: number
   expectedAssistantMode?: AssistantMode
   taskDraftIds?: string[]
+  reviewFiles?: true
 }
 // Reusing this payload would keep an obsolete context or selection even after the user reviews it.
 const stalePayload = new Set([
@@ -18,6 +19,8 @@ const stalePayload = new Set([
   'context_revision_changed',
   'assistant_mode_changed',
   'task_draft_source_changed',
+  'node_turn_review_capability_required',
+  'turn_review_context_unavailable',
 ])
 // All these errors precede admission. An unavailable environment can accept the same request later.
 const admissionErrors = new Set([
@@ -40,7 +43,13 @@ export class PromptRejection extends TeamRequestError {
 
 export async function checkSubmittedMessage(
   conversation: string,
-  original: { requestId: string; text: string; fileRequestIds?: string[]; taskDraftIds?: string[] },
+  original: {
+    requestId: string
+    text: string
+    fileRequestIds?: string[]
+    taskDraftIds?: string[]
+    reviewFiles?: true
+  },
 ): Promise<'accepted' | 'missing'> {
   let body: unknown
   try {
@@ -62,6 +71,7 @@ export async function checkSubmittedMessage(
     receipt.data.conversationId !== conversation ||
     receipt.data.requestId !== original.requestId ||
     receipt.data.text !== original.text ||
+    Boolean(receipt.data.reviewFiles) !== Boolean(original.reviewFiles) ||
     JSON.stringify(receipt.data.fileRequestIds) !== JSON.stringify(original.fileRequestIds ?? []) ||
     JSON.stringify(receipt.data.taskDraftIds ?? []) !== JSON.stringify(original.taskDraftIds ?? [])
   )

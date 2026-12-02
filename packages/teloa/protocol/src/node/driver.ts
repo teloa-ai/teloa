@@ -65,6 +65,10 @@ export interface ChatTurn {
   onText: (delta: string, reset?: boolean) => void
   /** Canonical location from a successful file mutation in the replying session. */
   onProducedFile?: (path: string) => void
+  onFileReview?: (
+    files: import('../workbench/turn-file-review.ts').TurnReviewCapture[],
+    total: number,
+  ) => void
   onExecutionTeam?: (view: import('../workbench/execution-team.ts').ExecutionTeamSnapshot) => void
   onToolActivity?: (
     call: import('../workbench/tool-activity.ts').ToolActivity,
@@ -73,6 +77,7 @@ export interface ChatTurn {
 }
 export type QuestionTurn = Omit<
   ChatTurn,
+  | 'onFileReview'
   | 'workspace'
   | 'assistantMode'
   | 'inspectPrivateCapabilities'
@@ -96,6 +101,7 @@ export type QuestionTurn = Omit<
   | 'onToolActivity'
 >
 export type ChatDriver = ((turn: ChatTurn) => Promise<string>) & {
+  reviewsTurnFiles?: true
   components?: import('../workbench/components.ts').RuntimeComponents
   creatorMode?: true
   reportsWorkingFiles?: true

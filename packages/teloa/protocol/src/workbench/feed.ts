@@ -5,6 +5,7 @@ export const workbenchSubscriptionInput = z.strictObject({
 })
 
 export interface VisibleMessage {
+  hasTurnReview?: true
   id: string
   hasExecutionTeam?: true
   role: 'user' | 'assistant'

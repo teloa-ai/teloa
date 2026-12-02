@@ -339,6 +339,10 @@ button.crumb:hover {
   gap: var(--dsh-composer-stack-gap);
 }
 
+.turnReviewOption {
+  align-self: flex-start;
+}
+
 /* Common seat for the composer chain (fallback + elected overlay siblings). */
 .composerSeat {
   display: flex;

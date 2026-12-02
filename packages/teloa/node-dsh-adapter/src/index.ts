@@ -25,6 +25,9 @@ import {
   executionTeamSnapshot,
   installedComponent,
   toolActivity,
+  turnReviewCapture,
+  turnReviewMaxFiles,
+  type TurnReviewCapture,
   type ToolActivity,
   type ExecutionTeamSnapshot,
 } from '@teloa/protocol'
@@ -80,6 +83,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
   }
   const run: ChatDriver = (turn) => runDshTurn(options, turn, false, creatorPatch)
   run.reportsWorkingFiles = true
+  run.reviewsTurnFiles = true
   run.reportsExecutionTeam = true
   run.readShellDetail = (request) => readShellDetail(options.home, request)
   run.inspectContinuation = (request) => readContinuation(options.home, request)
@@ -107,6 +111,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
       'environmentTools' in turn ||
       'inspectPrivateCapabilities' in turn ||
       'onProducedFile' in turn ||
+      'onFileReview' in turn ||
       'onInputCheckpoint' in turn ||
       'onExecutionTeam' in turn ||
       'onToolActivity' in turn ||
@@ -271,6 +276,21 @@ async function runDshTurn(
             : []),
         {
           insert: [
+            ...(turn.onFileReview && !question
+              ? [
+                  {
+                    id: 'workspace-changes',
+                    name: '@deepseek-ai/dsh-workspace-changes',
+                    config: {
+                      maxFiles: turnReviewMaxFiles,
+                      timeoutMs: 2500,
+                      outputMaxBytes: 1024 * 1024,
+                      maxFileBytes: 64 * 1024,
+                      diffTimeoutMs: 40,
+                    },
+                  },
+                ]
+              : []),
             ...(turn.onExecutionTeam && !question
               ? [
                   {
@@ -316,6 +336,7 @@ async function runDshTurn(
                   ...(turn.readSkill ? [skillToolName] : []),
                 ],
                 ...(scopedFileReads ? { sharedReadPaths: scopedFileReads } : {}),
+                ...(turn.onFileReview && !question ? { reviewFiles: true } : {}),
                 ...(turn.onProducedFile && !question ? { reportWorkingFiles: true } : {}),
                 ...(turn.onExecutionTeam && !question ? { reportExecutionTeam: true } : {}),
                 ...(turn.onToolActivity && !question ? { reportToolActivity: true } : {}),
@@ -436,6 +457,7 @@ async function runDshTurn(
     }
     const waiting: Fragment[] = []
     const produced = new Map<string, Set<string>>()
+    let review: { session: string; files: TurnReviewCapture[]; total: number } | undefined
     let waitingTeam: { session: string; view: ExecutionTeamSnapshot } | undefined
     let waitingInput: NativeInputCheckpoint | undefined
     const waitingCalls: { session: string; call: ToolActivity; shell?: NativeShellSource }[] = []
@@ -522,6 +544,25 @@ async function runDshTurn(
             else waitingTeam = { session: value.sessionId, view }
             return
           }
+          if ('reviewTotal' in value) {
+            if (
+              !turn.onFileReview ||
+              typeof value.sessionId !== 'string' ||
+              !Array.isArray(value.files) ||
+              value.files.length > turnReviewMaxFiles ||
+              typeof value.reviewTotal !== 'number' ||
+              !Number.isSafeInteger(value.reviewTotal) ||
+              value.reviewTotal < value.files.length
+            )
+              throw Error('Invalid DSH file review observation')
+            if (!root || root === value.sessionId)
+              review = {
+                session: value.sessionId,
+                files: value.files.map((file) => turnReviewCapture.parse(file)),
+                total: value.reviewTotal,
+              }
+            return
+          }
           if ('producedPath' in value) {
             if (
               !turn.onProducedFile ||
@@ -565,6 +606,7 @@ async function runDshTurn(
             ? 'DSH turn failed with runtime diagnostics'
             : 'DSH turn did not commit a reply',
         )
+      if (review?.session === root) turn.onFileReview?.(review.files, review.total)
       for (const path of produced.get(root) ?? []) turn.onProducedFile?.(path)
       return finalText
     } finally {

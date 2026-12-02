@@ -20,7 +20,7 @@ import { useProjectCreation } from './ProjectCreation.tsx'
 import { EmployeeGrantProposal } from './EmployeeGrantProposal.tsx'
 import { EmployeeForward } from './EmployeeForward.tsx'
 import { useBusinessRead } from '../business/read.tsx'
-import { Fragment, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, Suspense, lazy, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import type { ConversationPlace, ProjectMember, VisibleMessage } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
@@ -38,6 +38,7 @@ import { ApprovalParameters } from './approval/ApprovalParameters.tsx'
 import { OperationOutcome } from './approval/OperationOutcome.tsx'
 import { ConversationFiles } from '../artifacts/ConversationFiles.tsx'
 import { ReplyFiles, useReplyFiles } from '../artifacts/ReplyFiles.tsx'
+import { turnReviewLabels } from '../files/change-review/locales.ts'
 import { ReplyWorkingFiles, type WorkingFileLocation } from '../artifacts/ReplyWorkingFiles.tsx'
 import { ExecutionTeamEntry } from './agent-team/ExecutionTeamEntry.tsx'
 import { ReplyDraft } from '../resource-drafts/ReplyDraft.tsx'
@@ -144,6 +145,8 @@ function Row({
     </div>
   )
 }
+const TurnReview = lazy(() => import('../files/change-review/TurnReview.tsx'))
+
 export function ConversationPane({
   chat,
   planCards,
@@ -179,6 +182,11 @@ export function ConversationPane({
     chat.workRevision,
   )
   const assistantConversation = chat.place.data?.fixed === false
+  const reviewLabels = turnReviewLabels(locale)
+  const [reviewSource, setReviewSource] = useState<{
+    conversation: string
+    message: VisibleMessage
+  }>()
   const employees = useBusinessRead<{ employees: ProjectMember[] }>(
     assistantConversation ? '/api/projects/participants' : null,
     chat.workRevision,
@@ -373,6 +381,8 @@ export function ConversationPane({
     assistant_mode_locked: presetText('modeLocked'),
     node_creator_capability_required: t('place.upgrade'),
     node_attachment_capability_required: t('place.upgrade'),
+    node_turn_review_capability_required: t('place.upgrade'),
+    turn_review_context_unavailable: t('place.upgrade'),
     record_conversation_team_changed: t('place.changed'),
     record_version_missing: t('business.records.reference.unavailable'),
     too_many_record_references: t('business.records.reference.limit'),
@@ -622,6 +632,16 @@ export function ConversationPane({
                                   }
                                 />
                               )}
+                            {chat.id && item.hasTurnReview && assistantConversation && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setReviewSource({ conversation: chat.id!, message: item })
+                                }
+                              >
+                                {reviewLabels.title}
+                              </button>
+                            )}
                             {item.workingFiles && (
                               <ReplyWorkingFiles message={item} open={openWorkingFile} />
                             )}
@@ -866,6 +886,22 @@ export function ConversationPane({
                   {chat.id && !chat.place.data && !chat.archived && (home || !approval) && (
                     <BindingStatus failure={chat.bindingFailure} retry={chat.retryBinding} />
                   )}
+                  {!home &&
+                    assistantConversation &&
+                    !chat.archived &&
+                    !approval &&
+                    chat.modeState?.mode !== 'creator' && (
+                      <Button
+                        size="sm"
+                        variant={chat.reviewFiles ? 'outline' : 'ghost'}
+                        className={css.turnReviewOption}
+                        aria-pressed={chat.reviewFiles}
+                        disabled={chat.sending || chat.hasPendingMessage()}
+                        onClick={() => chat.setReviewFiles(!chat.reviewFiles)}
+                      >
+                        {reviewLabels.enable}
+                      </Button>
+                    )}
                   {chat.archived ? (
                     <p className={shell.notice} role="status">
                       {t('workDirectory.management.archived')}{' '}
@@ -1024,6 +1060,17 @@ export function ConversationPane({
           </div>
         </div>
       </div>
+      {reviewSource && reviewSource.conversation === chat.id && (
+        <Suspense>
+          <TurnReview
+            key={reviewSource.message.id}
+            conversation={reviewSource.conversation}
+            message={reviewSource.message}
+            close={() => setReviewSource(undefined)}
+            openWorkingFile={openWorkingFile}
+          />
+        </Suspense>
+      )}
       {messageMaterial.drawer}
       {projectCreation.drawer}
       {assistantConversation && forwarding && forwarding.conversation === chat.id && (

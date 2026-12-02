@@ -43,6 +43,7 @@ export const assistantMessageInput = z
     environmentId: z.uuid().optional(),
     contextRevision: z.int().nonnegative().optional(),
     expectedAssistantMode: assistantMode.optional(),
+    reviewFiles: z.literal(true).optional(),
     taskDraftIds: z.array(z.uuid()).min(1).max(8).refine(distinct).optional(),
   })
   .refine((input) => input.text.length > 0 || Boolean(input.attachments?.length))
@@ -61,4 +62,5 @@ export const storedMessageReceipt = messageReceipt.extend({
   text: z.string(),
   fileRequestIds: z.array(z.uuid()),
   taskDraftIds: z.array(z.uuid()).optional(),
+  reviewFiles: z.literal(true).optional(),
 })

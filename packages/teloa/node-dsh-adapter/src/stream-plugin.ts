@@ -11,6 +11,7 @@ import { capabilityToolName } from '@teloa/protocol'
 import { observeModelAttempts } from './model-attempts.ts'
 import { observeExecutionTeam } from './execution-team.ts'
 import { observeToolActivity, type ToolObservation } from './tool-activity.ts'
+import { observeFileReview } from './turn-file-review.ts'
 import { observeOriginalInput } from './continuation-history.ts'
 import { helperTool } from './execution-helpers.ts'
 import { createWriteStream } from 'node:fs'
@@ -29,6 +30,7 @@ export function apply(
     questionOnly?: boolean
     modelAttempts?: boolean
     reportWorkingFiles?: boolean
+    reviewFiles?: boolean
     reportExecutionTeam?: boolean
     reportToolActivity?: boolean
     reportInputCheckpoint?: boolean
@@ -132,6 +134,10 @@ export function apply(
       )
   }
   const output = createWriteStream('', { fd: 3, autoClose: false })
+  if (config.reviewFiles && !config.questionOnly)
+    observeFileReview(ctx, (sessionId, files, total) =>
+      output.write(JSON.stringify({ sessionId, files, reviewTotal: total }) + '\n'),
+    )
   if (config.reportInputCheckpoint && !config.questionOnly && !config.creatorMode)
     observeOriginalInput(ctx, (inputCheckpoint) =>
       output.write(JSON.stringify({ inputCheckpoint }) + '\n'),

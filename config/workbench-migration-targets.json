@@ -131,6 +131,7 @@
     "files/FilePanels.tsx",
     "files/dockkit/components/TabLayout.tsx",
     "files/WorkingFilePreview.tsx",
+    "files/change-review/TurnReview.tsx",
     { "sourceOnly": "files/open-in-app/OpenTargetButton.tsx" },
     "files/CodeBody.tsx",
     "files/pdf/PdfBody.tsx",

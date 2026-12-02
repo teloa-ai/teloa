@@ -1,5 +1,8 @@
 import {
   matchesShellSource,
+  type TurnReviewPage,
+  type TurnReviewSource,
+  type TurnReviewResult,
   privateFileToolName,
   type ShellDetailSource,
   type shellDetailResponse,
@@ -74,6 +77,8 @@ import {
   savedMaterialProtocolVersion,
   projectDialogReceiptProtocolVersion,
   shellDetailProtocolVersion,
+  turnReviewProtocolVersion,
+  turnReviewCapability,
   privateFileDetailProtocolVersion,
   localMcpCatalogProtocolVersion,
   taskSkillDirectoryCapability,
@@ -211,6 +216,15 @@ export class NodeGateway {
   private readonly componentReports = new WeakMap<WebSocket, string | null>()
   private readonly personalModels = new WeakSet<WebSocket>()
   private readonly creatorSockets = new WeakSet<WebSocket>()
+  private readonly turnReviews = new NodeReadRequests<
+    { source: TurnReviewSource; page: TurnReviewPage },
+    { source: TurnReviewSource; page: TurnReviewPage; review: TurnReviewResult }
+  >((id, query) => ({ type: 'turnReviewQuery', id, ...query }), {
+    busy: 'turn_review_busy',
+    unsupported: 'node_turn_review_capability_required',
+    timeout: 'turn_review_timeout',
+    status: { turn_review_unavailable: 404 },
+  })
   private readonly shellReads = new NodeReadRequests<
     ShellDetailSource,
     z.infer<typeof shellDetailResponse>
@@ -406,6 +420,23 @@ export class NodeGateway {
   supportsPresetDocuments(id: string) {
     return this.presetReads.supported(this.socketFor(id))
   }
+  supportsTurnReview(nodeId: string) {
+    return this.turnReviews.supported(this.socketFor(nodeId))
+  }
+  async readTurnReview(nodeId: string, source: TurnReviewSource, page: TurnReviewPage) {
+    const socket = this.socketFor(nodeId)
+    const result = await this.turnReviews.request(socket, { source, page })
+    if (socket !== this.socketFor(nodeId)) throw new HttpError(503, 'node_offline')
+    if (
+      result.source.conversationId !== source.conversationId ||
+      result.source.messageId !== source.messageId ||
+      result.source.executionId !== source.executionId ||
+      result.page.index !== page.index ||
+      (page.index === undefined ? result.review.kind !== 'list' : result.review.kind !== 'file')
+    )
+      throw new HttpError(409, 'turn_review_unavailable')
+    return result.review
+  }
   async readShellDetail(nodeId: string, source: ShellDetailSource) {
     const socket = this.socketFor(nodeId)
     if (!socket) throw new HttpError(503, 'node_offline')
@@ -584,6 +615,7 @@ export class NodeGateway {
     this.directories.detach(socket)
     this.localModelQueries.detach(socket)
     this.shellReads.detach(socket)
+    this.turnReviews.detach(socket)
     this.continuationReads.detach(socket)
     this.presetReads.detach(socket)
   }
@@ -752,6 +784,12 @@ export class NodeGateway {
                   : []),
               ]
             : []),
+          ...(!pairing.binding.teamId &&
+          version >= turnReviewProtocolVersion &&
+          hello.capabilities.includes(turnReviewCapability) &&
+          hello.capabilities.includes(workspaceCapability)
+            ? [turnReviewCapability]
+            : []),
           ...(hello.capabilities.includes(workspaceCapability) ? [workspaceCapability] : []),
           ...(hello.capabilities.includes(executionTeamCapability)
             ? [executionTeamCapability]
@@ -862,6 +900,7 @@ export class NodeGateway {
       if (socket.readyState !== WebSocket.OPEN) return
       const previous = this.connected.get(hello.nodeId)
       this.protocolVersions.set(socket, version)
+      if (negotiated.capabilities.includes(turnReviewCapability)) this.turnReviews.enable(socket)
       if (version >= shellDetailProtocolVersion && !pairing.binding.teamId)
         this.shellReads.enable(socket)
       if (version >= continuationProtocolVersion && !pairing.binding.teamId)
@@ -1065,6 +1104,7 @@ export class NodeGateway {
       privateCapabilities:
         (this.protocolVersions.get(socket) ?? 0) >= privateCapabilitiesProtocolVersion,
       replyWorkingFiles: this.replyWorkingFiles.has(socket),
+      turnReview: this.turnReviews.supported(socket),
       workspace: this.directories.supported(socket),
       questions: this.questions.has(socket),
       questionModels: this.questionModels.has(socket),
@@ -1123,6 +1163,11 @@ export class NodeGateway {
       void this.reverseParts
         .receive(socket, frame)
         .catch(() => socket.close(1008, 'file_parts_not_negotiated'))
+      return
+    }
+    if (frame.type === 'turnReviewReply') {
+      if (!this.turnReviews.supported(socket)) throw new ControlError('turn_review_not_negotiated')
+      this.turnReviews.receive(socket, frame)
       return
     }
     if (frame.type === 'shellDetailReply') {

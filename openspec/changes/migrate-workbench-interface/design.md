@@ -194,7 +194,7 @@
 
 ### 一轮执行结束后的文件差异
 
-**已确认（12）。** 默认关闭差异留存。本人为本轮显式开启后，原 Node 短期保存当轮差异，工作台按需读取。 [审阅界面](evidence/turn-file-review.md) · [NODE-D08](../../../docs/architecture/foundation/a2-teloa-node/execution-and-data.md)
+**已确认（12）。** 默认关闭差异留存。本人为本轮显式开启后，原 Node 短期保存当轮差异，工作台按需读取。 [审阅界面](evidence/turn-file-review.md) · [NODE-D08](../../../docs/architecture/foundation/a2-teloa-node/execution-and-data.md#本轮文件差异)
 
 ### 跨团队项目的应用默认连接
 

@@ -143,7 +143,7 @@ const MEASURE_STYLE: CSSProperties = { visibility: 'hidden', left: 0, top: 0 }
  * cross-origin iframe leaves).
  * @param props.align - list alignment against the anchor (default 'start').
  * @param props.side - open below (`bottom`, default) or above (`top`) the anchor.
- * @param props.portal - render the list into document.body, fixed-positioned
+ * @param props.portal - render the fixed-position list under the nearest open dialog or workbench host
  * from the anchor rect (follows movement and resizing while open). Use when an
  * ancestor's overflow clipping would crop the in-place list; default false
  * keeps the pure-CSS in-place behavior.
@@ -680,7 +680,12 @@ export function Menu({
       {anchor}
       {portal
         ? list !== false &&
-          createPortal(list, rootRef.current?.closest('[data-guest-workbench]') ?? document.body)
+          createPortal(
+            list,
+            rootRef.current?.closest('dialog[open]') ??
+              rootRef.current?.closest('[data-guest-workbench]') ??
+              document.body,
+          )
         : list}
     </span>
   )

@@ -44,7 +44,7 @@ export type ReviewTabProps = ReviewLabels & {
   source: FileReviewSource
   selected: number
   select: (index: number) => void
-  openFile: (file: ChangedFile) => void
+  openFile?: ((file: ChangedFile) => void) | undefined
   fileActions?: (file: ChangedFile) => ReactNode
 }
 
@@ -146,7 +146,7 @@ function FileReview({ source, selected, select, openFile, fileActions, t }: Revi
               {wrap ? <IconNowrapFillRegular /> : <IconWrapFillRegular />}
             </button>
           </Tooltip>
-          {file !== undefined && (
+          {file !== undefined && openFile && (
             <Tooltip label={t('review.openFile')} side="bottom" delayMs={500}>
               <button
                 type="button"

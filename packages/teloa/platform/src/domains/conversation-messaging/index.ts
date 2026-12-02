@@ -1,3 +1,4 @@
+import { registerTurnFileReview } from './turn-file-review.ts'
 import { registerShellDetail } from './shell-detail.ts'
 import { checkConversationRecord } from '../records/index.ts'
 import type { Context } from 'cordis'
@@ -28,6 +29,7 @@ export const conversationMessagingPlugin = {
     mountEmployeeForward(ctx)
     mountTaskDialogueDrafts(ctx)
     registerShellDetail(ctx)
+    registerTurnFileReview(ctx)
     ctx.http.route(
       ctx,
       'POST',
@@ -55,14 +57,19 @@ export const conversationMessagingPlugin = {
         const { rows } = await ctx.database.pool.query(
           `SELECT m.id AS "messageId", e.id AS "executionId", e.conversation_id AS "conversationId",
            e.request_id AS "requestId", m.body AS text,e.task_draft_ids AS "taskDraftIds",
+           EXISTS(SELECT 1 FROM execution_commands cmd WHERE cmd.execution_id=e.id AND cmd.payload @> '{"reviewFiles":true}') AS "reviewFiles",
            ARRAY(SELECT u.request_id FROM conversation_attachment_uploads u WHERE u.message_id=m.id ORDER BY u.position) AS "fileRequestIds"
          FROM executions e JOIN conversation_messages m ON m.id=e.input_id
          WHERE e.conversation_id=$1 AND e.request_id::text=$2 AND e.task_id IS NULL AND e.continuation_of IS NULL`,
           [params.id, params.requestId],
         )
         if (!rows.length) throw new HttpError(404, 'message_receipt_not_found')
-        const { taskDraftIds, ...receipt } = rows[0]
-        return { ...receipt, ...(taskDraftIds.length && { taskDraftIds }) }
+        const { taskDraftIds, reviewFiles, ...receipt } = rows[0]
+        return {
+          ...receipt,
+          ...(taskDraftIds.length && { taskDraftIds }),
+          ...(reviewFiles && { reviewFiles }),
+        }
       },
     )
     ctx.http.route(ctx, 'POST', '/conversations/:id/messages', async ({ request, params, url }) => {
@@ -79,6 +86,7 @@ export const conversationMessagingPlugin = {
       )
       if (references.length > 32) throw new HttpError(422, 'too_many_record_references')
       if (employee.rowCount) {
+        if (parsed.data.reviewFiles) throw new HttpError(409, 'turn_review_context_unavailable')
         if (parsed.data.expectedAssistantMode) throw new HttpError(422, 'employee_mode_fixed')
         if (references.length) throw new HttpError(409, 'record_conversation_team_changed')
         const run = await startEmployeeDialogue(ctx, scope, params.id!, parsed.data, (c) =>
@@ -87,8 +95,15 @@ export const conversationMessagingPlugin = {
         return { ...run, requestId: parsed.data.requestId }
       }
       const nodes = ctx.nodes
-      const { requestId, text, environmentId, contextRevision, attachments, taskDraftIds } =
-        parsed.data
+      const {
+        requestId,
+        text,
+        environmentId,
+        contextRevision,
+        attachments,
+        taskDraftIds,
+        reviewFiles,
+      } = parsed.data
       const run = await ctx.executions.start(
         scope,
         params.id!,
@@ -110,6 +125,8 @@ export const conversationMessagingPlugin = {
             environmentId ?? context.environmentId,
           )
           if (!nodes.online(target.nodeId)) throw new HttpError(503, 'node_offline')
+          if (reviewFiles && !nodes.supportsTurnReview(target.nodeId))
+            throw new HttpError(409, 'node_turn_review_capability_required')
           if (mode === 'creator' && !nodes.supportsAssistantCreator(target.nodeId))
             throw new HttpError(409, 'node_creator_capability_required')
           if (attachments?.length && !nodes.supportsConversationAttachments(target.nodeId))
@@ -133,7 +150,7 @@ export const conversationMessagingPlugin = {
         undefined,
         attachments,
         parsed.data.expectedAssistantMode,
-        { taskDraftIds },
+        { taskDraftIds, reviewFiles },
       )
       await nodes.dispatch(run.nodeId, run.executionId)
       return { ...run, requestId }

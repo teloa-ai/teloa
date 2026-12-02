@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -587,5 +588,230 @@ test(
     assert.equal(await body.count(), 0)
     assert.equal(offered.length, script.length + 1)
     assert.equal(sideCalls, 1)
+  },
+)
+
+test(
+  'file comparison is opt-in for one turn and is read from its original Node',
+  { timeout: 100000 },
+  async (t) => {
+    const f = await protocolFixture(t),
+      { json } = f
+    const workspace = join(await realpath(f.dir), 'review-workspace')
+    await mkdir(workspace)
+    execFileSync('git', ['init', '-q'], { cwd: workspace })
+    const file = join(workspace, 'review.txt'),
+      outside = join(await realpath(f.dir), 'outside.txt')
+    const before = 'fixture-before-697a\n',
+      after = 'fixture-after-697a\n'
+    await writeFile(file, before)
+    const provider = createServer(async (req, res) => {
+      const bytes = []
+      for await (const part of req) bytes.push(part)
+      const body = JSON.parse(Buffer.concat(bytes).toString())
+      const turn = body.messages.slice(body.messages.findLastIndex(({ role }) => role === 'user'))
+      const step = turn.filter(({ role }) => role === 'tool').length
+      const active = JSON.stringify(turn[0]).includes('Review this fixture edit.')
+      const commands = active
+        ? [
+            { tool: 'read', args: { file_path: 'review.txt' } },
+            { tool: 'write', args: { file_path: 'review.txt', content: 'fixture-middle-697a\n' } },
+            {
+              tool: 'edit',
+              args: {
+                file_path: 'review.txt',
+                old_string: 'fixture-middle-697a',
+                new_string: after.trim(),
+              },
+            },
+            {
+              tool: 'write',
+              args: { file_path: '../outside.txt', content: 'fixture-outside-697a\n' },
+            },
+            {
+              tool: process.platform === 'win32' ? 'pwsh' : 'bash',
+              args: {
+                description: 'Write synthetic Git fixture',
+                command: `node -e "require('node:fs').writeFileSync('shell-reviewed.txt', 'fixture-shell-697a')"`,
+              },
+            },
+          ]
+        : [
+            {
+              tool: 'write',
+              args: { file_path: 'unreviewed.txt', content: 'fixture-unreviewed-697a\n' },
+            },
+          ]
+      answer(
+        res,
+        body.model,
+        body.tools?.length ? (commands[step] ?? 'Fixture edit complete.') : 'Fixture review',
+      )
+    })
+    provider.listen(0, '127.0.0.1')
+    await once(provider, 'listening')
+    t.after(() => {
+      provider.closeAllConnections()
+      return new Promise((done) => provider.close(done))
+    })
+    const credential = await json('POST', '/api/credentials', {
+      name: 'Synthetic file review',
+      value: randomUUID(),
+    })
+    const model = await json('POST', '/api/accounts', {
+      teamId: null,
+      name: 'Synthetic file review',
+      kind: 'model',
+      settings: {
+        provider: 'openai-compatible',
+        model: 'review-fixture',
+        url: `http://127.0.0.1:${provider.address().port}/v1`,
+        secret: { mode: 'platform', credentialId: credential.id },
+      },
+    })
+    const settings = await json('GET', '/api/settings/models')
+    await json('PUT', '/api/settings/models', {
+      expectedRevision: settings.revision,
+      preferences: { ...settings.preferences, primaryId: model.id, suggestions: false },
+    })
+    const node = new TeloaNode(
+      f.journal,
+      f.pairing,
+      createDshDriver({ home: join(f.dir, 'review-engine'), workspace, modelKey: async () => '' }),
+      undefined,
+      { directory: workspace, kind: 'computer', name: 'Review computer', platformHost: false },
+    )
+    const ready = Promise.withResolvers(),
+      running = node.connect(f.endpoint, ready.resolve)
+    f.closePeers(async () => {
+      await node.stop()
+      await running.catch(() => {})
+    })
+    await ready.promise
+    const { id } = await json('POST', '/conversations', { assistantMode: 'standard' })
+    const path = `/conversations/${id}`
+    await until(
+      () => json('GET', path + '/context'),
+      (ctx) => ctx.environments.some(({ profile }) => profile),
+      'review Node profile',
+    )
+    const unreviewed = await json('POST', path + '/messages', {
+      requestId: randomUUID(),
+      text: 'Skip review for this fixture.',
+    })
+    const readyRun = (data) => data.latestExecution?.state === 'completed'
+    await until(() => json('GET', path + '/messages'), readyRun, 'default turn completed')
+    const endpoint = (run) =>
+      `${path}/messages/${run.replyMessageId}/executions/${run.executionId}/turn-review`
+    assert.equal((await f.api('POST', endpoint(unreviewed), {})).status, 404)
+    assert.equal(
+      await readFile(join(workspace, 'unreviewed.txt'), 'utf8'),
+      'fixture-unreviewed-697a\n',
+    )
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch({ firefoxUserPrefs: { 'network.proxy.type': 0 } })
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } })
+    page.setDefaultTimeout(20000)
+    assert.equal(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).status(),
+      200,
+    )
+    await openWorkbenchPage(page, f.base + '/#conversation=' + id, 'signed-in')
+    const toggle = page.getByRole('button', { name: '留存本轮文件差异' })
+    await toggle.waitFor()
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'false')
+    await toggle.click()
+    const editor = page.locator('[data-composer-input]')
+    await editor.fill('Review this fixture edit.')
+    const [sent] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url() === f.base + path + '/messages' && response.request().method() === 'POST',
+      ),
+      page.getByRole('button', { name: '发送消息', exact: true }).click(),
+    ])
+    assert.equal(sent.status(), 200, await sent.text())
+    const run = await sent.json(),
+      payload = sent.request().postDataJSON()
+    assert.equal(payload.reviewFiles, true)
+    let requests = 0
+    page.on('request', (request) => {
+      if (request.url().endsWith('/turn-review')) requests++
+    })
+    await until(
+      () => json('GET', path + '/messages'),
+      (data) => data.latestExecution?.id === run.executionId && readyRun(data),
+      'reviewed turn completed',
+    )
+    const open = page.getByRole('button', { name: '本轮文件差异', exact: true })
+    await open.waitFor()
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'false')
+    assert.equal(requests, 0)
+    assert.equal(await readFile(outside, 'utf8'), 'fixture-outside-697a\n')
+    assert.equal(await readFile(file, 'utf8'), after)
+    const review = await json('POST', endpoint(run), {})
+    assert.equal(review.kind, 'list')
+    assert.ok(
+      review.files.some(({ path }) => path === file),
+      JSON.stringify(review),
+    )
+    assert.ok(
+      review.files.some(({ path }) => path === join(workspace, 'shell-reviewed.txt')),
+      JSON.stringify(review),
+    )
+    assert.ok(!review.files.some(({ path }) => path === join(workspace, 'unreviewed.txt')))
+    assert.equal(
+      (await f.api('POST', endpoint(run) + '?asEmployee=' + randomUUID(), {})).status,
+      403,
+    )
+    assert.equal(
+      (
+        await f.api(
+          'POST',
+          endpoint(run).replace(run.replyMessageId, unreviewed.replyMessageId),
+          {},
+        )
+      ).status,
+      404,
+    )
+    const replay = { ...payload }
+    delete replay.reviewFiles
+    assert.equal((await f.api('POST', path + '/messages', replay)).status, 409)
+    assert.equal(
+      (await json('GET', path + '/message-requests/' + payload.requestId)).reviewFiles,
+      true,
+    )
+    await writeFile(file, 'changed after the original turn')
+    await open.click()
+    const drawer = page.getByRole('dialog', { name: '本轮文件差异', exact: true })
+    const selector = drawer.getByRole('button', { name: '选择要查看的文件' })
+    await selector.waitFor()
+    if (!(await selector.getAttribute('data-review-file'))?.endsWith('/review.txt')) {
+      await selector.click()
+      await page.getByRole('menu').getByText('review.txt', { exact: true }).click()
+    }
+    await drawer.getByText(before.trim(), { exact: true }).waitFor()
+    await drawer.getByText(after.trim(), { exact: true }).waitFor()
+    assert.doesNotMatch(
+      await drawer.innerText(),
+      /fixture-middle-697a|changed after the original turn/,
+    )
+    assert.ok(requests >= 2 && requests <= 3)
+    const saved = await f.ctx.database.pool.query(
+      'SELECT payload FROM execution_events WHERE execution_id=$1 UNION ALL SELECT payload FROM execution_commands WHERE execution_id=$1 UNION ALL SELECT to_jsonb(m) FROM conversation_messages m WHERE execution_id=$1',
+      [run.executionId],
+    )
+    assert.doesNotMatch(JSON.stringify(saved.rows), /fixture-before-697a|fixture-after-697a/)
+    await drawer.getByRole('button', { name: '关闭', exact: true }).click()
+    await node.stop()
+    await running
+    await open.click()
+    await drawer.getByText(/原执行环境离线/).waitFor()
   },
 )
