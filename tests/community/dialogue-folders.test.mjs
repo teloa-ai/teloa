@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
 import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
@@ -178,7 +177,7 @@ test(
     const f = await employeeDialogueFixture(t)
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 900 } })
     page.setDefaultTimeout(13000)
@@ -201,7 +200,7 @@ test(
       }
     })
     const panel = page.locator('[data-teloa-pane="directory"]')
-    await page.goto(f.base + '/#conversations', { waitUntil: 'domcontentloaded' })
+    await openWorkbenchPage(page, f.base + '/#conversations', 'signed-in')
     await panel.getByRole('button', { name: '找回侧聊', exact: true }).waitFor()
     await panel.getByRole('region', { name: '未分组', exact: true }).waitFor()
     const saved = await f.json('GET', folders)
@@ -237,7 +236,7 @@ test(
     })
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const primary = f.holdSuccessfulResponses('POST', '/conversations/assistant')
     t.after(primary.release)
@@ -256,7 +255,7 @@ test(
       )
       const page = await context.newPage()
       page.setDefaultTimeout(13000)
-      await page.goto(f.base + '/' + hash, { waitUntil: 'domcontentloaded' })
+      await openWorkbenchPage(page, f.base + '/' + hash, 'signed-in')
       return page
     }
     const desktop = await login(1366, '#conversations'),

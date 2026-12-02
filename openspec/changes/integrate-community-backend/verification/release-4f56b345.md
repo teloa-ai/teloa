@@ -18,3 +18,11 @@
 ## 手机浏览器录音
 
 在同版正式包、专用 Android Chrome 与本地语音识别的合成录音下，录音写入原草稿、录音期间的编辑保持、取消后音频清空。1/1 通过，零失败、取消和跳过，用时 81.2 秒。另验了手机网页 TalkBack 对五项日常工作的完整操作。[录音用例](../../../../tests/community/web-voice-browser.test.mjs) · [桌面与手机复验](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#2026-12-02--4f56b345-的桌面和手机复验)
+
+## 容器与执行器
+
+同版镜像串行运行 `packages/teloa/tool-executor/tests/*.test.mjs` 和 `tests/community/executor/*.test.mjs`，45/45 通过，零失败、取消和跳过，用时 822.5 秒。覆盖固定版 CLI、stdio MCP、受管脚本、两个 Node 连接方向、按原编号核对以及执行期间撤回授权。[执行器专项](../../../../tests/community/executor/)
+
+`pnpm test:team-environments` 通过。助手私有容器与两个团队各占独立环境。同团队员工可以访问团队文件，跨团队可读文件为零，撤回配对后无法重复接入。三环境同时工作时，合计采样约 808 MiB 空闲及 828 MiB 峰值。[团队容器用例](../../../../tests/community/team-containers.mjs)
+
+`pnpm test:private-source` 通过。平台无法直达合成的私网告警源，团队 Node 能读取并按一个来源更新原记录到第 2 版。断开浏览器后，Temporal 继续定时补采。暂停并重连没有补发，只有本人主动选择才出现下一次手动读取，未产生多余业务任务。[私网采集与回执](../../../../tests/community/private-source-containers.mjs)

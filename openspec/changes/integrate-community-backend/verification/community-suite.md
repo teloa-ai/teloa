@@ -533,3 +533,9 @@ node tests/community/example/release.mjs \
 ## 团队清除与只读查询并行 · 2026-12-02
 
 独立检出 `e7f8de1a` 执行社区回归，应用程序权限读取返回 500，Firefox 的 OAuth 设置重载等待调用身份超时，保留该轮失败记录。团队范围查询当时使用的行锁与只读事务不兼容。改用事务级共享锁核对团队范围，永久清除用同一键的独占锁。团队生命周期行仍在实际清除事务里锁定。串行运行 `application-program-permissions`、`application-oauth-browser`、`team-purge`、`team-purge-preview`、`team-configuration-history` 和 `team-resume-preview` 六个测试文件，9/9 通过，零失败、取消和跳过。最终冻结源码另开全量回归。
+
+## 4f56b345 的 Firefox 目录和独立窗口复验 · 2026-12-02
+
+独立全量回归的第 115、116、135 项分别在首次目录、跨设备分组和员工独立窗口等待超时。原用例串行单跑时，目录的两次等待仍偶发超时，所等待的步骤随运行变化。使用测试仓库已有的回环直连 Firefox 和网页实际读取的登录结果确认进入测试页面。保持原有分组、快照及设备权限断言。带请求观测的同版运行三项全部通过。
+
+一次扩大复验出现首次列表刷新时「加载更多」仍可见。单独观测该场景时收到了同一按钮的原生按下和点击，后续目录首段及分页读取返回 200，已加载项目保持。最终在同一产品产物串行执行 `dialogue-folders.test.mjs` 与 `employee-computer-browser.test.mjs`，5/5 通过，零失败、取消和跳过，用时 78.5 秒。变更只涉及测试的浏览器接线，首次活跃回归原始结果仍单列。[分组用例](../../../../tests/community/dialogue-folders.test.mjs) · [员工独立窗口用例](../../../../tests/community/employee-computer-browser.test.mjs)

@@ -3,9 +3,9 @@ import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { openWorkbenchPage } from './open-workbench-page.mjs'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 
@@ -26,7 +26,7 @@ test(
     const linkFor = (team, id) =>
       f.base + '/#employees?' + new URLSearchParams({ team, employee: id, profile: 'work' })
     const desktop = (id) => f.base + '/?employeeComputer=' + id
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const guest = await browser.newPage({ locale: 'zh-CN' })
     const privateReads = []
