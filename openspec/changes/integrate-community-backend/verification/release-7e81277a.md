@@ -61,3 +61,7 @@ node --test --test-concurrency=1 --test-reporter=tap \
 ## 恢复团队的整轮超时复验
 
 本候选的独立 Ubuntu 常规整轮第 428 项，在确认恢复后等待「归档团队」按钮超过 12 秒，在核对本次写入记录之前结束。保留原失败。冻结源码和同一构建单独串行复验 `tests/community/team-resume-preview.test.mjs`，1/1 通过，零失败、取消或跳过，用时 35.4 秒。核对只有所选团队产生一次恢复请求，另一团队仍归档，工作空间仍暂停后台工作，原来源游标和任务数未变化。单跑尚未确定整轮超时的原因。[恢复操作与回执](../../../../tests/community/team-resume-preview.test.mjs)
+
+## 独立 Ubuntu 常规整轮结果
+
+2026-12-01，冻结源码运行 `node tests/community/run-suite.mjs --serial`，原报告 514 项中 510 项通过、1 项失败、1 项因超时取消、2 项跳过，退出码 1，用时 9,115.9 秒。第 154 项员工对话的 DSH 清单超过 180 秒总时限，第 428 项是上节的恢复团队按钮等待。跳过项为 Android Chrome 网页录音和使用独立合成 WAV 的 SenseVoice 识别。原始结果保留，之后候选的专项与整轮分别记录。[清单用例](../../../../tests/community/execution-team-browser.test.mjs) · [后续候选](release-a23fa69f.md)
