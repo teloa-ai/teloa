@@ -21,7 +21,7 @@
 
 macOS 的整轮启动程序校验 Git 归档及工作台文件摘要。尚未开始的 `7e81277a` macOS 队列改为本候选。`2062c129` 完整退出后，已从 `a23fa69f` 冻结检出启动 `node tests/community/run-suite.mjs --serial`。上一轮结果和 Ubuntu 上已启动的 `7e81277a` 整轮各自保留。[上一轮原始结果](community-suite-release-candidates.md#macos-完整结果)
 
-macOS 整轮第 297 项在打开「纠正记忆」后等待「记忆正文」超过 30 秒。在同一冻结源码和构建上保持原时限及断言，单跑 `project-context-memory.test.mjs` 中该项，1/1 通过，零失败、取消或跳过，用时 41.3 秒。核对原记忆、固定依据的旧版本和项目归档后的撤回。整轮的原失败保留，单跑没有确定超时原因。[项目记忆用例](../../../../tests/community/project-context-memory.test.mjs)
+macOS 整轮第 297 项在打开「纠正记忆」后等待「记忆正文」超过 30 秒。在同一冻结源码和构建上保持原时限及断言，单跑 `project-context-memory.test.mjs` 中该项，1/1 通过，零失败、取消或跳过，用时 41.3 秒。核对原记忆、固定依据的旧版本和项目归档后的撤回。整轮的原失败保留。此后受控复现了一种会丢失点击的操作顺序。[项目记忆用例](../../../../tests/community/project-context-memory.test.mjs) · [受控复现与修复](../../migrate-workbench-interface/evidence/project-context-memory.md#在核对读权时打开纠正编辑器)
 
 ## 正式包独立安装
 

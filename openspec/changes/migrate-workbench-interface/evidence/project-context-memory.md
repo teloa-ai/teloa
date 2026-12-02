@@ -29,6 +29,14 @@ Firefox 通过原书本入口新增正文，使用键盘展开、纠正并打开
 
 员工记忆的上述回归通过。另串行检查项目上下文、项目分享及跨团队接收的三份测试，6/6 通过。[员工记忆与读权](../../../../tests/community/memory-browser.test.mjs) · [跨团队分享](../../../../tests/community/project-memory-sharing-browser.test.mjs)
 
+## 在核对读权时打开纠正编辑器
+
+2026-12-01，`a23fa69f` 的 macOS 整轮在等待纠正编辑器的正文时超时，同版单跑通过。随后在 Firefox 按下「纠正记忆」，暂扣项目记忆列表的读取，确认按钮移除后在原位置松开。修复前，五秒内没有打开纠正编辑器。该复现记录了完整操作顺序，整轮日志仅记录等待正文超时。[发行记录](../../integrate-community-backend/verification/release-a23fa69f.md) · [浏览器步骤](../../../../tests/community/project-context-memory.test.mjs)
+
+工作台沿用记忆依据入口的鼠标处理，松开时仍打开本人按下时选中的记忆。等权限复核期间，抽屉停在读取状态，正文输入框不显示。平台确认条目仍可读后，编辑器显示原文。用户填写并明确保存后才写入下一版。[编辑器入口](../../../../packages/teloa/workbench/src/client/memory/MemoryPanel.tsx)
+
+macOS 工作台构建和类型检查通过。修复前定向用例在打开抽屉处失败，用时 36.1 秒。修复后该项通过，用时 49.4 秒，保留原版本、归档后撤回及其他项目隔离的断言。
+
 ## 展开条目时重新核对读权
 
 2026-11-26，在 Firefox 分别用回车打开本项目的记忆、用空格打开从另一项目收到的记忆，并让工作台在同一次按键中重新核对读权。修正前，两处条目重建后都会收起。现在用户激活标题时立即记下条目编号，页面拿到新的授权结果后恢复展开。撤回所选资料版本后，已经打开的正文和依据仍会从页面移除。[本项目的两版资料](../../../../tests/community/project-context-memory.test.mjs) · [接收项目的固定版本](../../../../tests/community/project-memory-sharing-browser.test.mjs)

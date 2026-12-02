@@ -115,6 +115,10 @@ export function MemoryPanel({
     draft.current = null
     setEditor('new')
   }
+  function correctMemory(id: string) {
+    draft.current = null
+    setEditor(id)
+  }
   function closeEditor() {
     checkDraftOnOpen.current = false
     setEditor(null)
@@ -249,10 +253,11 @@ export function MemoryPanel({
               {!archived && (
                 <button
                   disabled={privateChanges?.blocked || !!privateChanges?.draft}
-                  onClick={() => {
-                    draft.current = null
-                    setEditor(entry.id)
+                  onPointerDown={(event) => {
+                    const { id } = entry
+                    press.begin(event, () => correctMemory(id))
                   }}
+                  onClick={() => correctMemory(entry.id)}
                 >
                   {t('memory.correct')}
                 </button>

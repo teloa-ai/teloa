@@ -8,7 +8,7 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { configurePlatformModel, textProvider } from './auxiliary-fixture.mjs'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { until } from './compose-project.mjs'
-import { activateDuringFocusRefresh } from './pointer-fixture.mjs'
+import { activateDuringFocusRefresh, pressMouseOn } from './pointer-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
 const createProject = (f, title, employeeIds = []) =>
@@ -78,9 +78,33 @@ test(
         })
       }
     }
-    await button(row, '纠正记忆').click()
+    const correctButton = button(row, '纠正记忆')
     const correct = dialog('纠正记忆')
-    await correct.getByLabel('记忆正文', { exact: true }).fill('核对接收日期。')
+    const correctBody = correct.getByLabel('记忆正文', { exact: true })
+    const checkingCorrection = Promise.withResolvers()
+    const releaseCorrection = Promise.withResolvers()
+    await pressMouseOn(page, correctButton)
+    await page.route(
+      (url) => url.pathname === root,
+      async (route) => {
+        checkingCorrection.resolve()
+        await releaseCorrection.promise
+        await route.continue().catch(() => {})
+      },
+      { times: 1 },
+    )
+    try {
+      await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+      await checkingCorrection.promise
+      await correctButton.waitFor({ state: 'detached' })
+      await page.mouse.up()
+      await correct.waitFor({ timeout: 5000 })
+      assert.equal(await correctBody.count(), 0)
+    } finally {
+      releaseCorrection.resolve()
+    }
+    assert.equal(await correctBody.inputValue(), '按交付日核对进度。')
+    await correctBody.fill('核对接收日期。')
     await button(correct, '保存修改').click()
     await row.getByText('核对接收日期。', { exact: true }).waitFor()
     await button(row, '查看记忆依据').click()
