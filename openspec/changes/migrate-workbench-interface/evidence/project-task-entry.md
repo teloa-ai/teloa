@@ -46,3 +46,11 @@ macOS 的工作台构建和类型检查通过。串行运行项目交办、对�
 提交和查回接口现在都返回平台记录的原请求编号。工作台核对请求、项目和当前团队。错回执会让交办继续待核对，原目标和表单保留。再次核对仍查第二笔请求，平台确认查无记录后，才由本人决定以原编号重发。并发提交使用同一 UUID 的大小写形式也只生成一项任务，两个地址均查回该项原回执。原回执可从已有请求记录得到，数据库结构沿用现有版本。[浏览器回归](../../../../tests/community/project-task-entry.test.mjs) · [平台回归](../../../../tests/community/project-tasks.test.mjs)
 
 macOS 和独立 Ubuntu arm64 构建工作台及平台，最终改动重编平台后运行 `pnpm -r --if-present run typecheck`。Ubuntu 从 `dcd25563` 的 Git 归档开始，离线安装冻结依赖，两端核对了本次三个源码文件与两个回归文件的 SHA-256。串行运行 `project-task-entry`、`project-tasks`、`project-retiring-members` 和 `work-directory` 四份社区测试，两端各 4/4 通过，零失败、取消或跳过，分别用时 61.4 秒和 48.3 秒。
+
+## 加载交办表单时核对所选项目
+
+2026-12-02，在 `a1625dc9` 的 Firefox 构建中，从项目进入任务列表，两份项目的成员相同。把项目详情读取替换成另一项目的实际响应，原页面仍显示「创建任务」，新增断言失败。本次修正核对目录中所选的项目号，并在打开新表单前核对再次读取的项目号。
+
+两个读取位置分别返回另一个项目。目录显示重试，或在点击「创建任务」后提示重试，均保留原项目和团队筛选。重读正确版本后可以从原位置交办。另一个项目的任务数保持为零。[Firefox 用例](../../../../tests/community/project-task-entry.test.mjs)
+
+macOS 与独立 Ubuntu arm64 分别运行 `pnpm --filter @teloa/workbench build` 和 `pnpm --filter @teloa/workbench typecheck`，均通过。两端在上次回执验收的构建基础上核对本次两个组件及回归文件的 SHA-256。串行运行上节四份社区测试，两端各 4/4 通过，零失败、取消或跳过，分别用时 65.6 秒和 53.6 秒。W04 的源码及桌面、窄屏截图清单检查通过。

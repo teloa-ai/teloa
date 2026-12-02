@@ -130,6 +130,7 @@ export function ProjectTaskEntry({
         'GET',
       )
       if (!mounted.current) return
+      if (latest.id !== project.id) throw Error(t('task.directory.responseMismatch'))
       edit({
         ...draft,
         expectedRevision: latest.revision,

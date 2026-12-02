@@ -88,6 +88,10 @@ export default function WorkDirectoryPage({
     revision,
     true,
   )
+  const taskProject = project.data?.id === route.project ? project.data : undefined
+  const projectError =
+    project.error ??
+    (project.data !== undefined && !taskProject ? t('task.directory.responseMismatch') : undefined)
   const scope = owner.workspace.id + ':' + owner.sessionId
   const title = t(isTasks ? 'navigation.tasks' : 'continuous.directory'),
     filter = isTasks ? t('task.scopeFilter') : directoryChoiceCopy(locale, 'planFilters')
@@ -177,15 +181,20 @@ export default function WorkDirectoryPage({
           )}
         </div>
         <div className={css.buttons}>
-          {project.data && (
+          {taskProject && (
             <ProjectTaskEntry
-              key={scope + ':' + project.data.id + ':' + route.team}
-              project={project.data}
+              key={scope + ':' + taskProject.id + ':' + route.team}
+              project={taskProject}
               scope={scope}
               team={route.team}
               refresh={refresh}
               completed={(receipt) => openRow(receipt.taskId)}
             />
+          )}
+          {projectError && (
+            <div className={css.error}>
+              <RequestStatus error={projectError} retry={refresh} />
+            </div>
           )}
           <a href={authoringLink(route.team || null, isTasks ? 'work' : 'plans')}>
             {t('resourceDraft.create')}

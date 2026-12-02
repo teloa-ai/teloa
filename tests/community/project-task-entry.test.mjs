@@ -47,11 +47,33 @@ test(
     await openTeamPage(page, first.team.id, 'staff')
     await page.getByRole('link', { name: '参与的项目' }).click()
     await page.locator('[data-project-card="' + project.id + '"]').click()
+    const otherProject = await f.json('GET', '/api/projects/' + next.id)
+    const detailUrl = f.base + root
+    const wrongProject = (route) => route.fulfill({ json: otherProject })
+    await page.route(detailUrl, wrongProject)
     await page.getByRole('link', { name: '查看项目任务' }).click()
     const directory = page.url()
     const dlg = page.getByRole('dialog'),
       button = (target, name) => target.getByRole('button', { name, exact: true })
     const create = () => button(page, '创建任务').click()
+    const projectConflict = page.getByRole('alert').filter({
+      hasText: '收到的记录与当前选择不一致，请重试。',
+    })
+    const createButton = button(page, '创建任务')
+    await projectConflict.or(createButton).first().waitFor()
+    assert.equal(await createButton.count(), 0, 'Another project enabled the task form')
+    await page.unroute(detailUrl, wrongProject)
+    await button(page, '重试').click()
+    await createButton.waitFor()
+    assert.equal(page.url(), directory)
+
+    await page.route(detailUrl, wrongProject, { times: 1 })
+    await create()
+    await projectConflict.or(dlg).first().waitFor()
+    assert.ok(await projectConflict.isVisible(), 'An unrelated fresh read opened the task form')
+    assert.equal(await dlg.count(), 0)
+    assert.equal((await f.json('GET', '/api/work/tasks?project=' + next.id)).total, 0)
+
     const goal = dlg.getByLabel('工作目标', { exact: true }),
       criteria = dlg.getByLabel('验收标准', { exact: true })
     const title = dlg.getByLabel('任务名称', { exact: true }),
