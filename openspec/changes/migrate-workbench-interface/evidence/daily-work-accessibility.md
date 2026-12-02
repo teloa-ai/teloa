@@ -165,3 +165,9 @@ macOS 在 `cf92ae44` 的离线发行包构建目录，使用同一提交的两�
 在 macOS 从签署提交 `4905d9f5` 的 Git 归档离线安装并构建，使用构建目录中全部 701 个工作台文件。沿用上次的专用只读 Android 15 模拟器和 Chrome，用 TalkBack 完成五项日常工作。逐项核对了原消息交办、任务进入待验收、完整参数审批、打开原证据及报告第 1 版验收。合成目标只收到一次写入，最终报告回读状态为 `accepted`。
 
 Node 用例通过 1/1，用时 194.4 秒，零失败、取消或跳过。用例和启动脚本均以 0 退出。检查了无障碍焦点、控件文字和 TalkBack 语音反馈设置。使用测试浏览器完成触控操作，扬声器音频未采集。用例结束后恢复模拟器设置，关闭转发并确认专用模拟器已停止。[共同的日常操作与回执断言](../../../../tests/community/daily-work/flows.mjs)
+
+## 2026-12-01 · 4905d9f5 的桌面键盘和十种语言
+
+在独立 Ubuntu arm64 从同一签署 Git 归档离线安装并构建。Firefox 只用键盘，从原消息派活、查到任务待验收、查阅固定证据、允许一次并验收报告第 1 版。用例检查无指针输入、原消息编号、审批目标只写一次、证据摘要及最终报告回执。[桌面纯键盘断言](../../../../tests/community/daily-work-keyboard.test.mjs)
+
+同一构建还核对十种浏览器语言下的原首页空态和输入框、桌面与窄屏的外观设置、两端设置回读、终端字体更新，以及退出登录。`node --test --test-concurrency=1 --test-reporter=tap` 串行运行 `daily-work-keyboard.test.mjs`、`work-home.test.mjs` 和 `workbench-display.test.mjs`，8/8 通过，零失败、取消或跳过，用时 152.9 秒，退出码 0。[十种语言与首页真实入口](../../../../tests/community/work-home.test.mjs) · [跨设备外观和终端字体](../../../../tests/community/workbench-display.test.mjs)

@@ -135,3 +135,11 @@ macOS 与独立 Ubuntu 在两个连接方向分别收到相同的工作台入口
 2026-12-01，从 [edfbb291 冻结构建](release-edfbb291.md)在 macOS 准备独立的 `0.2.1-rc.3` 适配器。依赖安装报告复用 561 项、下载 2 项及 peer 依赖提示。准备候选适配器前后，发行锁文件与 DSH 基线的 SHA-256 分别保持一致。
 
 串行运行 `tests/community/engine-upgrade/compare.mjs` 和 `tests/community/personal-environment-tools.test.mjs`，4/4 通过，零失败、取消或跳过，用时 81.0 秒，退出码 0。平台主动连接和 Node 主动连接各切换一次 `0.2.1-rc.2` 与 `0.2.1-rc.3`，四次均在同一平台 `0.1.0` 读取到工作台组合摘要 `9e699d29cdec339c352650382578a6cd92608db9b4183215cd86c02dfe54126f`。原生会话接续、失败输入恢复、私人环境文件和无工具侧聊一并核对。模型请求发往本地合成服务。[引擎对照](../../../../tests/community/engine-upgrade/compare.mjs) · [私人环境](../../../../tests/community/personal-environment-tools.test.mjs)
+
+## 4905d9f5 的平台独立启动
+
+2026-12-01，从 `4905d9f5` 的冻结 Git 归档使用 `pnpm --offline --filter @teloa/platform deploy --legacy --prod <独立目录>` 准备平台运行目录，另外复制同次构建的工作台。运行目录内是上游 `cordis@3.18.1`，Teloa 协议、SDK、来源客户端和 Cordis 均解析到该目录内。实际依赖目录未出现 DSH、dsh-context、Teloa Node 或 Node 的 DSH 适配包。[平台发布包依赖](../../../../packages/teloa/platform/package.json)
+
+先由测试 Node 通过正式对话入口交付一轮合成消息。关闭该 Node 和原平台，用同一隔离数据库、原平台签名身份和独立运行目录的 `node lib/server.js serve` 启动新平台。Firefox 重新登录，通过公开接口和原对话深链分别读回两条消息的原正文。接口返回两条原消息编号，未登录读取返回 HTTP 401。工作台页面的请求均发往该平台。重启以后发生零次 Node 调用。
+
+实测通过 1/1，零失败、取消或跳过，用例用时 14.5 秒，退出码 0。独立启动前曾用错误的测试签名身份运行，平台在开始监听前按设计拒绝启动。之后按已有身份完成核对。[平台启动入口](../../../../packages/teloa/platform/src/server.ts) · [对话历史读取契约](../../../../docs/architecture/entrypoints/d1-workbench-architecture.md)
