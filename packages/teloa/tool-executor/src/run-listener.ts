@@ -5,6 +5,7 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import {
   localSkillRun,
   localSkillRunStart,
+  localApplicationExecutionTimeoutMs,
   disableSkillApplicationsHeader,
   localMcpCatalogPath,
   localMcpSessionPath,
@@ -251,7 +252,12 @@ export async function listenForSkillRuns(
         call,
         caller,
       ) => {
-        const signal = AbortSignal.any([caller, stop.signal, AbortSignal.timeout(30_000)])
+        // The Node bounds the application call. Allow time for authorization and the local result.
+        const signal = AbortSignal.any([
+          caller,
+          stop.signal,
+          AbortSignal.timeout(localApplicationExecutionTimeoutMs + 30_000),
+        ])
         signal.throwIfAborted()
         const index = Number(call.callId.slice(call.callId.lastIndexOf('/') + 1))
         const claim = program.claim

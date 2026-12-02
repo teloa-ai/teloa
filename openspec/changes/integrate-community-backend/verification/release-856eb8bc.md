@@ -47,4 +47,8 @@ node --test --test-concurrency=1 --test-reporter=tap \
 
 在独立 Ubuntu 使用本候选的镜像，以 `node --test --test-concurrency=1 packages/teloa/tool-executor/tests/*.test.mjs tests/community/executor/*.test.mjs` 重跑执行器套件。45 项中 43 项通过、2 项失败、零取消或跳过，用时 999.8 秒，退出码 1。上一候选出现过的员工本地 MCP 回执用例本轮通过。第 35、36 项分别以平台与 Node 主动连接，均在受管脚本调用固定 CLI 和本地 MCP 时收到 `Team skill execution unavailable`。错误栈指向 Node 与宿主执行器的调用，具体阶段待定向诊断。[两种连接方向的用例](../../../../tests/community/executor/skill-local-applications.test.mjs) · [上一候选的原结果](release-ea2c21a3.md#独立-ubuntu-专项)
 
-临时分段诊断首份脚本有局部变量重名，在加载用例前退出。更正名称并通过语法检查后，平台主动连接场景在同一编译产物上 1/1 通过，用时 119.3 秒，退出码 0。成功办理依次取得一次 CLI 与两次同一 MCP 会话的读取回执，随后测试主动收回授权，下一次调用按原断言被拒。诊断没有重现整组中的非预期中断，原两项失败继续保留。两种连接方向的原文件已另行启动复验。
+临时分段诊断首份脚本有局部变量重名，在加载用例前退出。更正名称并通过语法检查后，平台主动连接场景在同一编译产物上 1/1 通过，用时 119.3 秒，退出码 0。成功办理依次取得一次 CLI 与两次同一 MCP 会话的读取回执，随后测试主动收回授权，下一次调用按原断言被拒。该次诊断完成了成功与撤权路径。
+
+随后在同一诊断构建上串行运行两种连接方向的原始用例。2 项均失败，零取消或跳过，用时 256.1 秒，退出码 1。两项仍返回 `Team skill execution unavailable`，分别在 115.5 秒与 136.8 秒后结束。
+
+在独立临时目录记录 Node 与宿主执行器的分段状态后，平台主动连接场景再次失败，1 项中 0 项通过，退出码 1。原脚本已请求第一个固定 CLI，执行器仍在等待其结果，子调用首先由 Node 的 `TimeoutError` 中止，后续上传与回执等待随之取消。代码核对发现，脚本子调用沿用了远程应用的 25 秒请求上限，直接调用 CLI 则为容器和依赖准备留有 180 秒，程序启动后另受原有时限约束。[子调用入口](../../../../packages/teloa/node/src/script-application.ts) · [CLI 执行阶段](../../../../packages/teloa/tool-executor/src/application-cli.ts)

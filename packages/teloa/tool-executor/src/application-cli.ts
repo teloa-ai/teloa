@@ -4,6 +4,7 @@ import {
   canonicalJson,
   cliCredentialValue,
   cliCredentialVariable,
+  localApplicationExecutionTimeoutMs,
   sha256,
 } from '@teloa/protocol/node'
 import type { createContainerExecutor, RunningProgram } from './containers.ts'
@@ -73,7 +74,11 @@ export async function runApplicationCli(
   const args = applicationCliArguments(program.args, op, invocation.parameters)
   const lock = Buffer.from(invocation.lock)
   const stop = new AbortController()
-  const cancel = AbortSignal.any([signal, stop.signal, AbortSignal.timeout(180000)])
+  const cancel = AbortSignal.any([
+    signal,
+    stop.signal,
+    AbortSignal.timeout(localApplicationExecutionTimeoutMs),
+  ])
   async function current() {
     cancel.throwIfAborted()
     await ports.assertCurrent(cancel)

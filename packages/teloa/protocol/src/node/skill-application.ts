@@ -13,6 +13,7 @@ export const skillLocalApplicationProtocolVersion = 17
 export const skillMcpReceiptProtocolVersion = 18
 export const skillApplicationHostStatusPath = '/v1/skill-application-support'
 export const disableSkillApplicationsHeader = 'x-teloa-disable-skill-applications'
+export const localApplicationExecutionTimeoutMs = 180_000
 const hash = fileRefSchema.shape.digest
 const scope = z.strictObject({
   invocationId: z.uuid(),

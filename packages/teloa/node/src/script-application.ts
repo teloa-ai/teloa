@@ -1,6 +1,7 @@
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import {
   openScopedInput,
+  localApplicationExecutionTimeoutMs,
   scopedKey,
   sha256,
   skillApplicationAccess,
@@ -38,7 +39,13 @@ export async function callScriptApplication(
   if (reply.kind !== 'application') throw unavailable()
   if (reply.local) {
     if (reply.sealed) throw unavailable()
-    const value = await runLocal(reply.local, signal)
+    // The local executor may have to initialize a container and prepare the locked dependencies.
+    const localSignal = AbortSignal.any([
+      caller,
+      AbortSignal.timeout(localApplicationExecutionTimeoutMs),
+    ])
+    localSignal.throwIfAborted()
+    const value = await runLocal(reply.local, localSignal)
     if (Buffer.byteLength(value) > 8192) throw unavailable()
     return value
   }
