@@ -750,3 +750,7 @@ macOS 在 `cf92ae44` 冻结构建通过 7 项能力查询、原任务与批准�
 Firefox 复现误接收同一项目的旧交办回执。按原请求编号核对后，错回执会保留原草稿，只读重查仍指向原请求，查无记录后由本人决定是否重发。macOS 和独立 Ubuntu 的构建及类型检查均通过，四份社区回归各 4/4。另通过 W04 来源检查和仓库用例 25/25。[复现、接口和命令](evidence/project-task-entry.md#核对同项目的另一笔回执)
 
 同日复查打开表单前的两个项目读取位置。错项目响应会提示重试，原项目、团队筛选和任务目录均保留。两端工作台构建和类型检查通过，相关回归各 4/4。[错误项目响应的复现和验收](evidence/project-task-entry.md#加载交办表单时核对所选项目)
+
+## W04 仅选团队时的手动交办设计 · 2026-12-02
+
+以 `92990181` 为基线，更新了[正式任务来源](../../../docs/product/concepts/teams-and-work.md#26-任务)和[逐页验收场景](specs/workbench-page-parity/spec.md#scenario-仅选团队时从任务目录手动交办)。`openspec validate --all --strict` 通过 7 项，`pnpm check:quality --base 92990181`、`git diff --check` 及现行文档的 Markdown 锚点检查通过。团队目录的交办仍待实施与运行验收。
