@@ -11,6 +11,7 @@ import type { z } from 'zod'
 import type { Context } from 'cordis'
 import { randomUUID, type KeyObject } from 'node:crypto'
 import { WebSocket, WebSocketServer } from 'ws'
+import { mountDesktopOpen } from './desktop-open.ts'
 import { personalEnrollmentRoutes } from './personal-enrollment.ts'
 import { SkillAuthorityChannel } from './skill-authority-channel.ts'
 import { LocalMcpCatalogChecks } from './local-mcp-catalogs.ts'
@@ -79,6 +80,9 @@ import {
   shellDetailProtocolVersion,
   turnReviewProtocolVersion,
   turnReviewCapability,
+  desktopHostProtocolVersion,
+  desktopHostCapability,
+  type DesktopHostOnline,
   privateFileDetailProtocolVersion,
   localMcpCatalogProtocolVersion,
   taskSkillDirectoryCapability,
@@ -213,6 +217,7 @@ export class NodeGateway {
   private readonly listeningCollections: ListeningCollections
   private readonly files: FileStore
   private readonly toolsEnabled = new WeakSet<WebSocket>()
+  private readonly desktopSessions = new WeakMap<WebSocket, DesktopHostOnline | null>()
   private readonly componentReports = new WeakMap<WebSocket, string | null>()
   private readonly personalModels = new WeakSet<WebSocket>()
   private readonly creatorSockets = new WeakSet<WebSocket>()
@@ -392,6 +397,10 @@ export class NodeGateway {
   supportsQuestion(nodeId: string, model = false) {
     const socket = this.socketFor(nodeId)
     return !!socket && this.questions.has(socket) && (!model || this.questionModels.has(socket))
+  }
+  desktopHost(nodeId: string) {
+    const socket = this.socketFor(nodeId)
+    return socket && this.desktopSessions.get(socket)
   }
   supportsWorkspace(nodeId: string) {
     return this.directories.supported(this.socketFor(nodeId))
@@ -790,6 +799,12 @@ export class NodeGateway {
           hello.capabilities.includes(workspaceCapability)
             ? [turnReviewCapability]
             : []),
+          ...(!pairing.binding.teamId &&
+          version >= desktopHostProtocolVersion &&
+          hello.capabilities.includes(desktopHostCapability) &&
+          hello.capabilities.includes(workspaceCapability)
+            ? [desktopHostCapability]
+            : []),
           ...(hello.capabilities.includes(workspaceCapability) ? [workspaceCapability] : []),
           ...(hello.capabilities.includes(executionTeamCapability)
             ? [executionTeamCapability]
@@ -900,6 +915,8 @@ export class NodeGateway {
       if (socket.readyState !== WebSocket.OPEN) return
       const previous = this.connected.get(hello.nodeId)
       this.protocolVersions.set(socket, version)
+      if (negotiated.capabilities.includes(desktopHostCapability))
+        this.desktopSessions.set(socket, null)
       if (negotiated.capabilities.includes(turnReviewCapability)) this.turnReviews.enable(socket)
       if (version >= shellDetailProtocolVersion && !pairing.binding.teamId)
         this.shellReads.enable(socket)
@@ -1116,6 +1133,12 @@ export class NodeGateway {
   }
   private async incoming(pairing: Pairing, frame: ControlFrame, socket: WebSocket) {
     const b = pairing.binding
+    if (frame.type === 'desktopHostOnline') {
+      if (b.teamId || this.desktopSessions.get(socket) !== null)
+        throw new ControlError('desktop_not_negotiated')
+      this.desktopSessions.set(socket, frame)
+      return
+    }
     if (frame.type === 'catalogProgress') {
       void this.localMcpCatalogs.progress(socket, frame)
       return
@@ -1314,6 +1337,7 @@ export const nodesPlugin = {
     const nodes = new NodeGateway(ctx, options.key)
     ctx.set('nodes', nodes)
     personalEnrollmentRoutes(ctx, nodes.registry)
+    mountDesktopOpen(ctx, nodes, options.key)
     ctx.http.route(
       ctx,
       'GET',

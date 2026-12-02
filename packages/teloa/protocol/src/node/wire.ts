@@ -91,6 +91,8 @@ import {
 
 import { turnReviewProtocolVersion, turnReviewQuery, turnReviewReply } from './turn-file-review.ts'
 
+import { desktopHostOnline, desktopHostProtocolVersion } from './desktop-open.ts'
+
 export const controlPath = '/node/control'
 export const controlLimit = 64 * 1024
 export const toolActivityProtocolVersion = 5
@@ -98,10 +100,11 @@ export const privateCapabilitiesProtocolVersion = 7
 export const savedMaterialProtocolVersion = 12
 export const projectRetrospectiveProtocolVersion = 14
 export const projectDialogReceiptProtocolVersion = 19
-export const protocolVersion = turnReviewProtocolVersion
+export const protocolVersion = desktopHostProtocolVersion
 export const platformProtocolHeader = 'x-teloa-node-protocol'
 export const supportedProtocolVersions = [
   protocolVersion,
+  turnReviewProtocolVersion,
   privateFileDetailProtocolVersion,
   projectDialogReceiptProtocolVersion,
   skillMcpReceiptProtocolVersion,
@@ -365,6 +368,7 @@ const snapshot = z.strictObject({
 })
 const controlFrame = z.union([
   z.strictObject({ type: z.literal('componentReport'), components: nodeComponents }),
+  desktopHostOnline,
   speechOffer,
   speechReply,
   cancelSpeech,

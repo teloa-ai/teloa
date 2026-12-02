@@ -26,6 +26,8 @@ import {
   shellDetailProtocolVersion,
   turnReviewProtocolVersion,
   turnReviewCapability,
+  desktopHostProtocolVersion,
+  desktopHostCapability,
   privateFileDetailProtocolVersion,
   type NativeShellSource,
   canReportSavedMaterial,
@@ -55,6 +57,8 @@ import {
   type ChatDriver,
   type ChatTurn,
 } from '@teloa/protocol/node'
+import { DesktopOpenHost, desktopOperatingSystem } from './desktop-open.ts'
+import type { DesktopOperatingSystem } from '@teloa/protocol'
 import { TurnFileReviews } from './turn-file-reviews.ts'
 import { LocalModelInventory } from './local-models/inventory.ts'
 import {
@@ -164,6 +168,7 @@ export class TeloaNode {
     WebSocket,
     { origin: URL | undefined; officePdf: boolean }
   >()
+  private readonly desktop?: { host: DesktopOpenHost; system: DesktopOperatingSystem }
   private readonly workspace?: NodeWorkspace
   private readonly localModels = new LocalModelInventory()
   private readonly workspaceSockets = new WeakSet<WebSocket>()
@@ -244,6 +249,18 @@ export class TeloaNode {
       this.speech = new NodeSpeech(speech, this.pairing, journal.key)
     if (workspace) {
       this.workspace = new NodeWorkspace(workspace)
+      const launcher = workspace.desktopLauncher
+      const system = desktopOperatingSystem() ?? (launcher ? 'linux' : undefined)
+      if (
+        workspace.kind === 'computer' &&
+        !this.pairing.binding.teamId &&
+        launcher !== false &&
+        system
+      )
+        this.desktop = {
+          host: new DesktopOpenHost(this.pairing, journal.key, launcher),
+          system,
+        }
       this.localFiles = new NodeWorkingFiles(this.workspace, this.pairing, journal.key, office)
       this.terminals =
         this.pairing.binding.teamId &&
@@ -302,6 +319,9 @@ export class TeloaNode {
       versions,
       capabilities: [
         chatCapability,
+        ...(this.desktop && versions.includes(desktopHostProtocolVersion)
+          ? [desktopHostCapability]
+          : []),
         ...(fileOrigin
           ? [conversationAttachmentsCapability]
           : acceptsHttp
@@ -450,6 +470,7 @@ export class TeloaNode {
         throw new ControlError('node_not_accepted')
       const old = this.active
       this.active = socket
+      this.desktop?.host.online(false)
       this.deferredToolRuns = this.journal.pendingToolRuns(this.pairing.binding, challenge.version)
       this.skillAuthority.attach(
         challenge.capabilities.includes(skillAuthorityCapability) ? socket : undefined,
@@ -557,6 +578,20 @@ export class TeloaNode {
           }),
         )
       }
+      const desktop = this.desktop
+      if (
+        desktop &&
+        challenge.version >= desktopHostProtocolVersion &&
+        challenge.capabilities.includes(desktopHostCapability)
+      ) {
+        const port = await desktop.host.start().catch(() => undefined)
+        if (port && this.active === socket && socket.readyState === WebSocket.OPEN) {
+          desktop.host.online(true)
+          socket.send(
+            encodeControl({ type: 'desktopHostOnline', port, operatingSystem: desktop.system }),
+          )
+        }
+      }
       onReady?.()
       for await (const frame of frames) {
         if (this.active !== socket) throw new ControlError('stale_platform_connection')
@@ -581,6 +616,7 @@ export class TeloaNode {
     } finally {
       clearTimeout(deadline)
       if (this.active === socket) {
+        this.desktop?.host.online(false)
         delete this.active
         this.skillAuthority.attach()
         this.transfers.detach()
@@ -1115,6 +1151,7 @@ export class TeloaNode {
     this.localFiles.download(id, req, res)
   }
   async stop() {
+    await this.desktop?.host.stop()
     this.terminals?.close()
     this.transfers.detach()
     this.privateInputs.detach()

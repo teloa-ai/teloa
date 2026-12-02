@@ -7,6 +7,7 @@ import {
   IconPlayOutlineRegular,
   IconRefreshOutlineRegular,
 } from '../conversation/primitives/icons/index.tsx'
+import { DesktopOpenAction } from './open-in-app/DesktopOpenAction.tsx'
 import { PathLabel } from './PathLabel.tsx'
 import { FileTypeIcon } from '../conversation/primitives/FileTypeIcon.tsx'
 import { useI18n } from '../i18n/provider.tsx'
@@ -181,11 +182,13 @@ export function FilesBody({
   environment,
   directory,
   visible,
+  desktopSession,
   onOpen,
 }: {
   environment: string
   directory: string
   visible: boolean
+  desktopSession?: string | undefined
   onOpen: (entry: DirectoryEntry) => void
 }) {
   const { t } = useI18n(),
@@ -200,6 +203,15 @@ export function FilesBody({
     >
       <div className={css.header}>
         <PathLabel className={css.path} path={directory} data-files-path />
+        {desktopSession && (
+          <DesktopOpenAction
+            environment={environment}
+            session={desktopSession}
+            path={directory}
+            kind="directory"
+            visible={visible}
+          />
+        )}
         <button
           type="button"
           data-files-auto-refresh

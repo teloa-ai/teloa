@@ -22,6 +22,7 @@ export interface NodeWorkspaceOptions {
   kind: EnvironmentProfile['kind']
   name?: string
   platformHost?: boolean
+  desktopLauncher?: import('./desktop-open.ts').DesktopLauncher | false
 }
 export class NodeWorkspace {
   private reading = 0

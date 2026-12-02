@@ -58,3 +58,5 @@ export * from './record-entry.ts'
 export * from './record-changes.ts'
 export * from './skill-host-status.ts'
 export * from './turn-file-review.ts'
+
+export * from './desktop-open.ts'

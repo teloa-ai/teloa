@@ -848,3 +848,9 @@ Firefox 复现误接收同一项目的旧交办回执。按原请求编号核对
 以 `e360f4a2` 为基线。Firefox 在 390 像素视口选择承办员工获准的连接，核对请求回执和派生任务。两个参与团队独立设置项目默认连接，更新其中一项并模拟 HTTP 回执丢失，工作台只查回原保存结果。此前任务继续使用原目标。越权连接、员工视角读设置、同请求换目标和撤权后再次选择均被拒。`tests/community/{application-connection-selection,dialogue-assignments,project-directory-browser}.test.mjs` 串行 7/7 通过。早期测试发现选择器与同级输入区复用了 React `key`，为两者固定各自的键后重试通过。
 
 HTTP 补验让真实团队 Node 向一个已单独授权的备用端点发出一次写入并查回原操作。批准后、实际发出前撤回回查工具在该连接的授权，合成外部服务收到零次操作。远程 MCP 单独核对备用服务的工具清单，不覆盖团队默认连接的清单。备用端点写入、回查、定义变化撤权及原默认工具清单保留实际通过。`tests/community/{remote-mcp-actions,remote-mcp-inventory,custom-mcp-applications,application-oauth-work}.test.mjs` 串行 7/7 通过。[连接与工具授权](../../../docs/architecture/modules/c9-capabilities/employee-readiness.md#对话和项目的应用连接)
+
+## 同机系统应用打开 · 2026-12-02
+
+工作台在原私人 Node 与浏览器完成回环双向证明后显示目录与文件入口。平台托管的成果副本仍由页面取用。[协议与回环边界](../../../docs/architecture/foundation/a2-teloa-node/node-protocol.md#同机系统应用入口) · [旧控件对照与联验](evidence/desktop-open-actions.md)
+
+Firefox 实测回环挑战、登录会话绑定、篡改拒绝、窄屏打开文件位置及单次许可重复提交拒绝。模拟远程浏览器仍可预览与下载，容器和离线 Node 无打开入口。测试使用记录型宿主启动器，系统应用弹窗待实机抽查。另复验 Node 旧协议、文件树、静态 HTML 与旧控件。

@@ -22,6 +22,7 @@ import { CodeBody } from './CodeBody.tsx'
 import { languageForPath } from './code-language.ts'
 import { excelFormat } from './excel/format.ts'
 import { imageMediaType } from './image/media-type.ts'
+import { DesktopOpenAction } from './open-in-app/DesktopOpenAction.tsx'
 import { PathLabel } from './PathLabel.tsx'
 import css from './FilePanels.module.css'
 
@@ -55,9 +56,11 @@ export interface FileTab {
 }
 export function WorkingFilePreview({
   file,
+  desktopSession,
   onDisplayChange,
 }: {
   file: FileTab
+  desktopSession?: string | undefined
   onDisplayChange: (environment: string, path: string, display: Partial<FileDisplay>) => void
 }) {
   const { environment, path } = file
@@ -214,6 +217,14 @@ export function WorkingFilePreview({
         >
           <RefreshCw size={15} />
         </button>
+        {desktopSession && (
+          <DesktopOpenAction
+            environment={environment}
+            session={desktopSession}
+            path={path}
+            kind="file"
+          />
+        )}
         {loaded && (
           <a
             href={fileUrl(file.environment, file.path, {
@@ -340,7 +351,18 @@ export function WorkingFilePreview({
           ) : media && result?.kind === 'video' ? (
             <video controls src={media} />
           ) : (
-            <p>{t('overview.artifact.downloadOnly')}</p>
+            <>
+              <p>{t('overview.artifact.downloadOnly')}</p>
+              {desktopSession && (
+                <DesktopOpenAction
+                  environment={environment}
+                  session={desktopSession}
+                  path={path}
+                  kind="file"
+                  prominent
+                />
+              )}
+            </>
           )}
         </>
       )}

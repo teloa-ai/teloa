@@ -583,3 +583,5 @@ export {
   type ConversationRecordReference,
   type ConversationRecordCard,
 } from './workbench/record-reference.ts'
+
+export * from './workbench/desktop-open.ts'

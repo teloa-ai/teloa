@@ -47,6 +47,9 @@ const WorkHome = loadWorkbenchPage(async () => ({
   default: (await import('../work/WorkHome.tsx')).WorkHome,
 }))
 const FilePanels = lazy(() => import('../files/FilePanels.tsx'))
+const DesktopOpenAction = lazy(async () => ({
+  default: (await import('../files/open-in-app/DesktopOpenAction.tsx')).DesktopOpenAction,
+}))
 export default function SignedInConversation({
   headerActions,
   feedbackDrafts,
@@ -105,6 +108,14 @@ export default function SignedInConversation({
   }, [filesOpen, panels.leavingObject, chat.id, Boolean(chat.place.data)])
   const panePlace =
     !panels.leavingObject && (filesOpen || openedFilesFor === chat.id) ? chat.place.data : undefined
+  const currentPlace = chat.changingPlace ? undefined : chat.place.data
+  const desktopEnvironment = currentPlace?.environments.find(
+    (environment) =>
+      environment.id === currentPlace.environmentId &&
+      environment.online &&
+      environment.available &&
+      environment.profile?.kind === 'computer',
+  )
   const workPanel = panels.current
   const chooseFiles = panels.showFiles
   const openOverview = panels.showOverview
@@ -320,6 +331,16 @@ export default function SignedInConversation({
           headerActions &&
           createPortal(
             <>
+              {desktopEnvironment && currentPlace?.directory && (
+                <Suspense fallback={null}>
+                  <DesktopOpenAction
+                    environment={desktopEnvironment.id}
+                    session={owner.sessionId}
+                    path={currentPlace.directory}
+                    kind="directory"
+                  />
+                </Suspense>
+              )}
               {chat.modeState &&
                 (chat.modeState.locked || chat.messages.length > 0) &&
                 (chat.modeState.mode === 'creator' ||

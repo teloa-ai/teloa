@@ -11,7 +11,7 @@ export async function pairedEnvironments(
   beforeRead,
   answerQuestion,
   officeFor,
-  { reportsWorkingFiles = false, reportsExecutionTeam = false } = {},
+  { reportsWorkingFiles = false, reportsExecutionTeam = false, desktopLauncher = false } = {},
 ) {
   const f = await protocolFixture(t, { pairAssistant: false })
   const peers = [],
@@ -61,6 +61,7 @@ export async function pairedEnvironments(
         kind,
         name,
         platformHost,
+        desktopLauncher,
       },
       undefined,
       officeFor?.(name),

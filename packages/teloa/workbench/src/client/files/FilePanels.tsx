@@ -308,6 +308,7 @@ export default function FilePanels({
         <WorkingFilePreview
           key={fileKey(file) + (file.exactPath ? ':exact:' + file.readRevision : ':tree')}
           file={file}
+          desktopSession={origin.profile?.kind === 'computer' ? owner.sessionId : undefined}
           onDisplayChange={updateFileDisplay}
         />
       )
@@ -345,6 +346,7 @@ export default function FilePanels({
                 key={chosen.id + ':' + place.directory}
                 environment={chosen.id}
                 directory={place.directory}
+                desktopSession={chosen.profile?.kind === 'computer' ? owner.sessionId : undefined}
                 visible={shown && !changingPlace}
                 onOpen={open}
               />
