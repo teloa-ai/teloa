@@ -58,7 +58,14 @@ Ubuntu 在同一测试安装内用 `node tests/community/recovery/acceptance.mjs
 
 ## 常规回归分片
 
-2026-12-02，在 macOS 以两份独立的同提交 Git 归档解包构建运行 `node tests/community/run-suite.mjs --serial --shard=N/4`。两份工作台摘要与正式安装包一致。已启动 1/4、3/4。两组首个分片结束后分别运行 2/4、4/4。[回归入口](../../../../tests/community/run-suite.mjs)
+2026-12-02，在 macOS 以两份独立的同提交 Git 归档解包构建运行 `node tests/community/run-suite.mjs --serial --shard=N/4`。两份工作台摘要与正式安装包一致。1/4 和 3/4 已退出 0，均无取消用例。2/4 和 4/4 仍在运行。[回归入口](../../../../tests/community/run-suite.mjs)
+
+| macOS 分片 | 用例 | 通过 | 失败 | 跳过 | 用时（秒） |
+| ---------- | ---: | ---: | ---: | ---: | ---------: |
+| 1/4        |  123 |  122 |    0 |    1 |    1,368.5 |
+| 3/4        |  156 |  156 |    0 |    0 |    1,415.4 |
+
+3/4 中包含上一候选首轮超时的计划交接用例，本轮通过。1/4 未配置合成录音路径，跳过下述 SenseVoice 用例。[计划交接用例](../../../../tests/community/plan-handoffs.test.mjs)
 
 同一正式包的单项 SenseVoice 用例已用准备好的模型及合成 WAV 补验，1/1 通过，零失败、取消或跳过，用时 3.7 秒。在两组回归结束后，手机网页录音由专用只读模拟器单独运行。[本地识别用例](../../../../tests/community/web-voice.test.mjs) · [手机网页录音用例](../../../../tests/community/web-voice-browser.test.mjs)
 
