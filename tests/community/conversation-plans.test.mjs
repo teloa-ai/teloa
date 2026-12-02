@@ -266,25 +266,31 @@ test(
       'GET',
       '/api/teams/' + second.id + '/plans/' + secondId + '/schedule',
     )
-    await page.route(f.base + scheduleUrl, (route) => route.fulfill({ json: otherSchedule }))
-    await page.reload({ waitUntil: 'domcontentloaded' })
-    await originalCard.getByText(/暂时无法核对下一次触发时间/).waitFor()
-    assert.equal(await originalCard.locator('time').count(), 0)
-    await page.unroute(f.base + scheduleUrl)
     const refreshStarted = Promise.withResolvers()
     const releaseRefresh = Promise.withResolvers()
+    let holdRefresh = false
     await page.route(f.base + scheduleUrl, async (route) => {
+      if (!holdRefresh) {
+        await route.fulfill({ json: otherSchedule })
+        return
+      }
       refreshStarted.resolve()
       await releaseRefresh.promise
       await route.continue().catch(() => {})
     })
     try {
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      const retry = originalCard.getByRole('button', { name: '重试读取调度状态' })
+      await originalCard.getByText(/暂时无法核对下一次触发时间/).waitFor()
+      await retry.waitFor()
+      assert.equal(await originalCard.locator('time').count(), 0)
+      // Switch the existing route directly so an automatic refresh cannot slip through.
+      holdRefresh = true
       const { workspace } = await f.json('GET', '/api/session')
       await f.ctx.database.transaction((client) =>
         appendWorkbenchChange(client, workspace.id, { kind: 'workChanged' }),
       )
       await refreshStarted.promise
-      const retry = originalCard.getByRole('button', { name: '重试读取调度状态' })
       assert.equal(await retry.count(), 1)
       assert.equal(await originalCard.locator('time').count(), 0)
       await retry.press('Enter')

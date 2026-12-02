@@ -78,3 +78,9 @@ macOS 和独立 Ubuntu 用摘要相同的工作台源码和浏览器用例重建
 ## cf92ae44 的原计划与排期复验
 
 2026-12-01，在 macOS 从 `cf92ae44` 的冻结源码运行 `node --test --test-concurrency=1 --test-reporter=tap tests/community/{conversation-plans,plan-schedule-summary}.test.mjs`。3/3 通过，零失败、跳过或取消，用时 76.5 秒。原对话在回执丢失或 Node 离线后继续指向所采用的团队与计划，正在重读时保留同一条重试路径。核对 Temporal 按计划时区返回的实际排期、暂停和归档显示，以及过期排期结果无法覆盖另一条规则。上一轮 `509a8173` 的 Ubuntu 第 66 项是本次复验的对话用例。同版 Ubuntu 的整轮仍待完成。[冻结源码与构建](../../integrate-community-backend/verification/community-suite-release-candidates.md#cf92ae44-的冻结构建与复验准备)
+
+## 连续控制错误响应与后台刷新
+
+在 `c14e9f94` 的 Ubuntu 第 4 分片，原对话计划卡在人工重试前已经收起重试按钮。原用例先撤销错误响应的拦截，再安装用于挂起下一次刷新的拦截，两次操作之间可能收到真实调度状态。现在由同一拦截器切换状态，先确认错误及重试入口已显示，再挂起之后的后台读取。在挂起期间用键盘操作原重试，确认界面没有显示未经核对的下次时间。工作台代码保持原有行为。
+
+在 macOS 从本轮工作树执行 `pnpm build` 和 `node --test --test-concurrency=1 --test-reporter=tap tests/community/conversation-plans.test.mjs`，1/1 通过，零失败、跳过或取消，用时 97.6 秒。[原用例](../../../../tests/community/conversation-plans.test.mjs) · [原分片记录](../../integrate-community-backend/verification/release-c14e9f94.md#常规回归四个分片)
