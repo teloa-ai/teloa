@@ -1,3 +1,5 @@
+import { z } from 'zod'
+
 /** Stable reasons a conversation can display without exposing a Node diagnostic. */
 export const conversationFailureReasons = [
   'continuation_source_changed',
@@ -26,12 +28,40 @@ export interface ConversationTurnOutcome {
   executionId: string
   state: 'failed' | 'cancelled' | 'needs-review'
   reason: (typeof conversationFailureReasons)[number] | null
+  continuation?: {
+    executionId: string
+    replyMessageId: string
+    state: string
+    reason: ConversationTurnOutcome['reason']
+  }
 }
 
 /** The session ID here is the Teloa conversation visible to its owner. */
 export type ConversationContinuationStatus =
   | { sessionId: string; available: false }
-  | { sessionId: string; available: true; prefixSha256: string }
+  | {
+      sessionId: string
+      available: true
+      prefixSha256: string
+      executionId?: string
+      messageId?: string
+    }
+
+export const conversationContinuationInput = z.strictObject({
+  requestId: z.uuid(),
+  executionId: z.uuid(),
+  prefixSha256: z.string().regex(/^[a-f0-9]{64}$/),
+})
+
+export interface ConversationContinuationReceipt {
+  sessionId: string
+  requestId: string
+  sourceExecutionId: string
+  messageId: string
+  executionId: string
+  replyMessageId: string
+  accepted: true
+}
 
 export interface ConversationTurnOutcomePage {
   conversationId: string

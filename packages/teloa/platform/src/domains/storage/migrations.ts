@@ -1335,6 +1335,9 @@ const migrations = [
       PRIMARY KEY(project_id,group_id)
    );
    CREATE INDEX group_linked_projects ON project_group_links(group_id,project_id);`,
+  `ALTER TABLE executions DROP CONSTRAINT executions_input_id_key,
+     ADD COLUMN continuation_of uuid UNIQUE REFERENCES executions;
+   CREATE UNIQUE INDEX original_execution_per_input ON executions(input_id) WHERE continuation_of IS NULL;`,
 ]
 
 export const businessSchemaVersion = migrations.length

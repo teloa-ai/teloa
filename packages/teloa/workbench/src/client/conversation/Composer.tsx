@@ -38,6 +38,7 @@ interface Props {
   onPasteFiles?: (files: File[]) => void
   hasFiles?: boolean
   tools?: React.ReactNode
+  continuation?: React.ReactNode
   openFile: () => void
   openFeedback?: ((trigger: HTMLElement) => void) | undefined
 }
@@ -178,6 +179,7 @@ export function Composer(props: Props) {
             {props.tools}
           </div>
           <div className={css.trailing}>
+            {props.continuation}
             <button
               key={stop?.executionId ?? 'send'}
               type="button"

@@ -55,7 +55,7 @@ export class SubscriptionStore {
         (SELECT jsonb_build_object('id',e.id,'state',e.state,'reason',
                   CASE WHEN e.state<>'failed' OR e.review_reason=ANY($4::text[]) THEN e.review_reason END)
          FROM executions e JOIN conversation_messages input ON input.id=e.input_id
-         WHERE e.conversation_id=c.id ORDER BY input.sequence DESC LIMIT 1) AS "latestExecution"
+         WHERE e.conversation_id=c.id ORDER BY input.sequence DESC,e.continuation_of IS NOT NULL DESC LIMIT 1) AS "latestExecution"
         FROM directory_conversations c LEFT JOIN LATERAL (
          SELECT id,sequence FROM conversation_messages WHERE conversation_id=c.id ORDER BY sequence DESC LIMIT 1
         ) m ON true WHERE c.owner_id=$1 AND c.workspace_id=$2 AND c.id=ANY($3::uuid[]) ORDER BY c.id`,

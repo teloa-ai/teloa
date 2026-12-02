@@ -204,7 +204,7 @@ export const conversationsPlugin = {
       const latest = await ctx.database.pool.query(
         `SELECT e.id,e.state,CASE WHEN e.state<>'failed' OR e.review_reason=ANY($2::text[]) THEN e.review_reason END AS reason
           FROM executions e JOIN conversation_messages input ON input.id=e.input_id
-          WHERE e.conversation_id=$1 ORDER BY input.sequence DESC LIMIT 1`,
+          WHERE e.conversation_id=$1 ORDER BY input.sequence DESC,e.continuation_of IS NOT NULL DESC LIMIT 1`,
         [params.id, conversationFailureReasons],
       )
       const stoppable = await ctx.database.pool.query(

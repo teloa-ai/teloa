@@ -4,13 +4,15 @@ import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index.js'
 import { TeloaNode } from '../../packages/teloa/node/lib/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { until } from './compose-project.mjs'
 import { answer } from './model-response.mjs'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { checkNativeContinuation } from './engine-upgrade/continuation-contract.mjs'
 
 test(
@@ -20,8 +22,8 @@ test(
 )
 
 test(
-  'a paired personal Node verifies only the failed input in the selected directory, including after reconnect',
-  { timeout: 90000 },
+  'the workbench resumes a verified native turn under its original question after reconnect and a lost receipt',
+  { timeout: 100000 },
   async (t) => {
     const f = await protocolFixture(t)
     const root = await realpath(f.dir)
@@ -117,7 +119,8 @@ test(
       'failed native turn',
     )
     const initial = await until(inspect, (item) => item.available, 'verified native prefix')
-    assert.deepEqual(Object.keys(initial).sort(), ['available', 'prefixSha256', 'sessionId'])
+    assert.equal(initial.executionId, failed.executionId)
+    assert.equal(initial.messageId, failed.inputMessageId)
     assert.equal(initial.sessionId, conversation.id)
     assert.match(initial.prefixSha256, /^[a-f0-9]{64}$/)
     const attempts = calls
@@ -136,89 +139,102 @@ test(
     await connect()
     assert.deepEqual(await inspect(), initial)
     assert.equal(calls, attempts)
+    const post = (value) => f.api('POST', path + '/continuation', value)
+    assert.equal(
+      (
+        await post({
+          requestId: randomUUID(),
+          executionId: failed.executionId,
+          prefixSha256: 'b'.repeat(64),
+        })
+      ).status,
+      409,
+    )
+    assert.equal(calls, attempts)
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await launchLoopbackFirefox()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 900 } })
+    page.setDefaultTimeout(14000)
+    assert.ok(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    const callsBeforeClick = calls
+    let sent,
+      committed,
+      recovered = 0
+    const endpoint = f.base + path + '/continuation'
+    await page.route(endpoint, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      assert.equal(sent, undefined, 'checking an accepted request never posts again')
+      sent = route.request().postDataJSON()
+      const response = await route.fetch()
+      assert.ok(response.ok(), await response.text())
+      committed = await response.json()
+      await response.dispose()
+      await route.abort('connectionreset')
+    })
+    await page.route(endpoint + '/*', async (route) => {
+      recovered++
+      await route.continue()
+    })
+    await page.goto(f.base + '/#conversation=' + conversation.id, { waitUntil: 'domcontentloaded' })
+    const composer = page.locator('[data-composer-input]')
+    await composer.fill('保留未发送的清单草稿')
+    const continuation = page
+      .locator('[data-composer-card]')
+      .getByRole('button', { name: '继续未完成的工作', exact: true })
+    await continuation.waitFor()
+    assert.equal(calls, callsBeforeClick)
     succeed = true
-    // Exercise the paired control connection independently of how the workbench presents the action.
-    const owner = await f.json('GET', '/api/session')
-    const prepare = async (prefixSha256, workingDirectory = project) =>
-      f.ctx.database.transaction(async (client) => {
-        const run = await f.ctx.executions.start(
-          owner,
-          conversation.id,
-          randomUUID(),
-          'Continue the original inventory.',
-          target,
-          null,
-          async () => ({
-            target: f.pairing.binding,
-            place: { directory: project, team: null },
-          }),
-          () => true,
-        )
-        await client.query(
-          `UPDATE execution_commands SET payload=jsonb_set(jsonb_set(payload,'{continueFrom}',$2::jsonb),'{place,directory}',to_jsonb($3::text))
-        WHERE execution_id=$1 AND first_dispatch IS NULL`,
-          [
-            run.executionId,
-            JSON.stringify({ executionId: failed.executionId, prefixSha256 }),
-            workingDirectory,
-          ],
-        )
-        return run
-      })
-    const wrongDirectory = await prepare(initial.prefixSha256, directory)
-    await f.ctx.nodes.dispatch(f.pairing.binding.nodeId, wrongDirectory.executionId)
-    const changed = await until(
-      () => f.json('GET', '/executions/' + wrongDirectory.executionId),
-      (item) => item.state === 'failed',
-      'changed workspace rejected before adoption',
+    await continuation.click()
+    const result = page.getByRole('button', { name: '查看接续回复', exact: true })
+    await result.waitFor()
+    assert.equal(recovered, 1)
+    assert.equal(await composer.textContent(), '保留未发送的清单草稿')
+    const more = await f.json('GET', path + '/messages')
+    assert.deepEqual(
+      more.messages.map(({ role }) => role),
+      ['user', 'assistant'],
     )
-    assert.equal(changed.reviewReason, 'continuation_source_changed')
-    assert.equal(calls, attempts)
-    const originalInput = f.journal.continuationInput(
-      f.pairing.binding,
-      conversation.id,
-      failed.executionId,
-    )
-    assert.ok(originalInput, 'the original local input survives the rejected directory')
+    assert.equal(more.messages[0].id, failed.inputMessageId)
+    assert.equal(more.messages[1].id, committed.replyMessageId)
+    assert.equal(more.messages[1].body, 'The example has three entries.')
+    assert.equal(more.latestExecution.id, committed.executionId)
     assert.equal(
-      await driver.inspectContinuation({ ...originalInput, signal: AbortSignal.timeout(10000) }),
-      initial.prefixSha256,
-    )
-    const next = await prepare(initial.prefixSha256)
-    assert.equal(
-      await f.ctx.executions.dispatch(f.pairing.binding, next.executionId, false, {
-        continuation: false,
+      await result.evaluate((button) => {
+        const record = button.closest('[data-continued-execution]')
+        for (let row = record.previousElementSibling; row; row = row.previousElementSibling) {
+          const message = row.matches('[data-message-id]')
+            ? row
+            : row.querySelector('[data-message-id]')
+          if (message) return message.getAttribute('data-message-id')
+        }
       }),
-      undefined,
+      failed.inputMessageId,
     )
-    assert.equal(calls, attempts)
-    await f.ctx.nodes.dispatch(f.pairing.binding.nodeId, next.executionId)
-    const continued = await until(
-      () => f.json('GET', '/executions/' + next.executionId),
-      (item) => ['completed', 'failed', 'cancelled', 'needs-review'].includes(item.state),
-      'checked turn settled',
-    )
-    assert.deepEqual([continued.state, continued.reviewReason], ['completed', null])
-    assert.deepEqual(await inspect(), hidden)
-    const acceptedCalls = calls
-    await f.ctx.nodes.dispatch(f.pairing.binding.nodeId, next.executionId)
-    const stale = await prepare(initial.prefixSha256)
-    await f.ctx.nodes.dispatch(f.pairing.binding.nodeId, stale.executionId)
-    const rejected = await until(
-      () => f.json('GET', '/executions/' + stale.executionId),
-      (item) => item.state === 'failed',
-      'superseded original input rejected',
-    )
-    assert.equal(rejected.reviewReason, 'continuation_source_changed')
-    assert.equal(calls, acceptedCalls)
+    await result.click()
     assert.equal(
-      await f.ctx.nodes.inspectContinuation(
-        f.pairing.binding.nodeId,
-        conversation.id,
-        failed.executionId,
-      ),
-      null,
+      await page.evaluate(() => globalThis.document.activeElement?.getAttribute('data-message-id')),
+      committed.replyMessageId,
     )
+    const repeated = await post(sent)
+    assert.equal(repeated.status, 200)
+    assert.deepEqual(await repeated.json(), committed)
+    const changedRequest = await post({ ...sent, prefixSha256: 'b'.repeat(64) })
+    assert.equal(changedRequest.status, 409)
+    const additional = await post({ ...sent, requestId: randomUUID() })
+    assert.equal(additional.status, 409)
+    assert.deepEqual(await inspect(), hidden)
+    assert.equal(calls, callsBeforeClick + 1)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await result.waitFor()
+    assert.equal(await page.locator('[data-continued-execution]').count(), 1)
   },
 )
 

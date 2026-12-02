@@ -8,6 +8,7 @@ import { ConversationResourceRecovery } from './recovery/ConversationResourceRec
 import { useDialogueTaskCards, DialogueTaskCardView } from './DialogueTaskCards.tsx'
 import { DialogueProjectCard, useDialogueProjectCards } from './DialogueProjectCards.tsx'
 import { TurnOutcome, useTurnOutcomes } from './TurnOutcome.tsx'
+import { ContinueFromMessage } from './continuation/ContinueFromMessage.tsx'
 import { ChatToolGroup } from './tool-activity/ChatToolGroup.tsx'
 import { useConversationTools } from './tool-activity/use-conversation-tools.ts'
 import { HomeWorkRequestsDock } from './HomeWorkRequestsDock.tsx'
@@ -159,7 +160,8 @@ export function ConversationPane({
   const { locale, t } = useI18n()
   const record = !home && chat.id ? selectedRecord(chat.id) : undefined
   const day = useCalendarDay()
-  const latestUser = chat.messages.filter((item) => item.role === 'user').at(-1)?.id
+  const latestUserMessage = chat.messages.filter((item) => item.role === 'user').at(-1)
+  const latestUser = latestUserMessage?.id
   const latestMessage = chat.messages.at(-1)?.id
   const previews = chat.preview.filter((item) => !chat.messages.some((m) => m.id === item.id))
   const messageMaterial = useMessageMaterial('conversation', chat.id ?? null, chat.owner.sessionId)
@@ -200,7 +202,7 @@ export function ConversationPane({
     !!chat.place.data?.employee?.projectId,
   )
   const turnOutcomes = useTurnOutcomes(
-    home ? undefined : chat.id,
+    chat.id,
     chat.messages,
     chat.latestExecution,
     chat.owner.sessionId,
@@ -411,6 +413,7 @@ export function ConversationPane({
                     <div className={flow.column} role="log" aria-live="off">
                       {chat.messages.map((item) => {
                         const outcome = turnOutcomes.byMessage.get(item.id)
+                        const continued = outcome?.continuation
                         const toolRange = toolCalls.forMessage(item)
                         const work =
                           item.role === 'user'
@@ -501,11 +504,38 @@ export function ConversationPane({
                                   />
                                 ),
                               )}
-                            {outcome &&
+                            {!home &&
+                              outcome &&
                               outcome.executionId === item.executionId &&
                               outcome.executionId !== chat.latestExecution && (
                                 <TurnOutcome outcome={outcome} labels={problems} />
                               )}
+                            {continued && (
+                              <div role="status" data-continued-execution={continued.executionId}>
+                                {t('conversationContinuation.record')} ·{' '}
+                                {problems[continued.state] ??
+                                  t(
+                                    continued.state === 'completed'
+                                      ? 'status.completed'
+                                      : 'status.running',
+                                  )}
+                                {continued.reason ? ' · ' + problems[continued.reason] : ''}
+                                {continued.state === 'completed' && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      scroller.current
+                                        ?.querySelector<HTMLElement>(
+                                          '[data-message-id="' + continued.replyMessageId + '"]',
+                                        )
+                                        ?.focus()
+                                    }
+                                  >
+                                    {t('conversationContinuation.result')}
+                                  </button>
+                                )}
+                              </div>
+                            )}
                             {item.hasExecutionTeam &&
                               chat.id &&
                               item.executionId &&
@@ -784,6 +814,33 @@ export function ConversationPane({
                           busy: chat.stopping === chat.stopTarget.executionId,
                           invoke: () => void chat.stop(chat.stopTarget!.executionId),
                         }
+                      }
+                      continuation={
+                        chat.id &&
+                        assistantConversation &&
+                        latestUserMessage?.executionId &&
+                        latestUserMessage.executionId === chat.latestExecution &&
+                        chat.state === 'failed' && (
+                          <ContinueFromMessage
+                            key={chat.id + ':' + chat.generation + ':' + latestUserMessage.id}
+                            conversation={chat.id}
+                            message={latestUserMessage.id}
+                            execution={latestUserMessage.executionId}
+                            revision={chat.place.data?.revision ?? 0}
+                            facts={{
+                              ready:
+                                chat.historyReady &&
+                                !!chat.place.data?.environments.some(
+                                  (environment) =>
+                                    environment.id === chat.place.data?.environmentId &&
+                                    environment.online,
+                                ),
+                              running: chat.sending,
+                              pending: chat.hasPendingMessage(),
+                              blocked: chat.archived || chat.updatingPlace,
+                            }}
+                          />
+                        )
                       }
                       hasFiles={!!chat.fileDraft.files.length}
                       onPasteFiles={(files) => {

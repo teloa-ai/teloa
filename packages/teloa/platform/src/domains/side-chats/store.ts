@@ -223,7 +223,7 @@ export async function sideHistory(
     (
       await c.query<{ id: string; state: string; reason: string | null }>(
         `SELECT e.id,e.state,CASE WHEN e.state<>'failed' OR e.review_reason=ANY($2::text[]) THEN e.review_reason END AS reason FROM executions e
-    JOIN conversation_messages m ON m.id=e.input_id WHERE e.conversation_id=$1 ORDER BY m.sequence DESC LIMIT 1`,
+    JOIN conversation_messages m ON m.id=e.input_id WHERE e.conversation_id=$1 ORDER BY m.sequence DESC,e.continuation_of IS NOT NULL DESC LIMIT 1`,
         [id, conversationFailureReasons],
       )
     ).rows[0] ?? null

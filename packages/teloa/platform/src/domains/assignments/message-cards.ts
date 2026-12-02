@@ -58,7 +58,7 @@ export function registerMessageTaskCards(ctx: Context) {
         ), links AS (
           SELECT m.id AS message_id,s.task_id FROM messages m JOIN conversation_task_sources s ON s.message_id=m.id AND s.workspace_id=$3
           UNION
-          SELECT m.id,e.task_id FROM messages m JOIN executions e ON e.input_id=m.id AND e.conversation_id=$1
+          SELECT m.id,e.task_id FROM messages m JOIN executions e ON e.input_id=m.id AND e.conversation_id=$1 AND e.continuation_of IS NULL
           JOIN work_operations o ON o.execution_id=e.id WHERE e.task_id IS NOT NULL
         )
         SELECT t.id,l.message_id AS "messageId",t.team_id AS "teamId",d.name AS "teamName",t.title,t.state,

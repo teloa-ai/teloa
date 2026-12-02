@@ -122,6 +122,7 @@ interface RunRow {
   stop_receipt: Ack['status'] | null
   model_account_id: string | null
   task_id: string | null
+  continuation_of: string | null
   id: string
   conversation_id: string
   input_id: string
@@ -209,12 +210,20 @@ export class Executions {
     policy?: ConversationPolicy,
     attachments: string[] = [],
     expectedMode?: AssistantMode,
+    continuation?: {
+      executionId: string
+      prefixSha256: string
+      inputMessageId: string
+    },
   ) {
     return this.db.transaction(async (client) => {
       if (policy) await policy.authorize(client)
       else await requireConversation(client, scope, conversationId)
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
         conversationId + ':' + requestId,
+      ])
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+        'conversation-admission:' + conversationId,
       ])
       const prior = (
         await client.query<RunRow & { body: string; mode: AssistantMode }>(
@@ -226,12 +235,14 @@ export class Executions {
       if (prior) {
         if (
           prior.task_id ||
+          prior.continuation_of !== (continuation?.executionId ?? null) ||
           (expectedMode !== undefined && expectedMode !== prior.mode) ||
           prior.body !== text ||
           prior.requested_environment !== requested ||
           prior.requested_context_revision !== requestedRevision ||
-          JSON.stringify(await readMessageUploadIds(client, prior.input_id)) !==
-            JSON.stringify(attachments)
+          (!continuation &&
+            JSON.stringify(await readMessageUploadIds(client, prior.input_id)) !==
+              JSON.stringify(attachments))
         )
           throw new HttpError(409, 'request_conflict')
         return response(prior)
@@ -273,13 +284,19 @@ export class Executions {
       )
       if (!bound.rowCount) throw new HttpError(409, 'environment_unavailable')
       const id = randomUUID(),
-        inputId = randomUUID(),
+        inputId = continuation?.inputMessageId ?? randomUUID(),
         replyId = randomUUID()
       const command: ExecutionCommand = {
         type: 'command',
         executionId: id,
         commandId: randomUUID(),
         binding: target,
+        ...(continuation && {
+          continueFrom: {
+            executionId: continuation.executionId,
+            prefixSha256: continuation.prefixSha256,
+          },
+        }),
         ...(policy?.kind === 'question' ? { questionOnly: true as const } : {}),
         ...(place ? { place } : {}),
         ...(place && reportWorkingFiles && policy?.kind !== 'question'
@@ -303,20 +320,23 @@ export class Executions {
                 inputMessageId: inputId,
                 replyMessageId: replyId,
                 ...(modelId ? { modelAccountId: modelId } : {}),
-                text: prompt || 'The user sent the attached files.',
+                text: continuation
+                  ? 'Continue the verified native conversation.'
+                  : prompt || 'The user sent the attached files.',
               },
       }
-      await saveExecutionMessage(client, {
-        workspaceId: scope.workspace.id,
-        id: inputId,
-        conversationId,
-        executionId: id,
-        role: 'user',
-        text,
-      })
+      if (!continuation)
+        await saveExecutionMessage(client, {
+          workspaceId: scope.workspace.id,
+          id: inputId,
+          conversationId,
+          executionId: id,
+          role: 'user',
+          text,
+        })
       const row = await client.query<RunRow>(
-        `INSERT INTO executions(id,conversation_id,request_id,node_id,requested_environment,input_id,reply_id,model_account_id,model_price,requested_context_revision,place)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,(SELECT settings->'price' FROM team_accounts WHERE id=$8),$9,$10) RETURNING *`,
+        `INSERT INTO executions(id,conversation_id,request_id,node_id,requested_environment,input_id,reply_id,model_account_id,model_price,requested_context_revision,place,continuation_of)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,(SELECT settings->'price' FROM team_accounts WHERE id=$8),$9,$10,$11) RETURNING *`,
         [
           id,
           conversationId,
@@ -328,6 +348,7 @@ export class Executions {
           modelId,
           requestedRevision,
           place ?? null,
+          continuation?.executionId ?? null,
         ],
       )
       if (attachments.length) {
@@ -375,6 +396,13 @@ export class Executions {
         'INSERT INTO execution_commands(id,execution_id,payload) VALUES($1,$2,$3)',
         [command.commandId, id, command],
       )
+      if (continuation)
+        await appendWorkbenchChange(client, scope.workspace.id, {
+          kind: 'executionChanged',
+          conversationId,
+          executionId: id,
+          state: 'queued',
+        })
       return response(row.rows[0]!)
     })
   }

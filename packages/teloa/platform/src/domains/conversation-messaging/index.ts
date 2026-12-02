@@ -6,7 +6,7 @@ import { HttpError, jsonBody } from '../http/index.ts'
 import { executionPlaceFor, selection } from '../environments/index.ts'
 import { requireConversation } from '../conversations/index.ts'
 import { startEmployeeDialogue } from '../employee-dialogues/index.ts'
-import { registerContinuationRead } from './continuation.ts'
+import { registerContinuation } from './continuation.ts'
 
 export const conversationMessagingPlugin = {
   inject: [
@@ -20,7 +20,7 @@ export const conversationMessagingPlugin = {
     'projectMemberInstructions',
   ],
   apply(ctx: Context) {
-    registerContinuationRead(ctx)
+    registerContinuation(ctx)
     registerShellDetail(ctx)
     ctx.http.route(
       ctx,
@@ -51,7 +51,7 @@ export const conversationMessagingPlugin = {
            e.request_id AS "requestId", m.body AS text,
            ARRAY(SELECT u.request_id FROM conversation_attachment_uploads u WHERE u.message_id=m.id ORDER BY u.position) AS "fileRequestIds"
          FROM executions e JOIN conversation_messages m ON m.id=e.input_id
-         WHERE e.conversation_id=$1 AND e.request_id::text=$2 AND e.task_id IS NULL`,
+         WHERE e.conversation_id=$1 AND e.request_id::text=$2 AND e.task_id IS NULL AND e.continuation_of IS NULL`,
           [params.id, params.requestId],
         )
         if (!rows.length) throw new HttpError(404, 'message_receipt_not_found')

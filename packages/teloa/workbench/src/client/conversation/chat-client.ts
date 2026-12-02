@@ -568,11 +568,10 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         setToolRevision((value) => ({ ...value, [range]: value[range] + 1 }))
       }
       if (entry.kind === 'executionChanged' && entry.conversationId === row.current?.id) {
+        setTurnOutcomeRevision((n) => n + 1)
         if (entry.executionId === row.current?.latestExecutionId) {
           setState(entry.state)
           setExecutionReason(null)
-        } else {
-          setTurnOutcomeRevision((n) => n + 1)
         }
         if (entry.state === 'failed' || entry.state === 'cancelled')
           setPreview((prev) => prev.filter((p) => p.executionId !== entry.executionId))

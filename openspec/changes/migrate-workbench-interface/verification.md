@@ -774,3 +774,9 @@ Firefox 复现误接收同一项目的旧交办回执。按原请求编号核对
 - `project-conversation-directory`、`group-message-tasks`、`daily-memory-schedule` 共 8/8。群成员只在有项目读权时获得关联项目名称和状态，撤权后立即隐藏。每日整理测试覆盖当地时间触发、读权撤回以及排队后重新检查读权与额度。
 
 计划在原对话中的启用、调整和暂停仍需单独验收；本条仅记录已运行的路径。
+
+## 原对话手动接续 · 2026-12-02
+
+以 `1926ddff` 为基线。平台和工作台构建、工作台类型检查通过。首次联验发现浏览器请求路径与平台注册不一致，修正后通过；同时修正测试对可编辑输入框和消息外层的定位。运行 `node --test --test-concurrency=1 tests/community/{dsh-continuation,session-continuation,conversation-turn-outcomes,conversation-stop}.test.mjs`，13/13 通过。浏览器使用原输入框按钮，真实 DSH 接续的结果留在原问题下；回执丢失后只发生一次有效接续，离线恢复、原草稿和停止生成回归通过。[核对过程](evidence/manual-continuation.md#从输入框接续并在原问题下查结果)
+
+同一基线的 `prompt-rejection`、`reviewed-delivery-card`、`desktop-open-control` 定向验收 3/3，分别覆盖草稿保留、独立复核卡及系统应用控件。最后一项使用单独的控件样本，正式工作台入口仍需验证。
