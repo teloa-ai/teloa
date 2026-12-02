@@ -34,7 +34,7 @@ macOS 和独立 Ubuntu arm64 分别在空目录核对两个归档，从源码和
 
 在解包目录启动发行包构建的实际平台及工作台。浏览器与测试夹具来自同一 Git 归档，测试中的平台、协议和 Node 导入指向正式包。串行运行项目交办、项目任务、退役成员、任务和计划目录及首页五份用例，macOS 和独立 Ubuntu 各 6/6 通过，零失败、取消或跳过，分别用时 109.7 秒和 100.7 秒。错项目与错回执均保留原选择，明确交办仍只生成一项任务。首页核对十种语言的原输入框及空态。[项目交办](../../../../tests/community/project-task-entry.test.mjs) · [项目任务](../../../../tests/community/project-tasks.test.mjs) · [首页](../../../../tests/community/work-home.test.mjs)
 
-独立 Ubuntu 使用同一正式包完成五项日常工作的纯键盘操作。另测得登录后首页冷缓存中位数 1,323 毫秒，热缓存中位数 1,154 毫秒。[桌面键盘与业务回执](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#2026-12-02--94be3e5f-正式包的桌面键盘) · [首屏样本](../../migrate-workbench-interface/evidence/first-screen.md#2026-12-02--94be3e5f-正式包首页)
+五项日常工作已在独立 Ubuntu 使用纯键盘、在专用 Android 模拟器使用 TalkBack，分别完成从派活到验收。两种方式均使用同一正式包，并核对实际执行、证据、审批与报告回执。[桌面键盘](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#2026-12-02--94be3e5f-正式包的桌面键盘) · [手机读屏](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#2026-12-02--94be3e5f-正式包的手机读屏) · [首屏样本](../../migrate-workbench-interface/evidence/first-screen.md#2026-12-02--94be3e5f-正式包首页)
 
 ## 断网开箱的版本组合
 
@@ -60,15 +60,19 @@ Ubuntu 在同一测试安装内用 `node tests/community/recovery/acceptance.mjs
 
 ## 常规回归分片
 
-2026-12-02，在 macOS 以两份独立的同提交 Git 归档解包构建运行 `node tests/community/run-suite.mjs --serial --shard=N/4`。两份工作台摘要与正式安装包一致。1/4 和 3/4 已退出 0，均无取消用例。2/4 和 4/4 仍在运行。[回归入口](../../../../tests/community/run-suite.mjs)
+2026-12-02，在 macOS 以两份独立的同提交 Git 归档解包构建运行 `node tests/community/run-suite.mjs --serial --shard=N/4`。两份工作台摘要与正式安装包一致。四个分片均退出 0，合计 515 项，513 项通过、2 项跳过、0 项失败或取消。[回归入口](../../../../tests/community/run-suite.mjs)
 
 | macOS 分片 | 用例 | 通过 | 失败 | 跳过 | 用时（秒） |
 | ---------- | ---: | ---: | ---: | ---: | ---------: |
 | 1/4        |  123 |  122 |    0 |    1 |    1,368.5 |
+| 2/4        |  120 |  120 |    0 |    0 |    1,079.2 |
 | 3/4        |  156 |  156 |    0 |    0 |    1,415.4 |
+| 4/4        |  116 |  115 |    0 |    1 |    1,236.8 |
 
-3/4 中包含上一候选首轮超时的计划交接用例，本轮通过。1/4 未配置合成录音路径，跳过下述 SenseVoice 用例。[计划交接用例](../../../../tests/community/plan-handoffs.test.mjs)
+3/4 中包含上一候选首轮超时的计划交接用例，本轮通过。1/4 未配置合成录音路径，4/4 未配置 Android Chrome。两项按各自条件补验。[计划交接用例](../../../../tests/community/plan-handoffs.test.mjs)
 
-同一正式包的单项 SenseVoice 用例已用准备好的模型及合成 WAV 补验，1/1 通过，零失败、取消或跳过，用时 3.7 秒。在两组回归结束后，手机网页录音由专用只读模拟器单独运行。[本地识别用例](../../../../tests/community/web-voice.test.mjs) · [手机网页录音用例](../../../../tests/community/web-voice-browser.test.mjs)
+同一正式包的单项 SenseVoice 用例已用准备好的模型及合成 WAV 补验，1/1 通过，零失败、取消或跳过，用时 3.7 秒。[本地识别用例](../../../../tests/community/web-voice.test.mjs)
+
+在两组回归结束后，用同一正式包、专用只读 Android 15 模拟器、Chrome 和本机 SenseVoice 运行手机网页录音。实测转写回原草稿、录音期间编辑及取消，1/1 通过，零失败、取消或跳过，用时 21.5 秒，测试与模拟器脚本均退出 0。四个分片和两项补验合计覆盖 515 项，均已取得通过结果。[手机网页录音用例](../../../../tests/community/web-voice-browser.test.mjs)
 
 逐页交付继续按[当前验收条件](pre-release-review.md#6686e054-的交付条件核对)核对。[6686e054](release-6686e054.md#常规回归分片)保留上一候选的完整回归。

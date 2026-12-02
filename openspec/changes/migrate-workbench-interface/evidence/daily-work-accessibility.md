@@ -177,3 +177,9 @@ Node 用例通过 1/1，用时 194.4 秒，零失败、取消或跳过。用例�
 独立 Ubuntu arm64 从正式包构建启动平台及工作台。测试夹具取自同一 Git 归档，平台、Node 及协议导入使用解包后构建的程序。Firefox 只用键盘完成从原消息派活、查进度、打开固定证据、按完整参数批准和验收报告。断言核对无指针输入、合成目标只写入一次、证据摘要和报告第 1 版的 `accepted` 回执。
 
 `node --test --test-concurrency=1 --test-reporter=tap` 运行 `daily-work-keyboard.test.mjs`，1/1 通过，零失败、取消或跳过，用时 23.1 秒，退出码 0。[键盘用例](../../../../tests/community/daily-work-keyboard.test.mjs) · [共同的回执断言](../../../../tests/community/daily-work/flows.mjs)
+
+## 2026-12-02 · 94be3e5f 正式包的手机读屏
+
+同一正式包在专用只读 Android 15 模拟器中使用 Chrome 和 TalkBack。开启触摸探索，以实际焦点、双击和双指滚动完成五项工作。核对了原消息交办、任务进入待验收、批准一次、证据正文及报告第 1 版的 `accepted` 回执，合成目标只有一次写入。
+
+手机读屏用例 1/1 通过，零失败、取消或跳过，用时 80.4 秒。测试和启动脚本均退出 0，临时测试应用与转发已清理，专用模拟器已停止。用户界面的记录覆盖无障碍焦点和 TalkBack 语音反馈设置。[操作与业务断言](../../../../tests/community/daily-work/flows.mjs)

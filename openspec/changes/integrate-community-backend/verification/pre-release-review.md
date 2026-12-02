@@ -4,7 +4,7 @@
 
 九项决定的联合回归与同版安装见[工作台与发行复验](community-suite-workbench.md)。近期候选的整轮结果和手机录音复验见[发行候选的工作台回归](release-browser-regression.md)。原工作台全部 66 处注册的当前去向见[前端来源清册](../../migrate-workbench-interface/evidence/source-inventory.md#按页查实际验收)。
 
-`94be3e5f` 的正式包复验已覆盖项目交办、原回执、首页、断网开箱和两端安装。[该候选现场回执](release-94be3e5f.md)
+`94be3e5f` 的正式包复验已覆盖项目交办、原回执、首页、断网开箱和两端安装。四个常规分片及两项录音补验合计 515 项通过。[该候选现场回执](release-94be3e5f.md)
 
 原入口的选择与影响见[待确认的页面入口](../../migrate-workbench-interface/design.md#待确认的页面入口)。
 
