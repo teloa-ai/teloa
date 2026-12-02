@@ -1297,6 +1297,15 @@ const migrations = [
   `ALTER TABLE conversation_tool_calls ADD COLUMN project_receipt jsonb,
      ADD CHECK (project_receipt IS NULL OR (category='tools' AND state='succeeded'
        AND parent_position IS NULL AND jsonb_typeof(project_receipt)='object'));`,
+  `ALTER TABLE work_briefs DROP CONSTRAINT work_brief_kind,
+     ADD CONSTRAINT work_brief_kind CHECK((kind='project' AND project_id IS NOT NULL) OR kind='handoff' OR
+       (kind IN ('external','conversation','group','manual') AND project_id IS NULL));
+   CREATE TABLE work_manual_requests (
+     team_id uuid NOT NULL REFERENCES teams,
+     request_id uuid NOT NULL, digest text NOT NULL,
+     task_id uuid NOT NULL UNIQUE REFERENCES work_assignments(task_id) ON DELETE CASCADE,
+     PRIMARY KEY(team_id,request_id)
+   );`,
 ]
 
 export const businessSchemaVersion = migrations.length

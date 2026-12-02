@@ -82,13 +82,21 @@ export default function WorkDirectoryPage({
     setConversation(route.item && conversationId ? { item: route.item, id: conversationId } : null)
   }, [route.item, conversationId])
   const teams = useBusinessRead<{ teams: Pick<TeamDetail, 'id' | 'name'>[] }>('/api/teams')
-  const team = useBusinessRead<TeamDetail>(route.team ? '/api/teams/' + route.team : null)
+  const team = useBusinessRead<TeamDetail>(
+    route.team ? '/api/teams/' + route.team : null,
+    revision,
+    true,
+  )
   const project = useBusinessRead<ProjectDetail>(
     isTasks && route.project ? '/api/projects/' + encodeURIComponent(route.project) : null,
     revision,
     true,
   )
   const taskProject = project.data?.id === route.project ? project.data : undefined
+  const taskTeam =
+    isTasks && !route.project && !route.plan && team.data?.id === route.team && !team.data.isExample
+      ? team.data
+      : undefined
   const projectError =
     project.error ??
     (project.data !== undefined && !taskProject ? t('task.directory.responseMismatch') : undefined)
@@ -187,6 +195,16 @@ export default function WorkDirectoryPage({
               project={taskProject}
               scope={scope}
               team={route.team}
+              refresh={refresh}
+              completed={(receipt) => openRow(receipt.taskId)}
+            />
+          )}
+          {taskTeam && (
+            <ProjectTaskEntry
+              key={scope + ':' + taskTeam.id}
+              teamDetail={taskTeam}
+              scope={scope}
+              team={taskTeam.id}
               refresh={refresh}
               completed={(receipt) => openRow(receipt.taskId)}
             />

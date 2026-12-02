@@ -26,6 +26,15 @@
 - [x] 3.6 迁入[市场 M01–M07](../../../docs/architecture/entrypoints/workbench-migration/market.md)，覆盖官方和本地两个入口、选资源、整包另建、单项准备、资源使用位置。团队采用 DSH 插件按 [A5](../../../docs/architecture/foundation/a5-extension-isolation.md#本轮交付范围) 暂缓。公开评价保留界面，首版验关闭条件与目录独立可用。其他暂缓项按登记条件查验。[M01–M07 两批实测](evidence/page-acceptance/library-market-settings.md#市场) · [M07 评价原界面和正式市场的关闭条件](evidence/market-reviews.md) · [市场分类、保存冲突与目录筛选](evidence/market-categories.md) · [M04 独立技能的目录导入与读取](evidence/local-skill-import.md) · [团队 MCP 连接与员工授权](../integrate-community-backend/verification/remote-mcp-inventory.md) · [工作台批准与目标回执](../integrate-community-backend/verification/remote-mcp-actions.md) · [创建、分享与团队采用 MCP 应用](evidence/custom-mcp-applications.md) · [团队应用与技能安装记录、早期插件原型对照](evidence/team-extensions.md) · [团队包版本、员工模板比较与导入回执](evidence/team-package-editions.md) [M04 固定版程序许可](evidence/skill-program-permissions.md) · [M01/M02 固定版链接与目录返回](evidence/market-directory-navigation.md) · [固定草稿的离线分享](evidence/draft-file-sharing.md)
 - [x] 3.7 迁入[设置和条件页 S01–S10](../../../docs/architecture/entrypoints/workbench-migration/settings.md)。逐节验证可见状态和实际归属，覆盖访客外壳、本人资料、供应商/本地模型、凭据、环境、检索、组件、市场分类和可选接入。未开放服务不应被界面当作可用。[S02 显示设置和关于](evidence/display-settings.md) · [快捷键与实际命令](evidence/workbench-shortcuts.md) · [市场分类、保存冲突与目录筛选](evidence/market-categories.md) · [会话及执行诊断下载](evidence/conversation-diagnostics.md) · [平台与所选环境的组件状态](evidence/component-status.md) · [设备配对、语音设置与员工电脑对照](evidence/optional-voice-and-device-interfaces.md) · [IM 渠道设置与配对提示](evidence/optional-messaging-settings.md) · [员工和助手通话条](evidence/voice-call-panel.md) · [S10 浏览器提示和右栏详情](evidence/inspection-views.md) · [固定版 DSH 轨迹视图](evidence/trajectory-views.md) · [S06 检索模型的确认与首版入口](evidence/retrieval-model-settings.md) · [S03 本地模型与执行环境](evidence/local-model-environments.md) · [S04 通用凭据和连接引用](evidence/credential-connections.md) · [S05 网页访问设置](evidence/web-access-settings.md) · [S01–S10 正式入口联验](evidence/page-acceptance/library-market-settings.md#设置)
 
+[首版 01–29 的决定](design.md#2026-12-02-首版行为确认)补充下列接入及验收顺序。已交付能力按本轮范围复验。
+
+| 批次           | 接入及验收                                                                                                       |
+| -------------- | ---------------------------------------------------------------------------------------------------------------- |
+| 任务与持续计划 | 团队目录交办、同团队多人交办、原对话计划操作、单项归档及原消息回执。                                             |
+| 对话及执行环境 | 共用主聊归档、私聊副本、手动接续、任务草稿、应用连接、私聊提及及文件入口；核对原 Node、私有数据和接收范围。      |
+| 资源与协作     | 助手保存资料、工具授权和创建项目，项目和群关联、实现可见范围、员工工作日志、技能移出及团队清除。                 |
+| 首版边界       | 复验已采用的交付行为，后置项覆盖关闭条件，依赖包、代批、每日整理、任务环境、对外工作号和员工模板按后端决定核对。 |
+
 ## 4. 逐页验收与交付
 
 [按页查实际验收](evidence/source-inventory.md#按页查实际验收)可定位全部 53 行对应的操作和回执。

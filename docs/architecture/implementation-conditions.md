@@ -22,6 +22,8 @@
 
 团队采用 DSH 插件延后，适用范围见 [A5](foundation/a5-extension-isolation.md#本轮交付范围)。
 
+工作台入口的行为和首版后置条件见 [01–23 项确认](../../openspec/changes/migrate-workbench-interface/design.md#2026-12-02-首版行为确认)。依赖来源、代批、每日整理、任务环境、对外工作号及模板招募遵循 [24–29 项确认](../../openspec/changes/integrate-community-backend/design.md#2026-12-02-首版补充决定)。
+
 ## 架构用词
 
 | 名称                       | 含义                                                                                                                                                  |

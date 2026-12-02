@@ -7,6 +7,89 @@ import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
 import { openTeamPage } from './team-directory-actions.mjs'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
+
+test(
+  'the team-filtered task directory creates one manual assignment and recovers its receipt after a lost response',
+  { timeout: 95000 },
+  async (t) => {
+    const f = await employeeDialogueFixture(t)
+    const team = await f.staff('手动交办组'),
+      other = await f.staff('另一业务组')
+    await f.setCoordinator(team)
+    const teamId = team.team.id,
+      employeeId = team.employee.id
+    const tasks = '/api/work/tasks?team=' + teamId
+    const endpoint = '/api/teams/' + teamId + '/assignments/manual'
+    const source = {
+      requestId: randomUUID(),
+      expectedRevision: 0,
+      employeeId,
+      title: '人工核对',
+      goal: '核对两项数据',
+      criteria: '写明两项结论',
+    }
+    assert.equal(
+      (await f.api('POST', endpoint, { ...source, employeeId: other.employee.id })).status,
+      409,
+    )
+    assert.equal((await f.api('POST', endpoint + '?asEmployee=' + employeeId, source)).status, 403)
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await launchLoopbackFirefox()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN' })
+    page.setDefaultTimeout(12000)
+    assert.ok(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    await page.goto(f.base + '/#tasks?team=' + teamId, { waitUntil: 'domcontentloaded' })
+    const dialog = page.getByRole('dialog')
+    const button = (target, name) => target.getByRole('button', { name, exact: true })
+    await button(page, '创建任务').click()
+    await dialog.getByLabel('工作目标', { exact: true }).fill(source.goal)
+    await dialog.getByLabel('验收标准', { exact: true }).fill(source.criteria)
+    await dialog.getByText('更多选项', { exact: true }).click()
+    assert.equal(await dialog.getByLabel('负责人', { exact: true }).inputValue(), employeeId)
+    await button(dialog, '取消').click()
+    assert.equal((await f.json('GET', tasks)).total, 0)
+    await button(page, '创建任务').click()
+    const writes = []
+    page.on('request', (req) => {
+      if (new URL(req.url()).pathname === endpoint && req.method() === 'POST')
+        writes.push(req.postDataJSON())
+    })
+    const held = f.holdNextResponse('POST', endpoint)
+    try {
+      await button(dialog, '创建任务').click()
+      assert.equal(await held.received, 200)
+      await page.reload({ waitUntil: 'domcontentloaded' })
+    } finally {
+      held.release()
+    }
+    await button(page, '核对未完成交办').click()
+    await button(dialog, '核对未完成交办').click()
+    await page.getByText(/手动交办$/u).waitFor()
+    assert.equal(writes.length, 1)
+    const receipt = await f.json('GET', endpoint + '/receipts/' + writes[0].requestId)
+    assert.deepEqual(await f.json('POST', endpoint, writes[0]), receipt)
+    assert.equal(
+      (await f.api('POST', endpoint, { ...writes[0], title: '修改过的请求' })).status,
+      409,
+    )
+    const { items, total } = await f.json('GET', tasks)
+    assert.equal(total, 1)
+    assert.equal(items[0].id, receipt.taskId)
+    assert.equal(items[0].briefKind, 'manual')
+    assert.equal(items[0].employeeId, employeeId)
+    assert.equal(items[0].projectId, null)
+    assert.equal(items[0].criteria, source.criteria)
+  },
+)
 
 test(
   'a project-filtered task directory retains the reviewed recipient and reconciles a lost receipt without dispatching again',

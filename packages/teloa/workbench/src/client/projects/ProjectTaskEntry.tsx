@@ -2,10 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
 import {
   assignProjectTask,
+  assignTeamTask,
   type AssignProjectTask,
   type ProjectDetail,
   type ProjectMilestonePlan,
   type ProjectTaskReceipt,
+  type TeamTaskReceipt,
+  type TeamDetail,
+  type TeamResponsibility,
 } from '@teloa/protocol'
 import { ProjectAssignmentDialog } from './ProjectAssignmentDialog.tsx'
 import { useI18n } from '../i18n/provider.tsx'
@@ -48,22 +52,27 @@ function preferredRecipient(project: ProjectDetail, team: string) {
 
 export function ProjectTaskEntry({
   project,
+  teamDetail,
   scope,
   team,
   refresh,
   completed,
 }: {
-  project: ProjectDetail
   scope: string
   team: string
   refresh: () => void
-  completed?: (receipt: ProjectTaskReceipt) => void
-}) {
+  completed?: (receipt: ProjectTaskReceipt | TeamTaskReceipt) => void
+} & (
+  { project: ProjectDetail; teamDetail?: never } | { project?: never; teamDetail: TeamDetail }
+)) {
   const { t } = useI18n()
   const openPress = useMousePress()
-  const key = 'teloa:project-assignment:' + scope + ':' + project.id + ':' + team
+  const key = project
+    ? 'teloa:project-assignment:' + scope + ':' + project.id + ':' + team
+    : 'teloa:team-assignment:' + scope + ':' + teamDetail.id
   const [draft, edit, clear] = useLightDraft(key, emptyDraft)
-  const { pending, remember, storageError } = usePendingCommand(key, assignProjectTask)
+  const schema = project ? assignProjectTask : assignTeamTask
+  const { pending, remember, storageError } = usePendingCommand<AssignProjectTask>(key, schema)
   const [open, setOpen] = useState(false),
     [busy, setBusy] = useState(false)
   const [missing, setMissing] = useState(false),
@@ -76,16 +85,33 @@ export function ProjectTaskEntry({
       mounted.current = false
     }
   }, [])
-  const members = eligibleMembers(project, team)
+  const targetRevision = project?.revision ?? teamDetail!.lifecycleRevision
+  const targetPath = project
+    ? '/api/projects/' + encodeURIComponent(project.id)
+    : '/api/teams/' + encodeURIComponent(teamDetail.id)
+  const path = targetPath + (project ? '/tasks' : '/assignments/manual')
+  const coordinator = useBusinessRead<TeamResponsibility>(
+    !project && open ? targetPath + '/responsibility' : null,
+    targetRevision,
+  )
+  const members = project
+    ? eligibleMembers(project, team)
+    : teamDetail.employees
+        .filter((employee) => employee.status === 'active')
+        .map(({ id, name }) => ({ id, name, teamName: teamDetail.name }))
   const available =
-    project.state !== 'completed' && project.state !== 'archived' && members.length > 0
+    (project
+      ? project.state !== 'completed' && project.state !== 'archived'
+      : !teamDetail.archivedAt) && members.length > 0
   const prior = pending && pending !== 'damaged' ? pending : null
   const milestoneRead = useBusinessRead<ProjectMilestonePlan>(
-    open ? '/api/projects/' + project.id + '/milestones' : null,
-    project.revision,
+    project && open ? targetPath + '/milestones' : null,
+    targetRevision,
   )
   const stages =
-    milestoneRead.data?.projectId === project.id && milestoneRead.data.revision === project.revision
+    project &&
+    milestoneRead.data?.projectId === project.id &&
+    milestoneRead.data.revision === project.revision
       ? milestoneRead.data.milestones.filter((stage) => !stage.implicit)
       : []
   const fields = prior ?? draft
@@ -109,11 +135,15 @@ export function ProjectTaskEntry({
   }
   const chosen = members.some((m) => m.id === draft.employeeId)
   const current =
-    draft.expectedRevision === project.revision &&
+    draft.expectedRevision === targetRevision &&
     chosen &&
     available &&
     (!draft.milestoneId || stages.some((stage) => stage.id === draft.milestoneId))
-  const path = '/api/projects/' + encodeURIComponent(project.id) + '/tasks'
+  function currentRecipient() {
+    if (project) return preferredRecipient(project, team)
+    const id = coordinator.data?.teamId === teamDetail.id && coordinator.data.current.employee?.id
+    return id && members.some((member) => member.id === id) ? id : ''
+  }
   async function start() {
     setError('')
     if (pending || draft.expectedRevision !== null) {
@@ -125,18 +155,29 @@ export function ProjectTaskEntry({
     setBusy(true)
     try {
       // A fresh draft may open before the team's settings change reaches this tab.
-      const latest = await teamRequest<ProjectDetail>(
-        '/api/projects/' + encodeURIComponent(project.id),
-        'GET',
-      )
+      const latest = project
+        ? await teamRequest<ProjectDetail>(targetPath)
+        : await teamRequest<TeamDetail>(targetPath)
       if (!mounted.current) return
-      if (latest.id !== project.id) throw Error(t('task.directory.responseMismatch'))
+      if (latest.id !== (project?.id ?? teamDetail?.id))
+        throw Error(t('task.directory.responseMismatch'))
+      const latestRevision =
+        'lifecycleRevision' in latest ? latest.lifecycleRevision : latest.revision
+      let employeeId = ''
+      if ('lifecycleRevision' in latest) {
+        const roster = await teamRequest<TeamResponsibility>(targetPath + '/responsibility')
+        if (!mounted.current) return
+        if (roster.teamId !== latest.id) throw Error(t('task.directory.responseMismatch'))
+        const id = roster.current.employee?.id
+        if (id && roster.members.some((member) => member.id === id && member.status === 'active'))
+          employeeId = id
+      } else employeeId = preferredRecipient(latest, team)
       edit({
         ...draft,
-        expectedRevision: latest.revision,
-        employeeId: preferredRecipient(latest, team),
+        expectedRevision: latestRevision,
+        employeeId,
       })
-      if (latest.revision !== project.revision) refresh()
+      if (latestRevision !== targetRevision) refresh()
       setOpen(true)
     } catch (error) {
       if (mounted.current) setError((error as Error).message)
@@ -145,10 +186,10 @@ export function ProjectTaskEntry({
       if (mounted.current) setBusy(false)
     }
   }
-  function success(receipt: ProjectTaskReceipt, requestId: string) {
+  function success(receipt: ProjectTaskReceipt | TeamTaskReceipt, requestId: string) {
     if (
       receipt.requestId !== requestId ||
-      receipt.projectId !== project.id ||
+      receipt.projectId !== (project?.id ?? null) ||
       (team && receipt.teamId !== team)
     )
       throw Error(t('error.conflict'))
@@ -166,14 +207,14 @@ export function ProjectTaskEntry({
     if (action === 'send' && (prior ? !missing : !current)) return
     const command =
       prior ??
-      assignProjectTask.safeParse({
+      schema.safeParse({
         requestId: crypto.randomUUID(),
         expectedRevision: draft.expectedRevision,
         employeeId: draft.employeeId,
         title: draft.title,
         goal: draft.goal,
         criteria: draft.criteria,
-        milestoneId: draft.milestoneId || undefined,
+        ...(project && draft.milestoneId ? { milestoneId: draft.milestoneId } : {}),
       }).data
     if (!command || (!prior && !remember(command))) return
     locked.current = true
@@ -183,8 +224,10 @@ export function ProjectTaskEntry({
     try {
       const receipt =
         action === 'check'
-          ? await teamRequest<ProjectTaskReceipt>(path + '/receipts/' + command.requestId)
-          : await teamRequest<ProjectTaskReceipt>(path, 'POST', command)
+          ? await teamRequest<ProjectTaskReceipt | TeamTaskReceipt>(
+              path + '/receipts/' + command.requestId,
+            )
+          : await teamRequest<ProjectTaskReceipt | TeamTaskReceipt>(path, 'POST', command)
       if (mounted.current) success(receipt, command.requestId)
     } catch (e) {
       if (!mounted.current) return
@@ -218,7 +261,7 @@ export function ProjectTaskEntry({
   }
   if (!available && !pending && !open) return null
   const blocked = busy || !!prior
-  const recipient = project.members.find((m) => m.id === fields.employeeId)
+  const recipient = members.find((m) => m.id === fields.employeeId)
   const identity = recipient
     ? recipient.teamName + ' · ' + recipient.name
     : fields.employeeId || t('group.task.chooseAssignee')
@@ -299,12 +342,12 @@ export function ProjectTaskEntry({
             <>
               {!prior && (
                 <>
-                  <p>{t('project.task.dispatchHint')}</p>
+                  {project && <p>{t('project.task.dispatchHint')}</p>}
                   <p className={feedbackCss.hint}>{t('form.requiredHint')}</p>
                 </>
               )}
               <p className={css.createContext}>
-                {project.title} · {identity}
+                {project ? project.title + ' · ' + identity : identity}
               </p>
               <label>
                 <span>
@@ -390,16 +433,15 @@ export function ProjectTaskEntry({
               )}
               {!prior &&
                 available &&
-                (draft.expectedRevision !== project.revision ||
-                  (!!draft.employeeId && !chosen)) && (
+                (draft.expectedRevision !== targetRevision || (!!draft.employeeId && !chosen)) && (
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() =>
                       edit({
                         ...draft,
-                        expectedRevision: project.revision,
-                        employeeId: chosen ? draft.employeeId : preferredRecipient(project, team),
+                        expectedRevision: targetRevision,
+                        employeeId: chosen ? draft.employeeId : currentRecipient(),
                       })
                     }
                   >

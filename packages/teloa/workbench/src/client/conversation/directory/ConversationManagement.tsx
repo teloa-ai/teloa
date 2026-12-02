@@ -86,17 +86,15 @@ export function ManagementMenuItems({
         <Pencil size={16} />
         {t('workDirectory.rename.title')}
       </button>
-      {!row.isPrimary && (
-        <button
-          type="button"
-          className={css.menuItem}
-          disabled={manage.write.busy}
-          onClick={() => void manage.apply(target, { kind: 'archive' })}
-        >
-          <Archive size={16} />
-          {t('workDirectory.archive.title')}
-        </button>
-      )}
+      <button
+        type="button"
+        className={css.menuItem}
+        disabled={manage.write.busy}
+        onClick={() => void manage.apply(target, { kind: 'archive' })}
+      >
+        <Archive size={16} />
+        {t('workDirectory.archive.title')}
+      </button>
     </>
   )
 }

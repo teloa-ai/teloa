@@ -97,7 +97,7 @@ export class QuickChat implements AssistantMiniChatPort {
         }
       },
       notice: (notice) => this.notice(notice),
-      refresh: () => (this.value.sessionId ? this.refresh() : void this.identify()),
+      refresh: () => void this.identify(),
       clear: () => this.checkAccess(),
     })
     void this.identify()
@@ -131,6 +131,13 @@ export class QuickChat implements AssistantMiniChatPort {
     }
     if (value.type !== 'change') return
     const change = value.change
+    if (
+      change.kind === 'conversationDirectoryChanged' &&
+      change.editedConversationId === this.value.sessionId
+    ) {
+      void this.identify()
+      return
+    }
     if (!this.value.sessionId && change.kind === 'messageChanged') {
       void this.identify()
       return
@@ -180,28 +187,38 @@ export class QuickChat implements AssistantMiniChatPort {
         }
         return
       }
-      const { id } = await teamRequest<{ id: string | null }>(
+      let { id } = await teamRequest<{ id: string | null }>(
         '/conversations/assistant',
         'GET',
         undefined,
         signal,
       )
+      if (!id && this.visible)
+        ({ id } = await teamRequest<{ id: string }>('/conversations/assistant', 'POST', {}, signal))
       if (signal.aborted) return
-      const changed = id !== this.value.sessionId
-      if (changed && id) {
-        this.pending = this.storedRequest(id)
+      if (id !== (this.value.sessionId ?? null)) {
+        this.view?.controller.abort()
+        this.view = null
+        this.place = null
+        this.pending = id ? this.storedRequest(id) : null
+        this.activity = { status: 'unknown', pose: 'standing' }
         this.update({
-          sessionId: id,
+          ...blank(),
+          sessionId: id ?? undefined,
           pendingText: this.pending?.text,
-          draft: readDraft(this.scope, id, 'quick') || this.pending?.text || '',
+          draft: id ? readDraft(this.scope, id, 'quick') || this.pending?.text || '' : '',
+          environment: undefined,
+          block: undefined,
+          contextChanged: false,
         })
-        this.feed?.watch([id])
+        this.feed?.watch(id ? [id] : [])
       }
       if (!id) {
         this.update({ phase: this.visible ? 'missing' : 'closed' })
         return
       }
       if (this.visible && !this.view) this.loadView(id)
+      else this.refresh()
     } catch (error) {
       if (!signal.aborted) this.error(error)
     } finally {
@@ -236,11 +253,8 @@ export class QuickChat implements AssistantMiniChatPort {
   }
   open() {
     this.visible = true
-    if (!this.value.sessionId) {
-      this.update({ phase: 'checking' })
-      void this.identify()
-    } else if (!this.view) this.loadView(this.value.sessionId)
-    else this.refresh()
+    if (!this.value.sessionId) this.update({ phase: 'checking' })
+    void this.identify()
   }
   close() {
     this.visible = false
@@ -407,6 +421,10 @@ export class QuickChat implements AssistantMiniChatPort {
       return true
     } catch (cause) {
       if (this.value.sessionId !== id || this.pending !== request) return false
+      if (cause instanceof TeamRequestError && cause.message === 'conversation_archived') {
+        await this.identify()
+        return false
+      }
       if (cause instanceof TeamRequestError && cause.message === 'context_revision_changed') {
         this.pending = null
         try {

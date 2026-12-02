@@ -6,7 +6,7 @@
 
 `94be3e5f` 的正式包复验已覆盖项目交办、原回执、首页、断网开箱和两端安装。四个常规分片及两项录音补验合计 515 项通过。[该候选现场回执](release-94be3e5f.md)
 
-原入口的选择与影响见[待确认的页面入口](../../migrate-workbench-interface/design.md#待确认的页面入口)。
+原入口的选择、确认来源与首版范围见[工作台决定](../../migrate-workbench-interface/design.md#2026-12-02-首版行为确认)。
 
 A0 的团队、员工与计划规模已在两端按实际目录和 Temporal 排期复验。[规模验收](capacity-administration.md)
 

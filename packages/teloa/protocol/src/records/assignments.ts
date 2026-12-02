@@ -18,6 +18,17 @@ export const recordAssignment = z.strictObject({
     .optional(),
 })
 export type RecordAssignment = z.infer<typeof recordAssignment>
+export const assignTeamTask = z.strictObject({
+  requestId: z.uuid(),
+  expectedRevision: z.int().nonnegative(),
+  employeeId: z.uuid(),
+  title: z.string().trim().min(1).max(160),
+  goal: z.string().trim().min(1).max(8000),
+  criteria: z.string().trim().min(1).max(4000),
+  budget: assignmentBudget.optional(),
+})
+export type AssignTeamTask = z.infer<typeof assignTeamTask>
+export type TeamTaskReceipt = { requestId: string; taskId: string; teamId: string; projectId: null }
 export const assignmentState = z.enum([
   'pending',
   'running',
@@ -80,7 +91,7 @@ export type DirectWorkBrief = {
 } & (
   | { kind: 'project'; projectId: string }
   | { kind: 'handoff'; projectId: string | null }
-  | { kind: 'external' | 'conversation' | 'group'; projectId: null }
+  | { kind: 'external' | 'conversation' | 'group' | 'manual'; projectId: null }
 )
 interface WorkAssignment {
   ownerHandles: boolean

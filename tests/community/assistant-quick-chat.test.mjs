@@ -46,6 +46,91 @@ test('reading the primary assistant does not create it; backward and forward his
 })
 
 test(
+  'after archiving the primary chat, the home and an already open mini chat use the same new conversation',
+  { timeout: 100000 },
+  async (t) => {
+    const f = await pairedEnvironments(t)
+    const originalId = f.conversation.id
+    const presentation = '/api/work/conversations/' + originalId + '/presentation'
+    await f.json('POST', presentation, {
+      requestId: randomUUID(),
+      expectedRevision: 0,
+      change: { kind: 'rename', title: '旧主聊验收' },
+    })
+    await f.json('POST', f.root + '/messages', {
+      requestId: randomUUID(),
+      text: '原主聊消息',
+    })
+    const original = await until(
+      () => f.json('GET', f.root + '/messages'),
+      (value) => value.latestExecution?.state === 'completed',
+      'original primary turn completion',
+    )
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await launchLoopbackFirefox()
+    t.after(() => browser.close())
+    const context = await browser.newContext({ locale: 'zh-CN' })
+    assert.ok(
+      (
+        await context.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    const home = await context.newPage(),
+      directory = await context.newPage()
+    home.setDefaultTimeout(15000)
+    directory.setDefaultTimeout(15000)
+    await Promise.all([
+      home.goto(f.base + '/', { waitUntil: 'domcontentloaded' }),
+      directory.goto(f.base + '/#conversations', { waitUntil: 'domcontentloaded' }),
+    ])
+    const button = (scope, name) => scope.getByRole('button', { name, exact: true })
+    await button(directory, '显示 Teloa 助手悬浮入口').click()
+    await button(directory.locator('[data-assistant-companion]'), '继续对话').click()
+    const panel = directory.locator('[data-assistant-mini-chat]')
+    await panel.getByText('原主聊消息', { exact: true }).waitFor()
+    const composer = panel.getByRole('textbox')
+    await composer.fill('留在原主聊的小窗草稿')
+    const pane = directory.locator('[data-teloa-pane="directory"]')
+    await button(
+      pane.locator('[data-session-id="' + originalId + '"]'),
+      '管理「旧主聊验收」',
+    ).click()
+    await button(pane, '归档会话').click()
+    const archived = await until(
+      () => f.json('GET', presentation),
+      (value) => value.archived,
+      'original main chat archived',
+    )
+    assert.deepEqual([archived.archived, archived.isPrimary], [true, false])
+    await panel.getByText('原主聊消息', { exact: true }).waitFor({ state: 'hidden' })
+    await directory.locator('[data-assistant-mini-chat][data-phase="ready"]').waitFor()
+    assert.equal(await composer.inputValue(), '')
+    await composer.fill('新主聊小窗消息')
+    await composer.press('Enter')
+    await panel.getByText('新主聊小窗消息', { exact: true }).waitFor()
+    const { id: replacement } = await f.json('GET', '/conversations/assistant')
+    assert.notEqual(replacement, originalId)
+    assert.equal((await f.json('GET', '/conversations')).conversations.length, 1)
+    const full = home.locator('[data-composer-input]')
+    await full.fill('新主聊首页消息')
+    await full.press('Enter')
+    await panel.getByText('新主聊首页消息', { exact: true }).waitFor()
+    assert.equal((await f.json('GET', '/conversations/assistant')).id, replacement)
+    assert.deepEqual((await f.json('GET', f.root + '/messages')).messages, original.messages)
+    const restored = await f.json('POST', presentation, {
+      requestId: randomUUID(),
+      expectedRevision: archived.revision,
+      change: { kind: 'restore' },
+    })
+    assert.deepEqual([restored.archived, restored.isPrimary], [false, false])
+    assert.equal((await f.json('GET', '/conversations/assistant')).id, replacement)
+  },
+)
+
+test(
   'Firefox resumes the original chat from settings, reconciles a lost send receipt, and preserves both drafts',
   { timeout: 115000 },
   async (t) => {

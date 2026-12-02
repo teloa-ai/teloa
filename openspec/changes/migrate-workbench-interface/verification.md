@@ -758,3 +758,9 @@ Firefox 复现误接收同一项目的旧交办回执。按原请求编号核对
 ## W06、C02 与 T07 设计确认 · 2026-12-02
 
 以 `9b4322aa` 为基线，记录了持续计划的对话操作及单项归档、私人主聊的员工提及、归档团队的清除范围，补充四个工作台验收场景。`openspec validate --all --strict` 通过 7 项，`pnpm test:repo` 通过 25 项。`pnpm check:workbench-sources --slots`、`pnpm check:quality --base 9b4322aa`、现行文档 Markdown 锚点检查及 `git diff --check` 均通过。上述四项为设计确认，实施和运行验收另记。[实施任务](tasks.md#3-全量页面分批接入)
+
+## 主聊归档和团队目录交办 · 2026-12-02
+
+本轮以 `27deb613` 为基线，记录[首版 29 项确认](design.md#2026-12-02-首版行为确认)。主聊与普通对话管理、首页的现有浏览器回归共 9/9。平台及工作台构建、工作台类型检查和分支质量检查通过。
+
+加入团队目录手动交办后，运行 `node --test --test-concurrency=1 --test-name-pattern='team-filtered task directory|project-filtered task directory|after archiving the primary chat' tests/community/{project-task-entry,assistant-quick-chat}.test.mjs`，3/3 通过。Firefox 从已打开的小窗和首页继续同一段新主聊，再恢复旧对话并核对其历史。任务目录实际确认所选团队及经办人，回执丢失后从原编号核对，只有一项任务。项目原交办路径同轮复验。余下入口按各批次继续实施与验证。

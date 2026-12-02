@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
+import { assignTeamTask, type TeamTaskReceipt } from '@teloa/protocol'
+import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import type {
   DirectWorkBrief,
   AssignmentBudget,
@@ -9,8 +11,9 @@ import type {
   ReviewMethod,
 } from '@teloa/protocol'
 import { pinTemplateMaterials } from '../materials/index.ts'
-import { HttpError } from '../http/index.ts'
+import { HttpError, jsonBody } from '../http/index.ts'
 import {
+  requireFormalTeam,
   requireTeam,
   requireEmployeeIntake,
   requireTeamIntake,
@@ -231,7 +234,7 @@ declare module 'cordis' {
   }
 }
 export const assignmentsPlugin = {
-  inject: ['database', 'http', 'identity'],
+  inject: ['database', 'http', 'identity', 'teamAccess'],
   apply(ctx: Context) {
     const store = new Assignments(ctx.database)
     ctx.set('assignments', store)
@@ -247,6 +250,77 @@ export const assignmentsPlugin = {
     ctx.http.route(ctx, 'GET', path + '/:task', async ({ request, params }) => {
       const owner = await ctx.identity.require(request)
       return ctx.database.transaction((c) => store.get(c, owner, params.team!, params.task!))
+    })
+    const manual = path + '/manual'
+    ctx.http.route(
+      ctx,
+      'GET',
+      manual + '/receipts/:requestId',
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.requireOwnerView(request, url)
+        const key = assignTeamTask.shape.requestId.safeParse(params.requestId)
+        if (!key.success) throw new HttpError(400, 'invalid_assignment_request')
+        const requestId = key.data.toLowerCase()
+        return ctx.database.transaction(async (c): Promise<TeamTaskReceipt> => {
+          const team = await requireFormalTeam(c, owner, params.team!)
+          await c.query('SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))', [
+            'team-manual:' + team.id + ':' + requestId,
+          ])
+          const { rows } = await c.query<{ task_id: string }>(
+            'SELECT task_id FROM work_manual_requests WHERE team_id=$1 AND request_id=$2',
+            [team.id, requestId],
+          )
+          if (!rows[0]) throw new HttpError(404, 'assignment_receipt_not_found')
+          return { requestId, taskId: rows[0].task_id, teamId: team.id, projectId: null }
+        })
+      },
+    )
+    ctx.http.route(ctx, 'POST', manual, async ({ request, params, url }) => {
+      const owner = await ctx.identity.requireOwnerView(request, url)
+      const parsed = assignTeamTask.safeParse(await jsonBody(request))
+      if (!parsed.success) throw new HttpError(422, 'invalid_assignment_request')
+      const { requestId: submitted, ...work } = parsed.data
+      const requestId = submitted.toLowerCase(),
+        digest = sha256(canonicalJson(work))
+      return ctx.database.transaction(async (c): Promise<TeamTaskReceipt> => {
+        const { id: team } = await requireFormalTeam(c, owner, params.team!)
+        await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+          'team-manual:' + team + ':' + requestId,
+        ])
+        const prior = (
+          await c.query<{ task_id: string; digest: string }>(
+            'SELECT task_id,digest FROM work_manual_requests WHERE team_id=$1 AND request_id=$2',
+            [team, requestId],
+          )
+        ).rows[0]
+        if (prior) {
+          if (prior.digest !== digest) throw new HttpError(409, 'request_conflict')
+          return { requestId, taskId: prior.task_id, teamId: team, projectId: null }
+        }
+        await requireTeamIntake(c, team)
+        if ((await requireFormalTeam(c, owner, team)).lifecycleRevision !== work.expectedRevision)
+          throw new HttpError(409, 'team_changed')
+        await ctx.teamAccess.employeeAccounts(c, owner, team, work.employeeId)
+        const task = await store.direct(
+          c,
+          owner,
+          team,
+          work.employeeId,
+          work.title,
+          {
+            kind: 'manual',
+            projectId: null,
+            goal: work.goal,
+            criteria: work.criteria,
+          },
+          work.budget,
+        )
+        await c.query(
+          'INSERT INTO work_manual_requests(team_id,request_id,digest,task_id) VALUES($1,$2,$3,$4)',
+          [team, requestId, digest, task.taskId],
+        )
+        return { requestId, taskId: task.taskId, teamId: team, projectId: null }
+      })
     })
   },
 }

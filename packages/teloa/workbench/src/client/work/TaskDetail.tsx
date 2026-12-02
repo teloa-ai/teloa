@@ -73,6 +73,7 @@ export function TaskDetail({
           <h2>{task.title}</h2>
           <p>
             {task.teamName} · {taskStateLabel(task.state, t)}
+            {task.briefKind === 'manual' && <> · {t('task.detail.manualSource')}</>}
           </p>
         </div>
       </header>

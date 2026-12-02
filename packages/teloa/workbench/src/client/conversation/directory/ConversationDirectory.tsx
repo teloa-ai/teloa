@@ -99,7 +99,7 @@ export function ConversationDirectory({
     }
     if (!current) return
     pendingShortcut.current = undefined
-    if (current.archived || (request.action === 'archive' && current.isPrimary)) return
+    if (current.archived) return
     const target = {
       id: current.id,
       title: titleFor(current, actor?.name),
@@ -110,7 +110,6 @@ export function ConversationDirectory({
   }
   function command(action: Shortcut) {
     if (!selected || presentation.error || manage.write.busy || current?.archived) return
-    if (action === 'archive' && current?.isPrimary) return
     return () => {
       pendingShortcut.current = { id: selected, action }
       applyShortcut()

@@ -108,8 +108,11 @@ export {
 } from './records/delivery.ts'
 export {
   recordAssignment,
+  assignTeamTask,
   reviewMethod,
   type RecordAssignment,
+  type AssignTeamTask,
+  type TeamTaskReceipt,
   type AssignmentAction,
   type AssignmentState,
   type AssignmentSummary,

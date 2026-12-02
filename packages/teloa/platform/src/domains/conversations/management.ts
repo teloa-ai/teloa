@@ -32,8 +32,8 @@ async function manage(
   input: ConversationManagementChange,
 ) {
   const current = (
-    await c.query<{ revision: number; archived: boolean; primary: boolean }>(
-      'SELECT v.management_revision AS revision,v.archived_at IS NOT NULL AS archived,v.is_primary_assistant AS primary FROM conversations v JOIN directory_conversations d ON d.id=v.id WHERE v.id::text=$1 AND v.owner_id=$2 AND v.workspace_id=$3 FOR UPDATE OF v',
+    await c.query<{ revision: number; archived: boolean }>(
+      'SELECT v.management_revision AS revision,v.archived_at IS NOT NULL AS archived FROM conversations v JOIN directory_conversations d ON d.id=v.id WHERE v.id::text=$1 AND v.owner_id=$2 AND v.workspace_id=$3 FOR UPDATE OF v',
       [id, owner.userId, owner.workspace.id],
     )
   ).rows[0]
@@ -58,7 +58,6 @@ async function manage(
       current.archived ? 'conversation_archived' : 'conversation_not_archived',
     )
   if (change.kind === 'archive') {
-    if (current.primary) throw new HttpError(409, 'primary_conversation')
     const active = await c.query(
       "SELECT 1 FROM executions WHERE conversation_id=$1 AND state NOT IN ('completed','failed','cancelled') LIMIT 1",
       [id],
@@ -66,7 +65,10 @@ async function manage(
     if (active.rowCount) throw new HttpError(409, 'conversation_running')
   }
   await c.query(
-    "UPDATE conversations SET owner_title=CASE WHEN $2='rename' THEN $3 ELSE owner_title END,archived_at=CASE WHEN $2='archive' THEN clock_timestamp() WHEN $2='restore' THEN NULL ELSE archived_at END,management_revision=management_revision+1 WHERE id=$1",
+    `UPDATE conversations SET owner_title=CASE WHEN $2='rename' THEN $3 ELSE owner_title END,
+      archived_at=CASE WHEN $2='archive' THEN clock_timestamp() WHEN $2='restore' THEN NULL ELSE archived_at END,
+      is_primary_assistant=(is_primary_assistant AND $2<>'archive'), management_revision=management_revision+1
+      WHERE id=$1`,
     [id, change.kind, change.kind === 'rename' ? change.title : null],
   )
   const receipt = (

@@ -153,6 +153,8 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const feed = useRef<ReturnType<typeof observeWorkbench>>()
   const row = useRef<Selection>()
   const primaryId = useRef<string>()
+  const primaryScope = useRef(scope)
+  primaryScope.current = scope
   const atHome = useRef(home)
   atHome.current = home
   const pending = useRef<DraftRequest>()
@@ -311,6 +313,10 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         )
         if (row.current !== current) return
         setHistoryReady(true)
+        if (result.archived && primaryId.current === current.id) {
+          primaryId.current = undefined
+          if (atHome.current) void selectHome()
+        }
         current.latestExecutionId = result.latestExecution?.id
         setLatestExecution(result.latestExecution?.id)
         setArchived(Boolean(result.archived))
@@ -497,6 +503,16 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     void refresh()
     void refreshWork().catch(fail)
   }
+  async function selectHome() {
+    try {
+      const primary = await api<{ id: string }>('/conversations/assistant', {})
+      if (primaryScope.current !== scope || !atHome.current) return
+      primaryId.current = primary.id
+      select(primary.id, false)
+    } catch (reason) {
+      if (primaryScope.current === scope && atHome.current) fail(reason)
+    }
+  }
   const snapshot = (value: WorkbenchSubscription) => {
     // Directory changes before the new subscription cursor will not be replayed.
     refreshDirectory((n) => n + 1)
@@ -569,6 +585,11 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         void refreshWork().catch(fail)
       if (entry.kind === 'conversationDirectoryChanged') {
         refreshDirectory((n) => n + 1)
+        if (
+          entry.editedConversationId === primaryId.current &&
+          row.current?.id !== primaryId.current
+        )
+          primaryId.current = undefined
         if (entry.editedConversationId === row.current?.id && entry.editedConversationId) {
           void refresh()
           refreshPlace()
@@ -647,7 +668,10 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       if (next) {
         select(next, false)
         refreshDirectory((n) => n + 1)
-      } else if (location.hash === '#assistant' && primaryId.current) select(primaryId.current)
+      } else if (location.hash === '#assistant') {
+        if (primaryId.current) select(primaryId.current)
+        else void restoreSelection(false)
+      }
     }
     window.addEventListener('hashchange', onHash)
     return () => {
@@ -660,8 +684,11 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     }
   }, [scope])
   useEffect(() => {
-    if (home && primaryId.current) select(primaryId.current, false)
-  }, [home])
+    if (home) {
+      if (primaryId.current) select(primaryId.current, false)
+      else if (row.current) void selectHome()
+    }
+  }, [home, scope])
   const send = async (value = draft, grantId?: string) => {
     const current = row.current,
       text = value.trim()

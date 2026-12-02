@@ -1,5 +1,18 @@
 export const TASK_DETAIL_MESSAGE_ROWS = [
   [
+    'task.detail.manualSource',
+    '手动交办',
+    '手動交辦',
+    'Manual assignment',
+    '手動割り当て',
+    '수동 할당',
+    'Giao việc thủ công',
+    'Asignación manual',
+    'Attribution manuelle',
+    'Manuelle Zuweisung',
+    'Atribuição manual',
+  ],
+  [
     'task.detail.viewRunConfiguration',
     '查看本次运行配置',
     '查看本次執行設定',
