@@ -74,11 +74,29 @@ macOS 从同一 Git 归档构建，使用原测试文件运行两个连接方向
 
 第二台独立 Ubuntu arm64 使用同一 Git 归档、已核对摘要的编译产物和同一锁文件的外部依赖。工作区模块全部指向本候选。使用原测试文件运行两个连接方向，2/2 通过，零失败、取消或跳过，用时 120.8 秒，退出码 0。墙钟相对单调时钟的最大单次采样变化为 1.589 毫秒。第一台 Ubuntu 的间歇失败仍按原样记录。
 
+在第二台 Ubuntu 的同一构建上沿用该机的时钟配置，串行验证 `tests/community/executor/{application-mcp-session,skill-permit}.test.mjs`，11/11 通过，零失败、取消或跳过，用时 32.4 秒。核对了过期及撤权、会话隔离、输入和制品的固定范围，以及丢失回执后查回同一次执行。
+
+### 发行镜像中的团队执行器
+
+macOS 从同一冻结构建串行运行 `tests/community/executor/*.test.mjs`，45 项中 44 项通过、1 项失败，零取消或跳过，用时 882.3 秒，退出码 1。启动整组时漏传本候选的镜像变量，团队执行器部署用例在 Compose 创建节点容器时找不到默认的验证镜像。随后在独立 Ubuntu 核对平台、Node、Worker 和执行器镜像 ID 与本候选记录一致，使用显式镜像变量运行 `tests/community/executor/deployment.test.mjs`，1/1 通过，零失败、取消或跳过，用时 72.9 秒，退出码 0。
+
+实际核对了重新创建团队容器后保留原环境和工作文件、团队 Node 只读挂载执行器通信卷，以及执行器私有状态独立保存。工作台接口收到回执查询和脚本两种模式的签名状态。执行器停止后，平台报告该执行器不可用，重新读取身份仍为原执行器公钥。[发行部署用例](../../../../tests/community/executor/deployment.test.mjs)
+
 ## 独立 Ubuntu 的原对话计划复验
 
 在同一个 Git 归档构建上串行运行 `tests/community/conversation-plans.test.mjs`。该次同时有早期回归在运行。1 项达到 150 秒的测试时限，零通过、1 项取消，用时 159.4 秒，退出码 1。该次未输出失败的具体浏览器操作。相同测试夹具修订的 macOS 通过记录见[对话计划卡验收](../../migrate-workbench-interface/evidence/conversation-plan-cards.md#连续控制错误响应与后台刷新)。
 
 在早期用例结束并暂停启动新用例后，用相同构建、测试文件和时限串行复验，Ubuntu 1/1 通过，零失败、取消或跳过，用时 40.0 秒，退出码 0。
+
+## 独立 Ubuntu 的桌面入口与文件传输
+
+从本候选的冻结构建，串行运行 `tests/community/{daily-work-keyboard,market-installation-languages,reverse-file-transfer,workbench-login}.test.mjs`。5/5 通过，零失败、取消或跳过，用时 189.1 秒，退出码 0。
+
+- 用纯键盘从原回复交办、查进度、读证据、批准和验收。外部登记只写入一次。十种语言均能使用键盘刷新应用目录。
+- 用独立打包的平台登录工作台，核对原导航和页面。运行这个场景时无需启动 DSH 或 Teloa Node。
+- 在仅平台可连入 Node 的部署中，核对两向多块输入、输出和续传，以及传输中解除配对后拒绝原授权。
+
+同一构建的首屏用例 1/1 通过，冷缓存到首次有效按键的中位时间为 2,234 毫秒，热缓存为 1,847 毫秒。[样本和测试条件](../../migrate-workbench-interface/evidence/first-screen.md#2026-12-01--edfbb291-的-ubuntu-首屏)
 
 ## macOS 委托审批复验
 
@@ -87,5 +105,7 @@ macOS 从同一 Git 归档构建，使用原测试文件运行两个连接方向
 ## 常规社区回归
 
 从本次冻结构建执行 `node tests/community/run-suite.mjs --serial --shard=N/4`。macOS 依次运行分片 1、2，独立 Ubuntu 依次运行分片 3、4。同机串行。早期候选停止启动新测试，待已有子进程退出后结束旧的测试控制进程，保留原部分日志作为诊断记录。此次分片结果按各自实际退出状态登记。
+
+macOS 分片 1 的双 Firefox 会话用例到达助手拟稿，随后在「至少收到一次由测试夹具延迟的完成读取」断言处失败。夹具原先等页面显示正在起草才登记网络拦截，已发出的读取可以绕过该拦截。把登记移到发起起草之前，并保留 1,200 毫秒响应延迟、只发起一次起草以及丢失回执后读回唯一原消息的断言。沿用本候选的产物，仅替换测试文件，按 `node --test --test-concurrency=1 --test-name-pattern='two Firefox sessions compare' tests/community/group-reply-drafts.test.mjs` 复验，1/1 通过，零失败、取消或跳过，用例用时 72.4 秒，退出码 0。分片原结果保留。[双会话用例](../../../../tests/community/group-reply-drafts.test.mjs)
 
 当前分支执行 `pnpm test:repo`，25/25 通过。以 `pnpm check:quality --base 0a13f393` 检查整条实施分支的 3,274 个改动文件，退出码 0。

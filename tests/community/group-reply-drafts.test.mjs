@@ -368,10 +368,9 @@ test(
       'private reply created',
     )
     const item = f.item(draft.drafts[0].id)
-    await drawer.getByRole('button', { name: '请助手起草', exact: true }).click()
-    await drawer.getByText('助手正在起草…', { exact: true }).waitFor()
     const itemRead = (url) => url.pathname === item
     let delayedAnswers = 0
+    // Install the route before the post can start a read that outlives the pending reply.
     await owner.route(itemRead, async (route) => {
       const response = await route.fetch()
       const body = await response.json()
@@ -382,6 +381,8 @@ test(
       }
       await route.fulfill({ response }).catch(() => {})
     })
+    await drawer.getByRole('button', { name: '请助手起草', exact: true }).click()
+    await drawer.getByText('助手正在起草…', { exact: true }).waitFor()
     releaseAnswer.resolve()
     await drawer.getByText('助手拟稿，只有本人能看到。', { exact: true }).waitFor()
     await owner.unroute(itemRead)
