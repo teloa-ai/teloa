@@ -23,6 +23,10 @@ macOS 另从正式源码包核对摘要、解压至空目录，运行 `pnpm inst
 
 使用这组镜像和同一源码包执行断网开箱，退出码 0。全新安装的目录缓存和团队数均为零。测试的控制网和数据网均为内部网络。浏览器打开随包安全运营示例，读到三条虚构记录及看板数字 1、1、0，再从同一版本另建正式团队。正式团队有零条记录和零个连接绑定，浏览器对外请求数为零。[断网开箱用例](../../../../tests/community/example/release.mjs)
 
+在同一台 macOS 验收机上，沿用这组镜像和同一个解包目录执行 `node tests/community/run-suite.mjs --installers --release-dir <解包目录>`。从空状态验证本机 pnpm 与本机 Compose 两种安装，2/2 通过，零失败、取消或跳过，用时 213.3 秒，退出码 0。pnpm 用例核对私人助手在宿主账号下运行、两个团队独立准备，以及重启后原数据库、配对和工作文件仍可读。Compose 用例核对从工作台查看实际宿主、配对、选用工作目录和解除配对。[pnpm 安装](../../../../tests/community/native-installation.test.mjs) · [Compose 安装](../../../../tests/community/personal-node-compose.test.mjs)
+
+从实际运行报告比对，两种安装均为 Teloa `0.1.0`、平台 Cordis `3.18.1`、Node 侧 `@deepseek-ai/cordis` `4.0.5` 和 DSH `0.2.1-rc.2`。PostgreSQL 为 `16.15`，业务结构为 `151`，Temporal 为 `1.32.2`，其主库和可见性库结构分别为 `1.19` 和 `1.14`。Node 日志结构为 `5`。宿主与容器的 Node.js 实际版本分别为 `24.22.1` 和 `24.22.3`。组件代码与 Worker 程序按实际产物比对一致，版本比对退出 0。[运行版本比对](../../../../tests/community/compare-release-modes.mjs)
+
 ## 同一构建的专项证据
 
 - 独立 Ubuntu 复验桌面纯键盘、十种语言的首页、跨设备设置及终端字体，8/8 通过。另在 macOS 使用专用模拟器的手机读屏办完五项日常工作，并实测两种浏览器的首次有效输入时间。[桌面与手机](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#2026-12-01--4905d9f5-的桌面键盘和十种语言) · [首屏样本](../../migrate-workbench-interface/evidence/first-screen.md#2026-12-01--4905d9f5-首页复验) · [手机网页录音](voice-and-terminal-return.md#4905d9f5-的手机网页录音)
