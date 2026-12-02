@@ -129,3 +129,9 @@ macOS 与独立 Ubuntu 在两个连接方向分别收到相同的工作台入口
 2026-12-01，从 [ea2c21a3 的冻结构建](release-ea2c21a3.md)用缓存离线准备独立的 `0.2.1-rc.3` 适配器。安装完成，有 peer 依赖提示。其锁文件 SHA-256 为 `c8ea52b6d203f2837b82f5013b66365f2f74f58a8da21935bfc10359e4c07f18`。运行 `engine-upgrade/compare.mjs` 和 `personal-environment-tools.test.mjs` 前后，发行依赖锁和 DSH 基线的 SHA-256 吻合。
 
 在同一平台 `0.1.0` 中，各由平台和 Node 主动连接一次固定 `0.2.1-rc.2` 与候选 `0.2.1-rc.3`。四次均读取到同一工作台入口组合 SHA-256 `8c6b980dd2dcd1e48f6b8e09aabe20ff9bc6477761c99634bfe2b5f19f09ae90`。平台和原生会话保持原编号，含回复、合成批准、模型故障后接续、私人环境文件及无工具侧聊共 4/4 通过，零失败、取消或跳过，用时 150.0 秒，退出码 0。[引擎对照](../../../../tests/community/engine-upgrade/compare.mjs) · [私人环境](../../../../tests/community/personal-environment-tools.test.mjs)
+
+## edfbb291 的两版引擎复验
+
+2026-12-01，从 [edfbb291 冻结构建](release-edfbb291.md)在 macOS 准备独立的 `0.2.1-rc.3` 适配器。依赖安装报告复用 561 项、下载 2 项及 peer 依赖提示。准备候选适配器前后，发行锁文件与 DSH 基线的 SHA-256 分别保持一致。
+
+串行运行 `tests/community/engine-upgrade/compare.mjs` 和 `tests/community/personal-environment-tools.test.mjs`，4/4 通过，零失败、取消或跳过，用时 81.0 秒，退出码 0。平台主动连接和 Node 主动连接各切换一次 `0.2.1-rc.2` 与 `0.2.1-rc.3`，四次均在同一平台 `0.1.0` 读取到工作台组合摘要 `9e699d29cdec339c352650382578a6cd92608db9b4183215cd86c02dfe54126f`。原生会话接续、失败输入恢复、私人环境文件和无工具侧聊一并核对。模型请求发往本地合成服务。[引擎对照](../../../../tests/community/engine-upgrade/compare.mjs) · [私人环境](../../../../tests/community/personal-environment-tools.test.mjs)

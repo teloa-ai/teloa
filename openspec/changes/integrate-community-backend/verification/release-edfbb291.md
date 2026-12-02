@@ -108,6 +108,10 @@ macOS 从与同一正式包逐文件对应的构建进行手机读屏复验。�
 
 从本次冻结构建执行 `node tests/community/run-suite.mjs --serial --shard=N/4`。macOS 依次运行分片 1、2，独立 Ubuntu 依次运行分片 3、4。同机串行。早期候选停止启动新测试，待已有子进程退出后结束旧的测试控制进程，保留原部分日志作为诊断记录。此次分片结果按各自实际退出状态登记。
 
+独立 Ubuntu 分片 3/4 通过 156/156，零失败、取消或跳过，用时 2,364.9 秒，退出码 0。
+
+macOS 分片 1/4 共 122 项，120 项通过、1 项失败、1 项按本地语音模型条件跳过，零取消，用时 2,279.0 秒，退出码 1。配置已准备好的 SenseVoice 和合成 WAV 后，在同一冻结构建补验跳过的真实识别用例。报告与日期均识别成功，1/1 通过，零失败、取消或跳过，用例用时 2.5 秒，退出码 0。[真实本地识别用例](../../../../tests/community/web-voice.test.mjs)
+
 macOS 分片 1 的双 Firefox 会话用例到达助手拟稿，随后在「至少收到一次由测试夹具延迟的完成读取」断言处失败。夹具原先等页面显示正在起草才登记网络拦截，已发出的读取可以绕过该拦截。把登记移到发起起草之前，并保留 1,200 毫秒响应延迟、只发起一次起草以及丢失回执后读回唯一原消息的断言。沿用本候选的产物，仅替换测试文件，按 `node --test --test-concurrency=1 --test-name-pattern='two Firefox sessions compare' tests/community/group-reply-drafts.test.mjs` 复验，1/1 通过，零失败、取消或跳过，用例用时 72.4 秒，退出码 0。分片原结果保留。[双会话用例](../../../../tests/community/group-reply-drafts.test.mjs)
 
 夹具修订随 `55c127a5` 提交。从该签署提交另行执行 `pnpm community:pack`，所得归档 SHA-256 为 `8f80007baaec95d3a82071b93ad1dd5b1d1a4a2a442a2d260bdcf2255e6dc47f`。逐项比较两份归档，1,874 个文件和 203 个目录的路径和权限位相同，唯一不同的文件是发行清单，其中只有 `sourceCommit` 变化。此比较确认发行输入一致，安装和回归结果仍按原运行记录登记。
@@ -115,5 +119,7 @@ macOS 分片 1 的双 Firefox 会话用例到达助手拟稿，随后在「至�
 macOS 从本候选冻结构建直接串行运行 `tests/community/node-protocol-versions.test.mjs` 和 `packages/teloa/sdk/tests/employee-api.test.mjs`，12/12 通过，零失败、取消或跳过，用时 1.4 秒，退出码 0。核对了版本协商、低版本暂留原回执和员工 API 的请求契约。[Node 协议](../../../../tests/community/node-protocol-versions.test.mjs) · [员工 SDK](../../../../packages/teloa/sdk/tests/employee-api.test.mjs)
 
 同一构建在平台包目录运行 `node --test --test-concurrency=1 --test-reporter=tap tests/*.test.ts`，8/8 通过，零失败、取消或跳过，用时 171.4 秒，退出码 0。覆盖模块卸载及替换、平台重启保留会话撤销结果、数据源游标续传，以及撤销会话后停止发送工作台事件。[平台测试](../../../../packages/teloa/platform/tests)
+
+固定版与候选版 DSH 的双向连接及接续通过。同一工作台和平台的实际摘要、引擎版本及测试范围见[两版引擎复验](dsh-engine-upgrade.md#edfbb291-的两版引擎复验)。
 
 当前分支执行 `pnpm test:repo`，25/25 通过。以 `pnpm check:quality --base 0a13f393` 检查整条实施分支的 3,274 个改动文件，退出码 0。
