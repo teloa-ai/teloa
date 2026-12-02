@@ -48,6 +48,10 @@ macOS 用同一发行包在独立源、目标安装执行 `node tests/community/
 
 macOS 从同一冻结构建直接运行 `node deploy/community/check-tool-isolation.mjs`，退出 0。工具容器实际为 Linux arm64，用户号 `1000`，输入只读、临时区可写且网络关闭。测试资源清理已核对。[隔离检查入口](../../../../deploy/community/check-tool-isolation.mjs)
 
+随后按发行 CI 顺序，串行运行执行器包和社区执行器目录中的测试，45/45 通过，零失败、取消或跳过，用时 493.1 秒，退出 0。两种 Node 连接方向均核对了受管 CLI、本地 MCP 和已获准技能脚本的调用。失去容器启动回执时按原请求核对，撤权与输出过滤的场景亦通过。[执行器验收入口](../../../../.github/workflows/ci.yml) · [受管技能调用](../../../../tests/community/executor/skill-applications.test.mjs)
+
+其后的 `pnpm test:background`、`pnpm test:team-environments` 和 `pnpm test:private-source` 均退出 0。批准后的合成写操作发生一次、回查一次，拒批、撤权和过期均无写入。助手和两支团队使用三个独立环境，同队共享测试文件，跨团队可见的文件数为零。只能由团队环境访问的来源在关闭网页后定时续采，从已确认游标提交。重连无额外采集，随后本人主动发起一次读取。[后台批准](../../../../tests/community/background/acceptance.mjs) · [团队环境](../../../../tests/community/team-containers.mjs) · [私有来源](../../../../tests/community/private-source-containers.mjs)
+
 ## 工作台与外部交付
 
 独立 Ubuntu 以正式解包目录为工作目录，对同一 Git 归档中的 SDK 员工接口及五个社区测试文件运行 `node --test --test-concurrency=1 --test-reporter=tap`。使用合成调用和合成回执，10/10 通过，零失败、取消或跳过，用时 125.7 秒，退出码 0。
@@ -102,3 +106,5 @@ Ubuntu 已启动 3/4 的完整复跑，沿用同一构建及 `10f40904` 的交�
 独立 Ubuntu 在冻结 Git 归档中串行运行 Node 协议版本、SDK 和 Worker 历史重放三个测试文件，17/17 通过，零失败、取消或跳过，用时 3.3 秒。复验覆盖协议降级时保留未确认回执、SDK 请求和回调签名，以及五种工作流历史。[协议](../../../../tests/community/node-protocol-versions.test.mjs) · [SDK](../../../../packages/teloa/sdk/tests/employee-api.test.mjs) · [历史重放用例](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
 
 首次直接从正式安装包运行 Worker 的仓库测试时，5 项因发行包未附测试历史文件退出。随后从同一 Git 归档读取合成历史，用正式包自带的 Worker 和工作流构建直接重放，审批、计划触发、私人记忆整理、定时采集和员工执行 5/5 通过。Git 归档构建与正式包构建的工作流代码逐字节一致。两份构建文件的差异出现在末行内联源码映射。
+
+独立 Ubuntu 再按 CI 的发行镜像入口挂载同一合成测试及夹具，以禁网、只读方式从正式 Worker 镜像重放。5/5 通过，零失败、取消或跳过，用时 1.8 秒，退出 0。[镜像重放命令](../../../../.github/workflows/ci.yml)
