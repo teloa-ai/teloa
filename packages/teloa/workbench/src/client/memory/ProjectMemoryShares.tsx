@@ -131,8 +131,9 @@ export function ProjectMemoryShares({
   revision,
   refresh,
   archived,
+  blockChanges,
   children,
-}: Properties & { archived: boolean; children: ReactNode }) {
+}: Properties & { archived: boolean; blockChanges: boolean; children: ReactNode }) {
   const { t } = useI18n(),
     root = '/api/projects/' + project + '/memory-shares'
   const listing = useDirectoryPages<ProjectMemoryShare>(root, revision, {
@@ -144,7 +145,7 @@ export function ProjectMemoryShares({
   const [comparison, setComparison] = useState<Comparison | null>(null)
   const incoming = rows?.find((r) => r.id === comparison?.id)
   const write = useWorkbenchWrite(session, 'memory')
-  const withdrawal = useSurfacePress(session + ':' + root)
+  const withdrawal = useSurfacePress(session + ':' + root + ':' + blockChanges)
   const region = withdrawal.surface.ref
   const returnTo = useRef<string | null>(null)
   const compared = useRef<HTMLElement>(null)
@@ -179,6 +180,7 @@ export function ProjectMemoryShares({
     setComparison(null)
   }
   async function change(share: ProjectMemoryShare, action: 'adopt' | 'withdraw') {
+    if (blockChanges) return
     if (
       action === 'adopt' &&
       (archived || !comparison || !canCompare || latest.data?.version !== comparison.latest)
@@ -248,7 +250,7 @@ export function ProjectMemoryShares({
                     <button
                       type="button"
                       onClick={() => void change(incoming, 'adopt')}
-                      disabled={write.busy || archived}
+                      disabled={write.busy || archived || blockChanges}
                     >
                       {t('project.memory.adopt')}
                     </button>
@@ -316,6 +318,7 @@ export function ProjectMemoryShares({
                       <button
                         type="button"
                         data-compare-share
+                        disabled={blockChanges}
                         onClick={() => {
                           returnTo.current = share.id
                           setComparison({
@@ -333,9 +336,10 @@ export function ProjectMemoryShares({
                 {share.status !== 'withdrawn' && (
                   <button
                     type="button"
-                    disabled={write.busy}
+                    disabled={write.busy || blockChanges}
                     onPointerDown={(event) => {
-                      if (!write.busy) withdrawal.begin(event, () => void change(share, 'withdraw'))
+                      if (!write.busy && !blockChanges)
+                        withdrawal.begin(event, () => void change(share, 'withdraw'))
                     }}
                     onClick={() => void change(share, 'withdraw')}
                   >

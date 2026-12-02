@@ -118,15 +118,20 @@ export default function ProjectsPage({
               revision={revision}
               refresh={refresh}
             >
-              <MemoryPanel
-                key={project.id}
-                owner={owner}
-                onSessionRefresh={onSessionRefresh}
-                scope={{ kind: 'project', id: project.id }}
-                readers={project.members.filter((m) => m.status === 'active')}
-                archived={project.state === 'archived'}
-              />
-              <ProjectPersonalPreferences owner={owner} onSessionRefresh={onSessionRefresh} />
+              {(blockChanges) => (
+                <>
+                  <MemoryPanel
+                    key={project.id}
+                    owner={owner}
+                    onSessionRefresh={onSessionRefresh}
+                    scope={{ kind: 'project', id: project.id }}
+                    readers={project.members.filter((m) => m.status === 'active')}
+                    archived={project.state === 'archived'}
+                    blockChanges={blockChanges}
+                  />
+                  <ProjectPersonalPreferences owner={owner} onSessionRefresh={onSessionRefresh} />
+                </>
+              )}
             </ProjectBackgroundPanel>
             {project.state === 'archived' ? (
               <button

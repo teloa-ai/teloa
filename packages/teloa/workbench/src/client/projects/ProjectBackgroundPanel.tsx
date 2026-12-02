@@ -30,7 +30,7 @@ export function ProjectBackgroundPanel({
   scope: string
   revision: number
   refresh: () => void
-  children: ReactNode
+  children: (blockMemoryChanges: boolean) => ReactNode
 }) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
@@ -59,6 +59,7 @@ export function ProjectBackgroundPanel({
     (read.data !== undefined && !current ? t('task.directory.responseMismatch') : undefined)
   const stale = !!draft && !!current && draft.expectedVersion !== current.version
   const archived = project.state === 'archived'
+  const blockMemoryChanges = Boolean(storage.pending) || busy || editingRule
 
   async function submit(recover: boolean) {
     if (
@@ -145,6 +146,7 @@ export function ProjectBackgroundPanel({
                 revision={revision}
                 refresh={refresh}
                 archived={archived}
+                blockChanges={blockMemoryChanges}
               >
                 {saved !== undefined && (
                   <p role="status">
@@ -212,7 +214,7 @@ export function ProjectBackgroundPanel({
                     {!archived && (
                       <button
                         type="button"
-                        disabled={!!storage.pending || busy || editingRule}
+                        disabled={blockMemoryChanges}
                         onClick={() => {
                           setSaved(undefined)
                           setError('')
@@ -234,7 +236,7 @@ export function ProjectBackgroundPanel({
                   briefEditing={!!storage.pending}
                   onEditing={setEditingRule}
                 />
-                {children}
+                {children(blockMemoryChanges)}
               </ProjectMemoryShares>
             )}
           </div>

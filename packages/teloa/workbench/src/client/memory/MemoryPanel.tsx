@@ -32,6 +32,7 @@ export function MemoryPanel({
   scope,
   readers = [],
   archived = false,
+  blockChanges = false,
   inPreferencesDrawer = false,
   privateChanges,
   privateRevision = 0,
@@ -41,6 +42,7 @@ export function MemoryPanel({
   scope: MemoryScope
   readers?: MemoryReader[]
   archived?: boolean
+  blockChanges?: boolean
   inPreferencesDrawer?: boolean
   privateChanges?: PrivatePreferenceChanges
   privateRevision?: number
@@ -109,7 +111,8 @@ export function MemoryPanel({
     }
   }, [privateChanges?.blocked, privateChanges?.busy])
   const draft = useRef<EditDraft | null>(null)
-  const press = useSurfacePress(owner.sessionId + ':' + root)
+  const press = useSurfacePress(owner.sessionId + ':' + root + ':' + blockChanges)
+  const editsBlocked = blockChanges || privateChanges?.blocked || !!privateChanges?.draft
   function addMemory() {
     checkDraftOnOpen.current = false
     draft.current = null
@@ -158,7 +161,7 @@ export function MemoryPanel({
         {!archived && (
           <button
             type="button"
-            disabled={privateChanges?.blocked || !!privateChanges?.draft}
+            disabled={editsBlocked}
             onPointerDown={(event) => press.begin(event, addMemory)}
             onClick={addMemory}
           >
@@ -252,7 +255,7 @@ export function MemoryPanel({
               </button>
               {!archived && (
                 <button
-                  disabled={privateChanges?.blocked || !!privateChanges?.draft}
+                  disabled={editsBlocked}
                   onPointerDown={(event) => {
                     const { id } = entry
                     press.begin(event, () => correctMemory(id))
@@ -263,12 +266,15 @@ export function MemoryPanel({
                 </button>
               )}
               {scope.kind === 'project' && !archived && (
-                <button onClick={() => setShare({ id: entry.id, version: entry.version })}>
+                <button
+                  disabled={blockChanges}
+                  onClick={() => setShare({ id: entry.id, version: entry.version })}
+                >
                   {t('project.memory.share')}
                 </button>
               )}
               <button
-                disabled={privateChanges?.blocked || !!privateChanges?.draft}
+                disabled={editsBlocked}
                 onClick={() => setWithdraw({ id: entry.id, version: entry.version })}
               >
                 {t('memory.withdraw')}
@@ -339,7 +345,7 @@ export function MemoryPanel({
               entry={openRecord}
               revision={revision}
               share={
-                scope.kind === 'project' && !archived
+                scope.kind === 'project' && !archived && !blockChanges
                   ? (version) => {
                       setInspect(null)
                       setShare({ id: openRecord.id, version })

@@ -30,3 +30,9 @@ T02 从项目详情的书本图标进入。对照 `61192a3b` 的 `ProjectContext
 工作台先核对响应中的项目编号，再显示简报和编辑表单。编号不同时保留抽屉和本地草稿，提示重读。从同一抽屉刷新后，原草稿仍可继续编辑。用例随后覆盖两处并发修改、显式重用最新版本、回包丢失后找回第 2 版，以及在窄屏切到乙项目时只显示乙的简报。[两项目浏览器用例](../../../../tests/community/project-background.test.mjs)
 
 macOS 与独立 Ubuntu arm64 串行运行 `project-background`、`project-rules`、`project-context-memory`、`project-conversation-directory`、`project-materials` 和 `project-members`。各通过 11/11，零失败、取消和跳过，用时 210.5 秒和 206.4 秒。Ubuntu 运行前核对了 699 个工作台文件和六份用例的 SHA-256。工作台类型检查和构建通过。
+
+## 编辑草稿时查看项目记忆
+
+2026-12-01，核对 `61192a3b` 中 `ProjectContextPanel.tsx` 的规则与记忆操作。用 `e4a7e02d` 构建复现：项目已有未保存简报时，「添加记忆」仍可操作。新版恢复原交互。写简报或规则期间可以读已保存的简报、规则、记忆与依据，项目记忆的新增、修订、分享和撤回入口暂时停用。保存或丢弃草稿后，可继续修改记忆。顶部桌面及窄屏截图均取自修正后的抽屉。回归用例核对并发编辑后添加入口停用，按原请求找回保存回执后恢复使用。[项目上下文组件](../../../../packages/teloa/workbench/src/client/projects/ProjectBackgroundPanel.tsx) · [草稿和回执用例](../../../../tests/community/project-background.test.mjs)
+
+macOS 与独立 Ubuntu arm64 串行运行 `project-background`、`project-rules`、`project-context-memory` 和 `project-memory-sharing-browser`。各通过 9/9，零失败、取消及跳过，用时 100.6 秒和 90.8 秒。Ubuntu 运行前核对了 701 个工作台文件和四份用例的 SHA-256。工作台构建和类型检查均通过。

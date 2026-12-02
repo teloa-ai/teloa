@@ -146,6 +146,17 @@ test(
     await otherTab.close()
     await drawer.getByText('另一端已改为周五交接。', { exact: true }).waitFor()
     assert.equal(await button(drawer, '保存').isDisabled(), true)
+    for (const name of ['规则', '已保存记忆']) {
+      await drawer
+        .getByRole('region', { name, exact: true })
+        .getByText('暂无内容', { exact: true })
+        .waitFor()
+    }
+    const addMemory = button(
+      drawer.getByRole('region', { name: '已保存记忆', exact: true }),
+      '添加记忆',
+    )
+    assert.equal(await addMemory.isDisabled(), true)
     const evidence = resolve('.runtime/project-background-evidence')
     await mkdir(evidence, { recursive: true })
     await drawer.screenshot({ path: resolve(evidence, 'desktop.png'), animations: 'disabled' })
@@ -166,6 +177,7 @@ test(
     await openDrawer()
     await button(drawer, '核对上次结果').click()
     await drawer.getByText('已保存 · v2', { exact: true }).waitFor()
+    assert.equal(await addMemory.isEnabled(), true)
     assert.equal((await f.json('GET', path + '/requests/' + sent)).version, 2)
     await page.setViewportSize({ width: 390, height: 844 })
     await page.keyboard.press('Escape')
