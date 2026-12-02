@@ -13,6 +13,13 @@ test('every original host registration needs a distinct migration status backed 
   mkdirSync(join(root, 'client'))
   for (const name of ['Active.tsx', 'Retained.tsx']) writeFileSync(join(root, 'client', name), '')
   writeFileSync(join(root, 'example.md'), '# Example')
+  const sharedSources = [
+    '| 原文件 | 原宿主用途 |',
+    '| --- | --- |',
+    '| `client/index.ts` | 总装配入口 |',
+    '| `index.ts:5` | 接线说明 |',
+  ].join('\n')
+  writeFileSync(join(directory, 'index.md'), '# 原工作台的宿主注册\n\n' + sharedSources)
   const slots = [5, 7, 9, 11].map((line) => ({ path: 'old/index.ts', line }))
   const rows = [
     '| `index.ts:5` | C01 | 已接入 | `Active.tsx` | — | [验收](../example.md#example) |',
@@ -21,7 +28,16 @@ test('every original host registration needs a distinct migration status backed 
     '| `index.ts:11` | C01 | 其他版本 | — | — | [原发行行为](../example.md) |',
   ]
   const read = (text, inputs = ['client/Active.tsx']) => {
-    writeFileSync(join(directory, 'slots.md'), text)
+    writeFileSync(
+      join(directory, 'slots.md'),
+      [
+        '| 基准文件及行 | 页面 | 迁移状态 | 独立工作台文件 | 后续安排 | 用户操作及证据 |',
+        '| --- | --- | --- | --- | --- | --- |',
+        text,
+        '',
+        sharedSources,
+      ].join('\n'),
+    )
     return readHostRegistrations({
       directory,
       root,

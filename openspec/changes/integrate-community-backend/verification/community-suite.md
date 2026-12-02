@@ -2,6 +2,8 @@
 
 2026-11-28 起的[发行候选整轮回归](community-suite-release-candidates.md)列出各平台的通过、失败、取消及跳过项。
 
+后续候选分别记录在 [7e81277a](release-7e81277a.md)、[a23fa69f](release-a23fa69f.md) 和 [ea2c21a3](release-ea2c21a3.md)。
+
 `7e1af449` 起的冻结提交、专项复验和发行包记录见[工作台消息与记忆分享回归](community-suite-workbench.md)。
 
 在完成 `pnpm install --frozen-lockfile`、准备好测试所需的 Docker 和 Playwright 浏览器后，从仓库根目录执行。常规命令构建独立平台、工作台、Node 和 Worker，然后发现 `tests/community/` 直属的全部 `*.test.mjs`。两个正式安装用例在发行镜像准备好后单独运行。

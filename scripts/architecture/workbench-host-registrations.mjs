@@ -37,8 +37,14 @@ export function readHostRegistrations({
   for (const file of readdirSync(directory)
     .filter((name) => name.endsWith('.md'))
     .sort()) {
+    let inRegistrationTable = false
     for (const line of readFileSync(resolve(directory, file), 'utf8').split('\n')) {
-      if (!/^\|\s*`/.test(line)) continue
+      if (/^\|\s*基准文件及行\s*\|/.test(line)) {
+        inRegistrationTable = true
+        continue
+      }
+      if (!line.startsWith('|')) inRegistrationTable = false
+      if (!inRegistrationTable || !/^\|\s*`/.test(line)) continue
       const [, declaration, rows, label, destination, arrangement, note] = line
         .split('|')
         .map((part) => part.trim())

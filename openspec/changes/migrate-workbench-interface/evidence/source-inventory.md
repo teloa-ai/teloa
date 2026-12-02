@@ -146,6 +146,12 @@ pnpm check:workbench-sources --dsh .runtime/upstream/dsh --package @deepseek-ai/
 
 在独立 Ubuntu 从 `a23fa69f` 正式包核对 701 个工作台文件后，串行运行五份接线相关用例。12/12 通过，零失败、取消或跳过，退出码 0，用时 296.8 秒。用例确认切换对话保留原草稿，切换环境时核对原回执，单项技能导入可回读原文件与固定版，以及外观设置可跨浏览器更新。最后从独立平台登录并核对 11 个视图，无须启动 DSH 或 Node。[草稿](../../../../tests/community/conversation-drafts.test.mjs) · [环境选择](../../../../tests/community/conversation-environments-browser.test.mjs) · [技能导入](../../../../tests/community/local-skills.test.mjs) · [外观与账户](../../../../tests/community/workbench-display.test.mjs) · [平台登录](../../../../tests/community/workbench-login.test.mjs)
 
+### 区分原注册表与跨页源码表
+
+对照 `ea2c21a3` 的发行构建执行 CI 的完整清册检查时，旧脚本把导航页里的 `client/index.ts` 当成注册声明，导致校验失败。增加同一文件和其他 Markdown 文件里混用两类表格的测试，复现相同错误。解析器只在首列为「基准文件及行」的表格内读取注册，同时继续拒绝缺失、重复、错误的行号及无效证据。跨页源码的用途说明仍保留在导航页。[检查实现](../../../../scripts/architecture/workbench-host-registrations.mjs) · [回归用例](../../../../scripts/tests/workbench-host-registrations.test.mjs)
+
+以同一发行构建的 701 个文件核对摘要后，运行 `pnpm check:workbench-sources --dsh .runtime/upstream/dsh --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens`。检查通过，并核对 53 行的目标及新旧截图、66 处原注册、74 个 DSH 上游包以及 1,254 个原宿主文件的去向。实际操作仍按[逐页验收记录](#按页查实际验收)办理。[候选构建与专项](../../integrate-community-backend/verification/release-ea2c21a3.md)
+
 ## 工作台构建随附的第三方声明
 
 2026-11-27，以 `--dsh .runtime/upstream/dsh --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens` 运行 `pnpm check:workbench-sources`，核对了 74 个固定版上游包。随工作台分发的 DeepSeek MIT 许可逐行等于固定提交的 `LICENSE`。构建目录中实际存在 DeepSeek、DOMPurify、PDF、表格四份许可文件。发行声明中的六个本地链接均能打开。原有 641 行依赖表和收录的许可原文与改动前逐一相同，表中 `0.2.1-alpha.1` 的记录来自 10 月 8 日的扫描。[社区版工作台与 Node 的第三方声明](../../../../THIRD_PARTY_NOTICES.md#community-workbench-and-teloa-node)
