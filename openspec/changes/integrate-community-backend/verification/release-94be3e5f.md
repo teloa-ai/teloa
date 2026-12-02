@@ -9,6 +9,8 @@
 
 与 [6686e054](release-6686e054.md) 的发行包逐文件比较，两份各有 1,873 个文件。差异为四个实现文件和发行清单中的提交号，依赖锁、引擎版本与团队目录摘要相同。[正式打包入口](../../../../scripts/release/community-package.mjs)
 
+在另一个深度为 1 的 Git 检出中检出同一提交，再调用同一正式打包入口。两份压缩包以 `cmp` 逐字节比较一致，SHA-256 同上。
+
 macOS 在解包后比对两版构建的协议、Node、DSH 适配、Worker 和执行器自有运行代码，共 261 个 JavaScript 文件。排除 Worker 末行内联源码映射后，路径和代码摘要逐一相同。Node 和执行器沿用已核对的镜像摘要。
 
 ## 构建与镜像
@@ -25,6 +27,8 @@ macOS 和独立 Ubuntu arm64 分别在空目录核对两个归档，从源码和
 在两份正式平台镜像内直接核对依赖。安装的上游 Cordis 为 3.18.1，尝试解析 `@deepseek-ai/dsh`、`@deepseek-ai/cordis` 和 `@teloa/node-dsh-adapter` 均返回 `MODULE_NOT_FOUND`。
 
 同一提交用锁定的上游 Git 对象及 `--require-current-screens` 核对工作台来源。53 行均有迁移目标和迁前、迁后截图，目录覆盖 11 个原视图和 74 个上游包。接着运行 `pnpm test:repo`，25/25 通过，零失败、取消或跳过。[逐页来源核对入口](../../../../scripts/architecture/workbench-source-inventory.mjs)
+
+在 `e8a7123a` 的开发检出执行 `pnpm check:quality --base 0a13f393`，检查重构以来的 3,279 个文件，退出 0。OpenSpec 严格校验 7/7 通过。
 
 ## 正式包里的项目交办和首页
 
@@ -44,4 +48,10 @@ macOS 和独立 Ubuntu arm64 分别在空目录核对两个归档，从源码和
 
 另在独立 Ubuntu 用这一组镜像启动空安装，从 macOS Firefox 经临时 SSH 转发完成设置密码、打开示例和另建团队。390 像素宽的第二浏览器会话独立登录后读到同一个团队。正式团队的记录、来源和账号均为空。组件清单再次比对通过，临时转发、测试容器、卷和网络已清理。[服务器首次使用](../../../../tests/community/server/first-use.mjs)
 
-本候选的验收覆盖上述修正与发行组合。四个常规分片的完整回归记录在 [6686e054](release-6686e054.md#常规回归分片)。逐页交付仍按[当前验收条件](pre-release-review.md#6686e054-的交付条件核对)核对。
+## 常规回归分片
+
+2026-12-02，在 macOS 以两份独立的同提交 Git 归档解包构建运行 `node tests/community/run-suite.mjs --serial --shard=N/4`。两份工作台摘要与正式安装包一致。已启动 1/4、3/4。两组首个分片结束后分别运行 2/4、4/4。[回归入口](../../../../tests/community/run-suite.mjs)
+
+同一正式包的单项 SenseVoice 用例已用准备好的模型及合成 WAV 补验，1/1 通过，零失败、取消或跳过，用时 3.7 秒。在两组回归结束后，手机网页录音由专用只读模拟器单独运行。[本地识别用例](../../../../tests/community/web-voice.test.mjs) · [手机网页录音用例](../../../../tests/community/web-voice-browser.test.mjs)
+
+逐页交付继续按[当前验收条件](pre-release-review.md#6686e054-的交付条件核对)核对。[6686e054](release-6686e054.md#常规回归分片)保留上一候选的完整回归。
