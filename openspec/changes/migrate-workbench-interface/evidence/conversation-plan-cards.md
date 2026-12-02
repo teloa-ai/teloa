@@ -84,3 +84,7 @@ macOS 和独立 Ubuntu 用摘要相同的工作台源码和浏览器用例重建
 在 `c14e9f94` 的 Ubuntu 第 4 分片，原对话计划卡在人工重试前已经收起重试按钮。原用例先撤销错误响应的拦截，再安装用于挂起下一次刷新的拦截，两次操作之间可能收到真实调度状态。现在由同一拦截器切换状态，先确认错误及重试入口已显示，再挂起之后的后台读取。在挂起期间用键盘操作原重试，确认界面没有显示未经核对的下次时间。工作台代码保持原有行为。
 
 在 macOS 从本轮工作树执行 `pnpm build` 和 `node --test --test-concurrency=1 --test-reporter=tap tests/community/conversation-plans.test.mjs`，1/1 通过，零失败、跳过或取消，用时 97.6 秒。[原用例](../../../../tests/community/conversation-plans.test.mjs) · [原分片记录](../../integrate-community-backend/verification/release-c14e9f94.md#常规回归四个分片)
+
+Ubuntu 的定向复验在更早的计划列表重试步骤发现另一处竞争。测试提前恢复列表读取后，后台刷新可能在 Enter 生效前移走错误提示。测试现等到该按钮实际触发点击才放行列表读取，保留两页回执、相同计划去重和无写入的断言。
+
+macOS 使用新拦截方式再次运行同一文件，1/1 通过，零失败、跳过或取消，用时 134.3 秒，退出码 0。

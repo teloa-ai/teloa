@@ -182,6 +182,9 @@ test(
     const cardUrl = f.base + path
     const nextUrl = cardUrl + '?after=' + a.next
     let unavailable = true
+    await page.exposeFunction('allowPlanCardRetry', () => {
+      unavailable = false
+    })
     await page.route(cardUrl, (route) =>
       unavailable
         ? route.fulfill({ status: 503, json: { error: 'temporarily_unavailable' } })
@@ -207,9 +210,19 @@ test(
         writes.push([request.method(), path])
     }
     page.on('request', trackWrites)
+    // Keep automatic reads failing until the actual retry action.
+    await page.evaluate(() => {
+      globalThis.document.addEventListener(
+        'click',
+        (event) => {
+          if (event.target.closest('[data-plan-cards-error] button'))
+            void globalThis.allowPlanCardRetry()
+        },
+        true,
+      )
+    })
     const nextRead = page.waitForResponse((res) => res.url() === cardUrl && res.ok())
     const lastRead = page.waitForResponse((res) => res.url() === nextUrl && res.ok())
-    unavailable = false
     await readError.getByRole('button').press('Enter')
     const recovered = await nextRead
     assert.deepEqual((await recovered.json()).items, a.items)
