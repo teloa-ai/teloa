@@ -114,6 +114,12 @@
 .topbar > strong {
   font-weight: var(--teloa-weight-medium);
 }
+.panelTopbar > strong {
+  flex: 1;
+}
+.toolSidebarToggle {
+  margin-inline-start: auto;
+}
 .crumbs {
   display: flex;
   align-items: center;
@@ -2211,4 +2217,21 @@
 .headerAccountActions:empty,
 .chatHeaderTools:empty {
   display: none;
+}
+
+@media (max-width: 740px) {
+  .panelTopbar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .panelTopbar:has(> .directoryToggle) {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+  }
+  .toolSidebarToggle {
+    grid-column: -2;
+    grid-row: 1;
+  }
+  .panelTopbar > :is(.headerAccountActions, .chatHeaderTools) {
+    grid-column: 1 / -1;
+  }
 }

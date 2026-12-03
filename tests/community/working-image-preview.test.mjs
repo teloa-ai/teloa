@@ -117,11 +117,28 @@ test(
     }
     await toggle.waitFor()
     await page.locator('[data-conversation-session="' + conversation.id + '"]').waitFor()
-    await page.locator('header').getByRole('heading', { name: 'Teloa', exact: true }).waitFor()
+    const title = page.locator('header').getByRole('heading', { name: 'Teloa', exact: true })
+    const directory = page.getByRole('button', { name: '会话目录', exact: true })
+    await title.waitFor()
+    for (const width of [320, 390, 1366]) {
+      await page.setViewportSize({ width, height: 900 })
+      const [left, heading, right] = await Promise.all(
+        [directory, title, toggle].map((control) => control.boundingBox()),
+      )
+      assert.ok(left.x + left.width <= heading.x && heading.x + heading.width <= right.x + 1)
+      assert.ok(Math.abs(left.y + left.height / 2 - right.y - right.height / 2) <= 1)
+      const inset = await toggle.evaluate((button) =>
+        parseFloat(globalThis.getComputedStyle(button.closest('header')).paddingRight),
+      )
+      assert.ok(Math.abs(width - right.x - right.width - inset) <= 1)
+    }
     const pressed = await pressMouseOn(page, toggle)
     try {
       await changeBackground('pause')
       await page.getByText('后台工作已暂停', { exact: true }).waitFor()
+      assert.equal((await toggle.boundingBox()).x, pressed.x)
+      // Widen the window while the mouse is held so the anchored toggle moves away from the press.
+      await page.setViewportSize({ width: 1480, height: 900 })
       await page.waitForFunction(({ clientX, clientY }) => {
         const document = globalThis.document
         const button = document.querySelector('[data-environment-panel-toggle]')
@@ -133,6 +150,7 @@ test(
     }
     const panel = page.getByRole('complementary', { name: '工具侧栏' })
     await panel.waitFor()
+    await page.setViewportSize({ width: 1366, height: 900 })
     await changeBackground('resume')
     await page
       .getByRole('button', { name: '恢复后台工作', exact: true })

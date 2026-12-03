@@ -551,6 +551,8 @@ function GuestWorkbench({
       {initials || <UserRound size={16} aria-hidden />}
     </button>
   )
+  const showToolSidebarToggle =
+    account?.principal && (view === 'home' || (view === 'messages' && !groupRoute.open))
   const workbench = (
     <div
       ref={attachFrame}
@@ -664,7 +666,7 @@ function GuestWorkbench({
         />
       )}
       <div className={css.workspace}>
-        <header className={css.topbar}>
+        <header className={clsx(css.topbar, showToolSidebarToggle && css.panelTopbar)}>
           <button
             type="button"
             ref={navigationToggle}
@@ -679,6 +681,19 @@ function GuestWorkbench({
           >
             <Menu size={16} />
           </button>
+          {account?.principal && view === 'messages' && (
+            <button
+              ref={directoryToggle}
+              type="button"
+              className={clsx(css.iconButton, css.directoryToggle)}
+              onClick={() => setDirectoryOpen((v) => !v)}
+              aria-label={t('shell.conversationDirectory')}
+              title={t('shell.conversationDirectory')}
+              aria-expanded={directoryOpen}
+            >
+              <PanelLeft size={16} aria-hidden />
+            </button>
+          )}
           {account?.principal && view === 'messages' && !groupRoute.open ? (
             <div className={guestCss.conversationTitle} ref={setConversationTitle} />
           ) : view === 'settings' && settingsTitle ? (
@@ -689,32 +704,6 @@ function GuestWorkbench({
             </div>
           ) : (
             <strong>{hubRow ? t('navigation.home') : title}</strong>
-          )}
-          {account?.principal && view === 'messages' && (
-            <button
-              ref={directoryToggle}
-              type="button"
-              className={css.iconButton}
-              onClick={() => setDirectoryOpen((v) => !v)}
-              aria-label={t('shell.conversationDirectory')}
-              aria-expanded={directoryOpen}
-            >
-              <PanelLeft size={16} />
-            </button>
-          )}
-          {account?.principal && (view === 'home' || (view === 'messages' && !groupRoute.open)) && (
-            <button
-              type="button"
-              className={css.iconButton}
-              aria-label={t('sidebarTools.panel')}
-              title={t('sidebarTools.panel')}
-              data-environment-panel-toggle
-              {...fileTogglePress}
-              aria-expanded={filesOpen}
-              onClick={() => setFilesOpen((v) => !v)}
-            >
-              <PanelRight size={16} />
-            </button>
           )}
           {account?.principal && <div className={css.headerAccountActions} ref={setStatusHost} />}
           {!account && (
@@ -730,6 +719,20 @@ function GuestWorkbench({
           )}
           {account?.principal && view === 'messages' && !groupRoute.open && (
             <div ref={setConversationMenu} className={css.chatHeaderTools} />
+          )}
+          {showToolSidebarToggle && (
+            <button
+              type="button"
+              className={clsx(css.iconButton, css.toolSidebarToggle)}
+              aria-label={t('sidebarTools.panel')}
+              title={t('sidebarTools.panel')}
+              data-environment-panel-toggle
+              {...fileTogglePress}
+              aria-expanded={filesOpen}
+              onClick={() => setFilesOpen((v) => !v)}
+            >
+              <PanelRight size={16} aria-hidden />
+            </button>
           )}
         </header>
         {!awaitingIdentity && <WorkbenchHubNavigation view={view} onSelect={select} />}
