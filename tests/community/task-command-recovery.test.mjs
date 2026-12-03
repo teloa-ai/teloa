@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
+import { openWorkbenchAccount } from './open-workbench-page.mjs'
 
 async function recoveryFixture(t) {
   const f = await employeeDialogueFixture(t),
@@ -314,7 +315,7 @@ test(
       )
       sessionStorage.setItem('unrelated preference', 'keep')
     }, current.sessionId)
-    await page.locator('header').getByRole('button', { name: '账号', exact: true }).click()
+    await openWorkbenchAccount(page)
     await page.getByRole('dialog').getByRole('button', { name: '退出登录', exact: true }).click()
     await page.locator('header').getByRole('button', { name: '登录', exact: true }).waitFor()
     assert.deepEqual(

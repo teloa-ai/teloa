@@ -115,7 +115,7 @@ test(
         reason: '',
       })
     }
-    await page.getByRole('button', { name: '暂停后台工作', exact: true }).waitFor()
+    await toggle.waitFor()
     await page.locator('[data-conversation-session="' + conversation.id + '"]').waitFor()
     await page.locator('header').getByRole('heading', { name: 'Teloa', exact: true }).waitFor()
     const pressed = await pressMouseOn(page, toggle)
@@ -134,7 +134,9 @@ test(
     const panel = page.getByRole('complementary', { name: '文件浏览器' })
     await panel.waitFor()
     await changeBackground('resume')
-    await page.getByRole('button', { name: '暂停后台工作', exact: true }).waitFor()
+    await page
+      .getByRole('button', { name: '恢复后台工作', exact: true })
+      .waitFor({ state: 'hidden' })
     await pressMouseOn(page, toggle)
     await page.mouse.move(1, 1)
     await page.mouse.up()

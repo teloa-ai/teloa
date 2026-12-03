@@ -9,6 +9,7 @@ import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { openPeer } from './scripted-node.mjs'
 import { pressMouseOn } from './pointer-fixture.mjs'
+import { openWorkbenchAccount } from './open-workbench-page.mjs'
 
 test(
   'the project preferences drawer opens only on request and edits the same private entry from two projects',
@@ -477,7 +478,7 @@ test(
     await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
-    await page.locator('header').getByRole('button', { name: '账号', exact: true }).click()
+    await openWorkbenchAccount(page)
     await button(page.getByRole('dialog'), '退出登录').click()
     await page.locator('header').getByRole('button', { name: '登录', exact: true }).waitFor()
     assert.deepEqual(

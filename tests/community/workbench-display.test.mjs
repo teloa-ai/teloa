@@ -7,7 +7,7 @@ import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
-import { openWorkbenchPage } from './open-workbench-page.mjs'
+import { openWorkbenchAccount, openWorkbenchPage } from './open-workbench-page.mjs'
 import { until } from './compose-project.mjs'
 
 const path = '/api/settings/display'
@@ -94,7 +94,7 @@ test('a settings tab clears a confirmed logout even when its next identity read 
   await openWorkbenchPage(settings, f.base + '/#settings?section=general', 'signed-in')
   await settings.locator('[data-teloa-settings-page="general"]').waitFor()
   await settings.route(f.base + '/api/session', (route) => route.fulfill({ status: 503 }))
-  await account.locator('header').getByRole('button', { name: '账号', exact: true }).click()
+  await openWorkbenchAccount(account)
   await account.getByRole('button', { name: '退出登录', exact: true }).click()
   await settings.locator('header').getByRole('button', { name: '登录', exact: true }).waitFor({
     timeout: 12_000,

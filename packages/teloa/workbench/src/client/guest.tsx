@@ -5,6 +5,7 @@ import { useSearchNavigation } from './work-search/navigation.ts'
 import { isProjectRoute } from './projects/route.ts'
 import { isGroupRoute, useGroupRoute } from './groups/route.ts'
 import { directoryKind } from './work/directory-route.ts'
+import { WorkbenchAccountMenu } from './work/WorkbenchAccountMenu.tsx'
 import { isSettingsRoute } from './settings-route.ts'
 import {
   KeyboardContext,
@@ -82,7 +83,6 @@ const TeamMarket = loadWorkbenchPage(() => import('./TeamMarket.tsx'))
 const MaterialLibrary = loadWorkbenchPage(() => import('./library/MaterialLibrary.tsx'))
 const TeamDirectory = loadWorkbenchPage(() => import('./TeamDirectory.tsx'))
 const TeamSettings = loadWorkbenchPage(() => import('./TeamSettings.tsx'))
-const BackgroundControl = loadWorkbenchPage(() => import('./work/BackgroundControl.tsx'))
 const WorkDirectoryPage = loadWorkbenchPage(() => import('./work/WorkDirectoryPage.tsx'))
 const AttentionPage = loadWorkbenchPage(() => import('./work/AttentionPage.tsx'))
 const BusinessPage = loadWorkbenchPage(() => import('./business/BusinessPage.tsx'))
@@ -684,21 +684,26 @@ function GuestWorkbench({
               <PanelRight size={16} />
             </button>
           )}
-          {account?.principal && (
-            <Suspense fallback={null}>
-              <BackgroundControl owner={account.principal} />
-            </Suspense>
+          {account?.principal ? (
+            <WorkbenchAccountMenu
+              key={account.principal.sessionId}
+              owner={account.principal}
+              initials={initials}
+              accountLabel={accountLabel}
+              accountPending={pending}
+              openAccount={() => request('account')}
+            />
+          ) : (
+            <button
+              type="button"
+              className={clsx(css.button, guestCss.headerAccount)}
+              aria-label={accountLabel}
+              aria-disabled={pending || undefined}
+              onClick={() => request('account')}
+            >
+              {account ? initials || <UserRound size={16} /> : copy.login}
+            </button>
           )}
-          <button
-            key="account"
-            type="button"
-            className={clsx(css.button, guestCss.headerAccount)}
-            aria-label={accountLabel}
-            aria-disabled={pending || undefined}
-            onClick={() => request('account')}
-          >
-            {account ? initials || <UserRound size={16} /> : copy.login}
-          </button>
           {account?.principal && view === 'messages' && !groupRoute.open && (
             <div ref={setConversationMenu} className={css.chatHeaderTools} />
           )}

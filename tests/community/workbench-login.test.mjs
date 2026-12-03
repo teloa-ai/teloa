@@ -9,6 +9,7 @@ import { test } from 'node:test'
 import { promisify } from 'node:util'
 import { startFixtureDatabase } from './database-fixture.mjs'
 import { firefox } from 'playwright'
+import { openWorkbenchAccount } from './open-workbench-page.mjs'
 import { isolateWorkspace } from '../../deploy/community/isolate-build.cjs'
 
 const exec = promisify(execFile)
@@ -191,7 +192,7 @@ test(
       await fresh.close()
       await page.reload()
       await page.locator('[data-authenticated-conversation]').waitFor()
-      await page.locator('header').getByRole('button', { name: '账号', exact: true }).click()
+      await openWorkbenchAccount(page)
       await page.getByRole('button', { name: '退出登录', exact: true }).click()
       await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
       await page

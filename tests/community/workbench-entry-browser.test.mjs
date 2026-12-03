@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { launchLoopbackFirefox } from './loopback-browser.mjs'
-import { openWorkbenchPage } from './open-workbench-page.mjs'
+import { openWorkbenchAccount, openWorkbenchPage } from './open-workbench-page.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
 async function checkDialogAppearance(page) {
@@ -116,7 +116,7 @@ test('guest tools open the themed account dialog and preserve a draft through si
     assert.ok(sendBox.x + sendBox.width <= width)
     assert.ok(await card.evaluate((el) => el.scrollWidth <= el.clientWidth))
   }
-  await page.locator('header').getByRole('button', { name: '账号', exact: true }).click()
+  await openWorkbenchAccount(page)
   await checkDialogAppearance(page)
   await dialog.getByRole('button', { name: '退出登录' }).click()
   await guest.waitFor()

@@ -16,3 +16,8 @@ export async function openWorkbenchPage(page, url, expectedStatus) {
   assert.equal(session.status, expectedStatus)
   return session
 }
+
+export async function openWorkbenchAccount(page) {
+  await page.locator('header').getByRole('button', { name: '账号', exact: true }).click()
+  await page.getByRole('menuitem', { name: '账号', exact: true }).click()
+}

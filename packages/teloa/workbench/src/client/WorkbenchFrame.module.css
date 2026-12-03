@@ -2138,11 +2138,16 @@
   line-height: var(--teloa-leading-label, 1.5);
 }
 
+.headerAccountActions,
 .backgroundControl {
-  margin-inline-start: auto;
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+.headerAccountActions {
+  margin-inline-start: auto;
+  max-width: 100%;
 }
 .backgroundControl > span {
   color: var(--teloa-muted);
@@ -2171,12 +2176,9 @@
 }
 
 @media (max-width: 560px) {
-  .backgroundControl button > span {
-    display: none;
-  }
   .backgroundControl button {
     justify-content: center;
-    min-width: 38px;
+    min-width: 44px;
     min-height: 40px;
     padding-inline: 8px;
   }

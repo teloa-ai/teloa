@@ -227,28 +227,80 @@ test(
     const policy = '/api/background-control',
       read = () => json('GET', policy)
     browser = await firefox.launch()
-    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1360, height: 900 } })
+    const context = await browser.newContext({
+      locale: 'zh-CN',
+      viewport: { width: 1360, height: 900 },
+    })
+    const page = await context.newPage()
     await page.goto(base)
     await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
     await page.getByLabel('密码', { exact: true }).fill('synthetic owner')
     await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
     await page.locator('[data-composer-input]').waitFor()
     await json('PUT', root + '/resources/' + plan.id + '/enabled', { enabled: true })
+    const header = page
+      .locator('header')
+      .filter({ has: page.getByRole('button', { name: '账号', exact: true }) })
+    const avatar = header.getByRole('button', { name: '账号', exact: true })
+    const pause = page.getByRole('menuitem', { name: '暂停后台工作', exact: true })
+    const resume = header.getByRole('button', { name: '恢复后台工作', exact: true })
+    const before = await read()
+    assert.equal(await header.getByRole('button', { name: '暂停后台工作', exact: true }).count(), 0)
+    assert.equal(await pause.count(), 0)
+    await avatar.press('Enter')
+    await pause.waitFor()
+    await page.keyboard.press('Escape')
+    await pause.waitFor({ state: 'hidden' })
+    assert.ok(await avatar.evaluate((button) => button.ownerDocument.activeElement === button))
+    assert.equal((await read()).version, before.version)
+
+    const mobile = await context.newPage()
+    await mobile.setViewportSize({ width: 390, height: 844 })
+    await mobile.goto(base + '/#settings?section=general', { waitUntil: 'domcontentloaded' })
+    const mobileAvatar = mobile.locator('header').getByRole('button', { name: '账号', exact: true })
+    const mobileResume = mobile
+      .locator('header')
+      .getByRole('button', { name: '恢复后台工作', exact: true })
+    await mobileAvatar.waitFor()
+    assert.equal(await mobileResume.count(), 0)
+    const policyUrl = (url) => url.pathname === policy
+    let unconfirmed
+    await page.route(policyUrl, (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      unconfirmed = route.request().postDataJSON()
+      return route.fulfill({ status: 503, json: {} })
+    })
+    await avatar.click()
+    await pause.click()
+    const failed = page.getByRole('alert').filter({ hasText: '未能确认后台状态' })
+    await failed.waitFor()
+    assert.equal(await resume.count(), 0)
+    assert.equal((await read()).version, before.version)
+    await page.unroute(policyUrl)
     const accepted = page.waitForRequest(
       (req) => req.url().endsWith(policy) && req.method() === 'POST',
     )
-    await page.getByRole('button', { name: '暂停后台工作', exact: true }).click()
+    await avatar.click()
+    await pause.click()
+    await pause.waitFor({ state: 'hidden' })
     const command = (await accepted).postDataJSON()
+    assert.deepEqual(command, unconfirmed)
+    await failed.waitFor({ state: 'hidden' })
     const paused = await until(read, (s) => s.paused, 'owner switch')
     assert.equal(paused.modelCalls, 1)
     await stopping.promise
-    await page.getByText(/正在暂停，1 项仍在运行/).waitFor()
+    await header
+      .getByRole('status')
+      .filter({ hasText: /正在暂停，1 项仍在运行/ })
+      .waitFor()
+    await resume.waitFor()
+    await mobileResume.waitFor()
+    await mobileResume.getByText('恢复', { exact: true }).waitFor()
     assert.equal((await json('POST', policy, command)).version, paused.version)
     assert.equal((await api('POST', policy, { ...command, action: 'resume' })).status, 409)
     assert.equal((await api('POST', policy, command, '')).status, 401)
-    const statusRead = (url) => url.pathname === policy
     let sawStopped = false
-    await page.route(statusRead, async (route) => {
+    await page.route(policyUrl, async (route) => {
       const response = await route.fetch()
       const status = await response.json()
       if (status.paused && status.modelCalls === 0) {
@@ -284,7 +336,7 @@ test(
     })
     await until(read, (s) => s.modelCalls === 0, 'original model confirmed stopped')
     await page.getByText('后台工作已暂停', { exact: true }).waitFor({ timeout: 13000 })
-    await page.unroute(statusRead)
+    await page.unroute(policyUrl)
     assert.equal(sawStopped, true)
     const interrupted = await json('GET', root + '/assignments/' + first.taskId + '/runs')
     assert.equal(interrupted.turns[0].reason, 'pause_acknowledged')
@@ -355,7 +407,8 @@ test(
       ).rowCount,
       0,
     )
-    await page.getByRole('button', { name: '恢复后台工作', exact: true }).click()
+    await mobileResume.click()
+    await resume.waitFor({ state: 'hidden' })
     await until(
       () => json('GET', root + '/assignments/' + second.taskId + '/delivery'),
       (d) => d.versions.length === 1,
@@ -395,7 +448,8 @@ test(
     )
     const late = await assign(await publish('late-complete'))
     await finalizing.promise
-    await page.getByRole('button', { name: '暂停后台工作', exact: true }).click()
+    await mobileAvatar.click()
+    await mobile.getByRole('menuitem', { name: '暂停后台工作', exact: true }).click()
     await until(
       () =>
         ctx.database.pool.query('SELECT stop_requested_at FROM work_turns WHERE task_id=$1', [
@@ -415,7 +469,9 @@ test(
       (await json('GET', root + '/assignments/' + late.taskId + '/delivery')).versions.length,
       0,
     )
-    await page.getByRole('button', { name: '恢复后台工作', exact: true }).click()
+    await resume.click()
+    await mobileResume.waitFor({ state: 'hidden' })
+    assert.equal(await header.getByRole('status').count(), 0)
     await until(
       () => json('GET', root + '/assignments/' + late.taskId + '/delivery'),
       (d) => d.versions.length === 1,
