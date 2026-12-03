@@ -78,7 +78,6 @@ import { MessageFeedbackActions } from './MessageFeedbackActions.tsx'
 import { ReplyUsage } from './ReplyUsage.tsx'
 import { useConversationCopy } from './use-conversation-copy.ts'
 import { Tooltip } from './primitives/Tooltip.tsx'
-import actionCss from './MessageIconActions.module.css'
 import { formatMessageClock } from './message-clock.ts'
 import { useCalendarDay } from './use-calendar-day.ts'
 import { useStopShortcut } from './use-stop-shortcut.ts'
@@ -116,9 +115,7 @@ function Row({
   text,
   streaming = false,
   time,
-  latest,
   actions,
-  secondaryActions,
   usage,
   children,
   attachments,
@@ -127,10 +124,8 @@ function Row({
   role: VisibleMessage['role']
   text: string
   streaming?: boolean
-  time?: string
-  latest?: boolean
+  time?: { label: string; dateTime: string }
   actions?: ReactNode
-  secondaryActions?: ReactNode
   usage?: VisibleMessage['turnUsage']
   children?: ReactNode
   attachments?: VisibleMessage['attachments']
@@ -141,7 +136,6 @@ function Row({
       className={flow.flowItem}
       data-message-id={id}
       tabIndex={-1}
-      data-actions-reveal={latest ? 'always' : 'hover'}
       data-chat-group-part={role === 'user' ? 'trigger' : 'response'}
     >
       {role === 'user' ? (
@@ -158,7 +152,7 @@ function Row({
               )}
             </div>
             {time !== undefined && (
-              <MessageIconActions extraActions={actions} text={text} time={time} clock="start" />
+              <MessageIconActions extraActions={actions} text={text} time={time} />
             )}
           </div>
         </div>
@@ -177,11 +171,9 @@ function Row({
           {time !== undefined && (
             <MessageIconActions
               extraActions={actions}
-              secondaryActions={secondaryActions}
               info={usage && <ReplyUsage usage={usage} />}
               text={text}
               time={time}
-              clock="end"
               className={assistant.actions}
             />
           )}
@@ -218,8 +210,6 @@ export function ConversationPane({
   const record = !home && chat.id ? selectedRecord(chat.id) : undefined
   const day = useCalendarDay()
   const latestUserMessage = chat.messages.filter((item) => item.role === 'user').at(-1)
-  const latestUser = latestUserMessage?.id
-  const latestMessage = chat.messages.at(-1)?.id
   const previews = chat.preview.filter((item) => !chat.messages.some((m) => m.id === item.id))
   const messageMaterial = useMessageMaterial('conversation', chat.id ?? null, chat.owner.sessionId)
   const sources = useDialogueMaterialSources(
@@ -754,7 +744,6 @@ export function ConversationPane({
                                           <Tooltip label={t('reply.branch')} side="bottom" portal>
                                             <button
                                               type="button"
-                                              className={actionCss.action}
                                               aria-label={t('reply.branch')}
                                               disabled={branch.busy}
                                               onClick={() => void branchFrom(chat.id!, item.id)}
@@ -763,21 +752,18 @@ export function ConversationPane({
                                             </button>
                                           </Tooltip>
                                         )}
-                                      {item.role === 'user' && actions}
+                                      {actions}
                                     </>
                                   }
-                                  secondaryActions={item.role === 'assistant' ? actions : undefined}
                                   usage={item.turnUsage}
                                   attachments={item.attachments}
                                   id={item.id}
                                   role={item.role}
                                   text={item.body}
-                                  time={formatMessageClock(item.createdAt, day, locale)}
-                                  latest={
-                                    item.role === 'user'
-                                      ? item.id === latestUser
-                                      : item.id === latestMessage && previews.length === 0
-                                  }
+                                  time={{
+                                    label: formatMessageClock(item.createdAt, day, locale),
+                                    dateTime: item.createdAt,
+                                  }}
                                 >
                                   {branch.error && branchMessage === item.id && (
                                     <p role="alert">{t('reply.branchFailed')}</p>

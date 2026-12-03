@@ -21,6 +21,9 @@
   font-size: var(--teloa-font-caption);
   z-index: 1;
 }
+.inlineTools {
+  display: contents;
+}
 .messageActions[data-quote-actions='inline'] {
   position: static;
   flex-wrap: wrap;
@@ -149,6 +152,7 @@
   background: var(--teloa-hover);
   color: var(--teloa-text);
 }
+.inlineTools > button > span,
 .messageActions[data-message-tools] > button > span {
   position: absolute;
   width: 1px;

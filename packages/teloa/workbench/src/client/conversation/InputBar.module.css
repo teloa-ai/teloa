@@ -140,10 +140,10 @@
   margin-top: 8px;
 }
 
-/* Auto-grow anchor: the contenteditable is in normal flow and sets the
-   draft's height; the placeholder rides it absolutely. */
 .grow {
   position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* Machine pending dot (adjudicating / submitting). */
@@ -169,15 +169,20 @@
    and scrolls it). figma .InputText 34:10434 drew pl 16 / pr 12 / pt 4; the
    left pad tightened to 14, and the right pad is 8 here plus .scroll's 4px
    bar inset. */
-.input {
+.input,
+.placeholder {
+  grid-area: 1 / 1;
   box-sizing: border-box;
-  /* Docked floor: one 24px line + 4px top pad = 28 content height; 36 leaves
-     an 8px breath below the line (the hero keeps its own 52px floor below). */
-  min-height: 36px;
+  min-width: 0;
   padding: 4px 8px 0 14px;
   font-family: var(--dsw-font-family);
   font-size: inherit;
   line-height: inherit;
+}
+.input {
+  /* Docked floor: one 24px line + 4px top pad = 28 content height; 36 leaves
+     an 8px breath below the line (the hero keeps its own 52px floor below). */
+  min-height: 36px;
   white-space: pre-wrap;
   word-break: break-word;
   overflow-wrap: anywhere;
@@ -214,19 +219,27 @@
   visibility: hidden;
 }
 
-/* figma 34:10434: #ADB2B8 light / #81858C dark — the caption pair exactly.
-   Insets mirror .input's pads (the other right 4px sits on .scroll). One
-   ellipsized line: a wrapped second line would clip against the docked
-   36px floor. */
+/* Both hints share the editable's first line. A wrapped suggestion gives the
+   grid its height, so the toolbar stays below the text at narrow widths. */
 .placeholder {
-  position: absolute;
-  inset: 4px 8px auto 14px;
   color: var(--dsw-alias-label-caption);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   pointer-events: none;
   user-select: none;
+}
+.placeholder[data-composer-suggestion] {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--teloa-muted);
+}
+.placeholder[data-composer-suggestion] > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
 }
 
 .inputDisabled {

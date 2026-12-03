@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useI18n } from '../i18n/provider.tsx'
-import { IconCheckOutlineRegular, IconCopyOutlineRegular } from './primitives/icons/index.tsx'
+import { Check, Copy } from 'lucide-react'
 import { Tooltip } from './primitives/Tooltip.tsx'
 import { writeClipboard } from './primitives/clipboard.ts'
 import css from './MessageIconActions.module.css'
@@ -9,18 +9,14 @@ import css from './MessageIconActions.module.css'
 export function MessageIconActions({
   text,
   time,
-  clock,
   className,
   extraActions,
   info,
-  secondaryActions,
 }: {
   text: string
-  time: string
-  clock: 'start' | 'end'
+  time: { label: string; dateTime: string }
   extraActions?: ReactNode
   info?: ReactNode
-  secondaryActions?: ReactNode
   className?: string | undefined
 }) {
   const { t } = useI18n()
@@ -56,28 +52,23 @@ export function MessageIconActions({
   const label = t(
     copied ? 'collaboration.markdown.code.copiedLabel' : 'collaboration.markdown.code.copyLabel',
   )
-  const clockEl = <span className={clock === 'start' ? css.timeStart : css.timeEnd}>{time}</span>
   return (
     <div
       className={className === undefined ? css.actions : css.actions + ' ' + className}
-      data-clock={clock}
+      data-clock="end"
     >
-      {clock === 'start' ? clockEl : null}
       {text.length > 0 && (
-        <Tooltip label={label} side="bottom">
-          <button type="button" className={css.action} aria-label={label} onClick={onCopy}>
-            {copied ? <IconCheckOutlineRegular /> : <IconCopyOutlineRegular />}
+        <Tooltip label={label} side="bottom" portal>
+          <button type="button" aria-label={label} onClick={onCopy}>
+            {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
           </button>
         </Tooltip>
       )}
       {extraActions}
-      {clock === 'end' ? (
-        <span className={css.endInfo}>
-          {info}
-          {clockEl}
-        </span>
-      ) : null}
-      {secondaryActions}
+      <span className={css.metadata}>
+        {info}
+        <time dateTime={time.dateTime}>{time.label}</time>
+      </span>
     </div>
   )
 }

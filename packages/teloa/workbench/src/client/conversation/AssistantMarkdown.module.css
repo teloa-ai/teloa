@@ -2,9 +2,7 @@
    with the markdown token ladder), block gap 16. The Settings font-size
    preference rides the body-published axis: size follows
    --dsh-content-font-size and the line height keeps the 10px leading via the
-   shared px delta. IconActions sit below the body with an explicit 16px top
-   margin (figma 43:32997) — separate from the body's internal gap so the
-   footer spacing stays fixed when the body is a single block. */
+   shared px delta. */
 
 .root {
   display: flex;
@@ -72,9 +70,6 @@
   line-height: 18px;
 }
 
-/* Finalized footer offset (figma 43:32997); chrome lives in MessageIconActions. */
 .actions {
-  margin-top: 16px;
-  /* Optical align with the 28px action hit targets. */
-  margin-left: -6px;
+  margin-top: 8px;
 }

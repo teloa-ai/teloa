@@ -70,7 +70,15 @@ export function QuoteRegion({
   const content = typeof children === 'function' ? null : children
   if (!context || !text)
     return renderControls ? (
-      renderControls(actions)
+      renderControls(
+        compact ? (
+          <div className={css.inlineTools} data-message-tools data-quote-actions="inline">
+            {actions}
+          </div>
+        ) : (
+          actions
+        ),
+      )
     ) : (
       <>
         {content}
@@ -112,7 +120,7 @@ export function QuoteRegion({
   }
   const controls = (
     <div
-      className={css.messageActions}
+      className={compact && renderControls ? css.inlineTools : css.messageActions}
       data-message-tools={compact || undefined}
       data-quote-actions={renderControls ? 'inline' : 'overlay'}
     >

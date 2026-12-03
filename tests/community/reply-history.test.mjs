@@ -51,6 +51,26 @@ async function picture(pageOrElement, name) {
     })
 }
 
+async function actionStyles(row) {
+  return row.getByRole('button').evaluateAll((buttons) =>
+    buttons.map((button) => {
+      const icon = button.querySelector('svg')
+      const box = button.getBoundingClientRect()
+      const view = button.ownerDocument.defaultView
+      let shown = true
+      for (let node = button; node; node = node.parentElement)
+        if (Number(view.getComputedStyle(node).opacity) === 0) shown = false
+      return {
+        name: button.getAttribute('aria-label') || button.title,
+        height: box.height,
+        icon: icon?.getBoundingClientRect().width,
+        color: view.getComputedStyle(button).color,
+        visible: shown && box.left >= 0 && box.right <= view.innerWidth,
+      }
+    }),
+  )
+}
+
 test(
   'Firefox branches from a measured reply and organizes compact history with mouse, keyboard and a narrow menu',
   { timeout: 155000 },
@@ -151,6 +171,30 @@ test(
     await preview.waitFor({ state: 'hidden' })
 
     const message = page.locator('[data-message-id="' + reply.id + '"]')
+    const userRow = page.locator('[data-message-id="' + input.id + '"] [data-clock]')
+    const replyRow = message.locator('[data-clock]')
+    await page.mouse.move(0, 0)
+    for (const [width, theme] of [
+      [1400, 'light'],
+      [390, 'dark'],
+    ]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.emulateMedia({ colorScheme: theme })
+      const styles = [...(await actionStyles(userRow)), ...(await actionStyles(replyRow))]
+      assert.ok(styles.length >= 8, 'both completed messages expose their available actions')
+      const first = styles[0]
+      for (const item of styles) {
+        assert.ok(item.visible, item.name + ' is visible without hovering its message')
+        assert.equal(item.height, first.height, item.name + ' hit area height')
+        assert.equal(item.icon, first.icon, item.name + ' icon size')
+        assert.equal(item.color, first.color, item.name + ' resting foreground')
+      }
+      for (const row of [userRow, replyRow])
+        assert.match(await row.locator(':scope > :last-child').innerText(), /\d{2}:\d{2}$/)
+      await picture(page.getByRole('log'), 'message-action-rows-' + width)
+    }
+    await page.setViewportSize({ width: 1400, height: 900 })
+    await page.getByRole('button', { name: '会话目录', exact: true, expanded: false }).click()
     await message.hover()
     const usage = message.getByRole('button', { name: '本轮用量' })
     assert.match(await usage.innerText(), /19\.8K tok/u)
@@ -295,6 +339,17 @@ test(
         () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
       ),
     )
+    await mobileOpen.tap()
+    const touchReply = mobile.locator('[data-message-id="' + reply.id + '"] [data-clock]')
+    await touchReply.getByRole('button', { name: '本轮用量' }).waitFor()
+    const touchStyles = await actionStyles(touchReply)
+    assert.ok(touchStyles.every((item) => item.visible && item.height >= 36))
+    await touchReply.getByRole('button', { name: '本轮用量' }).tap()
+    await mobile
+      .getByRole('dialog', { name: '本轮用量' })
+      .getByText('19,800 tok', { exact: true })
+      .waitFor()
+    await mobile.keyboard.press('Escape')
     const siblings = await Promise.all(
       [1, 2].map(() =>
         f.json('POST', endpoint, { requestId: randomUUID(), throughMessageId: reply.id }),

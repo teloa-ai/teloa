@@ -1,123 +1,72 @@
-/* Shared message IconActions row (user + assistant). Parent modules own
-   layout offsets via the composed className. Row containers gate visibility
-   by recency through data-actions-reveal. */
-
 .actions {
+  --message-action-size: calc(28px + var(--dsh-content-font-delta, 0px));
+  --message-glyph-size: calc(16px + var(--dsh-content-font-delta, 0px));
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  height: calc(28px + var(--dsh-content-font-delta, 0px));
-}
-
-/* The user clock keeps the secondary tier. */
-.timeStart {
-  padding-right: 12px;
-  font-size: var(--dsh-content-font-size-secondary, 13px);
-  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
-  color: var(--dsw-alias-label-tertiary);
-  white-space: nowrap;
-}
-
-/* Assistant-tail metadata keeps the smaller information size while sharing
-   the action icons' resting color. */
-.timeEnd {
-  font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);
-  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
-  color: inherit;
-  white-space: nowrap;
-}
-
-.endInfo {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
+  gap: 2px;
+  width: fit-content;
+  max-width: 100%;
   min-width: 0;
-  margin-inline-start: 2px;
+  color: var(--teloa-muted);
   font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);
-  color: var(--dsw-alias-label-tertiary);
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
 }
-
-/* Earlier user-authored flow rows and opted-in turn tails reveal the complete
-   actions row on hover or focus-within. Opacity keeps layout stable, and
-   devices without hover keep every row visible. */
-@media (hover: hover) {
-  [data-actions-reveal='hover'] .actions,
-  :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(
-      ~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])
-    )
-    .actions {
-    opacity: 0;
-    transition: opacity 80ms ease;
-  }
-
-  [data-actions-reveal='hover']:hover .actions,
-  [data-actions-reveal='hover']:focus-within .actions,
-  :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(
-      ~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])
-    ):hover
-    .actions,
-  :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(
-      ~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])
-    ):focus-within
-    .actions {
-    opacity: 1;
-  }
+[data-chat-group-part='trigger'] .actions {
+  justify-content: flex-end;
 }
-
-.action {
+.actions button {
+  position: relative;
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
-  width: calc(28px + var(--dsh-content-font-delta, 0px));
-  height: calc(28px + var(--dsh-content-font-delta, 0px));
-  padding: 6px;
-  border: none;
-  border-radius: var(--dsw-radius-sm);
+  box-sizing: border-box;
+  width: var(--message-action-size);
+  height: var(--message-action-size);
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
   background: transparent;
-  color: var(--dsw-alias-label-tertiary);
+  color: inherit;
+  font: inherit;
   cursor: pointer;
 }
-
-/* Action glyphs follow the same px delta as the text they serve; the
-   assistant completion row gives them two extra pixels. */
-.action svg {
-  width: calc(15px + var(--dsh-content-font-delta, 0px));
-  height: calc(15px + var(--dsh-content-font-delta, 0px));
+.actions button svg {
+  flex: none;
+  width: var(--message-glyph-size);
+  height: var(--message-glyph-size);
 }
-
-.actions[data-clock='end'] .action svg {
-  width: calc(17px + var(--dsh-content-font-delta, 0px));
-  height: calc(17px + var(--dsh-content-font-delta, 0px));
+.actions button:is(:hover, :focus-visible, [aria-expanded='true']):not(:disabled) {
+  background: var(--teloa-hover);
+  color: var(--teloa-text);
 }
-
-.action:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-secondary);
+.actions button:focus-visible {
+  outline: 2px solid var(--teloa-focus);
+  outline-offset: -1px;
 }
-
-/* Unavailable stays focusable and hoverable so Tooltip can explain why. */
-.action[data-unavailable] {
+.actions button:disabled {
+  opacity: 0.45;
   cursor: default;
-  opacity: 0.4;
 }
-
-.action[data-unavailable]:hover {
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary);
+.metadata {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
 }
-
-.visuallyHidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
+.metadata button {
+  width: auto;
+  gap: 4px;
+  padding: 0 6px;
   white-space: nowrap;
 }
-
-.actions:has([data-quote-actions='inline']) {
-  flex-wrap: wrap;
-  height: auto;
-  min-height: calc(28px + var(--dsh-content-font-delta, 0px));
-  max-width: 100%;
+.actions time {
+  margin-inline: 4px;
+  white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .actions {
+    --message-action-size: max(36px, calc(28px + var(--dsh-content-font-delta, 0px)));
+  }
 }

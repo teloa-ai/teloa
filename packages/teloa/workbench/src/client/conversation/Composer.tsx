@@ -62,7 +62,8 @@ export function Composer(props: Props) {
     }),
   )
   const [target, setTarget] = useState<HTMLElement | null>(null),
-    [dismissed, setDismissed] = useState('')
+    [dismissed, setDismissed] = useState(''),
+    [composing, setComposing] = useState(false)
   const primaryPress = useMousePress()
   useEffect(() => editor.registerRootListener((root) => setTarget(root)), [editor])
   const commands = useComposerCommands({
@@ -89,9 +90,6 @@ export function Composer(props: Props) {
   const latest = useRef(props)
   latest.current = props
   const scroll = useRef<HTMLDivElement>(null)
-  const currentDraftEmpty = () =>
-    !latest.current.text.trim() &&
-    editor.getEditorState().read(() => !$getRoot().getTextContent().trim())
   const { locale, t } = useI18n()
   useLayoutEffect(() => {
     const unplain = registerPlainText(editor)
@@ -164,6 +162,8 @@ export function Composer(props: Props) {
       <div
         className={css.card}
         data-composer-card
+        onCompositionStart={() => setComposing(true)}
+        onCompositionEnd={() => setComposing(false)}
         onPasteCapture={(e) => {
           if (props.enabled && props.onPasteFiles && e.clipboardData.files.length) {
             e.preventDefault()
@@ -188,7 +188,17 @@ export function Composer(props: Props) {
           commandList={commands.list}
           onWorkspaceKeyDown={() => {}}
           hint={null}
-          showPlaceholder={!props.text && !props.hasFiles}
+          showPlaceholder={!props.text && !props.hasFiles && !composing}
+          suggestion={
+            suggestion && suggestion.anchor !== dismissed && props.enabled && !commands.list ? (
+              <ComposerSuggestionGhost
+                editor={editor}
+                anchor={suggestion.anchor}
+                text={suggestion.text}
+                onDismiss={setDismissed}
+              />
+            ) : undefined
+          }
         />
         <div className={css.row}>
           <div className={css.tools}>
@@ -227,20 +237,6 @@ export function Composer(props: Props) {
       {props.stopAction?.requested && (
         <span role="status">{t('conversationStatus.interruptRequested')}</span>
       )}
-      <ComposerSuggestionGhost
-        text={suggestion?.text ?? null}
-        target={target}
-        visible={
-          !!suggestion && dismissed !== suggestion.anchor && props.enabled && !props.text.trim()
-        }
-        onDismiss={() => setDismissed(suggestion?.anchor ?? '')}
-        onAccept={(text) => {
-          if (currentDraftEmpty() && suggestion) {
-            setDismissed(suggestion.anchor)
-            props.change(text)
-          }
-        }}
-      />
       <div className={css.dock} data-composer-dock>
         {props.footer}
       </div>

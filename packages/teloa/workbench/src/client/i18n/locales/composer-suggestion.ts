@@ -9,9 +9,9 @@ const rows = [
   ],
   [
     'aria',
-    '建议的下一步：{text}。按 Tab 放入输入框（不会自动发送），继续输入即丢弃。',
-    '建議的下一步：{text}。按 Tab 放入草稿（不會自動傳送），繼續輸入即丟棄。',
-    'Suggested next step: {text}. Press Tab to put it into the draft; it is never sent automatically.',
+    '下一步建议是「{text}」。按 Tab 放入草稿，按 Escape 收起。',
+    '下一步建議是「{text}」。按 Tab 放入草稿，按 Escape 收起。',
+    'Suggested next step: {text}. Press Tab to use it in your draft or Escape to dismiss.',
   ],
 ] as const
 export type ComposerSuggestionMessageKey = `composerSuggestion.${(typeof rows)[number][0]}`
