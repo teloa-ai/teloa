@@ -1,9 +1,9 @@
 import { Context } from '@deepseek-ai/cordis'
-import type { OfficeExtension, OfficeToPdfRequest } from '@deepseek-ai/dsh-office-to-pdf'
+import type { OfficeExtension, OfficeKitRequest } from '@deepseek-ai/dsh-office-kit'
 import { officePdfPreviewBytes } from '@teloa/protocol'
 
 async function start() {
-  const { default: OfficeToPdf, OfficeSourceKey } = await import('@deepseek-ai/dsh-office-to-pdf')
+  const { default: OfficeToPdf, OfficeSourceKey } = await import('@deepseek-ai/dsh-office-kit')
   const ctx = new Context()
   try {
     await ctx.plugin(OfficeToPdf, {
@@ -13,7 +13,7 @@ async function start() {
       // The Node retains the last two PDFs for range reads. Keep no second disk-sized copy here.
       maxCachedBytes: 1,
     })
-    return { provider: ctx.officeToPdf, OfficeSourceKey, close: () => ctx.fiber.dispose() }
+    return { provider: ctx.officeKit, OfficeSourceKey, close: () => ctx.fiber.dispose() }
   } catch (error) {
     await ctx.fiber.dispose()
     throw error
@@ -25,7 +25,7 @@ export function localOffice() {
   return {
     async convert(
       extension: OfficeExtension,
-      source: Omit<OfficeToPdfRequest['source'], 'key'> & { key: string },
+      source: Omit<OfficeKitRequest['source'], 'key'> & { key: string },
       signal: AbortSignal,
     ) {
       signal.throwIfAborted()

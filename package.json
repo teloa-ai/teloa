@@ -91,7 +91,7 @@
     "test:external-work": "pnpm --filter @teloa/worker... --filter @teloa/node... --filter @teloa/workbench... build && pnpm test:sdk && node --test --test-concurrency=1 tests/community/external-employee*.test.mjs"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh": "0.2.1-rc.2",
+    "@deepseek-ai/dsh": "0.2.2-rc.5",
     "@eslint/js": "10.0.1",
     "@types/node": "24.0.0",
     "@types/react": "18.3.1",

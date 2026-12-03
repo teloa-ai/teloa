@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { createRequire } from 'node:module'
 import { ScopeStatus, type Context } from 'cordis'
 import type {
@@ -7,7 +8,7 @@ import type {
   PlatformModule,
 } from '@teloa/protocol'
 import { HttpError } from '../http/index.ts'
-import { ownedComponentTargets } from '../nodes/index.ts'
+import { ownedComponentTargets, ownedPluginReport } from '../nodes/index.ts'
 
 const manifest: { version: string } = createRequire(import.meta.url)('../../../package.json')
 const framework: { name: string; version: string } = createRequire(import.meta.url)(
@@ -50,6 +51,42 @@ export const deploymentPlugin = {
       async ({ request }): Promise<DeploymentRelease> => {
         await ctx.identity.require(request)
         return { ...deploymentRelease, manualFeedback: options.manualFeedback }
+      },
+    )
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/api/deployment/components/:node/plugins',
+      async ({ request, url, params }) => {
+        const owner = await ctx.identity.require(request)
+        if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_session_required')
+        const parsed = z.uuid().safeParse(params.node)
+        if (!parsed.success) throw new HttpError(404, 'environment_unavailable')
+        const load = () => ownedPluginReport(ctx.database, owner, parsed.data)
+        let saved = await load()
+        if (!saved) throw new HttpError(404, 'environment_unavailable')
+        let fresh = false
+        const gateway = ctx.nodes
+        if (!saved.revoked && gateway?.online(parsed.data)) {
+          try {
+            fresh = await gateway.refreshPluginInventory(parsed.data)
+          } catch (error) {
+            if (!(error instanceof HttpError)) throw error
+          }
+          saved = await load()
+          if (!saved) throw new HttpError(404, 'environment_unavailable')
+        }
+        return {
+          observation: saved.observation && {
+            ...saved.observation,
+            current: !!(
+              fresh &&
+              !saved.revoked &&
+              saved.report &&
+              gateway?.currentComponentReport(parsed.data, saved.report)
+            ),
+          },
+        }
       },
     )
     ctx.http.route(

@@ -42,7 +42,8 @@ async function run(ctx: Context, checked: CheckedContinuation) {
     resumeSessionId: id,
     agentOptions: { provider: selection.provider, model: selection.model },
     setup(agentCtx, original) {
-      installModelSelection(agentCtx, { current: selection, assembled: undefined })
+      original.model.select(selection)
+      installModelSelection(agentCtx)
       // Recheck the exact native prefix under its write lease before publishing a runnable agent.
       return {
         commit() {

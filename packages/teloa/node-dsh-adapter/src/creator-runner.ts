@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { realpath } from 'node:fs/promises'
 import { text as readText } from 'node:stream/consumers'
 import type { Context } from '@deepseek-ai/cordis'
-import { installModelSelection } from '@deepseek-ai/dsh-agent'
+import { installModelSelection, type Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -43,9 +43,10 @@ async function run(ctx: Context, resumeSessionId?: string) {
   const preset = await ctx.agentPresets.resolve('cordis')
   const selection = ctx.agentDefaultModel.currentSelection()
   const agentOptions = { provider: selection.provider, model: selection.model }
-  const setup = async (agentCtx: Context) => {
+  const setup = async (agentCtx: Context, agent: Agent) => {
     await ctx.agentPresets.mount(agentCtx, preset.id)
-    installModelSelection(agentCtx, { current: selection, assembled: undefined })
+    if (resumeSessionId) agent.model.select(selection)
+    installModelSelection(agentCtx)
   }
   if (resumeSessionId) {
     using previous = await ctx.sessionQuery.observeSession(sessionId)

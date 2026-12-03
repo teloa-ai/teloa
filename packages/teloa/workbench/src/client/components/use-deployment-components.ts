@@ -23,5 +23,5 @@ export function useDeploymentComponents(owner: DirectoryOwner) {
     feed.watch([])
     return () => feed.close()
   }, [owner, refresh])
-  return { ...result, refresh }
+  return { ...result, refresh, revision }
 }

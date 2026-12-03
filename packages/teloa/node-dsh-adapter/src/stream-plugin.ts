@@ -17,6 +17,7 @@ import { helperTool } from './execution-helpers.ts'
 import { createWriteStream } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
+import { NativeToolExecutor } from '@deepseek-ai/dsh-tool-executor-native'
 import type {} from '@deepseek-ai/dsh-tools'
 
 export const name = 'teloa-execution-stream'
@@ -203,7 +204,12 @@ export function apply(
             name !== helperTool && name !== capabilityToolName && !name.startsWith('team_task_'),
         )
       : config.allowedTools
-    agent.ctx.tools.restrict({ allow: granted })
+    // The creator roster supplies tools in a parent preset scope. Its scoped executor below
+    // applies the same grant to the inherited and local definitions.
+    if (!config.creatorMode) {
+      const global = new Set(ctx.tools.definitions().map((tool) => tool.name))
+      agent.ctx.tools.restrict({ allow: granted.filter((name) => global.has(name)) })
+    }
     if (
       config.inspectPrivateCapabilities &&
       !config.creatorMode &&
@@ -234,9 +240,10 @@ export function apply(
       agent.ctx.tools.guard((execution) =>
         allowed.has(execution.name) ? undefined : 'tool_not_enabled',
       )
-      agent.ctx.on('system-prompt/assemble', async (_input, _context, next) => {
-        const prompt = await next()
-        return { ...prompt, tools: prompt.tools.filter((tool) => allowed.has(tool.name)) }
+      const executor = new NativeToolExecutor(agent.ctx)
+      agent.ctx.tools.setExecutor({
+        describe: (tools) => executor.describe(tools.filter((tool) => allowed.has(tool.name))),
+        execute: (input) => executor.execute(input),
       })
     }
     return undefined

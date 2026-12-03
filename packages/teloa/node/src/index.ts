@@ -15,6 +15,7 @@ import {
   listenerEmployeeDialogueCapability,
   listenerContextCapability,
   componentReportCapability,
+  pluginInventoryCapability,
   questionCapability,
   questionModelCapability,
   modelAttemptsCapability,
@@ -62,6 +63,7 @@ import {
 import { DesktopOpenHost, desktopOperatingSystem } from './desktop-open.ts'
 import type { DesktopOperatingSystem } from '@teloa/protocol'
 import { TurnFileReviews } from './turn-file-reviews.ts'
+import { PluginInventoryReads } from './plugin-inventory.ts'
 import { LocalModelInventory } from './local-models/inventory.ts'
 import {
   executionTeamSnapshot,
@@ -203,6 +205,7 @@ export class TeloaNode {
   private readonly protocolVersions = new WeakMap<WebSocket, number>()
   private deferredToolRuns = new Set<string>()
   private readonly creatorSockets = new WeakSet<WebSocket>()
+  private readonly pluginReads = new PluginInventoryReads()
   private readonly presetReads = new WeakMap<WebSocket, number>()
   private withConversationHistory = false
   private readonly privateInputs: NodePrivateInputs
@@ -390,6 +393,7 @@ export class TeloaNode {
           ? [executionTeamCapability]
           : []),
         componentReportCapability,
+        ...(this.runChat.readPluginInventory ? [pluginInventoryCapability] : []),
         ...(this.runChat.readPresetDocument && this.workspace && !this.pairing.binding.teamId
           ? [assistantPresetDocumentCapability]
           : []),
@@ -490,6 +494,8 @@ export class TeloaNode {
         challenge.version,
         challenge.version >= employeeLocalMcpProtocolVersion,
       )
+      if (challenge.capabilities.includes(pluginInventoryCapability))
+        this.pluginReads.enable(socket)
       if (challenge.capabilities.includes(componentReportCapability)) {
         socket.send(
           encodeControl({
@@ -789,6 +795,12 @@ export class TeloaNode {
       if (!socket || !this.continuationReads.has(socket))
         throw new ControlError('continuation_not_negotiated')
       void this.serveContinuation(socket, frame)
+    } else if (frame.type === 'pluginInventoryQuery') {
+      const socket = this.active
+      if (!socket) throw new ControlError('plugin_inventory_not_negotiated')
+      void this.pluginReads
+        .respond(socket, frame, this.runChat.readPluginInventory, this.creatorSockets.has(socket))
+        .catch(() => socket.close(1008, 'plugin_inventory_not_negotiated'))
     } else if (frame.type === 'presetDocumentQuery') {
       const socket = this.active
       if (!socket || !this.presetReads.has(socket))

@@ -69,7 +69,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-          fetch-depth: ${{ matrix.suite == 'community' && '1' || '0' }}
+          fetch-depth: ${{ matrix.suite == 'community' && matrix.acceptance != 'dsh-upgrade' && '1' || '0' }}
       - name: Keep only community packages in the current checkout
         run: |
           git sparse-checkout set --no-cone '/*' '!/packages/*' '/packages/teloa/'
@@ -134,8 +134,11 @@ jobs:
           pnpm build:workbench
           dsh_source=$(mktemp -d "$RUNNER_TEMP/teloa-dsh.XXXXXXXX")
           git init --bare --quiet "$dsh_source"
-          dsh_commit=$(node -p "require('./config/dsh-baseline.json').commit")
-          git -C "$dsh_source" fetch --quiet --no-tags --depth=1 https://github.com/deepseek-ai/deepseek-harness.git "$dsh_commit"
+          migration_dsh=$(git show 61192a3b:config/dsh-baseline.json | node -p "JSON.parse(require('fs').readFileSync(0)).commit")
+          git -C "$dsh_source" fetch --quiet --no-tags --depth=1 https://github.com/deepseek-ai/deepseek-harness.git "$migration_dsh"
+          for revision in $(node -p "[...new Set(require('./config/workbench-dsh-sources.json').flatMap(s=>s.sourceRevision?.commit ?? []))].join(' ')"); do
+            git -C "$dsh_source" fetch --quiet --no-tags --depth=1 https://github.com/deepseek-ai/deepseek-harness.git "$revision"
+          done
           pnpm check:workbench-sources --dsh "$dsh_source" --samples openspec/changes/archive/2026-12-02-migrate-workbench-interface/evidence/page-acceptance --require-current-screens
       - run: pnpm typecheck
         if: matrix.suite == 'checks'
@@ -223,8 +226,8 @@ jobs:
           pnpm build
           candidate_dir=$(mktemp -d "$RUNNER_TEMP/teloa-dsh-upgrade.XXXXXXXX")
           trap 'rm -rf -- "$candidate_dir"' EXIT
-          candidate_adapter=$(TMPDIR="$candidate_dir" node tests/community/engine-upgrade/prepare.mjs 0.2.1-rc.3)
-          TELOA_DSH_CANDIDATE_ADAPTER="$candidate_adapter" node --test --test-concurrency=1 --test-reporter=tap tests/community/engine-upgrade/compare.mjs tests/community/personal-environment-tools.test.mjs
+          previous_adapter=$(TMPDIR="$candidate_dir" node tests/community/engine-upgrade/previous.mjs)
+          TELOA_DSH_PREVIOUS_ADAPTER="$previous_adapter" node --test --test-concurrency=1 --test-reporter=tap tests/community/engine-upgrade/compare.mjs tests/community/personal-environment-tools.test.mjs
       - name: Exercise real Temporal, human approval and a disconnected Node without a model credential
         if: matrix.acceptance == 'release'
         env:

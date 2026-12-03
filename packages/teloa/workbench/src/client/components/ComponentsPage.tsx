@@ -1,5 +1,7 @@
 import { environmentLabel } from '../environments/environment-label.ts'
-import { useId, useState, type ReactNode } from 'react'
+import { ComponentGroup } from './ComponentGroup.tsx'
+import { EnvironmentPlugins } from './EnvironmentPlugins.tsx'
+import { useState } from 'react'
 import type { ComponentTarget, ModuleState } from '@teloa/protocol'
 import { RequestStatus } from '../business/read.tsx'
 import { Menu } from '../conversation/primitives/Menu.tsx'
@@ -32,53 +34,15 @@ type Row = {
   failed?: boolean
 }
 
-function ComponentGroup({
-  title,
-  subtitle,
-  tools,
-  open,
-  toggle,
-  children,
-}: {
-  title: string
-  subtitle?: string | undefined
-  tools?: ReactNode
-  open: boolean
-  toggle: () => void
-  children: ReactNode
-}) {
-  const id = useId()
-  return (
-    <section className={css.group}>
-      <div className={css.groupTitleRow}>
-        <button
-          type="button"
-          className={css.groupToggle}
-          aria-controls={id}
-          aria-expanded={open}
-          onClick={toggle}
-        >
-          <IconChevronDownOutlineRegular className={css.chevron} size={12} aria-hidden="true" />
-          <span className={css.groupTitle}>{title}</span>
-        </button>
-        {tools}
-      </div>
-      {subtitle && <p className={css.groupSub}>{subtitle}</p>}
-      <div id={id} hidden={!open}>
-        {open && children}
-      </div>
-    </section>
-  )
-}
-
 export function ComponentsPage({ owner }: { owner: DirectoryOwner }) {
   const { locale, t } = useI18n()
-  const { data, error, refresh } = useDeploymentComponents(owner)
+  const { data, error, refresh, revision } = useDeploymentComponents(owner)
   const [choice, setChoice] = useState<string>()
   const [menu, setMenu] = useState(false)
   const [query, setQuery] = useState('')
   const [expanded, setExpanded] = useState<string | null>(null)
-  const [platformOpen, setPlatformOpen] = useState(false)
+  const [view, setView] = useState<'target' | 'platform'>('target')
+  const [platformOpen, setPlatformOpen] = useState(true)
   const [targetOpen, setTargetOpen] = useState(true)
   const search = query.trim().toLocaleLowerCase(locale)
   const rows = (values: Row[], target?: ComponentTarget) => {
@@ -169,10 +133,29 @@ export function ComponentsPage({ owner }: { owner: DirectoryOwner }) {
         <h2>{t('settings.systemComponents')}</h2>
       </header>
       <div className={css.section}>
-        <div className={shell.documentAction}>
-          <button type="button" onClick={refresh}>
-            {t('components.refresh')}
-          </button>
+        <div className={css.toolbar}>
+          <div className={css.viewPicker} role="group" aria-label={t('settings.systemComponents')}>
+            {(['target', 'platform'] as const).map((scope) => (
+              <button
+                key={scope}
+                type="button"
+                aria-pressed={view === scope}
+                onClick={() => {
+                  setView(scope)
+                  setExpanded(null)
+                  setQuery('')
+                  setMenu(false)
+                }}
+              >
+                {t(scope === 'target' ? 'components.target' : 'components.platform')}
+              </button>
+            ))}
+          </div>
+          <div className={shell.documentAction}>
+            <button type="button" onClick={refresh}>
+              {t('components.refresh')}
+            </button>
+          </div>
         </div>
         {!data ? (
           <RequestStatus error={error} />
@@ -188,97 +171,110 @@ export function ComponentsPage({ owner }: { owner: DirectoryOwner }) {
                 onChange={(e) => setQuery(e.currentTarget.value)}
               />
             </label>
-            <ComponentGroup
-              title={t('components.target')}
-              open={!!search || targetOpen}
-              toggle={() => setTargetOpen(!targetOpen)}
-              subtitle={
-                target
-                  ? connection(target) +
-                    (observation
-                      ? ' · ' +
-                        reported +
-                        ' · ' +
-                        t('components.lastSeen') +
-                        ' ' +
-                        new Date(observation.at).toLocaleString(locale)
-                      : '')
-                  : undefined
-              }
-              tools={
-                targets.length > 0 && (
-                  <Menu
-                    open={menu}
-                    onClose={() => setMenu(false)}
-                    align="end"
-                    portal
-                    items={targets.map((n) => ({ id: n.nodeId, label: name(n) }))}
-                    selectedId={target?.nodeId}
-                    onSelect={(id) => {
-                      setMenu(false)
-                      setChoice(id)
-                      setExpanded(null)
-                    }}
-                    anchor={
-                      <button
-                        type="button"
-                        className={css.switcher}
-                        aria-label={t('components.choose')}
-                        aria-haspopup="menu"
-                        aria-expanded={menu}
-                        onClick={() => setMenu((v) => !v)}
-                      >
-                        <span className={css.switcherLabel}>
-                          {target ? name(target) : t('components.choose')}
-                        </span>
-                        <IconChevronDownOutlineRegular aria-hidden="true" />
-                      </button>
-                    }
-                  />
-                )
-              }
-            >
-              {!target ? (
-                <p className={css.status}>{t('place.noTarget')}</p>
-              ) : !installed ? (
-                <p role="status" className={css.status}>
-                  {t('components.unknown')}
-                </p>
-              ) : (
-                <>
-                  {rows(targetRows, target)}
-                  {!search && !installed.runtime?.engine && (
-                    <p className={css.status}>
-                      {t('components.engine')} · {t('components.unknown')}
+            {view === 'target' ? (
+              <>
+                <ComponentGroup
+                  title={t('components.target')}
+                  open={!!search || targetOpen}
+                  toggle={() => setTargetOpen(!targetOpen)}
+                  subtitle={
+                    target
+                      ? connection(target) +
+                        (observation
+                          ? ' · ' +
+                            reported +
+                            ' · ' +
+                            t('components.lastSeen') +
+                            ' ' +
+                            new Date(observation.at).toLocaleString(locale)
+                          : '')
+                      : undefined
+                  }
+                  tools={
+                    targets.length > 0 && (
+                      <Menu
+                        open={menu}
+                        onClose={() => setMenu(false)}
+                        align="end"
+                        portal
+                        items={targets.map((n) => ({ id: n.nodeId, label: name(n) }))}
+                        selectedId={target?.nodeId}
+                        onSelect={(id) => {
+                          setMenu(false)
+                          setChoice(id)
+                          setExpanded(null)
+                        }}
+                        anchor={
+                          <button
+                            type="button"
+                            className={css.switcher}
+                            aria-label={t('components.choose')}
+                            aria-haspopup="menu"
+                            aria-expanded={menu}
+                            onClick={() => setMenu((v) => !v)}
+                          >
+                            <span className={css.switcherLabel}>
+                              {target ? name(target) : t('components.choose')}
+                            </span>
+                            <IconChevronDownOutlineRegular aria-hidden="true" />
+                          </button>
+                        }
+                      />
+                    )
+                  }
+                >
+                  {!target ? (
+                    <p className={css.status}>{t('place.noTarget')}</p>
+                  ) : !installed ? (
+                    <p role="status" className={css.status}>
+                      {t('components.unknown')}
                     </p>
+                  ) : (
+                    <>
+                      {rows(targetRows, target)}
+                      {!search && !installed.runtime?.engine && (
+                        <p className={css.status}>
+                          {t('components.engine')} · {t('components.unknown')}
+                        </p>
+                      )}
+                    </>
                   )}
-                </>
-              )}
-            </ComponentGroup>
-            <ComponentGroup
-              title={t('components.platform')}
-              open={!!search || platformOpen}
-              toggle={() => setPlatformOpen(!platformOpen)}
-              subtitle={
-                'Teloa ' +
-                data.platform.version +
-                ' · ' +
-                data.platform.framework.name +
-                ' ' +
-                data.platform.framework.version
-              }
-            >
-              {rows(
-                data.platform.modules.map((m) => ({
-                  key: 'platform/' + m.name,
-                  label: m.name,
-                  identity: m.name,
-                  version: data.platform.version,
-                  status: t(moduleLabel[m.state]),
-                  failed: m.state === 'failed',
-                })),
-              )}
-            </ComponentGroup>
+                </ComponentGroup>
+                {target && (
+                  <EnvironmentPlugins
+                    key={target.nodeId}
+                    node={target.nodeId}
+                    revision={revision}
+                    search={search}
+                  />
+                )}
+              </>
+            ) : (
+              <ComponentGroup
+                title={t('components.platform')}
+                open={!!search || platformOpen}
+                toggle={() => setPlatformOpen(!platformOpen)}
+                subtitle={
+                  'Teloa ' +
+                  data.platform.version +
+                  ' · ' +
+                  data.platform.framework.name +
+                  ' ' +
+                  data.platform.framework.version
+                }
+              >
+                {rows(
+                  data.platform.modules.map((m) => ({
+                    key: 'platform/' + m.name,
+                    label: m.name,
+                    identity: m.name,
+                    version: data.platform.version,
+                    status: t(moduleLabel[m.state]),
+                    failed: m.state === 'failed',
+                  })),
+                )}
+              </ComponentGroup>
+            )}
           </div>
         )}
       </div>

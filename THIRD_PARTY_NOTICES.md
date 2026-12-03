@@ -8,7 +8,7 @@ Harness, copyright (c) 2026 DeepSeek. The UI migration uses the
 The community source archive includes the
 [upstream MIT license](packages/teloa/workbench/public/licenses/deepseek-harness.txt).
 The built workbench serves the same text at `licenses/deepseek-harness.txt`.
-The Node adapter uses the DSH runtime. Its release baseline is recorded in
+The component status inventory adapts the search, expandable plugin cards, scope groups and styles from the [0.2.2-rc.5 plugin settings](https://github.com/deepseek-ai/deepseek-harness/tree/9c2670d3bce5275e0d1610272958121af87787bb/packages/client/ui-settings-plugin-inventory). The Node adapter uses the DSH runtime. Its release baseline is recorded in
 [config/dsh-baseline.json](config/dsh-baseline.json) and individual package
 versions in [config/dsh-package-versions.json](config/dsh-package-versions.json).
 

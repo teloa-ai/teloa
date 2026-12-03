@@ -7,9 +7,9 @@ import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { Readable } from 'node:stream'
 import { test } from 'node:test'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { TeloaNode } from '../../../packages/teloa/node/lib/index.js'
-import { createDshDriver } from '../../../packages/teloa/node-dsh-adapter/lib/index.js'
+import { createDshDriver as releaseDriver } from '../../../packages/teloa/node-dsh-adapter/lib/index.js'
 import { BackgroundRuntime } from '../../../packages/teloa/platform/lib/domains/orchestration/index.js'
 import { workbenchPlugin } from '../../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { listenForWork } from '../background/listening-worker.mjs'
@@ -92,7 +92,15 @@ const settled = (f, id) =>
 
 function compareInstalledReleases(direction) {
   return async (t) => {
-    const candidatePath = process.env.TELOA_DSH_CANDIDATE_ADAPTER
+    const previous = process.env.TELOA_DSH_PREVIOUS_ADAPTER
+    const candidatePath = previous
+      ? fileURLToPath(
+          new URL('../../../packages/teloa/node-dsh-adapter/lib/index.js', import.meta.url),
+        )
+      : process.env.TELOA_DSH_CANDIDATE_ADAPTER
+    const createDshDriver = previous
+      ? (await import(pathToFileURL(resolve(previous)).href)).createDshDriver
+      : releaseDriver
     assert.ok(
       candidatePath,
       'Pass the prepared candidate adapter entry in TELOA_DSH_CANDIDATE_ADAPTER',
@@ -103,7 +111,9 @@ function compareInstalledReleases(direction) {
       return JSON.parse(await readFile(manifest, 'utf8')).dependencies['@deepseek-ai/dsh']
     }
     const baselineVersion = await version(
-      new URL('../../../packages/teloa/node-dsh-adapter/package.json', import.meta.url),
+      previous
+        ? new URL('../package.json', pathToFileURL(resolve(previous)))
+        : new URL('../../../packages/teloa/node-dsh-adapter/package.json', import.meta.url),
     )
     const candidateVersion = await version(new URL('../package.json', candidate))
     assert.notEqual(candidateVersion, baselineVersion)
@@ -226,7 +236,8 @@ function compareInstalledReleases(direction) {
       [createDshDriver, baselineVersion],
       [candidateDriver, candidateVersion],
     ]) {
-      const node = new TeloaNode(f.journal, f.pairing, driver(options), operations, {
+      const installedDriver = driver(options)
+      const node = new TeloaNode(f.journal, f.pairing, installedDriver, operations, {
         directory: workspace,
         kind: 'computer',
         name: 'Equipment test computer',
@@ -254,6 +265,16 @@ function compareInstalledReleases(direction) {
       )
       assert.equal(report.observation.components.runtime.engine.version, expected)
       assert.equal(report.observation.components.runtime.adapter.name, '@teloa/node-dsh-adapter')
+      const { observation } = await f.json(
+        'GET',
+        '/api/deployment/components/' + nodeId + '/plugins',
+      )
+      if (installedDriver.readPluginInventory) {
+        assert.equal(observation?.current, true)
+        assert.ok(
+          observation.inventory.rows.some((row) => row.scope === 'global' && row.id === 'timer'),
+        )
+      } else assert.equal(observation, null)
       if (!conversation) {
         conversation = await f.json('POST', '/conversations/assistant')
         const contextPath = '/conversations/' + conversation.id + '/context'

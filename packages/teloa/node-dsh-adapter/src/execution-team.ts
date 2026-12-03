@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type {} from '@deepseek-ai/dsh-experimental-agent-team'
+import type {} from '@deepseek-ai/dsh-agent-team'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ExecutionTeamSnapshot } from '@teloa/protocol'
 import { mountExecutionHelpers } from './execution-helpers.ts'
@@ -25,11 +25,10 @@ export function observeExecutionTeam(
   let last: string | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   function currentView(root: Agent): ExecutionTeamSnapshot {
-    const roster = ctx.agentTeams.listMembers(root).flatMap((member) => {
-      const id = member.role === 'lead' ? 'lead' : members.get(member.id)
-      return id ? [{ id, name: member.name, status: member.status }] : []
-    })
-    roster.push(...assistants.values())
+    const roster: ExecutionTeamSnapshot['members'] = [
+      { id: 'lead', name: 'lead', status: root.status === 'running' ? 'running' : 'inactive' },
+      ...assistants.values(),
+    ]
     const names = new Set(roster.map((member) => member.name))
     const board = ctx.agentTeams.listTasks(root).flatMap((task) => {
       const id = tasks.get(task.id)
@@ -87,12 +86,7 @@ export function observeExecutionTeam(
   })
   ctx.on('session/event', (session, event) => {
     if (!root || session !== root.session) return
-    if (event.type === 'team/member' && String(event.data.teamId) === String(root.id)) {
-      const member = event.data.member
-      if (member.phase === 'provisioning' && !members.has(member.id))
-        members.set(member.id, 'member-' + (members.size + 1))
-      if (members.has(member.id)) schedule()
-    } else if (event.type === 'team/task' && String(event.data.teamId) === String(root.id)) {
+    if (event.type === 'team/task' && String(event.data.teamId) === String(root.id)) {
       const task = event.data.task
       if (task.revision === 1 && !tasks.has(task.id)) tasks.set(task.id, 'task-' + (tasks.size + 1))
       if (tasks.has(task.id)) schedule()

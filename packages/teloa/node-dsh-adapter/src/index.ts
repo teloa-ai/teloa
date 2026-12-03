@@ -1,3 +1,4 @@
+import { readEnvironmentPlugins, streamEntry, titlePatch } from './plugin-inventory.ts'
 import { spawn } from 'node:child_process'
 import { modelInvocation } from './model-provider.ts'
 import { once } from 'node:events'
@@ -102,6 +103,9 @@ export function createDshDriver(options: DshOptions): ChatDriver {
       if (!sources.length) throw Error('preset_document_unavailable')
       return (await Promise.all(sources.map((file) => readFile(file, 'utf8')))).join('\n---\n')
     }
+  if (standard)
+    run.readPluginInventory = async (withCreator) =>
+      readEnvironmentPlugins(options.home, withCreator ? creator : undefined)
   run.components = { adapter, engine }
   run.answerQuestion = async (turn) => {
     if (
@@ -189,7 +193,7 @@ async function runDshTurn(
       patch,
       JSON.stringify([
         // The platform owns auxiliary title generation and its accounting (B6-D06).
-        { id: 'session-title-llm', disabled: true },
+        titlePatch,
         ...(checked
           ? [
               { id: 'headless-runner', disabled: true },
@@ -235,6 +239,15 @@ async function runDshTurn(
           ? [{ id: 'credentials', config: { path: join(temp, 'credentials.yaml'), watch: false } }]
           : []),
         ...invocation.patches,
+        ...(turn.onExecutionTeam && !question
+          ? [
+              { id: 'tool-agent-team', disabled: true },
+              {
+                id: 'agent-team',
+                config: { maxTasks: Number.MAX_SAFE_INTEGER, defaultEnabled: true },
+              },
+            ]
+          : []),
         {
           insert: [
             ...(turn.onFileReview && !question
@@ -252,24 +265,8 @@ async function runDshTurn(
                   },
                 ]
               : []),
-            ...(turn.onExecutionTeam && !question
-              ? [
-                  {
-                    id: 'agent-team',
-                    name: '@deepseek-ai/dsh-experimental-agent-team',
-                    config: {
-                      maxMembers: 8,
-                      // DSH counts the entire native session. The adapter admits up to 256 items per Teloa execution.
-                      maxTasks: Number.MAX_SAFE_INTEGER,
-                      maxMessageBytes: 65536,
-                      disposalTimeoutMs: 5000,
-                    },
-                  },
-                ]
-              : []),
             {
-              id: 'teloa-execution-stream',
-              name: fileURLToPath(new URL('./stream-plugin.js', import.meta.url)),
+              ...streamEntry,
               config: {
                 ...(question ? { questionOnly: true } : {}),
                 ...(creator ? { creatorMode: true } : {}),

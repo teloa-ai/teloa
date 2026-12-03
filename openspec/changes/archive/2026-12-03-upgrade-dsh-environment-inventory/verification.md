@@ -1,0 +1,16 @@
+# 验证记录
+
+2026-12-03，在 macOS 本地以 `a171b9aa` 为集成基线，使用 PostgreSQL、Firefox 和真实安装的 DSH，模型请求使用测试服务。
+
+| 验证项         | 实际结果                                                                                                                                                                                                                                                                                                                                |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 版本与安装     | 官方标签 `dsh-v0.2.2-rc.5` 指向 `9c2670d3bce5275e0d1610272958121af87787bb`。核对固定清单中 395 个包的 npm 版本及完整性元数据。`pnpm install --frozen-lockfile --offline` 成功。                                                                                                                                                         |
+| 构建和类型     | `pnpm build` 和 `pnpm --filter './packages/teloa/**' exec tsc --noEmit` 成功。                                                                                                                                                                                                                                                          |
+| 插件来源和权限 | `node --test tests/community/component-status.test.mjs` 通过 3 项。覆盖实际 headless、启用和停用的包、未解析的依赖、预设与全局的不同状态、手动刷新和离线快照。检查读取时不执行包代码，配置值和本地路径不进入工作台。                                                                                                                    |
+| 页面           | 同一组 Firefox 测试覆盖环境与平台视图、预设、来源筛选、搜索、卡片详情、旧端、环境切换，以及 1366 和 390 像素视口。                                                                                                                                                                                                                      |
+| 旧版升级       | 用 `node tests/community/engine-upgrade/previous.mjs` 从旧提交及其冻结锁文件构建适配器，设置 `TELOA_DSH_PREVIOUS_ADAPTER` 后执行 `node --test tests/community/engine-upgrade/compare.mjs`。3 项通过，覆盖 Node 主动连接和平台主动连接、两种真实引擎的插件协商，以及新版接续旧版的原生会话。                                             |
+| 引擎行为       | 执行 `assistant-creator-driver`、`execution-team-driver`、`side-question-driver`、`dsh-continuation`、`working-office-preview`、`personal-environment-tools` 和 `composer-inspection` 社区测试。验证工具准入、使用预设、恢复、Office 和浏览器交互。包含组件页和跨版本测试的集成运行 19 项通过，随后复验新增的安装包场景及双向清单读取。 |
+| 项目与前端来源 | `pnpm test:repo` 通过 25 项，协议版本和 SDK 测试通过 12 项。工作台来源检查使用两版官方 Git 对象与 53 页既有验收样本。历史会话投影用其原始提交重新生成，文件逐字节相同。                                                                                                                                                                 |
+| 质量与规范     | `pnpm check:quality --base HEAD`、`git diff --check` 和本次变更的 OpenSpec 严格校验通过。                                                                                                                                                                                                                                               |
+
+本次验证没有发布镜像、更新远程 Node 或运行收费模型。标准模式的会话组成直接来自 headless 全局组合。页面报告配置与观测时间；运行时表达式无法静态确定时显示“按运行条件启用”。

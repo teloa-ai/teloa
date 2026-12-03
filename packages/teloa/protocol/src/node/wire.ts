@@ -44,6 +44,7 @@ import { toolActivity } from '../workbench/tool-activity.ts'
 import { environmentPath } from '../workbench/environments.ts'
 import { nodeComponents } from '../workbench/components.ts'
 import { localModelQuery, localModelResponse } from './local-models.ts'
+import { pluginInventoryQuery, pluginInventoryReply } from './plugin-inventory.ts'
 import { presetDocumentQuery, presetDocumentResponse } from './assistant-presets.ts'
 import {
   continuationQuery,
@@ -389,6 +390,8 @@ const controlFrame = z.union([
   directoryRequest,
   localModelQuery,
   localModelResponse,
+  pluginInventoryQuery,
+  pluginInventoryReply,
   presetDocumentQuery,
   presetDocumentResponse,
   turnReviewQuery,

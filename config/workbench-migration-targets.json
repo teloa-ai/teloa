@@ -429,6 +429,8 @@
     "conversation/inspection/CapabilitiesToolCard.tsx",
     "components/ComponentsPage.tsx",
     "components/ComponentCard.tsx",
+    "components/ComponentGroup.tsx",
+    "components/EnvironmentPlugins.tsx",
     "diagnostics/DiagnosticDownloadButton.tsx"
   ],
   "S08": ["market-categories/MarketCategorySettings.tsx", "market-categories/MarketFilterBar.tsx"],

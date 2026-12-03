@@ -550,6 +550,7 @@ export {
   type DirectoryEmployeeCard,
 } from './workbench/team-directory.ts'
 export * from './workbench/components.ts'
+export * from './workbench/plugin-inventory.ts'
 export {
   extensionArtifactMaxBytes,
   extensionHostSelection,

@@ -38,6 +38,7 @@ import {
   listenerApplicationCapability,
   listenerEmployeeDialogueCapability,
   componentReportCapability,
+  pluginInventoryCapability,
   employeeDialogueCapability,
   projectMilestoneCapability,
   projectAdjustmentCapability,
@@ -125,8 +126,9 @@ import { SpeechRequests } from './speech.ts'
 import { speechCapability } from '@teloa/protocol/node'
 import type { Executions } from '../executions/index.ts'
 import { NodeRegistry } from './registry.ts'
-import { recordComponents } from './components.ts'
-export { ownedComponentTargets } from './components.ts'
+import { PluginInventoryReads } from './plugin-inventory.ts'
+import { recordComponents, savePluginInventory } from './components.ts'
+export { ownedComponentTargets, ownedPluginReport } from './components.ts'
 import { OutgoingNodes } from './outgoing.ts'
 import { PairedFileParts } from './reverse-file-parts.ts'
 import {
@@ -268,6 +270,7 @@ export class NodeGateway {
     unsupported: 'continuation_unsupported',
     timeout: 'continuation_timeout',
   })
+  private readonly pluginReads = new PluginInventoryReads()
   private readonly presetReads = new NodeReadRequests<AssistantMode, PresetDocument>(
     (id, mode) => ({ type: 'presetDocumentQuery', id, mode }),
     {
@@ -446,6 +449,15 @@ export class NodeGateway {
   supportsAssistantCreator(id: string) {
     const socket = this.socketFor(id)
     return !!socket && this.creatorSockets.has(socket)
+  }
+  async refreshPluginInventory(id: string) {
+    const socket = this.socketFor(id)
+    const report = socket && this.componentReports.get(socket)
+    if (!socket || !report || !this.pluginReads.supported(socket)) return false
+    return this.pluginReads.refresh(socket, async (inventory) => {
+      if (this.socketFor(id) !== socket) return false
+      return savePluginInventory(this.db, id, report, inventory)
+    })
   }
   supportsPresetDocuments(id: string) {
     return this.presetReads.supported(this.socketFor(id))
@@ -686,6 +698,7 @@ export class NodeGateway {
     this.turnReviews.detach(socket)
     this.continuationReads.detach(socket)
     this.presetReads.detach(socket)
+    this.pluginReads.detach(socket)
   }
   private async accept(socket: WebSocket, expected?: { nodeId: string; origin: URL }) {
     const deadline = setTimeout(() => socket.close(1008, 'pairing_timeout'), 10_000).unref()
@@ -801,6 +814,10 @@ export class NodeGateway {
             : []),
           ...(hello.capabilities.includes(localModelInventoryCapability)
             ? [localModelInventoryCapability]
+            : []),
+          ...(hello.capabilities.includes(componentReportCapability) &&
+          hello.capabilities.includes(pluginInventoryCapability)
+            ? [pluginInventoryCapability]
             : []),
           ...(hello.capabilities.includes(componentReportCapability)
             ? [componentReportCapability]
@@ -994,6 +1011,8 @@ export class NodeGateway {
         this.skillAuthority.enable(socket, version, version >= employeeLocalMcpProtocolVersion)
         if (version >= skillHostStatusProtocolVersion) this.skillHostReads.enable(socket)
       }
+      if (negotiated.capabilities.includes(pluginInventoryCapability))
+        this.pluginReads.enable(socket)
       if (negotiated.capabilities.includes(componentReportCapability))
         this.componentReports.set(socket, null)
       if (negotiated.capabilities.includes(speechCapability))
@@ -1277,6 +1296,12 @@ export class NodeGateway {
       if (!this.continuationReads.supported(socket))
         throw new ControlError('continuation_not_negotiated')
       this.continuationReads.receive(socket, frame)
+      return
+    }
+    if (frame.type === 'pluginInventoryReply') {
+      if (!this.pluginReads.supported(socket))
+        throw new ControlError('plugin_inventory_not_negotiated')
+      this.pluginReads.receive(socket, frame)
       return
     }
     if (frame.type === 'presetDocumentResponse') {

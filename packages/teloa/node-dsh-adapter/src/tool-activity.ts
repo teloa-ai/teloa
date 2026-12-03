@@ -2,6 +2,7 @@ import type { NativeShellSource } from '@teloa/protocol/node'
 import { shellResultText, shellTextDigest } from './shell-history.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-tool-executor-ptc'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
 import {
   capabilityToolName,

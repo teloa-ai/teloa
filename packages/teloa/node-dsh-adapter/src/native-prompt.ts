@@ -35,7 +35,7 @@ export async function submitNativePrompt(
       const at = agent.session.seq
       if (
         !children ||
-        (!(await children.waitForChildren(agent)) &&
+        (!(await children.waitForTreeWork(agent)) &&
           agent.status === 'idle' &&
           agent.session.seq === at)
       )

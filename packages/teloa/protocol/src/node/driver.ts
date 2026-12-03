@@ -103,6 +103,9 @@ export type QuestionTurn = Omit<
 export type ChatDriver = ((turn: ChatTurn) => Promise<string>) & {
   reviewsTurnFiles?: true
   components?: import('../workbench/components.ts').RuntimeComponents
+  readPluginInventory?: (
+    creator: boolean,
+  ) => Promise<import('../workbench/plugin-inventory.ts').PluginInventory>
   creatorMode?: true
   reportsWorkingFiles?: true
   reportsExecutionTeam?: true

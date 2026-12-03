@@ -54,6 +54,7 @@ export * from './project-milestones.ts'
 
 export * from './local-models.ts'
 export * from './assistant-presets.ts'
+export * from './plugin-inventory.ts'
 
 export * from './record-entry.ts'
 export * from './record-changes.ts'

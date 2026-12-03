@@ -57,7 +57,9 @@ export function mountExecutionHelpers(
             delivery: 'caller',
             signal: command.signal,
             label: name,
-            request: { parent, prompt: [{ type: 'text', text: prompt }], maxDepth: 1 },
+            parent,
+            prompt: [{ type: 'text', text: prompt }],
+            maxDepth: 1,
           })
           const interrupt = () => {
             void activation.dispose().catch(() => {})

@@ -34,8 +34,13 @@ const samples = values.samples
   ? readPageSamples(resolve(values.samples), root, { requireCurrent })
   : undefined
 if (samples) assert.deepEqual([...samples.keys()].sort(), Object.keys(targetRows).sort())
-const pinned = json('config/dsh-baseline.json')
-const lock = json('config/dsh-package-versions.json')
+// Migration evidence belongs to the original workbench checkout. Later adaptations own a revision per mapping.
+const reference = sourceSnapshot(root, baseline, [
+  'config/dsh-baseline.json',
+  'config/dsh-package-versions.json',
+])
+const pinned = JSON.parse(reference.text('config/dsh-baseline.json'))
+const lock = JSON.parse(reference.text('config/dsh-package-versions.json'))
 assert.equal(lock.sourceCommit, pinned.commit)
 const inputs = new Set(
   json('packages/teloa/workbench/dist/.teloa-inputs.json').map((p) => p.replaceAll('\\', '/')),
@@ -209,7 +214,22 @@ if (upstream)
 const components = new Map(upstreamRoots.map((dir) => [dir, inspectUpstream(dir)]))
 const migratedSources = []
 const migratedTargets = new Set()
-for (const { pages, packageDirectory, files, sourceOnly = false } of sourceDestinations) {
+for (const {
+  pages,
+  packageDirectory,
+  files,
+  sourceOnly = false,
+  sourceRevision,
+} of sourceDestinations) {
+  const revision =
+    sourceRevision && values.dsh
+      ? sourceSnapshot(resolve(values.dsh), sourceRevision.commit, [packageDirectory])
+      : upstream
+  if (sourceRevision && revision)
+    assert.equal(
+      JSON.parse(revision.text(packageDirectory + '/package.json')).version,
+      sourceRevision.version,
+    )
   const component = components.get(packageDirectory)
   assert.ok(component, 'Unknown upstream migration package: ' + packageDirectory)
   const packageSources = (component.migratedSources ??= [])
@@ -217,15 +237,16 @@ for (const { pages, packageDirectory, files, sourceOnly = false } of sourceDesti
   for (const [source, destination] of files) {
     const upstreamFile = packageDirectory + '/' + source
     const target = newClient + destination
-    if (upstream)
-      assert.ok(upstream.files.has(upstreamFile), 'Missing fixed version source: ' + upstreamFile)
+    if (revision)
+      assert.ok(revision.files.has(upstreamFile), 'Missing fixed version source: ' + upstreamFile)
     assert.ok(existsSync(resolve(root, target)), 'Missing migration destination: ' + target)
     assert.ok(!migratedTargets.has(target), 'Duplicate migration destination: ' + target)
     assert.equal(inputs.has(target), !sourceOnly, 'Unexpected workbench build status: ' + target)
     migratedTargets.add(target)
     const mapped = {
       upstream: component.name,
-      version: component.version,
+      version: sourceRevision?.version ?? component.version,
+      commit: sourceRevision?.commit ?? pinned.commit,
       source: upstreamFile,
       target,
       sourceOnly,
