@@ -13,10 +13,12 @@ export function DirectoryTypeButtons({
   active,
   focusOnMount,
   choose,
+  prepare,
 }: {
   active: DirectoryType
   focusOnMount: boolean
   choose: (value: DirectoryType, keyboard: boolean) => void
+  prepare: (value: DirectoryType) => void
 }) {
   const { t } = useI18n()
   const group = useRef<HTMLDivElement>(null)
@@ -53,6 +55,8 @@ export function DirectoryTypeButtons({
           key={type}
           type="button"
           aria-pressed={active === type}
+          onPointerEnter={() => prepare(type)}
+          onFocus={() => prepare(type)}
           onClick={(event) => choose(type, event.detail === 0)}
         >
           {t(labels[type])}

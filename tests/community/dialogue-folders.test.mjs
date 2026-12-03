@@ -222,6 +222,124 @@ test(
 )
 
 test(
+  'employee tab shares an ongoing list read, loads open folders independently and drops archived rows',
+  { timeout: 90000 },
+  async (t) => {
+    const f = await employeeDialogueFixture(t)
+    const staff = await f.staff('目录切换团队')
+    const primary = await f.json('POST', '/conversations/assistant')
+    const unfiled = await f.open(staff)
+    const filed = await f.open(staff, undefined, 'new')
+    const initialFolders = await f.json('GET', folders)
+    const created = await f.json('POST', change, {
+      requestId: randomUUID(),
+      expectedRevision: initialFolders.revision,
+      change: { kind: 'create', name: '员工会话分组' },
+    })
+    await f.json('POST', change, {
+      requestId: randomUUID(),
+      expectedRevision: created.revision,
+      change: {
+        kind: 'move',
+        folderId: created.folderId,
+        fromFolderId: null,
+        entry: { kind: 'conversation', id: filed.id },
+      },
+    })
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await launchLoopbackFirefox()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 900 } })
+    const login = await page.request.post(f.base + '/api/session/login', {
+      data: { password: 'synthetic owner' },
+    })
+    assert.ok(login.ok())
+    const currentEmployees = (url) =>
+      url.pathname === directory &&
+      url.searchParams.get('kind') === 'employee' &&
+      url.searchParams.get('folder') === 'unfiled' &&
+      !url.searchParams.get('query') &&
+      !url.searchParams.has('state')
+    const received = Promise.withResolvers(),
+      release = Promise.withResolvers()
+    let reads = 0
+    await page.route(currentEmployees, async (route) => {
+      reads++
+      const response = await route.fetch()
+      received.resolve()
+      await release.promise
+      await route.fulfill({ response })
+    })
+    const pane = page.locator('[data-teloa-pane=directory]')
+    const tab = (name) =>
+      pane.locator('[data-directory-types]').getByRole('button', { name, exact: true })
+    const row = (id) => pane.locator('[data-session-id="' + id + '"]')
+    const session = '#conversation=' + primary.id
+    try {
+      const subscription = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === '/workbench/subscriptions' &&
+          response.request().postDataJSON()?.conversations?.includes(primary.id),
+      )
+      await openWorkbenchPage(page, f.base + '/' + session, 'signed-in')
+      await subscription
+      await row(primary.id).waitFor()
+      await received.promise
+      await tab('员工').click()
+      await row(filed.id).waitFor()
+      assert.equal(await row(unfiled.id).count(), 0)
+      const started = reads
+      await tab('对话').click()
+      await row(primary.id).waitFor()
+      await tab('员工').click()
+      await row(filed.id).waitFor()
+      assert.equal(reads, started)
+      assert.equal(new URL(page.url()).hash, session)
+    } finally {
+      release.resolve()
+    }
+    await row(unfiled.id).waitFor()
+    await page.unroute(currentEmployees)
+    await page.route(
+      currentEmployees,
+      (route) => route.fulfill({ status: 403, json: { error: 'owner_required' } }),
+      { times: 1 },
+    )
+    const filters = pane.getByRole('button', { name: '筛选与管理对话', exact: true })
+    await filters.click()
+    await pane.getByRole('button', { name: '刷新工作会话' }).click()
+    await page.keyboard.press('Escape')
+    await pane.getByRole('alert').waitFor()
+    assert.equal(await row(unfiled.id).count(), 0)
+    await pane.getByRole('button', { name: '重试', exact: true }).click()
+    await row(unfiled.id).waitFor()
+    await tab('对话').click()
+    const refreshed = page.waitForResponse((response) => {
+      const url = new URL(response.url())
+      return url.pathname === directory && url.searchParams.get('kind') === 'assistant'
+    })
+    const presentation = directory + '/' + unfiled.id + '/presentation'
+    const current = await f.json('GET', presentation)
+    await f.json('POST', presentation, {
+      requestId: randomUUID(),
+      expectedRevision: current.revision,
+      change: { kind: 'archive' },
+    })
+    await refreshed
+    const activeRead = page.waitForResponse((response) => currentEmployees(new URL(response.url())))
+    await tab('员工').click()
+    await activeRead
+    await row(filed.id).waitFor()
+    assert.equal(await row(unfiled.id).count(), 0)
+    await pane.getByRole('button', { name: '筛选与管理对话', exact: true }).click()
+    await pane.getByRole('radio', { name: '已归档' }).check()
+    await row(unfiled.id).waitFor()
+    assert.equal(await row(filed.id).count(), 0)
+  },
+)
+
+test(
   'two Firefox sessions file, search and restore chats and groups through the same platform folders',
   { timeout: 110000 },
   async (t) => {

@@ -44,6 +44,57 @@ export function useWorkChanges(
   }, [owner, selectedConversation, refresh, onSessionRefresh, includeMessages])
   return { revision, refresh }
 }
+/** First pages shared only by readers of this mounted directory and its current revision. */
+export function useDirectoryFirstPages<T>(scope: string, revision: number) {
+  const source = useMemo(() => {
+    type Page = WorkDirectoryPage<T>
+    type Entry = { pending?: Promise<Page>; page?: Page; confirmedAt: number }
+    const entries = new Map<string, Entry>()
+    let controller = new AbortController()
+    function clear() {
+      entries.clear()
+      controller.abort()
+      controller = new AbortController()
+    }
+    function invalidate(path: string, reason: unknown) {
+      if (reason instanceof TeamRequestError && (reason.status === 401 || reason.status === 403))
+        clear()
+      else entries.delete(path)
+    }
+    return {
+      scope,
+      peek: (path: string) => entries.get(path)?.page,
+      read(path: string) {
+        const entry = entries.get(path) ?? { confirmedAt: 0 }
+        if (entry.pending) return entry.pending
+        // A tab can miss message events for other conversations. Recheck older snapshots on entry.
+        if (entry.page && performance.now() - entry.confirmedAt < 5_000)
+          return Promise.resolve(entry.page)
+        const request = teamRequest<Page>(path, 'GET', undefined, controller.signal)
+        entry.pending = request
+        entries.set(path, entry)
+        void request.then(
+          (page) => {
+            entry.page = page
+            entry.confirmedAt = performance.now()
+            delete entry.pending
+          },
+          (reason: unknown) => {
+            if (entries.get(path) === entry) invalidate(path, reason)
+          },
+        )
+        return request
+      },
+      invalidate,
+      clear,
+    }
+  }, [scope, revision])
+  useEffect(() => () => source.clear(), [source])
+  return source
+}
+
+export type DirectoryFirstPages<T> = ReturnType<typeof useDirectoryFirstPages<T>>
+
 async function appendPage<T extends { id: string }>(
   path: string,
   previous: WorkDirectoryPage<T>,
@@ -70,9 +121,17 @@ async function appendPage<T extends { id: string }>(
 export function useDirectoryPages<T extends { id: string }>(
   path: string | null,
   revision: number,
-  { preserveVisibleRange = false, cursorParameter = 'cursor' } = {},
+  {
+    preserveVisibleRange = false,
+    cursorParameter = 'cursor',
+    firstPages,
+  }: {
+    preserveVisibleRange?: boolean
+    cursorParameter?: string
+    firstPages?: DirectoryFirstPages<T> | undefined
+  } = {},
 ) {
-  const selection = useMemo(() => ({ path }), [path])
+  const selection = useMemo(() => ({ path }), [path, firstPages?.scope])
   const [data, setData] = useState<{
     selection: typeof selection
     revision: number
@@ -83,19 +142,21 @@ export function useDirectoryPages<T extends { id: string }>(
   const [deferred, setDeferred] = useState<{ selection: typeof selection; count: number }>()
   const controller = useRef<AbortController>()
   const requestedRows = useRef(0)
-  const live = data?.selection === selection ? data.page : undefined
-  const fresh = !!live && data?.revision === revision
+  const selected = data?.selection === selection ? data : undefined
+  const live = selected?.page ?? (path ? firstPages?.peek(path) : undefined)
+  const fresh = !!live && selected?.revision === revision
   const error = failure?.selection === selection ? failure.reason : undefined
   useLayoutEffect(() => {
     requestedRows.current = live?.items.length ?? 0
   }, [live])
   const fail = useCallback(
     (error: Error) => {
+      if (selection.path) firstPages?.invalidate(selection.path, error)
       if (error instanceof TeamRequestError && [401, 403, 404].includes(error.status))
         setData(undefined)
       setFailure({ selection, reason: error.message })
     },
-    [selection],
+    [selection, firstPages],
   )
   useEffect(() => {
     const { path } = selection
@@ -105,7 +166,10 @@ export function useDirectoryPages<T extends { id: string }>(
     setLoadingMore(false)
     const count = preserveVisibleRange ? requestedRows.current : 0
     async function reload(endpoint: string) {
-      let page = await teamRequest<WorkDirectoryPage<T>>(endpoint, 'GET', undefined, current.signal)
+      let page = firstPages
+        ? await firstPages.read(endpoint)
+        : await teamRequest<WorkDirectoryPage<T>>(endpoint, 'GET', undefined, current.signal)
+      if (current.signal.aborted) return
       while (page.next && page.items.length < count) {
         page = await appendPage(endpoint, page, page.next, cursorParameter, current.signal)
       }
@@ -118,7 +182,7 @@ export function useDirectoryPages<T extends { id: string }>(
       if (!current.signal.aborted) fail(error)
     })
     return () => current.abort()
-  }, [selection, revision, preserveVisibleRange, cursorParameter, fail])
+  }, [selection, revision, preserveVisibleRange, cursorParameter, firstPages, fail])
   const fetchMore = useCallback(async () => {
     const current = controller.current
     if (

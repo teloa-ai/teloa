@@ -25,6 +25,8 @@ import type {
 import { useI18n } from '../../i18n/provider.tsx'
 import {
   useDirectoryPages,
+  useDirectoryFirstPages,
+  type DirectoryFirstPages,
   useDirectorySearch,
   type DirectoryOwner,
 } from '../../work/directory-data.ts'
@@ -46,6 +48,19 @@ import directory from '../../DirectoryPane.module.css'
 const CreateGroup = loadWorkbenchPage(async () => ({
   default: (await import('../../groups/GroupSettings.tsx')).GroupSettings,
 }))
+
+function directoryPath(kind: DirectoryType, query: string, archived: boolean) {
+  return (
+    '/api/work/conversations?' +
+    new URLSearchParams({
+      query,
+      kind,
+      limit: '50',
+      ...(archived && { state: 'archived' }),
+    })
+  )
+}
+const employeeFirstPage = directoryPath('employee', '', false) + '&folder=unfiled'
 
 export function ConversationDirectory({
   owner,
@@ -178,23 +193,51 @@ export function ConversationDirectory({
     const timer = window.setInterval(() => setNow(Date.now()), 60_000)
     return () => window.clearInterval(timer)
   }, [])
-  const path =
-    '/api/work/conversations?' +
-    new URLSearchParams({
-      query: applied,
-      kind,
-      limit: '50',
-      ...(archived ? { state: 'archived' } : {}),
-    })
+  const path = directoryPath(kind, applied, archived)
+  const directoryRevision = revision + retry + (org.state?.revision ?? 0)
+  const firstPages = useDirectoryFirstPages<ConversationDirectoryItem>(
+    session + ':' + owner.workspace.id,
+    directoryRevision,
+  )
   const hasFolders = !!org.state?.folders.length
   const flatResults = !!applied || archived
+  const showFolders = hasFolders && !flatResults
   const unfiledPath = flatResults ? path : path + '&folder=unfiled'
   const { page, fresh, error, more, loadingMore } = useDirectoryPages<ConversationDirectoryItem>(
     kind === 'group' || query.trim() !== applied ? null : unfiledPath,
-    revision + retry + (org.state?.revision ?? 0),
-    { preserveVisibleRange: true },
+    directoryRevision,
+    { preserveVisibleRange: true, firstPages: flatResults ? undefined : firstPages },
   )
   const ready = query.trim() === applied
+  const defaultEmployeeList = !queries.employee.trim() && !archiveFilters.employee
+  function prepareDirectory(type: DirectoryType) {
+    if (type === 'employee' && kind !== type && defaultEmployeeList)
+      void firstPages.read(employeeFirstPage).catch(() => {})
+  }
+  const primed = useRef(false)
+  const foldersReady = !!org.state
+  useEffect(() => {
+    if (
+      primed.current ||
+      kind !== 'assistant' ||
+      !ready ||
+      flatResults ||
+      !foldersReady ||
+      !defaultEmployeeList ||
+      !input.current?.getClientRects().length
+    )
+      return
+    let current = true
+    void firstPages.read(employeeFirstPage).then(
+      () => {
+        if (current) primed.current = true
+      },
+      () => {},
+    )
+    return () => {
+      current = false
+    }
+  }, [kind, ready, flatResults, foldersReady, defaultEmployeeList, firstPages])
   function renderRow(row: ConversationDirectoryItem) {
     const title = titleFor(row, row.employee?.name)
     return (
@@ -349,6 +392,7 @@ export function ConversationDirectory({
         active={kind}
         focusOnMount={directoryVisit(session)?.keyboard === true}
         choose={choose}
+        prepare={prepareDirectory}
       />
       {archived && (
         <div className={css.archiveScope}>
@@ -374,7 +418,7 @@ export function ConversationDirectory({
             retry={() => setRetry((n) => n + 1)}
             onSelect={entryOpened}
           />
-        ) : !ready || (!page && !error) ? (
+        ) : !ready || (!page && !error && !showFolders) ? (
           <p role="status">{t('workDirectory.syncing')}</p>
         ) : error ? (
           <>
@@ -384,9 +428,9 @@ export function ConversationDirectory({
             </button>
           </>
         ) : (
-          page && (
+          (page || showFolders) && (
             <>
-              {!page.items.length && (!hasFolders || flatResults) && (
+              {page && !page.items.length && (!hasFolders || flatResults) && (
                 <p role="status">
                   {t(
                     query.trim()
@@ -400,7 +444,7 @@ export function ConversationDirectory({
               <div className={clsx(css.rows, directory.rows)}>
                 {org.state?.folders.map((f) => {
                   const matches = flatResults
-                    ? page.items.filter((row) => row.folderId === f.id)
+                    ? (page?.items.filter((row) => row.folderId === f.id) ?? [])
                     : []
                   if (archived && !matches.length) return null
                   return (
@@ -416,7 +460,8 @@ export function ConversationDirectory({
                       ) : f[kind] > 0 ? (
                         <FiledConversations
                           path={path + '&folder=' + f.id}
-                          revision={revision + retry + (org.state?.revision ?? 0)}
+                          revision={directoryRevision}
+                          firstPages={firstPages}
                           renderRow={renderRow}
                         />
                       ) : (
@@ -425,11 +470,15 @@ export function ConversationDirectory({
                     </FolderSection>
                   )
                 })}
-                <FolderSection org={org} count={page.items.length} query={applied}>
-                  {page.items.filter((row) => !hasFolders || !row.folderId).map(renderRow)}
+                <FolderSection org={org} count={page?.items.length ?? 0} query={applied}>
+                  {page ? (
+                    page.items.filter((row) => !hasFolders || !row.folderId).map(renderRow)
+                  ) : (
+                    <p role="status">{t('workDirectory.syncing')}</p>
+                  )}
                 </FolderSection>
               </div>
-              {page.next && (
+              {page?.next && (
                 <DirectoryMoreButton
                   label={t('plan.directory.more')}
                   key={unfiledPath}
@@ -467,10 +516,12 @@ export function ConversationDirectory({
 function FiledConversations({
   path,
   revision,
+  firstPages,
   renderRow,
 }: {
   path: string
   revision: number
+  firstPages: DirectoryFirstPages<ConversationDirectoryItem>
   renderRow: (item: ConversationDirectoryItem) => ReactNode
 }) {
   const { t } = useI18n(),
@@ -480,6 +531,7 @@ function FiledConversations({
     revision + retry,
     {
       preserveVisibleRange: true,
+      firstPages,
     },
   )
   if (error)
