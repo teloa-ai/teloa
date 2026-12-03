@@ -31,6 +31,7 @@ import { MemoryPanel } from './memory/MemoryPanel.tsx'
 import { ApprovalDelegationSettings } from './conversation/approval/DelegatedApproval.tsx'
 import type { DirectoryOwner } from './work/directory-data.ts'
 import { CredentialConnections } from './credentials/CredentialConnections.tsx'
+import { SegmentedControl } from './conversation/primitives/SegmentedControl.tsx'
 import { ModelProviderSettings } from './models/ModelProviderSettings.tsx'
 import { CredentialMaterialFields, readMaterial } from './credentials/CredentialMaterialFields.tsx'
 import { SettingsLayout } from './SettingsLayout.tsx'
@@ -66,6 +67,7 @@ const MarketCategorySettings = lazy(() =>
     default: m.MarketCategorySettings,
   })),
 )
+type AccountKind = Exclude<AccountDescriptor['kind'], 'model'>
 
 export default function TeamSettings({
   close,
@@ -116,7 +118,7 @@ export default function TeamSettings({
     window.addEventListener('hashchange', follow)
     return () => window.removeEventListener('hashchange', follow)
   }, [])
-  const [accountKind, setAccountKind] = useState<AccountDescriptor['kind']>('account'),
+  const [accountKind, setAccountKind] = useState<AccountKind>('account'),
     [principal, setPrincipal] = useState(''),
     [url, setUrl] = useState('')
   const [mode, setMode] = useState('none'),
@@ -228,7 +230,7 @@ export default function TeamSettings({
           </button>
         </div>
       }
-      selectedId={tab}
+      selectedId={tab === 'credentials' ? 'accounts' : tab}
       entries={[
         {
           id: 'general',
@@ -244,7 +246,6 @@ export default function TeamSettings({
         },
         { id: 'teloa-local-models', label: t('localModels.title') },
         { id: 'agent-presets', label: presetCopy(locale)('nav') },
-        { id: 'credentials', label: t('credentialStore.title') },
         {
           id: 'teloa-voice-service',
           label: t(optionalConnectionSections['teloa-voice-service'].title),
@@ -264,7 +265,7 @@ export default function TeamSettings({
           label: t(optionalConnectionSections['teloa-hardware-devices'].title),
         },
         { id: 'employee-integrations', label: employeeIntegrationSettingsTitle(locale) },
-        { id: 'accounts', label: t('credentialStore.form.accounts') },
+        { id: 'accounts', label: t('credentialStore.settingsTitle') },
         { id: 'application-oauth', label: t('market.application.auth.oauth2') },
         {
           id: 'briefings',
@@ -285,6 +286,22 @@ export default function TeamSettings({
         go(section)
       }}
     >
+      {(tab === 'accounts' || tab === 'credentials') && (
+        <header className={css.page + ' ' + css.accessHeader}>
+          <h2>{t('credentialStore.settingsTitle')}</h2>
+          <SegmentedControl
+            id="account-access"
+            label={t('credentialStore.settingsTitle')}
+            value={tab}
+            options={[
+              { value: 'accounts', label: t('credentialStore.form.accounts') },
+              { value: 'credentials', label: t('credentialStore.title') },
+            ]}
+            onChange={go}
+            disabled={busy}
+          />
+        </header>
+      )}
       {tab === 'general' || tab === 'profile' ? (
         <section className={tab === 'general' ? shellCss.general : undefined}>
           {tab === 'general' && <h2 className={shellCss.pageTitle}>{t('settings.general')}</h2>}
@@ -364,14 +381,13 @@ export default function TeamSettings({
           scope={{ kind: 'private' }}
         />
       ) : (
-        <section className={css.page}>
-          <header>
-            <h2>
-              {tab === 'credentials'
-                ? t('credentialStore.title')
-                : t('credentialStore.form.accounts')}
-            </h2>
-          </header>
+        <section
+          key={tab}
+          className={css.page}
+          id={`account-access-${tab}-panel`}
+          role="tabpanel"
+          aria-labelledby={`account-access-${tab}`}
+        >
           {tab === 'credentials' && (
             <div className={css.info}>
               <HardDrive size={14} aria-hidden="true" />
@@ -437,18 +453,12 @@ export default function TeamSettings({
                 <label className={css.row + ' ' + css.rowControl}>
                   {t('credentialStore.form.kind')}{' '}
                   <select
+                    aria-label={t('credentialStore.form.kind')}
                     value={accountKind}
-                    onChange={(e) => {
-                      if (e.target.value === 'model') {
-                        go('models')
-                        return
-                      }
-                      setAccountKind(e.target.value as AccountDescriptor['kind'])
-                    }}
+                    onChange={(e) => setAccountKind(e.target.value as AccountKind)}
                   >
                     {[
                       ['account', t('credentialStore.form.account')],
-                      ['model', t('workspaceModel.title')],
                       ['connection', t('credentialUsage.connection')],
                       ['collector', t('credentialUsage.collector')],
                     ].map(([id, label]) => (

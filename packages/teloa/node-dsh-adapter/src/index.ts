@@ -27,6 +27,8 @@ import {
   defaultModelBackoff,
   executionTeamSnapshot,
   installedComponent,
+  modelProviderFailureReason,
+  type ModelProviderFailureReason,
   toolActivity,
   turnReviewCapture,
   turnReviewMaxFiles,
@@ -436,6 +438,7 @@ async function runDshTurn(
       finalText: string | undefined,
       reportedError = false
     let changedHistory = false
+    let providerFailure: { session: string; reason: ModelProviderFailureReason } | undefined
     let sawStep = false,
       completeUsage = true
     let outputExhausted = false
@@ -499,6 +502,16 @@ async function runDshTurn(
           }
         }),
         lines(child.stdio[3] as Readable, (value) => {
+          if ('modelFailure' in value && typeof value.sessionId === 'string') {
+            providerFailure =
+              value.modelFailure === null
+                ? undefined
+                : {
+                    session: value.sessionId,
+                    reason: modelProviderFailureReason.parse(value.modelFailure),
+                  }
+            return
+          }
           if ('inputCheckpoint' in value) {
             if (!turn.onInputCheckpoint) throw Error('Unexpected native input checkpoint')
             const receipt = nativeInputCheckpoint.parse(value.inputCheckpoint)
@@ -596,12 +609,14 @@ async function runDshTurn(
       turn.signal.throwIfAborted()
       if (outputExhausted) throw Error('model_output_limit')
       if (changedHistory) throw Error('continuation_source_changed')
-      if (status[0] !== 0 || reportedError || !root || finalText === undefined)
+      if (status[0] !== 0 || reportedError || !root || finalText === undefined) {
+        if (providerFailure && providerFailure.session === root) throw Error(providerFailure.reason)
         throw new Error(
           sawStderr
             ? 'DSH turn failed with runtime diagnostics'
             : 'DSH turn did not commit a reply',
         )
+      }
       if (review?.session === root) turn.onFileReview?.(review.files, review.total)
       for (const path of produced.get(root) ?? []) turn.onProducedFile?.(path)
       return finalText

@@ -1,7 +1,22 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
+import type { LlmFailure } from '@deepseek-ai/dsh-llm'
+import type { ModelProviderFailureReason } from '@teloa/protocol'
 import type { ModelAttempt, TurnUsage } from '@teloa/protocol/node'
+
+export function providerFailureReason(error: LlmFailure): ModelProviderFailureReason | null {
+  if (error.code === 'AUTH') return 'model_auth_rejected'
+  // The pinned pi-ai adapter preserves some HTTP statuses only at the start of the SDK message.
+  if (
+    error.code === 'NOT_FOUND' ||
+    error.status === 404 ||
+    (error.code === 'PI_AI_ERROR' && /^404\b/u.test(error.message))
+  )
+    return 'model_endpoint_not_found'
+  if (error.code === 'INVALID_REQUEST') return 'model_request_rejected'
+  return null
+}
 
 export function measuredUsage(raw: unknown): TurnUsage | null {
   if (!raw || typeof raw !== 'object') return null
@@ -20,16 +35,13 @@ export function measuredUsage(raw: unknown): TurnUsage | null {
   }
 }
 type Finished = Extract<ModelAttempt, { phase: 'finished' }>
-function failureStatus(code: string): Finished['status'] {
-  switch (code) {
+function failureStatus(error: LlmFailure): Finished['status'] {
+  if (providerFailureReason(error)) return 'configuration-error'
+  switch (error.code) {
     case 'RATE_LIMIT':
       return 'rate-limited'
     case 'SERVER':
       return 'service-unavailable'
-    case 'AUTH':
-    case 'NOT_FOUND':
-    case 'INVALID_REQUEST':
-      return 'configuration-error'
     case 'TRANSPORT':
     case 'TIMEOUT':
     case 'EMPTY_RESPONSE':
@@ -86,7 +98,7 @@ export function observeModelAttempts(
           const reason = chunk.reason
           status =
             reason.kind === 'error'
-              ? failureStatus(reason.failure.code)
+              ? failureStatus(reason.failure)
               : reason.kind === 'aborted'
                 ? 'cancelled'
                 : 'completed'

@@ -1,11 +1,19 @@
 import { z } from 'zod'
 
+export const modelProviderFailureReason = z.enum([
+  'model_auth_rejected',
+  'model_endpoint_not_found',
+  'model_request_rejected',
+])
+export type ModelProviderFailureReason = z.infer<typeof modelProviderFailureReason>
+
 /** Stable reasons a conversation can display without exposing a Node diagnostic. */
 export const conversationFailureReasons = [
   'continuation_source_changed',
   'directory_unavailable',
   'message_attachments_unavailable',
   'execution_model_unavailable',
+  ...modelProviderFailureReason.options,
   'model_configuration_error',
   'model_credential_unavailable',
   'model_output_limit',

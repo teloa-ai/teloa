@@ -304,8 +304,16 @@ test(
     const saving = page.waitForResponse(
       (r) => r.url().includes('/api/settings/model-profiles/') && r.request().method() === 'PUT',
     )
-    await models.getByRole('button', { name: '保存', exact: true }).click()
-    const deep = await (await saving).json()
+    const refresh = f.holdSuccessfulResponses('GET', '/api/settings/model-profiles')
+    let deep
+    try {
+      await models.getByRole('button', { name: '保存', exact: true }).click()
+      deep = await (await saving).json()
+      await refresh.received
+      assert.ok(await models.getByRole('button', { name: '编辑 DeepSeek' }).isDisabled())
+    } finally {
+      refresh.release()
+    }
     assert.deepEqual(
       deep.models.map((m) => m.id),
       ['deepseek-v4-pro', 'deepseek-flash'],

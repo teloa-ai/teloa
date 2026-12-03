@@ -9,7 +9,7 @@ import { registerProjectMilestoneTools } from './project-milestone-tools.ts'
 import { registerSkillTool } from './skill-tool.ts'
 import { registerPrivateCapabilities } from './capability-tool.ts'
 import { capabilityToolName } from '@teloa/protocol'
-import { observeModelAttempts } from './model-attempts.ts'
+import { observeModelAttempts, providerFailureReason } from './model-attempts.ts'
 import { observeExecutionTeam } from './execution-team.ts'
 import { observeToolActivity, type ToolObservation } from './tool-activity.ts'
 import { observeFileReview } from './turn-file-review.ts'
@@ -197,6 +197,16 @@ export function apply(
   })
   ctx.effect(() => () => {
     output.end()
+  })
+  ctx.on('session/event', (session, event) => {
+    if (session.header.parentSession || event.type !== 'turn/end') return
+    const { reason } = event.data
+    output.write(
+      JSON.stringify({
+        sessionId: String(session.id),
+        modelFailure: reason.kind === 'error' ? providerFailureReason(reason.error) : null,
+      }) + '\n',
+    )
   })
   ctx.on('agent/created', ({ agent }) => {
     const granted = agent.session.header.parentSession

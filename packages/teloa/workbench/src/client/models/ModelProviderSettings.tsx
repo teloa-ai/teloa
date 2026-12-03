@@ -127,6 +127,7 @@ export function ModelProviderSettings({
   }>('/api/settings/model-profiles', revision, true)
   if (!state.data) return <RequestStatus error={state.error} />
   const { profiles, catalog, backoff } = state.data
+  const updating = saving || state.revision !== revision
   const blankDeepseek = !profiles.some((p) => p.route.provider === 'dsh-default' && !p.teamId)
   const cards: (ModelProfile | null)[] = [...(blankDeepseek ? [null] : []), ...profiles]
   const close = () => {
@@ -198,7 +199,7 @@ export function ModelProviderSettings({
                 <div className={s.rowActions}>
                   <button
                     type="button"
-                    disabled={saving}
+                    disabled={updating}
                     className={s.secondaryButton}
                     aria-expanded={open}
                     aria-label={copy('editProvider').replace('{provider}', name)}
@@ -214,7 +215,7 @@ export function ModelProviderSettings({
                   {profile && (
                     <button
                       type="button"
-                      disabled={saving}
+                      disabled={updating}
                       className={s.dangerButton}
                       aria-label={copy('removeProvider').replace('{provider}', name)}
                       onClick={() => {
@@ -246,7 +247,7 @@ export function ModelProviderSettings({
       {!adding ? (
         <button
           className={s.addButton}
-          disabled={saving}
+          disabled={updating}
           type="button"
           onClick={() => {
             setAdding(true)

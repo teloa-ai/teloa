@@ -140,7 +140,25 @@ test(
       ).ok(),
     )
     await page.goto(f.base + '/#settings?section=teloa-credential-store')
-    await page.locator('[data-teloa-settings-page="credentials"]').waitFor()
+    const hub = page.getByRole('button', { name: '账号、连接与密钥', exact: true })
+    const keysTab = page.getByRole('tab', { name: '密钥存储', exact: true })
+    const accountsTab = page.getByRole('tab', { name: '账号与连接', exact: true })
+    await page.getByRole('tabpanel', { name: '密钥存储' }).waitFor()
+    assert.equal(await hub.getAttribute('aria-current'), 'page')
+    await keysTab.press('ArrowLeft')
+    await page.getByRole('tabpanel', { name: '账号与连接' }).waitFor()
+    assert.equal(new URL(page.url()).hash, '#settings?section=accounts')
+    assert.equal(await accountsTab.getAttribute('aria-selected'), 'true')
+    assert.deepEqual(
+      await page
+        .getByLabel('类型', { exact: true })
+        .locator('option')
+        .evaluateAll((options) => options.map((option) => option.value)),
+      ['account', 'connection', 'collector'],
+    )
+    await page.goBack()
+    await page.getByRole('tabpanel', { name: '密钥存储' }).waitFor()
+    assert.equal(await hub.getAttribute('aria-current'), 'page')
     const row = page.locator('[data-credential-id="' + shared.id + '"]'),
       usage = row.getByRole('button', { name: '使用位置', exact: true })
     const drawer = page.getByRole('dialog', { name: '使用位置', exact: true })

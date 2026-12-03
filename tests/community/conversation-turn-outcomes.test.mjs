@@ -61,6 +61,11 @@ test(
     const firstRow = page.locator('[data-turn-outcome="' + first.executionId + '"]')
     const secondRow = page.locator('[data-turn-outcome="' + second.executionId + '"]')
     await firstRow.getByText('已限流', { exact: true }).waitFor({ timeout: 10000 })
+    const denied = await start('更换模型后的合成问题')
+    await record(denied, { kind: 'started' })
+    await record(denied, { kind: 'failed', reason: 'model_auth_rejected' })
+    const authNotice = '模型提供商拒绝了鉴权。请在「设置 → 模型」核对该提供商的凭据和访问权限。'
+    await page.getByText(authNotice, { exact: true }).waitFor()
     const unsettled = await start('此前需要核对的合成问题')
     await record(unsettled, { kind: 'started' })
     peer.send({
@@ -147,22 +152,26 @@ test(
         if (!response.ok() || new URL(response.url()).pathname !== path + '/turn-outcomes')
           return false
         const result = await response.json().catch(() => null)
-        return result?.conversationId === conversation && result.items?.length === 2
+        return result?.conversationId === conversation && result.items?.length === 3
       }),
       unavailable.getByRole('button', { name: '重试' }).click().finally(clicked.resolve),
     ])
     assert.deepEqual(
       (await recovered.json()).items.map((item) => [item.messageId, item.executionId]),
-      [first, second].map((run) => [run.inputMessageId, run.executionId]),
+      [first, second, denied].map((run) => [run.inputMessageId, run.executionId]),
     )
     await firstRow.getByText('已限流', { exact: true }).waitFor()
     await secondRow.getByText('本次执行失败。', { exact: true }).waitFor()
+    await page
+      .locator('[data-turn-outcome="' + denied.executionId + '"]')
+      .getByText(authNotice)
+      .waitFor()
     source = 'check-again'
     await page.evaluate(() => globalThis.document.dispatchEvent(new Event('visibilitychange')))
     await refreshing.promise
     try {
       assert.equal(await page.getByText(privateDetail, { exact: true }).count(), 0)
-      assert.equal(await page.locator('[data-turn-outcome]').count(), 2)
+      assert.equal(await page.locator('[data-turn-outcome]').count(), 3)
       assert.equal(await firstRow.getByRole('button').count(), 0)
     } finally {
       denyRead.resolve()
@@ -182,6 +191,7 @@ test(
       [
         [history.messages[0].id, first.executionId, 'failed', 'model_rate_limited'],
         [history.messages[1].id, second.executionId, 'failed', null],
+        [denied.inputMessageId, denied.executionId, 'failed', 'model_auth_rejected'],
       ],
     )
     assert.equal(result.next, null)

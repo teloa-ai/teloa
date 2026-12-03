@@ -8,6 +8,19 @@
   color: var(--teloa-text);
   font-size: var(--teloa-font-body);
 }
+.accessHeader {
+  align-items: flex-start;
+  margin-bottom: 16px;
+}
+.accessHeader [role='tablist'] {
+  max-width: 100%;
+}
+.accessHeader [role='tab'] {
+  min-height: 28px;
+  height: auto;
+  padding: 4px 12px;
+  white-space: normal;
+}
 .page h2 {
   font-size: var(--teloa-font-page);
   margin: 0;

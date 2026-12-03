@@ -50,6 +50,96 @@ async function server(t, handle) {
   return 'http://127.0.0.1:' + s.address().port
 }
 test(
+  'MiniMax CN sends its bound key and model to Messages and reports the reason for a refusal',
+  { timeout: 60000 },
+  async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), 'teloa-minimax-'))
+    t.after(() => rm(dir, { recursive: true, force: true }))
+    const key = randomUUID()
+    const seen = []
+    let status = 401
+    const url = await server(t, async (req, res) => {
+      const chunks = []
+      for await (const chunk of req) chunks.push(chunk)
+      const body = JSON.parse(Buffer.concat(chunks).toString())
+      seen.push({
+        path: new URL(req.url, 'http://localhost').pathname,
+        keyMatches: req.headers['x-api-key'] === key,
+        model: body.model,
+      })
+      if (status === 200) {
+        res.writeHead(200, { 'content-type': 'text/event-stream' })
+        const send = (type, fields) =>
+          res.write('event: ' + type + '\ndata: ' + JSON.stringify({ type, ...fields }) + '\n\n')
+        send('message_start', {
+          message: {
+            type: 'message',
+            id: 'msg_test',
+            model: body.model,
+            role: 'assistant',
+            content: [],
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: 4, output_tokens: 0 },
+          },
+        })
+        send('content_block_start', { index: 0, content_block: { type: 'text', text: '' } })
+        send('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'OK' } })
+        send('content_block_stop', { index: 0 })
+        send('message_delta', {
+          delta: { stop_reason: 'end_turn', stop_sequence: null },
+          usage: { output_tokens: 1 },
+        })
+        send('message_stop', {})
+        res.end()
+        return
+      }
+      res.writeHead(status, { 'content-type': 'application/json' }).end(
+        JSON.stringify({
+          type: 'error',
+          error: { type: 'api_error', message: 'Synthetic provider detail ' + key },
+        }),
+      )
+    })
+    const run = createDshDriver({
+      home: dir,
+      workspace: dir,
+      modelKey: () => {
+        throw Error('unexpected fallback')
+      },
+    })
+    const turn = () =>
+      run({
+        text: 'Reply OK',
+        onSession: () => {},
+        onText: () => {},
+        signal: AbortSignal.timeout(15000),
+        model: {
+          provider: 'minimax-cn',
+          name: 'MiniMax-M3',
+          url: url + '/anthropic',
+          secret: { mode: 'value', value: key },
+        },
+      })
+    for (const [httpStatus, reason] of [
+      [401, 'model_auth_rejected'],
+      [403, 'model_auth_rejected'],
+      [404, 'model_endpoint_not_found'],
+      [400, 'model_request_rejected'],
+    ]) {
+      status = httpStatus
+      await assert.rejects(turn(), { message: reason })
+    }
+    status = 200
+    assert.equal(await turn(), 'OK')
+    assert.deepEqual(
+      seen,
+      Array(5).fill({ path: '/anthropic/v1/messages', keyMatches: true, model: 'MiniMax-M3' }),
+    )
+  },
+)
+
+test(
   'real DSH sends configured gateway headers only to the model and never writes their values into its patch',
   { timeout: 45000 },
   async (t) => {

@@ -209,7 +209,11 @@ function checkSelectedModel(direction) {
       (r) => r.state === 'failed',
       'credential failure returns immediately',
     )
-    assert.equal(denied.reviewReason, 'model_configuration_error')
+    assert.equal(denied.reviewReason, 'model_auth_rejected')
+    assert.equal(
+      (await json('GET', '/conversations/' + conversation.id + '/messages')).latestExecution.reason,
+      'model_auth_rejected',
+    )
     assert.equal(calls.length, 4)
     assert.equal(
       (await json('GET', '/executions/' + refused.executionId + '/model-diagnostics')).latest
