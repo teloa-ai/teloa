@@ -389,6 +389,11 @@
   padding-top: 8px;
   margin-top: 12px;
 }
+.panelActions:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
 .panelActions > button {
   display: flex;
   align-items: center;

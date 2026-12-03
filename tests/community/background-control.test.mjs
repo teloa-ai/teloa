@@ -1,3 +1,4 @@
+import { revealWorkbenchAccount } from './open-workbench-page.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -238,10 +239,9 @@ test(
     await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
     await page.locator('[data-composer-input]').waitFor()
     await json('PUT', root + '/resources/' + plan.id + '/enabled', { enabled: true })
-    const header = page
-      .locator('header')
-      .filter({ has: page.getByRole('button', { name: '账号', exact: true }) })
-    const avatar = header.getByRole('button', { name: '账号', exact: true })
+    const header = page.locator('[data-guest-workbench] > div > header').first()
+    const avatar = await revealWorkbenchAccount(page)
+    assert.equal(await header.getByRole('button', { name: '账号', exact: true }).count(), 0)
     const pause = page.getByRole('menuitem', { name: '暂停后台工作', exact: true })
     const resume = header.getByRole('button', { name: '恢复后台工作', exact: true })
     const before = await read()
@@ -257,11 +257,14 @@ test(
     const mobile = await context.newPage()
     await mobile.setViewportSize({ width: 390, height: 844 })
     await mobile.goto(base + '/#settings?section=general', { waitUntil: 'domcontentloaded' })
-    const mobileAvatar = mobile.locator('header').getByRole('button', { name: '账号', exact: true })
     const mobileResume = mobile
       .locator('header')
       .getByRole('button', { name: '恢复后台工作', exact: true })
-    await mobileAvatar.waitFor()
+    await mobile.getByRole('button', { name: '展开导航', exact: true }).waitFor()
+    assert.equal(
+      await mobile.locator('header').getByRole('button', { name: '账号', exact: true }).count(),
+      0,
+    )
     assert.equal(await mobileResume.count(), 0)
     const policyUrl = (url) => url.pathname === policy
     let unconfirmed
@@ -448,7 +451,7 @@ test(
     )
     const late = await assign(await publish('late-complete'))
     await finalizing.promise
-    await mobileAvatar.click()
+    await (await revealWorkbenchAccount(mobile)).click()
     await mobile.getByRole('menuitem', { name: '暂停后台工作', exact: true }).click()
     await until(
       () =>

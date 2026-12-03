@@ -179,7 +179,9 @@
   color: var(--teloa-muted);
 }
 .conversationTitle {
-  display: contents;
+  display: flex;
+  flex: 1 1 clamp(116px, 25vw, 180px);
+  min-width: 0;
 }
 
 .settingsBreadcrumb > span {

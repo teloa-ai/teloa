@@ -459,7 +459,11 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   }
   const select = (next: string, remember = true) => {
     if (remember && conversationIdFromHash() !== next)
-      history.replaceState(null, '', '#conversation=' + next)
+      history.replaceState(
+        location.hash === '#assistant' ? history.state : null,
+        '',
+        '#conversation=' + next,
+      )
     if (row.current?.id === next) return
     row.current?.reads.abort()
     const current = {
@@ -594,6 +598,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         (entry.kind === 'executionChanged' && entry.conversationId === row.current?.id)
       )
         void refreshWork().catch(fail)
+      if (entry.kind === 'groupChanged') refreshDirectory((n) => n + 1)
       if (entry.kind === 'conversationDirectoryChanged') {
         refreshDirectory((n) => n + 1)
         if (

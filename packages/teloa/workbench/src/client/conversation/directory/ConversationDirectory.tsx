@@ -6,7 +6,15 @@ import {
   ConversationManagementStatus,
 } from './ConversationManagement.tsx'
 import { useOpenEmployeeDialogue } from '../EmployeeChatButton.tsx'
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  Suspense,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import clsx from 'clsx'
 import { ArchiveRestore, Plus, RefreshCw, Search, X } from 'lucide-react'
 import type {
@@ -15,27 +23,36 @@ import type {
   DialogueEmployee,
 } from '@teloa/protocol'
 import { useI18n } from '../../i18n/provider.tsx'
-import { useDirectoryPages } from '../../work/directory-data.ts'
-import { conversationIdFromHash } from '../../route-query.ts'
+import {
+  useDirectoryPages,
+  useDirectorySearch,
+  type DirectoryOwner,
+} from '../../work/directory-data.ts'
+import { useWorkbenchHash } from '../../route-query.ts'
 import { DirectoryFilterPopover } from '../../DirectoryFilterPopover.tsx'
 import { useKeyboard, useKeyboardTarget } from '../../shortcuts/use-shortcuts.ts'
 import { RequestStatus, useBusinessRead } from '../../business/read.tsx'
 import { conversationHeaderCopy } from '../../conversation-header-copy.ts'
 import { ConversationHistoryRow } from './ConversationHistoryRow.tsx'
 import { DirectoryTypeButtons } from './DirectoryTypeButtons.tsx'
-import { directoryVisit, rememberDirectoryType, visitDirectoryType } from './type-navigation.ts'
+import { directoryVisit, useDirectoryType, type DirectoryType } from './type-navigation.ts'
+import { loadWorkbenchPage } from '../../load-workbench-page.tsx'
+import { GroupDirectoryRows } from './GroupDirectoryRows.tsx'
+import { groupLink } from '../../groups/route.ts'
 import css from './WorkDirectory.module.css'
 import folder from './DialogueDirectory.module.css'
 import directory from '../../DirectoryPane.module.css'
 
+const CreateGroup = loadWorkbenchPage(async () => ({
+  default: (await import('../../groups/GroupSettings.tsx')).GroupSettings,
+}))
+
 export function ConversationDirectory({
-  query,
-  kind,
-  setKind,
+  owner,
+  groupId,
+  entryOpened,
   actor,
   topicChanged,
-  session,
-  search,
   selected,
   open,
   create,
@@ -45,29 +62,55 @@ export function ConversationDirectory({
   close,
   children,
 }: {
-  actor: DialogueEmployee | undefined
-  topicChanged: (topic: string | undefined) => void
-  session: string
-  kind: 'assistant' | 'employee'
-  setKind: (kind: 'assistant' | 'employee') => void
-  query: string
-  search: (value: string) => void
-  selected: string | undefined
+  owner: DirectoryOwner
+  groupId?: string | null
+  entryOpened: () => void
+  actor?: DialogueEmployee | undefined
+  topicChanged?: (topic: string | undefined) => void
+  selected?: string | undefined
   open: (id: string, message?: string) => void
   create: () => void
   revision: number
   focus: boolean
   onFocus: () => void
   close: () => void
-  children: ReactNode
+  children?: ReactNode
 }) {
+  const session = owner.sessionId
+  const { kind, choose } = useDirectoryType(
+    session,
+    groupId !== undefined ? 'group' : actor ? 'employee' : 'assistant',
+  )
+  const hash = useWorkbenchHash()
+  const linkedQuery = hash.startsWith('#conversations?')
+    ? new URLSearchParams(hash.split('?')[1]).get('query')
+    : null
+  const [queries, setQueries] = useState<Record<DirectoryType, string>>({
+    assistant: linkedQuery ?? '',
+    employee: '',
+    group: '',
+  })
+  const query = queries[kind]
+  const search = (value: string) => setQueries((previous) => ({ ...previous, [kind]: value }))
+  useEffect(() => {
+    if (linkedQuery !== null) setQueries((previous) => ({ ...previous, assistant: linkedQuery }))
+  }, [hash, linkedQuery])
+  const [creatingGroup, setCreatingGroup] = useState(false)
   const employeeChat = useOpenEmployeeDialogue(session)
   const { t, locale } = useI18n(),
     input = useRef<HTMLInputElement>(null)
-  const [applied, setApplied] = useState(query.trim()),
-    [retry, setRetry] = useState(0),
-    [archived, showArchived] = useState(false)
-  const org = useDialogueFolders(session, revision + retry)
+  const assistantQuery = useDirectorySearch(queries.assistant)
+  const employeeQuery = useDirectorySearch(queries.employee)
+  const applied = kind === 'employee' ? employeeQuery : assistantQuery
+  const [retry, setRetry] = useState(0),
+    [archiveFilters, setArchiveFilters] = useState({ assistant: false, employee: false })
+  const archived = kind !== 'group' && archiveFilters[kind]
+  const showArchived = (value: boolean) => {
+    if (kind !== 'group') setArchiveFilters((previous) => ({ ...previous, [kind]: value }))
+  }
+  // Reuse existing folder drafts and request receipts when entering either directory.
+  const folderScope = kind === 'group' ? session + ':' + owner.workspace.id : session
+  const org = useDialogueFolders(folderScope, revision + retry)
   const stateName = useId()
   const manage = useConversationManagement(
     session,
@@ -91,8 +134,8 @@ export function ConversationDirectory({
   }
   const currentTitle = current && titleFor(current, actor?.name)
   useLayoutEffect(() => {
-    topicChanged(currentTitle)
-    return () => topicChanged(undefined)
+    topicChanged?.(currentTitle)
+    return () => topicChanged?.(undefined)
   }, [currentTitle, topicChanged])
   type Shortcut = 'rename' | 'archive'
   const pendingShortcut = useRef<{ id: string; action: Shortcut }>()
@@ -125,17 +168,13 @@ export function ConversationDirectory({
   useKeyboardTarget(keyboard, 'session.archive', () => command('archive'))
   // The first visible message can arrive before the selected conversation's management revision.
   useEffect(applyShortcut, [selected, current, presentation.error])
-  useEffect(() => {
-    const timer = setTimeout(() => setApplied(query.trim()), 160)
-    return () => clearTimeout(timer)
-  }, [query])
   useLayoutEffect(() => {
-    if (focus && selected && input.current?.getClientRects().length) {
+    if (focus && (selected || groupId !== undefined) && input.current?.getClientRects().length) {
       input.current.focus()
       input.current.select()
       onFocus()
     }
-  }, [focus, onFocus, selected])
+  }, [focus, onFocus, selected, groupId])
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000)
@@ -150,10 +189,10 @@ export function ConversationDirectory({
       ...(archived ? { state: 'archived' } : {}),
     })
   const hasFolders = !!org.state?.folders.length
-  const groupResults = !!applied || archived
-  const unfiledPath = groupResults ? path : path + '&folder=unfiled'
+  const flatResults = !!applied || archived
+  const unfiledPath = flatResults ? path : path + '&folder=unfiled'
   const { page, fresh, error, more, loadingMore } = useDirectoryPages<ConversationDirectoryItem>(
-    unfiledPath,
+    kind === 'group' || query.trim() !== applied ? null : unfiledPath,
     revision + retry + (org.state?.revision ?? 0),
     { preserveVisibleRange: true },
   )
@@ -213,8 +252,13 @@ export function ConversationDirectory({
           <Search size={14} />
           <input
             ref={input}
-            aria-label={t('workDirectory.search.aria')}
-            placeholder={t('workDirectory.search.placeholder')}
+            aria-label={t(
+              kind === 'group' ? 'collaboration.search.aria' : 'workDirectory.search.aria',
+            )}
+            placeholder={t(
+              kind === 'group' ? 'collaboration.search.aria' : 'workDirectory.search.placeholder',
+            )}
+            title={kind === 'group' ? t('collaboration.search.placeholder') : undefined}
             value={query}
             maxLength={240}
             onChange={(e) => search(e.target.value)}
@@ -238,7 +282,11 @@ export function ConversationDirectory({
           closeOnSelect
           panelClassName={css.createPanel}
         >
-          {kind === 'employee' && actor ? (
+          {kind === 'group' ? (
+            <button type="button" onClick={() => setCreatingGroup(true)}>
+              {t('collaboration.action.new')}
+            </button>
+          ) : kind === 'employee' && actor ? (
             <button
               type="button"
               disabled={employeeChat.busy}
@@ -273,31 +321,43 @@ export function ConversationDirectory({
             {t('folders.create')}
           </button>
         </DirectoryFilterPopover>
-        <DirectoryFilterPopover label={t('conversationDirectory.filters')}>
+        <DirectoryFilterPopover
+          label={t(
+            kind === 'group'
+              ? 'conversationDirectory.groupOptions'
+              : 'conversationDirectory.filters',
+          )}
+        >
           {(closeFilter) => (
             <>
-              <fieldset>
-                <legend>{t('conversationDirectory.state')}</legend>
-                {[false, true].map((value) => (
-                  <label key={String(value)}>
-                    <input
-                      type="radio"
-                      name={stateName}
-                      checked={archived === value}
-                      onChange={() => showArchived(value)}
-                    />
-                    {t(value ? 'workDirectory.tab.archived' : 'workDirectory.tab.active')}
-                  </label>
-                ))}
-              </fieldset>
+              {kind !== 'group' && (
+                <fieldset>
+                  <legend>{t('conversationDirectory.state')}</legend>
+                  {[false, true].map((value) => (
+                    <label key={String(value)}>
+                      <input
+                        type="radio"
+                        name={stateName}
+                        checked={archived === value}
+                        onChange={() => showArchived(value)}
+                      />
+                      {t(value ? 'workDirectory.tab.archived' : 'workDirectory.tab.active')}
+                    </label>
+                  ))}
+                </fieldset>
+              )}
               <div className={css.panelActions}>
                 <button
                   type="button"
-                  disabled={!ready || (!fresh && !error)}
+                  disabled={kind !== 'group' && (!ready || (!fresh && !error))}
                   onClick={() => setRetry((n) => n + 1)}
                 >
                   <RefreshCw size={16} />
-                  {t('workDirectory.refresh')}
+                  {t(
+                    kind === 'group'
+                      ? 'conversationDirectory.refreshGroups'
+                      : 'workDirectory.refresh',
+                  )}
                 </button>
                 <button
                   type="button"
@@ -318,21 +378,19 @@ export function ConversationDirectory({
       <DirectoryTypeButtons
         active={kind}
         focusOnMount={directoryVisit(session)?.keyboard === true}
-        choose={(type, keyboard) => {
-          // The route already names the conversation while its first response is still in flight.
-          const conversation = conversationIdFromHash() ?? selected ?? null
-          const visit = { session, conversation, keyboard, type }
-          if (type === 'group') {
-            rememberDirectoryType({ ...visit, type: kind })
-            visitDirectoryType(visit)
-          } else {
-            rememberDirectoryType(visit)
-            setKind(type)
-          }
-        }}
+        choose={choose}
       />
       <div className={css.directoryScroll}>
-        {!ready || (!page && !error) ? (
+        {kind === 'group' ? (
+          <GroupDirectoryRows
+            org={org}
+            query={query}
+            revision={revision + retry + (org.state?.revision ?? 0)}
+            selected={groupId}
+            retry={() => setRetry((n) => n + 1)}
+            onSelect={entryOpened}
+          />
+        ) : !ready || (!page && !error) ? (
           <p role="status">{t('workDirectory.syncing')}</p>
         ) : error ? (
           <>
@@ -344,7 +402,7 @@ export function ConversationDirectory({
         ) : (
           page && (
             <>
-              {!page.items.length && (!hasFolders || groupResults) && (
+              {!page.items.length && (!hasFolders || flatResults) && (
                 <p role="status">
                   {t(
                     query.trim()
@@ -355,7 +413,7 @@ export function ConversationDirectory({
               )}
               <div className={clsx(css.rows, directory.rows)}>
                 {org.state?.folders.map((f) => {
-                  const matches = groupResults
+                  const matches = flatResults
                     ? page.items.filter((row) => row.folderId === f.id)
                     : []
                   if (archived && !matches.length) return null
@@ -364,10 +422,10 @@ export function ConversationDirectory({
                       key={f.id}
                       org={org}
                       folder={f}
-                      count={groupResults ? matches.length : f[kind]}
+                      count={flatResults ? matches.length : f[kind]}
                       query={applied}
                     >
-                      {groupResults ? (
+                      {flatResults ? (
                         matches.map(renderRow)
                       ) : f[kind] > 0 ? (
                         <FiledConversations
@@ -401,6 +459,22 @@ export function ConversationDirectory({
       <ConversationManagementStatus manage={manage} revision={revision + retry} />
       <FolderDialogs org={org} />
       {children}
+      {creatingGroup && (
+        <Suspense fallback={<RequestStatus />}>
+          <CreateGroup
+            group={null}
+            initialMembers={false}
+            scope={owner.workspace.id + ':' + session}
+            revision={revision}
+            close={() => setCreatingGroup(false)}
+            saved={(id) => {
+              setCreatingGroup(false)
+              location.hash = groupLink(id)
+              entryOpened()
+            }}
+          />
+        </Suspense>
+      )}
     </section>
   )
 }

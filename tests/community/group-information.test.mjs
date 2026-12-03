@@ -118,7 +118,8 @@ test(
     }
     const page = await desktop.newPage()
     await page.goto(base + '/#groups')
-    const directory = page.getByRole('complementary', { name: '协作群目录' })
+    const directory = page.locator('[data-conversation-directory]')
+    await directory.getByRole('button', { name: '添加对话', exact: true }).click()
     await directory.getByRole('button', { name: '创建协作群' }).click()
     const form = page.getByRole('dialog')
     await form.getByLabel('群名称').fill('交班群')
@@ -156,7 +157,7 @@ test(
     }
     await form.getByRole('button', { name: '保存群设置' }).click()
     await form.waitFor({ state: 'hidden' })
-    const search = directory.getByPlaceholder('搜索群、公告或编号')
+    const search = directory.getByRole('textbox', { name: '搜索协作群' })
     for (const query of [' delta ', id.toUpperCase(), '交班']) {
       await search.fill(query)
       await directory.getByRole('button', { name: '交班群', exact: true }).waitFor()

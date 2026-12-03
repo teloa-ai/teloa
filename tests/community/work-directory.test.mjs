@@ -73,11 +73,13 @@ test(
       if (new URL(request.url()).pathname === archivePath && request.method() === 'POST')
         writes.push(request.postDataJSON())
     })
+    const archive = page.getByRole('button', { name: '归档计划', exact: true })
+    await archive.waitFor()
     const response = page.waitForResponse(
       (entry) =>
         new URL(entry.url()).pathname === archivePath && entry.request().method() === 'POST',
     )
-    await page.getByRole('button', { name: '归档计划', exact: true }).click()
+    await archive.click()
     const receipt = await (await response).json()
     assert.equal(receipt.planId, id)
     assert.ok(receipt.archivedAt)
@@ -215,10 +217,13 @@ test(
     await search.pressSequentially(plan.title)
     await filters.focus()
     await filters.press('Enter')
-    const choices = directoryView.getByRole('dialog').getByRole('combobox')
-    await choices.nth(1).selectOption('paused')
-    await choices.nth(2).selectOption(plan.employeeId)
-    await choices.nth(2).press('Escape')
+    const filterPanel = directoryView.getByRole('dialog')
+    const employeeChoice = filterPanel.getByRole('combobox', { name: '负责人', exact: true })
+    await filterPanel
+      .getByRole('combobox', { name: '全部状态', exact: true })
+      .selectOption('paused')
+    await employeeChoice.selectOption(plan.employeeId)
+    await employeeChoice.press('Escape')
     const scopedList = new URL(page.url())
     const filterValues = new URLSearchParams(scopedList.hash.split('?')[1])
     assert.deepEqual(

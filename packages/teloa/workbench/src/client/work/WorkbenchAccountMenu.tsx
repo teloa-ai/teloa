@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import clsx from 'clsx'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { BackgroundCommand, BackgroundStatus, DeploymentSession } from '@teloa/protocol'
-import { ChevronDown, Pause, Play, RotateCw, UserRound } from 'lucide-react'
+import { Pause, Play, RotateCw, UserRound } from 'lucide-react'
 import { Menu, MenuItemButton } from '../conversation/primitives/Menu.tsx'
 import { useToast } from '../Toast.tsx'
 import { useI18n } from '../i18n/provider.tsx'
@@ -15,12 +17,18 @@ export function WorkbenchAccountMenu({
   accountLabel,
   accountPending,
   openAccount,
+  statusHost,
+  closeNavigation,
+  navigationToggle,
 }: {
   owner: Extract<DeploymentSession, { status: 'signed-in' }>
   initials: string
   accountLabel: string
   accountPending: boolean
   openAccount: () => void
+  statusHost: HTMLElement | null
+  closeNavigation: () => void
+  navigationToggle: RefObject<HTMLButtonElement>
 }) {
   const { t } = useI18n()
   const toast = useToast()
@@ -74,8 +82,12 @@ export function WorkbenchAccountMenu({
     if (errorToast.current !== undefined) toast.dismiss(errorToast.current)
     try {
       const receipt = await teamRequest<BackgroundStatus>(path, 'POST', pending)
-      if (action === 'resume' && document.activeElement === resumeButton.current)
-        trigger.current?.focus()
+      if (action === 'resume' && document.activeElement === resumeButton.current) {
+        const visibleToggle = navigationToggle.current?.getClientRects().length
+          ? navigationToggle.current
+          : trigger.current
+        visibleToggle?.focus()
+      }
       setConfirmed((current) => (current && current.version >= receipt.version ? current : receipt))
       command.current = undefined
     } catch (e) {
@@ -87,38 +99,42 @@ export function WorkbenchAccountMenu({
     }
   }
   return (
-    <div className={css.headerAccountActions}>
-      {data?.paused && (
-        <div className={css.backgroundControl}>
-          <span role="status">
-            {inFlight ? t('background.stopping', { count: inFlight }) : t('background.paused')}
-            {data.needsReview ? ' · ' + t('background.review', { count: data.needsReview }) : ''}
-          </span>
-          <button
-            ref={resumeButton}
-            type="button"
-            className={css.hubTab}
-            aria-label={t('background.resume')}
-            title={t('background.resume')}
-            disabled={busy}
-            onClick={() => void change('resume')}
-          >
-            <Play size={14} aria-hidden />
-            <span>{t('background.resumeShort')}</span>
-          </button>
-        </div>
-      )}
+    <>
+      {data?.paused &&
+        statusHost &&
+        createPortal(
+          <div className={css.backgroundControl}>
+            <span role="status">
+              {inFlight ? t('background.stopping', { count: inFlight }) : t('background.paused')}
+              {data.needsReview ? ' · ' + t('background.review', { count: data.needsReview }) : ''}
+            </span>
+            <button
+              ref={resumeButton}
+              type="button"
+              className={css.hubTab}
+              aria-label={t('background.resume')}
+              title={t('background.resume')}
+              disabled={busy}
+              onClick={() => void change('resume')}
+            >
+              <Play size={14} aria-hidden />
+              <span>{t('background.resumeShort')}</span>
+            </button>
+          </div>,
+          statusHost,
+        )}
       <Menu
         portal
         autoFocus
-        align="end"
+        side="top"
+        align="start"
         open={open}
         onClose={() => setOpen(false)}
         anchor={
           <button
             ref={trigger}
             type="button"
-            className={css.button}
+            className={clsx(css.profileButton, css.avatar)}
             aria-label={accountLabel}
             title={accountLabel}
             aria-haspopup="menu"
@@ -126,7 +142,6 @@ export function WorkbenchAccountMenu({
             onClick={() => setOpen((value) => !value)}
           >
             {initials || <UserRound size={16} aria-hidden />}
-            <ChevronDown size={12} aria-hidden />
           </button>
         }
       >
@@ -136,6 +151,7 @@ export function WorkbenchAccountMenu({
           onSelect={() => {
             setOpen(false)
             trigger.current?.focus()
+            closeNavigation()
             openAccount()
           }}
         >
@@ -152,6 +168,7 @@ export function WorkbenchAccountMenu({
             disabled={!data || busy}
             onSelect={() => {
               setOpen(false)
+              closeNavigation()
               void change('pause')
             }}
           >
@@ -159,6 +176,6 @@ export function WorkbenchAccountMenu({
           </MenuItemButton>
         )}
       </Menu>
-    </div>
+    </>
   )
 }

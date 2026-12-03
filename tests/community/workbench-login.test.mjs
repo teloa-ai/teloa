@@ -9,7 +9,7 @@ import { test } from 'node:test'
 import { promisify } from 'node:util'
 import { startFixtureDatabase } from './database-fixture.mjs'
 import { firefox } from 'playwright'
-import { openWorkbenchAccount } from './open-workbench-page.mjs'
+import { revealWorkbenchAccount, openWorkbenchAccount } from './open-workbench-page.mjs'
 import { isolateWorkspace } from '../../deploy/community/isolate-build.cjs'
 
 const exec = promisify(execFile)
@@ -144,7 +144,7 @@ test(
       await dialog.getByLabel('部署初始化码', { exact: false }).fill(proof.trim())
       await dialog.getByLabel('密码', { exact: true }).fill('browser test password')
       await dialog.getByRole('button', { name: '设置登录密码' }).click()
-      await page.locator('header').getByRole('button', { name: '账号', exact: true }).waitFor()
+      await revealWorkbenchAccount(page)
       const oldRead = page.waitForResponse(
         (r) => r.url() === sessionUrl && r.headers()['x-delayed-session'] === 'setup',
       )
@@ -157,7 +157,10 @@ test(
           ),
       )
       assert.ok(
-        await page.locator('header').getByRole('button', { name: '账号', exact: true }).isVisible(),
+        await page
+          .locator('[data-guest-workbench] > aside')
+          .getByRole('button', { name: '账号', exact: true })
+          .isVisible(),
       )
       const state = await page.evaluate(async () => (await fetch('/api/session')).json())
       assert.equal(state.status, 'signed-in')
@@ -200,12 +203,13 @@ test(
         .getByLabel('密码', { exact: true })
         .fill('browser test password')
       await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
-      await page.locator('header').getByRole('button', { name: '账号', exact: true }).waitFor()
+      await revealWorkbenchAccount(page)
       await page.locator('[data-authenticated-conversation]').waitFor()
       const again = await page.evaluate(async () => (await fetch('/api/session')).json())
       assert.equal(again.userId, state.userId)
       assert.equal(again.workspace.generalTeamId, state.workspace.generalTeamId)
       assert.notEqual(again.sessionId, state.sessionId)
+      await page.getByRole('button', { name: '关闭导航', exact: true }).first().click()
       await page.setViewportSize({ width: 1366, height: 900 })
       const views = [
         ['home', page.locator('[data-teloa-home-briefing]')],

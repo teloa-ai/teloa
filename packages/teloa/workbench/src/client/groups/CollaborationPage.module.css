@@ -82,36 +82,6 @@
   flex: 1;
   min-height: 0;
 }
-.directory {
-  flex: 0 0 280px;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  border-right: 1px solid var(--teloa-border);
-  background: var(--teloa-background);
-  box-sizing: border-box;
-}
-.directory > header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 23px 18px 14px;
-}
-.directory > header > div {
-  flex: 1;
-  min-width: 0;
-}
-.directory h2 {
-  font-size: var(--teloa-font-section);
-  font-weight: var(--teloa-weight-heading);
-  margin: 0 0 4px;
-  line-height: var(--teloa-leading-label);
-}
-.directory > header span {
-  display: block;
-  font-size: var(--teloa-font-caption);
-  color: var(--teloa-muted);
-}
 .iconButton {
   display: inline-flex;
   align-items: center;
@@ -182,99 +152,6 @@
 .tabs button[aria-pressed='true'] {
   color: var(--teloa-text);
   font-weight: var(--teloa-weight-medium);
-}
-.groupList {
-  flex: 1;
-  overflow: auto;
-  min-height: 0;
-  padding: 8px;
-}
-.groupRow {
-  display: block;
-  width: 100%;
-  text-align: left;
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--teloa-text);
-  font: inherit;
-  padding: 12px 10px;
-  border-radius: 8px;
-  margin: 2px 0;
-}
-.groupRow:hover {
-  background: var(--teloa-subtle);
-}
-.groupRow[aria-current] {
-  background: var(--teloa-surface);
-  border-color: var(--teloa-border);
-  box-shadow: 0 2px 6px var(--teloa-border);
-}
-.mailRow {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-.mailBody {
-  min-width: 0;
-  flex: 1;
-}
-.groupRow strong {
-  display: block;
-  font-size: var(--teloa-font-control);
-  font-weight: var(--teloa-weight-medium);
-  line-height: var(--teloa-leading-body);
-}
-.rowTop {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 2px;
-  color: var(--teloa-muted);
-  font-size: var(--teloa-font-caption);
-}
-.rowTop > span {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-.rowTop time {
-  white-space: nowrap;
-}
-.groupRow small {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  margin: 5px 0;
-  color: var(--teloa-muted);
-  font-size: var(--teloa-font-caption);
-  line-height: var(--teloa-leading-label);
-}
-.groupRow em {
-  display: block;
-  font-size: var(--teloa-font-caption);
-  color: var(--teloa-muted);
-  font-style: normal;
-  margin-top: 5px;
-}
-.directoryFoot {
-  border-top: 1px solid var(--teloa-border);
-  padding: 12px 15px;
-  font-size: var(--teloa-font-caption);
-  color: var(--teloa-muted);
-  flex-shrink: 0;
-}
-.directoryFoot > button {
-  width: 100%;
-}
-.directoryFoot > span {
-  display: block;
-  margin-top: 9px;
-}
-.groupList > .hint {
-  padding: 20px 10px;
-  text-align: center;
 }
 .avatar {
   position: relative;
@@ -1197,20 +1074,11 @@
   min-width: 0;
 }
 @media (min-width: 1600px) {
-  .directory {
-    flex-basis: 296px;
-  }
   .panel {
     flex-basis: 430px;
   }
 }
 @media (max-width: 1380px) {
-  .directory {
-    flex-basis: 260px;
-  }
-  .withPanel .directory {
-    display: none;
-  }
   .panel {
     flex-basis: 410px;
     max-width: 47%;
@@ -1227,9 +1095,6 @@
   }
 }
 @media (max-width: 1080px) {
-  .directory {
-    flex-basis: 264px;
-  }
   .panel {
     max-width: 49%;
   }
@@ -1246,19 +1111,15 @@
     font-size: var(--teloa-font-caption);
     align-items: flex-start;
   }
-  .directory {
-    flex: 1;
-    border: 0;
-  }
   .discussion {
     display: none;
   }
-  .hasSelection .directory {
-    display: none;
-  }
-  .hasSelection .discussion {
+  .layout:not([data-directory-open]) .discussion {
     display: flex;
     width: 100%;
+  }
+  .layout[data-directory-open] > :not([data-conversation-directory]) {
+    display: none;
   }
   .mobileBack {
     display: inline-flex;
@@ -3535,14 +3396,4 @@
 }
 .messageSource > summary {
   min-height: var(--teloa-action-inline, 24px);
-}
-
-.filingRow {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-}
-.filingRow > .groupRow {
-  flex: 1;
-  min-width: 0;
 }

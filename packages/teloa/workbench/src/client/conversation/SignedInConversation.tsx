@@ -21,7 +21,6 @@ import { EmployeeConversationHeader } from '../EmployeeConversationHeader.tsx'
 import { useConversationPanels } from './inspection/use-conversation-panels.ts'
 import { BusinessNavigationContext, businessLink } from '../business/route.ts'
 import { ChevronRight } from 'lucide-react'
-import { directoryVisit } from './directory/type-navigation.ts'
 import { loadWorkbenchPage } from '../load-workbench-page.tsx'
 import { OverviewEntry, useOverviewRoom } from './overview/OverviewEntry.tsx'
 import { useI18n } from '../i18n/provider.tsx'
@@ -34,11 +33,6 @@ import { SideConversations } from '../side-chats/SideConversations.tsx'
 import { useTerminalLauncher } from '../terminals/use-terminal-launcher.ts'
 import { useKeyboard, useKeyboardTarget } from '../shortcuts/use-shortcuts.ts'
 
-function messageSearchTerm() {
-  return location.hash.startsWith('#conversations?')
-    ? new URLSearchParams(location.hash.split('?')[1]).get('query')
-    : null
-}
 const ConversationDirectory = loadWorkbenchPage(async () => ({
   default: (await import('./directory/ConversationDirectory.tsx')).ConversationDirectory,
 }))
@@ -57,6 +51,7 @@ export default function SignedInConversation({
   focusDirectory,
   directoryFocused,
   closeDirectory,
+  entryOpened,
   openFiles,
   closeFiles,
   newConversation,
@@ -74,6 +69,7 @@ export default function SignedInConversation({
   focusDirectory: boolean
   directoryFocused: () => void
   closeDirectory: () => void
+  entryOpened: () => void
   openFiles: () => void
   closeFiles: () => void
   newConversation: () => void
@@ -85,14 +81,9 @@ export default function SignedInConversation({
   attentionCount: number | undefined
 }) {
   const { t } = useI18n()
-  const [query, setQuery] = useState(() => messageSearchTerm() ?? '')
   const [locationRevision, locationChanged] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {
-    const restore = () => {
-      const term = messageSearchTerm()
-      if (term !== null) setQuery(term)
-      locationChanged()
-    }
+    const restore = () => locationChanged()
     window.addEventListener('hashchange', restore)
     return () => window.removeEventListener('hashchange', restore)
   }, [])
@@ -186,20 +177,6 @@ export default function SignedInConversation({
       employeeTrigger.current?.focus()
     }
   }, [employeeActive])
-  const [kind, setKind] = useState<'assistant' | 'employee'>(() =>
-    directoryVisit(owner.sessionId)?.type === 'employee' ? 'employee' : 'assistant',
-  )
-  useEffect(() => {
-    if (!chat.place.data) return
-    const visit = directoryVisit(owner.sessionId)
-    setKind(
-      visit && visit.conversation === chat.id && visit.type !== 'group'
-        ? visit.type
-        : actor
-          ? 'employee'
-          : 'assistant',
-    )
-  }, [chat.id, owner.sessionId, actor?.id, Boolean(chat.place.data)])
   const launcher = useTerminalLauncher(
     owner.sessionId,
     chat.id,
@@ -257,47 +234,79 @@ export default function SignedInConversation({
     else if (message) locationChanged()
   }
   const main = (
-    <SideConversations
-      key={owner.sessionId + ':' + chat.generation}
-      session={owner.sessionId}
-      parent={chat.id}
-      access={
-        chat.place.data?.environments
-          .filter((e) => e.available)
-          .map((e) => e.id)
-          .join(',') ?? ''
-      }
+    <div
+      className={css.columns}
+      ref={columns}
+      data-authenticated-conversation
+      onClick={(event) => {
+        if (
+          event.defaultPrevented ||
+          event.button !== 0 ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey ||
+          event.altKey
+        )
+          return
+        const link =
+          event.target instanceof Element
+            ? event.target.closest<HTMLAnchorElement>('a[href^="#business?"]')
+            : null
+        if (!link || link.hasAttribute('download') || (link.target && link.target !== '_self'))
+          return
+        if (
+          !link.matches('[data-record-reference]') &&
+          !link.closest(
+            '[data-conversation-business-tab],[data-conversation-employee-tab],[data-conversation-task-tab]',
+          )
+        )
+          return
+        event.preventDefault()
+        openBusiness(link.hash, link)
+      }}
     >
-      <div
-        className={css.columns}
-        ref={columns}
-        data-authenticated-conversation
-        onClick={(event) => {
-          if (
-            event.defaultPrevented ||
-            event.button !== 0 ||
-            event.ctrlKey ||
-            event.metaKey ||
-            event.shiftKey ||
-            event.altKey
-          )
-            return
-          const link =
-            event.target instanceof Element
-              ? event.target.closest<HTMLAnchorElement>('a[href^="#business?"]')
-              : null
-          if (!link || link.hasAttribute('download') || (link.target && link.target !== '_self'))
-            return
-          if (
-            !link.matches('[data-record-reference]') &&
-            !link.closest(
-              '[data-conversation-business-tab],[data-conversation-employee-tab],[data-conversation-task-tab]',
-            )
-          )
-            return
-          event.preventDefault()
-          openBusiness(link.hash, link)
-        }}
+      {!home && (
+        <aside
+          className={css.directory}
+          data-conversation-directory
+          aria-label={t('frame.directoryAria')}
+        >
+          <Suspense fallback={<span role="status">{t('navigation.reading')}</span>}>
+            <ConversationDirectory
+              close={closeDirectory}
+              owner={owner}
+              entryOpened={entryOpened}
+              actor={actor}
+              topicChanged={topicChanged}
+              selected={chat.id}
+              open={openConversation}
+              create={newConversation}
+              revision={chat.directoryRevision}
+              focus={focusDirectory}
+              onFocus={directoryFocused}
+            >
+              {chat.id && (
+                <ConversationUsage
+                  key={chat.id}
+                  id={chat.id}
+                  owner={owner}
+                  onSessionRefresh={onSessionLost}
+                />
+              )}
+            </ConversationDirectory>
+          </Suspense>
+        </aside>
+      )}
+      <SideConversations
+        key={owner.sessionId + ':' + chat.generation}
+        session={owner.sessionId}
+        parent={chat.id}
+        access={
+          chat.place.data?.environments
+            .filter((e) => e.available)
+            .map((e) => e.id)
+            .join(',') ?? ''
+        }
       >
         {!home &&
           headerTitle &&
@@ -375,41 +384,6 @@ export default function SignedInConversation({
             </>,
             headerActions,
           )}
-        {!home && (
-          <aside
-            className={css.directory}
-            data-conversation-directory
-            aria-label={t('frame.directoryAria')}
-          >
-            <Suspense fallback={<span role="status">{t('navigation.reading')}</span>}>
-              <ConversationDirectory
-                close={closeDirectory}
-                kind={kind}
-                setKind={setKind}
-                actor={actor}
-                topicChanged={topicChanged}
-                session={owner.sessionId}
-                query={query}
-                search={setQuery}
-                selected={chat.id}
-                open={openConversation}
-                create={newConversation}
-                revision={chat.directoryRevision}
-                focus={focusDirectory}
-                onFocus={directoryFocused}
-              >
-                {chat.id && (
-                  <ConversationUsage
-                    key={chat.id}
-                    id={chat.id}
-                    owner={owner}
-                    onSessionRefresh={onSessionLost}
-                  />
-                )}
-              </ConversationDirectory>
-            </Suspense>
-          </aside>
-        )}
         <div className={css.main} data-conversation-main>
           {!home && sourceTeam && (
             <div className={css.objectContext}>
@@ -501,9 +475,9 @@ export default function SignedInConversation({
             />
           </Suspense>
         )}
-      </div>
-      {feedback.dialog}
-    </SideConversations>
+        {feedback.dialog}
+      </SideConversations>
+    </div>
   )
   return (
     <BusinessNavigationContext.Provider value={{ follow: openBusiness }}>

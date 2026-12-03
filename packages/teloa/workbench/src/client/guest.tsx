@@ -244,9 +244,12 @@ function GuestWorkbench({
   const fileTogglePress = useMousePress()
   const [directoryOpen, setDirectoryOpen] = useState(
     () =>
+      location.hash === '#groups' ||
       /^#conversations(?:\?|$)/.test(location.hash) ||
       !window.matchMedia('(max-width: 740px)').matches,
   )
+  const [statusHost, setStatusHost] = useState<HTMLDivElement | null>(null)
+  const navigationToggle = useRef<HTMLButtonElement>(null)
   const directoryToggle = useRef<HTMLButtonElement>(null)
   const [selectedSettings, setSelectedSettings] = useState(options.settings?.entries[0]?.id)
   const active = useRef(false),
@@ -284,7 +287,11 @@ function GuestWorkbench({
       const next = origin?.scope === searchScope && origin?.view ? origin.view : viewForHash(hash)
       if (next) setView(next)
       if (next !== 'messages') return
-      if (directoryVisit(currentSession.current) || /^#conversations(?:\?|$)/.test(hash)) {
+      if (
+        hash === '#groups' ||
+        directoryVisit(currentSession.current) ||
+        /^#conversations(?:\?|$)/.test(hash)
+      ) {
         setDirectoryOpen(true)
         if (hash.startsWith('#conversations?')) setSearchDirectory(true)
       } else if (window.matchMedia('(max-width: 740px)').matches) {
@@ -295,7 +302,9 @@ function GuestWorkbench({
     const resize = (event: MediaQueryListEvent) => {
       if (
         event.matches &&
-        (location.hash.startsWith('#conversation=') || location.hash === '#assistant')
+        (location.hash.startsWith('#conversation=') ||
+          location.hash === '#assistant' ||
+          (isGroupRoute(location.hash) && location.hash !== '#groups'))
       )
         setDirectoryOpen(false)
     }
@@ -366,7 +375,7 @@ function GuestWorkbench({
     else if (next === 'projects') location.hash = 'projects'
     else if (next === 'resources' && !/^#materials(?:\?|$)/.test(location.hash))
       location.hash = 'materials'
-    else if (next === 'messages' && isGroupRoute(location.hash)) location.hash = 'assistant'
+    else if (next === 'messages' && isGroupRoute(location.hash)) setDirectoryOpen(true)
     else if (next === 'tasks' || next === 'plans') location.hash = next
     else if (next === 'attention') location.hash = 'attention'
     else if (next === 'team' && !/^#employees(?:\?|$)/.test(location.hash))
@@ -423,7 +432,8 @@ function GuestWorkbench({
   }
   useKeyboardTarget(keyboard, 'session.search', () => () => {
     select('messages')
-    if (!location.hash.startsWith('#conversation=')) location.hash = 'conversations'
+    if (!location.hash.startsWith('#conversation=') && !isGroupRoute(location.hash))
+      location.hash = 'conversations'
     setDirectoryOpen(true)
     setSearchDirectory(true)
   })
@@ -506,7 +516,31 @@ function GuestWorkbench({
       onClose={() => setNavOpen(false)}
     />
   )
-  const accountButton = (
+  const entryOpened = () => {
+    if (window.matchMedia('(max-width: 740px)').matches) setDirectoryOpen(false)
+  }
+  const closeDirectory = () => {
+    setDirectoryOpen(false)
+    requestAnimationFrame(() => directoryToggle.current?.focus({ preventScroll: true }))
+  }
+  const accountButton = account?.principal ? (
+    <WorkbenchAccountMenu
+      key={account.principal.sessionId}
+      owner={account.principal}
+      initials={initials}
+      accountLabel={accountLabel}
+      accountPending={pending}
+      openAccount={() => request('account')}
+      closeNavigation={() => {
+        if (navOpen) {
+          setNavOpen(false)
+          navigationToggle.current?.focus()
+        }
+      }}
+      navigationToggle={navigationToggle}
+      statusHost={statusHost}
+    />
+  ) : (
     <button
       type="button"
       className={clsx(css.profileButton, css.avatar)}
@@ -529,11 +563,7 @@ function GuestWorkbench({
         !account?.principal && guestCss.guest,
         navOpen && css.navOpen,
         wideNavigationHidden && css.collapsedNavigation,
-        account?.principal &&
-          view === 'messages' &&
-          !groupRoute.open &&
-          directoryOpen &&
-          css.directoryOpen,
+        account?.principal && view === 'messages' && directoryOpen && css.directoryOpen,
       )}
       style={workbenchStyle(colorScheme, preferences)}
     >
@@ -637,6 +667,7 @@ function GuestWorkbench({
         <header className={css.topbar}>
           <button
             type="button"
+            ref={navigationToggle}
             className={css.mobileNavigation}
             aria-label={t('shell.navigation.open')}
             disabled={awaitingIdentity}
@@ -659,7 +690,7 @@ function GuestWorkbench({
           ) : (
             <strong>{hubRow ? t('navigation.home') : title}</strong>
           )}
-          {account?.principal && view === 'messages' && !groupRoute.open && (
+          {account?.principal && view === 'messages' && (
             <button
               ref={directoryToggle}
               type="button"
@@ -684,16 +715,8 @@ function GuestWorkbench({
               <PanelRight size={16} />
             </button>
           )}
-          {account?.principal ? (
-            <WorkbenchAccountMenu
-              key={account.principal.sessionId}
-              owner={account.principal}
-              initials={initials}
-              accountLabel={accountLabel}
-              accountPending={pending}
-              openAccount={() => request('account')}
-            />
-          ) : (
+          {account?.principal && <div className={css.headerAccountActions} ref={setStatusHost} />}
+          {!account && (
             <button
               type="button"
               className={clsx(css.button, guestCss.headerAccount)}
@@ -701,7 +724,7 @@ function GuestWorkbench({
               aria-disabled={pending || undefined}
               onClick={() => request('account')}
             >
-              {account ? initials || <UserRound size={16} /> : copy.login}
+              {copy.login}
             </button>
           )}
           {account?.principal && view === 'messages' && !groupRoute.open && (
@@ -826,10 +849,17 @@ function GuestWorkbench({
               <TeamMarket key={account.principal.sessionId} owner={account.principal} />
             </Suspense>
           ) : account?.principal && view === 'messages' && groupRoute.open ? (
-            <Suspense fallback={null}>
+            <Suspense fallback={<span role="status">{t('navigation.reading')}</span>}>
               <DiscussionGroups
                 key={account.principal.sessionId}
                 owner={account.principal}
+                closeDirectory={closeDirectory}
+                entryOpened={entryOpened}
+                directoryOpen={directoryOpen}
+                showDirectory={() => setDirectoryOpen(true)}
+                focusDirectory={searchDirectory}
+                directoryFocused={() => setSearchDirectory(false)}
+                newConversation={() => void newConversation()}
                 selected={groupRoute.id}
                 message={groupRoute.message}
                 panel={groupRoute.panel}
@@ -842,12 +872,8 @@ function GuestWorkbench({
                 feedbackDrafts={feedbackDrafts}
                 headerActions={conversationMenu}
                 headerTitle={conversationTitle}
-                closeDirectory={() => {
-                  setDirectoryOpen(false)
-                  requestAnimationFrame(() =>
-                    directoryToggle.current?.focus({ preventScroll: true }),
-                  )
-                }}
+                closeDirectory={closeDirectory}
+                entryOpened={entryOpened}
                 focusDirectory={searchDirectory}
                 directoryFocused={() => setSearchDirectory(false)}
                 newConversation={() => void newConversation()}
@@ -903,6 +929,7 @@ function GuestWorkbench({
             </div>
           )}
         </main>
+        <ToastHost />
         {account?.principal && companionVisible && (
           <Suspense fallback={null}>
             <WorkbenchCompanion
@@ -933,7 +960,6 @@ function GuestWorkbench({
         </Suspense>
       )}
       {keyboard && <ShortcutOverlay keyboard={keyboard} frame={frame} />}
-      <ToastHost />
     </div>
   )
   return (

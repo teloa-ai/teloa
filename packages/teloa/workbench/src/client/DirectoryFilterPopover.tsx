@@ -33,7 +33,9 @@ export function DirectoryFilterPopover({
   panelClassName?: string | undefined
 }) {
   const [open, setOpen] = useState(false)
-  const [placement, setPlacement] = useState<ReturnType<typeof directoryFilterPosition>>()
+  const [placement, setPlacement] = useState<
+    ReturnType<typeof directoryFilterPosition> & { maxWidth: number }
+  >()
   const container = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
@@ -51,6 +53,12 @@ export function DirectoryFilterPopover({
   // 桌面弹层用 fixed 定位，避开左栏 overflow-x:hidden 的裁切；移动端继续由样式表贴底铺满。
   useLayoutEffect(() => {
     if (!open) return
+    const surface = panel.current
+    // Keep form ownership and theme inheritance while lifting the menu above row actions.
+    if (surface && typeof surface.showPopover === 'function') {
+      surface.setAttribute('popover', 'manual')
+      surface.showPopover()
+    }
     const place = () => {
       if (window.matchMedia('(max-width:760px)').matches) {
         setPlacement(undefined)
@@ -61,17 +69,20 @@ export function DirectoryFilterPopover({
       if (!box || !node) return
       const rect = node.getBoundingClientRect(),
         height = Math.min(node.scrollHeight + 2, window.innerHeight * 0.7, 560)
-      const next = directoryFilterPosition(
-        box,
-        rect.width,
-        height,
-        window.innerWidth,
-        window.innerHeight,
-      )
+      const pane = trigger.current
+        ?.closest('[data-teloa-pane="directory"]')
+        ?.getBoundingClientRect()
+      const maxWidth = pane && pane.width >= 200 ? pane.width - 20 : window.innerWidth - 28
+      const width = Math.min(rect.width, maxWidth)
+      const next = {
+        ...directoryFilterPosition(box, width, height, window.innerWidth, window.innerHeight),
+        maxWidth,
+      }
       setPlacement((previous) =>
         previous &&
         previous.left === next.left &&
         previous.top === next.top &&
+        previous.maxWidth === next.maxWidth &&
         previous.maxHeight === next.maxHeight
           ? previous
           : next,
@@ -84,6 +95,7 @@ export function DirectoryFilterPopover({
     window.addEventListener('resize', place)
     document.addEventListener('scroll', place, true)
     return () => {
+      if (surface?.hasAttribute('popover')) surface.removeAttribute('popover')
       observer.disconnect()
       window.removeEventListener('resize', place)
       document.removeEventListener('scroll', place, true)

@@ -47,7 +47,7 @@ export async function checkReleaseFirstUse({
     const dialog = handset.getByRole('dialog')
     await dialog.getByLabel('密码', { exact: true }).fill(password)
     await dialog.getByRole('button', { name: '登录', exact: true }).click()
-    await handset.locator('header').getByRole('button', { name: '账号', exact: true }).waitFor()
+    await handset.locator('[data-authenticated-conversation]').waitFor()
     const second = await readFromDeployment(mobile, base, '/api/session')
     assert.equal(second.status, 'signed-in')
     assert.equal(second.userId, owner.userId)

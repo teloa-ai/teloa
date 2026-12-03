@@ -54,6 +54,7 @@ export function GroupDiscussion({
   session,
   refresh,
   settings,
+  showDirectory,
   showMembers,
   membersOpen,
   employee,
@@ -69,6 +70,7 @@ export function GroupDiscussion({
   draftScope: string
   refresh: () => void
   settings: () => void
+  showDirectory: () => void
   showMembers: () => void
   membersOpen: boolean
   employee: string | null
@@ -189,9 +191,7 @@ export function GroupDiscussion({
               type="button"
               className={clsx(css.iconButton, css.mobileBack)}
               aria-label={t('collaboration.action.back')}
-              onClick={() => {
-                location.hash = groupLink()
-              }}
+              onClick={showDirectory}
             >
               <ArrowLeft size={16} />
             </button>

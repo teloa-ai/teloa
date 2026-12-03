@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
+import { recordTeam } from './business-fixture.mjs'
 import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
@@ -313,36 +314,20 @@ test(
         .nth(2)
         .evaluate((button) => button === button.ownerDocument.activeElement),
     )
-    const primaryReply = Promise.withResolvers()
-    await page.route('**/conversations/assistant', async (route) => {
-      await primaryReply.promise
-      await route.continue()
-    })
-    try {
-      await Promise.all([
-        page.waitForRequest('**/conversations/assistant'),
-        page.keyboard.press('Home'),
-      ])
-      await tabs.nth(0).waitFor()
-      assert.equal(await tabs.nth(0).getAttribute('aria-pressed'), 'true')
-      assert.ok(
-        await tabs.nth(0).evaluate((button) => button === button.ownerDocument.activeElement),
-      )
-      assert.equal(new URL(page.url()).hash, '#conversation=' + item.id)
-      await page.keyboard.press('ArrowLeft')
-      await groupTypes.getByRole('button', { name: '群', exact: true }).waitFor()
-      await page.keyboard.press('ArrowLeft')
-      const employees = types.getByRole('button', { name: '员工', exact: true })
-      await until(
-        () => employees.evaluate((button) => button === button.ownerDocument.activeElement),
-        Boolean,
-        'return from groups to the employee directory on the original conversation',
-      )
-      assert.equal(await employees.getAttribute('aria-pressed'), 'true')
-      assert.equal(new URL(page.url()).hash, '#conversation=' + item.id)
-    } finally {
-      primaryReply.resolve()
-    }
+    const originalLink = '#conversation=' + item.id + '&message=' + target
+    await page.keyboard.press('Home')
+    assert.equal(await tabs.nth(0).getAttribute('aria-pressed'), 'true')
+    assert.ok(await tabs.nth(0).evaluate((button) => button === button.ownerDocument.activeElement))
+    assert.equal(new URL(page.url()).hash, originalLink)
+    assert.equal(await search.inputValue(), '目录验收')
+    await page.keyboard.press('ArrowLeft')
+    await groupTypes.getByRole('button', { name: '群', exact: true }).waitFor()
+    await page.keyboard.press('ArrowLeft')
+    const employees = types.getByRole('button', { name: '员工', exact: true })
+    assert.ok(await employees.evaluate((button) => button === button.ownerDocument.activeElement))
+    assert.equal(await employees.getAttribute('aria-pressed'), 'true')
+    assert.equal(await search.inputValue(), '')
+    assert.equal(new URL(page.url()).hash, originalLink)
 
     const filters = directory.getByRole('button', { name: '筛选与管理对话', exact: true })
     await filters.click()
@@ -374,7 +359,7 @@ test(
     await page.keyboard.press('Enter')
     await filters.click()
     assert.ok(await archived.isChecked())
-    assert.equal(new URL(page.url()).hash, '#conversation=' + item.id)
+    assert.equal(new URL(page.url()).hash, originalLink)
   },
 )
 
@@ -426,5 +411,211 @@ test(
     await page.locator('[data-message-id="' + firstReply.id + '"]').waitFor()
     assert.equal(await page.locator('[data-message-id="' + reply.id + '"]').count(), 0)
     assert.equal(f.turns.length, 2)
+  },
+)
+
+test(
+  'desktop directory browsing preserves the open object and the filter owns the overlap with row actions',
+  { timeout: 85000 },
+  async (t) => {
+    const f = await pairedEnvironments(
+      t,
+      () => '这次评审有两项待办：确认桌面布局，核对移动端的返回路径。',
+    )
+    await send(f, f.conversation.id, '帮我整理一下设计评审的待办。')
+    const team = await recordTeam(f.json, '目录测试团队')
+    const group = await f.json('POST', '/api/groups', {
+      requestId: randomUUID(),
+      name: '设计讨论群',
+      employeeIds: [team.employees[0].id],
+    })
+    for (const title of ['产品周会', '设计稿评审', '发布计划', '资料整理']) {
+      const chat = await f.json('POST', '/conversations', {})
+      await f.json('POST', path + '/' + chat.id + '/presentation', {
+        requestId: randomUUID(),
+        expectedRevision: 0,
+        change: { kind: 'rename', title },
+      })
+    }
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await launchLoopbackFirefox()
+    t.after(() => browser.close())
+    const page = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+      hasTouch: true,
+      locale: 'zh-CN',
+      colorScheme: 'light',
+    })
+    await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'Win32' }))
+    page.setDefaultTimeout(7500)
+    await page.request.post(f.base + '/api/session/login', {
+      data: { password: 'synthetic owner' },
+    })
+    const original = '#conversation=' + f.conversation.id
+    await openWorkbenchPage(page, f.base + '/' + original, 'signed-in')
+    if (process.env.TELOA_UI_EVIDENCE) {
+      const environmentNotice = page
+        .locator('[data-composer-card] details[open]')
+        .filter({ hasText: '此环境与 Teloa 平台在同一台电脑' })
+      await environmentNotice.locator('summary').click()
+    }
+    const directory = page.locator('[data-teloa-pane="directory"]')
+    const tabs = directory.locator('[data-directory-types]')
+    const trigger = directory.getByRole('button', { name: '筛选与管理对话' })
+    await directory.locator('[data-session-id]').first().waitFor()
+    await t.test('overlapping actions cannot be hit through the filter', async () => {
+      await trigger.click()
+      const panel = page.getByRole('dialog', { name: '筛选与管理对话' })
+      const hit = await panel.evaluate((el) => {
+        const rect = el.getBoundingClientRect()
+        const doc = el.ownerDocument
+        const actions = Array.from(
+          doc.querySelectorAll('[data-session-id] button[aria-haspopup="dialog"]'),
+        )
+        for (const button of actions) {
+          const box = button.getBoundingClientRect()
+          const x = box.x + box.width / 2,
+            y = box.y + box.height / 2
+          if (x > rect.left && x < rect.right && y > rect.top && y < rect.bottom) return { x, y }
+        }
+        return null
+      })
+      try {
+        assert.ok(hit, 'a row action overlaps the open filter')
+        await page.mouse.move(hit.x, hit.y)
+        assert.equal(
+          await panel.evaluate(
+            (el, p) => el.contains(el.ownerDocument.elementFromPoint(p.x, p.y)),
+            hit,
+          ),
+          true,
+        )
+        if (process.env.TELOA_UI_EVIDENCE)
+          await page.screenshot({
+            path: join(process.env.TELOA_UI_EVIDENCE, 'desktop-directory-filter.png'),
+            animations: 'disabled',
+          })
+        await panel.getByRole('radio', { name: '已归档' }).check()
+        await panel.getByRole('radio', { name: '工作会话' }).check()
+      } finally {
+        await page.keyboard.press('Escape')
+      }
+      assert.ok(await trigger.evaluate((el) => el === el.ownerDocument.activeElement))
+      await trigger.click()
+      const employeeTab = tabs.getByRole('button', { name: '员工', exact: true })
+      const query = directory.getByRole('textbox')
+      await query.click()
+      await panel.waitFor({ state: 'hidden' })
+      assert.ok(await query.evaluate((el) => el === el.ownerDocument.activeElement))
+      await employeeTab.click()
+      await tabs.getByRole('button', { name: '对话', exact: true }).click()
+    })
+    await t.test('only opening a listed object replaces the conversation', async () => {
+      const editor = page.locator('[data-composer-input]')
+      await editor.fill('留在私人对话的草稿')
+      const originalEditor = await editor.elementHandle()
+      const originalTabs = await tabs.elementHandle()
+      const tabBounds = await tabs.boundingBox()
+      let primaryReads = 0
+      await page.route('**/conversations/assistant', async (route) => {
+        primaryReads++
+        await route.continue()
+      })
+      const gate = Promise.withResolvers(),
+        started = Promise.withResolvers()
+      await page.route(
+        (url) => url.pathname === '/api/groups',
+        async (route) => {
+          started.resolve()
+          await gate.promise
+          await route.continue().catch(() => {})
+        },
+      )
+      try {
+        await tabs.getByRole('button', { name: '群', exact: true }).click()
+        await started.promise
+        assert.equal(new URL(page.url()).hash, original)
+        assert.ok(await originalEditor.evaluate((el) => el.isConnected))
+        assert.ok(await originalTabs.evaluate((el) => el.isConnected))
+        await tabs.getByRole('button', { name: '员工', exact: true }).click()
+      } finally {
+        gate.resolve()
+      }
+      await directory.getByRole('button', { name: '对话', exact: true }).click()
+      await directory.locator('[data-session-id]').first().waitFor()
+      assert.equal(
+        await directory.getByRole('button', { name: '设计讨论群', exact: true }).count(),
+        0,
+      )
+      await tabs.getByRole('button', { name: '群', exact: true }).click()
+      const entry = directory.getByRole('button', { name: '设计讨论群', exact: true })
+      await entry.waitFor()
+      const groupSearch = directory.getByRole('textbox', { name: '搜索协作群' })
+      await groupSearch.fill('设计')
+      await tabs.getByRole('button', { name: '员工', exact: true }).click()
+      await tabs.getByRole('button', { name: '群', exact: true }).click()
+      assert.equal(await groupSearch.inputValue(), '设计')
+      await entry.waitFor()
+      await directory.getByRole('button', { name: '群目录选项' }).click()
+      await Promise.all([
+        page.waitForResponse(
+          (response) => new URL(response.url()).pathname === '/api/groups' && response.ok(),
+        ),
+        directory.getByRole('button', { name: '刷新群列表' }).click(),
+      ])
+      await page.keyboard.press('Escape')
+      await groupSearch.fill('')
+      assert.deepEqual(await tabs.boundingBox(), tabBounds)
+      if (process.env.TELOA_UI_EVIDENCE)
+        await page.screenshot({
+          path: join(process.env.TELOA_UI_EVIDENCE, 'desktop-browse-groups.png'),
+          animations: 'disabled',
+        })
+      assert.equal(await editor.innerText(), '留在私人对话的草稿')
+      assert.equal(primaryReads, 0)
+      await entry.click()
+      await page.waitForURL((url) => url.hash === '#groups?group=' + group.id)
+      const title = page.getByRole('heading', { name: '设计讨论群', exact: true })
+      await title.waitFor()
+      const groupComposer = page.locator('textarea').filter({ visible: true }).first()
+      await groupComposer.fill('留在群聊的草稿')
+      await tabs.getByRole('button', { name: '对话', exact: true }).click()
+      await directory.locator('[data-session-id]').first().waitFor()
+      assert.ok(await title.isVisible())
+      assert.equal(await groupComposer.inputValue(), '留在群聊的草稿')
+      await page.getByRole('button', { name: '会话目录', exact: true }).click()
+      await page.keyboard.press('Control+Alt+KeyK')
+      const directorySearch = directory.getByRole('textbox')
+      await until(
+        () => directorySearch.evaluate((el) => el === el.ownerDocument.activeElement),
+        Boolean,
+        'search the visible directory while reading a group',
+      )
+      assert.equal(new URL(page.url()).hash, '#groups?group=' + group.id)
+      await page.goBack()
+      await page.waitForURL((url) => url.hash === original)
+      await editor.waitFor()
+      assert.equal(await editor.innerText(), '留在私人对话的草稿')
+      await page.setViewportSize({ width: 390, height: 844 })
+      const directoryButton = page.getByRole('button', { name: '会话目录', exact: true })
+      await until(
+        () => directoryButton.getAttribute('aria-expanded'),
+        (value) => value === 'false',
+        'narrow viewport shows the opened conversation',
+      )
+      await directoryButton.click()
+      await tabs.getByRole('button', { name: '群', exact: true }).click()
+      await entry.waitFor()
+      assert.equal(await directory.evaluate((el) => el.scrollWidth <= el.clientWidth), true)
+      if (process.env.TELOA_UI_EVIDENCE)
+        await page.screenshot({
+          path: join(process.env.TELOA_UI_EVIDENCE, 'mobile-browse-groups.png'),
+          animations: 'disabled',
+        })
+      await entry.click()
+      await title.waitFor()
+      assert.equal(await directory.isVisible(), false)
+    })
   },
 )

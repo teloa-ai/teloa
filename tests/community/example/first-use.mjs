@@ -14,7 +14,7 @@ export async function firstTeamFromBundle({ page, base, setupCode, password, tea
   await page.getByLabel('部署初始化码', { exact: false }).fill(setupCode)
   await page.getByLabel('密码', { exact: true }).fill(password)
   await page.getByRole('button', { name: '设置登录密码' }).click()
-  await page.locator('header').getByRole('button', { name: '账号', exact: true }).waitFor()
+  await page.locator('[data-authenticated-conversation]').waitFor()
   const exampleResponse = (method) =>
     page.waitForResponse(
       (response) =>

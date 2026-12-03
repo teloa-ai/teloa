@@ -87,10 +87,19 @@
   padding-top: 10px;
 }
 .workspace {
+  position: relative;
   display: flex;
   flex: 1;
   min-width: 0;
   flex-direction: column;
+}
+.workspace > [data-teloa-toasts] {
+  position: absolute;
+}
+@media (max-width: 1080px) {
+  .navOpen .workspace > [data-teloa-toasts] {
+    bottom: max(72px, calc(env(safe-area-inset-bottom) + 60px));
+  }
 }
 .topbar {
   display: flex;
@@ -2191,10 +2200,15 @@
 .chatHeaderTools {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  max-width: 100%;
+  margin-inline-start: auto;
   gap: 4px;
   flex: none;
   min-width: 0;
 }
+.headerAccountActions:empty,
 .chatHeaderTools:empty {
   display: none;
 }

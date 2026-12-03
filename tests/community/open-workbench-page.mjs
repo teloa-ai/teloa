@@ -17,7 +17,18 @@ export async function openWorkbenchPage(page, url, expectedStatus) {
   return session
 }
 
+export async function revealWorkbenchAccount(page) {
+  const avatar = page.locator(
+    '[data-guest-workbench] > aside button[aria-label="账号"][aria-haspopup="menu"]',
+  )
+  await avatar.waitFor({ state: 'attached' })
+  if (!(await avatar.isVisible()))
+    await page.getByRole('button', { name: '展开导航', exact: true }).click()
+  await avatar.waitFor()
+  return avatar
+}
+
 export async function openWorkbenchAccount(page) {
-  await page.locator('header').getByRole('button', { name: '账号', exact: true }).click()
+  await (await revealWorkbenchAccount(page)).click()
   await page.getByRole('menuitem', { name: '账号', exact: true }).click()
 }
