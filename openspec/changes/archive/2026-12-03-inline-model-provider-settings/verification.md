@@ -12,3 +12,5 @@
 | 仓库检查           | `pnpm test:repo`、`pnpm check:quality --base 516312dc`、`openspec validate --all --strict` 通过。                                                                                                                                                                                      |
 
 回环服务只接收测试凭据。未连接外部付费模型账号。浏览器验收包含浅色与深色设置和窄屏对话。
+
+接入同分支的对话统计变更 `de5ff81f` 后，重新构建并运行工作台类型检查、`pnpm check:quality --base de5ff81f`、25 项仓库测试和归档后的严格规范校验，均通过。按单文件并发重新运行上述四个提供商、输入框和开箱测试文件，15 项均通过，包括当前统计面板、旧版 Node 与模型菜单的共存；此前并行运行曾在窄屏统计计数的等待处超时。测试凭据下的私聊请求实际携带 `reasoning_effort`，关闭协作后该请求的工具列表排除了 `spawn_teammate` 和 `team_task_create`。
