@@ -514,3 +514,11 @@
     min-height: 44px;
   }
 }
+
+.filters + [role='group'] {
+  margin-bottom: 14px;
+}
+.filters > input[type='search'] {
+  min-height: 40px;
+  border-radius: 8px;
+}

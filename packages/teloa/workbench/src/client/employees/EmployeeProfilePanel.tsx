@@ -9,7 +9,7 @@ import { employeeCopy } from '../employee-computer/employee-copy.ts'
 import { EmployeeActivity } from './EmployeeActivity.tsx'
 import { EmployeeGroupInvite } from './EmployeeGroupInvite.tsx'
 import { EmployeeCapabilities, type EmployeeConfiguration } from './EmployeeCapabilities.tsx'
-import { useRouteQuery } from '../route-query.ts'
+import { setWorkbenchHash, useRouteQuery } from '../route-query.ts'
 import type { DirectoryEmployeeCard, EmployeeProfile, WorkDirectoryPage } from '@teloa/protocol'
 import { EmployeeAvatar } from '../EmployeeAvatar.tsx'
 import { StatusLabel } from '../StatusLabel.tsx'
@@ -67,13 +67,7 @@ export function EmployeeProfilePanel({
     else params.delete('profile')
     const next = '#employees?' + params
     if (next === location.hash) return
-    if (!replace) {
-      location.hash = next
-      return
-    }
-    const oldURL = location.href
-    history.replaceState(history.state, '', next)
-    window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: location.href }))
+    setWorkbenchHash(next, replace ? 'replace' : 'push', history.state)
   }
   function close() {
     setEditing(false)

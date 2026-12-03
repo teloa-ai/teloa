@@ -1,5 +1,18 @@
 export const TEAM_DIRECTORY_MESSAGES = [
   [
+    'teamDirectory.rosterAndReadiness',
+    '团队名册与准备',
+    '團隊名冊與準備',
+    'Team roster and readiness',
+    'チーム名簿と準備状況',
+    '팀 명단 및 준비 상태',
+    'Danh sách và trạng thái sẵn sàng của nhóm',
+    'Personal y preparación del equipo',
+    'Effectif et préparation de l’équipe',
+    'Teammitglieder und Einsatzbereitschaft',
+    'Pessoas e preparação da equipe',
+  ],
+  [
     'teamDirectory.sort',
     '排序',
     '排序',

@@ -1,4 +1,5 @@
 import { DirectoryMoreButton } from '../work/DirectoryMoreButton.tsx'
+import { setWorkbenchHash } from '../route-query.ts'
 import { useRef } from 'react'
 import { Archive, MessageCircle, Search, X } from 'lucide-react'
 import {
@@ -19,14 +20,16 @@ import teamCss from '../TeamPage.module.css'
 import roster from '../StaffRoster.module.css'
 
 export function openRoster(id: string, employee?: string, sort?: RosterSort) {
-  location.hash =
-    'employees?' +
+  const target =
+    '#employees?' +
     new URLSearchParams({
       team: id,
       ...(employee ? { employee } : {}),
       ...(sort === 'duty' && { sort }),
     })
+  setWorkbenchHash(target, 'push', { rosterOrigin: location.hash })
 }
+
 export function readRosterStatus(route: URLSearchParams): RosterStatus {
   return rosterStatus.safeParse(route.get('status')).data ?? 'all'
 }
@@ -98,6 +101,7 @@ export function EmployeeRows({
 }) {
   const dialogue = useOpenEmployeeDialogue(session)
   const { t } = useI18n()
+  const hasContacts = rows.some((row) => !row.isExample)
   return (
     <div className={roster.rosterStack}>
       <div className={roster.tableViewport}>
@@ -107,7 +111,7 @@ export function EmployeeRows({
               <th scope="col">{t('teamDirectory.nameAndDuty')}</th>
               <th scope="col">{t('teamDirectory.title')}</th>
               <th scope="col">{t('teamDirectory.work')}</th>
-              <th scope="col">{t('teamDirectory.contact')}</th>
+              {hasContacts && <th scope="col">{t('teamDirectory.contact')}</th>}
             </tr>
           </thead>
           <tbody>
@@ -172,27 +176,29 @@ export function EmployeeRows({
                     <small className={roster.cardScopes}>{t('team.roster.idle')}</small>
                   )}
                 </td>
-                <td>
-                  <div className={roster.contacts}>
-                    {!row.isExample && (
-                      <button
-                        type="button"
-                        disabled={dialogue.busy}
-                        aria-label={t('conversationDirectory.employeeTitle', { name: row.name })}
-                        title={t(
-                          row.status === 'retired'
-                            ? 'team.profile.action.history'
-                            : 'team.profile.action.chat',
-                        )}
-                        onClick={() =>
-                          void dialogue.open({ team: row.teamId, employee: row.id }, 'recent')
-                        }
-                      >
-                        <MessageCircle size={16} aria-hidden />
-                      </button>
-                    )}
-                  </div>
-                </td>
+                {hasContacts && (
+                  <td>
+                    <div className={roster.contacts}>
+                      {!row.isExample && (
+                        <button
+                          type="button"
+                          disabled={dialogue.busy}
+                          aria-label={t('conversationDirectory.employeeTitle', { name: row.name })}
+                          title={t(
+                            row.status === 'retired'
+                              ? 'team.profile.action.history'
+                              : 'team.profile.action.chat',
+                          )}
+                          onClick={() =>
+                            void dialogue.open({ team: row.teamId, employee: row.id }, 'recent')
+                          }
+                        >
+                          <MessageCircle size={16} aria-hidden />
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

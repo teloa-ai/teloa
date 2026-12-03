@@ -458,7 +458,6 @@ a.workLink {
   border-radius: 12px;
   background: var(--teloa-surface);
   max-height: calc(100dvh - 280px);
-  min-height: 160px;
   overflow: auto;
   scroll-padding-top: 44px;
 }
@@ -473,6 +472,9 @@ a.workLink {
 }
 .rosterTable td {
   padding: 12px 16px;
+}
+.rosterTable td:nth-child(2) .workLink {
+  margin-top: 0;
 }
 .contacts {
   opacity: 1;

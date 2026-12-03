@@ -1,0 +1,347 @@
+/* Team lists and staff configuration retain native select semantics and keyboard handling. */
+.controls select:not([multiple]):not([size]):not([data-teloa-custom-select]) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 7px 36px 7px 12px;
+  border: 1px solid var(--teloa-control-border);
+  border-radius: 8px;
+  appearance: none;
+  color: var(--teloa-text);
+  background-color: var(--teloa-surface);
+  background-image: var(--teloa-select-chevron);
+  background-size: 14px;
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  font: inherit;
+  font-size: var(--teloa-font-control);
+  line-height: var(--teloa-leading-label);
+  cursor: pointer;
+}
+.controls select:enabled:hover {
+  border-color: var(--teloa-border-strong);
+}
+.controls select:focus-visible {
+  outline: 2px solid var(--teloa-focus);
+  outline-offset: 2px;
+}
+.controls select:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.controls select option {
+  background-color: var(--teloa-surface);
+  color: var(--teloa-text);
+}
+.controls option:disabled {
+  color: var(--teloa-muted);
+}
+/* On supporting desktop browsers the native popup can also use the workbench surface. */
+@supports (appearance: base-select) {
+  @media (hover: hover) and (pointer: fine) and (forced-colors: none) {
+    :global(:root) .controls select:not([multiple]):not([size]):not([data-teloa-custom-select]),
+    :global(:root)
+      .controls
+      select:not([multiple]):not([size]):not([data-teloa-custom-select])::picker(select) {
+      appearance: base-select;
+    }
+    .controls select::picker-icon {
+      display: none;
+    }
+    .controls select::picker(select) {
+      padding: 4px;
+      margin-block: 4px;
+      border: 1px solid var(--teloa-border);
+      border-radius: 10px;
+      background: var(--teloa-surface);
+      color: var(--teloa-text);
+      box-shadow: var(--teloa-composer-shadow);
+      max-height: min(320px, 50dvh);
+      overflow: auto;
+    }
+    .controls option {
+      min-height: 34px;
+      padding: 6px 10px;
+      gap: 6px;
+      border-radius: 6px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .controls option:is(:checked, :focus-visible, :hover) {
+      background: var(--teloa-hover);
+    }
+  }
+}
+@media (forced-colors: active) {
+  .controls select:not([multiple]):not([size]):not([data-teloa-custom-select]) {
+    appearance: auto;
+    background-image: none;
+    padding-inline-end: 12px;
+  }
+}
+.workspace.controls {
+  display: block;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior-y: contain;
+  overflow-wrap: anywhere;
+}
+.content {
+  display: grid;
+  align-content: start;
+  gap: 20px;
+}
+.pageHead {
+  display: grid;
+  gap: 14px;
+}
+.backLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  color: var(--teloa-muted);
+  font-size: var(--teloa-font-control);
+  text-decoration: none;
+  padding-block: 4px;
+}
+.backLink:hover,
+.backLink:focus-visible {
+  color: var(--teloa-text);
+  text-decoration: underline;
+}
+.headingRow,
+.identity,
+.identityMeta,
+.teamActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.headingRow {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+}
+.identity {
+  flex: 1 1 280px;
+  min-width: 0;
+  align-items: flex-start;
+}
+.identity > div {
+  min-width: 0;
+}
+.identity h1 {
+  margin: 0;
+  font-size: var(--teloa-font-page);
+  line-height: var(--teloa-leading-heading);
+  font-weight: var(--teloa-weight-heading);
+}
+.identity h1:focus:not(:focus-visible) {
+  outline: none;
+}
+.identity p {
+  margin: 6px 0 0;
+  max-width: 72ch;
+  font-size: var(--teloa-font-body);
+  color: var(--teloa-secondary);
+}
+.identityMeta {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 4px;
+  color: var(--teloa-muted);
+  font-size: var(--teloa-font-caption);
+}
+.teamPicker {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
+  color: var(--teloa-muted);
+  font-size: var(--teloa-font-caption);
+}
+.teamPicker select {
+  max-width: min(100%, 32ch);
+}
+.teamActions {
+  flex-wrap: wrap;
+}
+.teamSection,
+.personal {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.teamSection:empty {
+  display: none;
+}
+.personal > button,
+.teamSection > button {
+  justify-self: start;
+}
+.workspace .personal > button:first-child {
+  border-color: var(--teloa-primary);
+  color: var(--teloa-on-primary);
+  background: var(--teloa-primary);
+  font-weight: var(--teloa-weight-medium);
+}
+.workspace .personal > button:first-child:hover {
+  opacity: 0.9;
+}
+.content h2 {
+  margin: 0;
+  font-size: var(--teloa-font-section);
+  font-weight: var(--teloa-weight-heading);
+  line-height: var(--teloa-leading-heading);
+}
+.teamLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.teamLinks a {
+  color: var(--teloa-text);
+  text-underline-offset: 3px;
+}
+.content > section {
+  min-width: 0;
+}
+.readiness {
+  display: grid;
+  gap: 12px;
+}
+.resources {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--teloa-border);
+  border-radius: 12px;
+  background: var(--teloa-surface);
+}
+.resources li {
+  min-width: 0;
+}
+.resources li + li {
+  border-block-start: 1px solid var(--teloa-border);
+}
+.workspace .resources button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 8px 14px;
+  text-align: start;
+}
+.resources li:first-child button {
+  border-start-start-radius: 12px;
+  border-start-end-radius: 12px;
+}
+.resources li:last-child button {
+  border-end-start-radius: 12px;
+  border-end-end-radius: 12px;
+}
+.resources button > span {
+  font-weight: var(--teloa-weight-medium);
+}
+.resources small,
+.resources svg {
+  color: var(--teloa-muted);
+}
+.workspace .resources button:hover {
+  background: var(--teloa-hover);
+}
+.viewSwitch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--teloa-subtle);
+  border: 1px solid var(--teloa-border);
+  border-radius: 9px;
+}
+.controls .viewSwitch button {
+  border: 0;
+  background: transparent;
+  color: var(--teloa-muted);
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 6px;
+}
+.controls .viewSwitch button[aria-pressed='true'] {
+  background: var(--teloa-surface);
+  color: var(--teloa-text);
+  box-shadow: 0 1px 3px var(--teloa-border);
+}
+@media (max-width: 760px) {
+  .teamPicker {
+    margin-inline-start: 0;
+  }
+  .controls select:not([multiple]):not([size]):not([data-teloa-custom-select]) {
+    min-height: 44px;
+  }
+  .content {
+    gap: 16px;
+  }
+}
+@media (max-width: 520px) {
+  .headingRow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .teamPicker {
+    width: 100%;
+  }
+  .teamPicker select {
+    width: 100%;
+  }
+}
+
+.related {
+  border-top: 1px solid var(--teloa-border);
+}
+.related > summary {
+  cursor: pointer;
+  padding: 14px 2px;
+  font-weight: var(--teloa-weight-medium);
+  color: var(--teloa-secondary);
+}
+.related > div {
+  display: grid;
+  min-width: 0;
+  gap: 20px;
+}
+.settingsPanel > label:has(> select) {
+  display: grid;
+  grid-template-columns: minmax(90px, max-content) minmax(0, 320px);
+  align-items: center;
+  gap: 6px 14px;
+}
+.settingsPanel > button {
+  justify-self: start;
+}
+.requirements {
+  margin: 0;
+  padding-inline-start: 20px;
+  color: var(--teloa-secondary);
+}
+.requirements li + li {
+  margin-top: 4px;
+}
+@media (max-width: 520px) {
+  .settingsPanel > label:has(> select) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

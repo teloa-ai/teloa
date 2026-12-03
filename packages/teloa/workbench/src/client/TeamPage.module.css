@@ -1257,7 +1257,7 @@
   border-radius: var(--teloa-design-r1);
   background: var(--teloa-subtle);
 }
-.statusPills button {
+.statusPills[role='group'] button {
   min-height: 30px;
   padding: 4px 12px;
   border: 0;
@@ -1267,7 +1267,7 @@
   font-size: var(--teloa-font-caption);
   white-space: nowrap;
 }
-.statusPills button[aria-pressed='true'] {
+.statusPills[role='group'] button[aria-pressed='true'] {
   background: var(--teloa-surface);
   color: var(--teloa-text);
   font-weight: var(--teloa-weight-medium);
@@ -1316,7 +1316,7 @@
   .statusPills {
     flex: 1;
   }
-  .statusPills button {
+  .statusPills[role='group'] button {
     flex: 1;
     min-height: 44px;
     padding: 7px 8px;
@@ -2293,7 +2293,7 @@ a.profileRow:hover {
   flex-basis: 320px;
   border-color: var(--teloa-control-border);
 }
-.statusPills button {
+.statusPills[role='group'] button {
   min-height: 34px;
   font-size: var(--teloa-font-caption);
 }
@@ -2370,4 +2370,21 @@ a.profileRow:hover {
 .profileSections summary {
   min-height: var(--teloa-action-inline, 24px);
   padding-block: 2px;
+}
+
+.teamPage .rosterBar {
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  gap: 10px;
+}
+.teamPage .rosterSearch {
+  flex: 1 1 220px;
+  min-width: min(100%, 150px);
+  min-height: 40px;
+}
+@media (max-width: 600px) {
+  .teamPage .rosterSearch {
+    flex-basis: 100%;
+    min-height: 44px;
+  }
 }

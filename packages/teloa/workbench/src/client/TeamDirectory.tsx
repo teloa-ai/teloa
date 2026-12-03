@@ -40,7 +40,11 @@ import {
   type McpInventoryView,
   type McpToolIdentity,
 } from '@teloa/protocol'
-import rosterCss from './StaffRoster.module.css'
+import { ArrowLeft, ChevronRight } from 'lucide-react'
+import { EmployeeAvatar } from './EmployeeAvatar.tsx'
+import { StatusLabel } from './StatusLabel.tsx'
+import { TeamStaffLayout, TeamStaffContext } from './team-directory/TeamStaffLayout.tsx'
+import staff from './team-directory/TeamStaff.module.css'
 import css from './IndustryReadinessPanel.module.css'
 import teamCss from './TeamPage.module.css'
 import { IndustryExport } from './IndustryExport.tsx'
@@ -123,14 +127,22 @@ export default function TeamDirectory({
   const edit =
     who?.resourceId ??
     (applicationTarget ? (usable ? applicationTarget : '') : (resourceTarget ?? ''))
-  const targetHeading = useRef<HTMLHeadingElement>(null)
+  const title = who?.name ?? selectedResource?.resource.title ?? application?.title
+  const target = employeeTarget ?? applicationTarget ?? resourceTarget
+  const origin = history.state?.rosterOrigin
+  const rosterRoute = new URLSearchParams(route)
+  for (const field of ['employee', 'application', 'resource', 'profile']) rosterRoute.delete(field)
+  if (selected) rosterRoute.set('team', selected)
+  const returnLink =
+    typeof origin === 'string' && /^#(?:teams|employees)(?:$|\?)/.test(origin)
+      ? origin
+      : target && selected
+        ? '#employees?' + rosterRoute
+        : '#teams?view=employees'
+  const returnsToTeams =
+    returnLink.split('?')[0] === '#teams' &&
+    new URLSearchParams(returnLink.split('?')[1]).get('view') !== 'employees'
   const applicationField = useRef<HTMLSelectElement>(null)
-  useEffect(() => {
-    if (edit && targetHeading.current) {
-      targetHeading.current.focus({ preventScroll: true })
-      targetHeading.current.scrollIntoView({ block: 'nearest' })
-    }
-  }, [edit, currentTeam?.id])
   function selectEntry(teamId: string, kind?: 'employee' | 'resource', id?: string) {
     const params = new URLSearchParams({ team: teamId })
     if (status !== 'all') params.set('status', status)
@@ -138,7 +150,9 @@ export default function TeamDirectory({
     if (teamId === selected && rosterQuery) params.set('q', rosterQuery)
     if (teamId === selected && showRetired) params.set('retired', 'show')
     if (kind && id) params.set(kind, id)
-    location.hash = 'employees?' + params
+    setWorkbenchHash('#employees?' + params, 'push', {
+      rosterOrigin: kind && !target ? location.hash : returnLink,
+    })
   }
   useEffect(() => {
     setData(null)
@@ -193,7 +207,7 @@ export default function TeamDirectory({
   }, [selected, revision])
   const prefix = '/api/teams/' + selected
   const applicationGrants = useBusinessRead<{ grants: EmployeeApplicationGrant[] }>(
-    employee ? prefix + '/employees/' + employee + '/grants' : null,
+    employee && !currentTeam?.isExample ? prefix + '/employees/' + employee + '/grants' : null,
     revision,
   )
   function chooseApplication(id: string) {
@@ -256,7 +270,7 @@ export default function TeamDirectory({
     return reason
   }
   return (
-    <section className={rosterCss.rosterStack}>
+    <TeamStaffLayout entry={currentTeam ? (target ?? currentTeam.id) : null}>
       {detaching && detaching.team === selected && (
         <SkillDetach
           selected={detaching}
@@ -269,11 +283,68 @@ export default function TeamDirectory({
           }}
         />
       )}
-      <header>
-        <a href="#teams?view=employees">{t('teamDirectory.byEmployee')}</a>
-        <h1>{t('navigation.v2.colleagues')}</h1>
+      <header className={staff.pageHead}>
+        <a className={staff.backLink} href={returnLink}>
+          <ArrowLeft size={16} aria-hidden />
+          {t(returnsToTeams ? 'teamDirectory.byTeam' : 'teamDirectory.byEmployee')}
+        </a>
+        <div className={staff.headingRow}>
+          <div className={staff.identity}>
+            {who && <EmployeeAvatar avatarKey={who.avatarKey ?? undefined} size="lg" />}
+            <div>
+              <h1 tabIndex={-1}>{title ?? t('navigation.v2.colleagues')}</h1>
+              {who && (
+                <>
+                  <div className={staff.identityMeta}>
+                    <span>{currentTeam?.name}</span>
+                    <StatusLabel
+                      label={t(
+                        who.status === 'active'
+                          ? 'team.roster.status.active'
+                          : who.status === 'paused'
+                            ? 'team.roster.status.paused'
+                            : 'team.roster.status.retired',
+                      )}
+                      mark={
+                        who.status === 'active'
+                          ? 'enabled'
+                          : who.status === 'paused'
+                            ? 'paused'
+                            : 'retired'
+                      }
+                      tone={who.status === 'active' ? 'good' : 'muted'}
+                    />
+                  </div>
+                  <p>{who.duties}</p>
+                </>
+              )}
+            </div>
+          </div>
+          <label className={staff.teamPicker}>
+            <span>{c('业务团队', 'Business team')}</span>
+            <select
+              aria-label={c('业务团队', 'Business team')}
+              value={selected}
+              onChange={(e) => selectEntry(e.target.value)}
+            >
+              {selected && !teams.some((row) => row.id === selected) && (
+                <option value={selected} disabled={!currentTeam}>
+                  {currentTeam?.name ??
+                    (selectionError
+                      ? c('无法读取所选团队', 'Selected team unavailable')
+                      : c('正在读取所选团队…', 'Loading selected team…'))}
+                </option>
+              )}
+              {teams.map((r) => (
+                <option value={r.id} key={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         {currentTeam && !employeeTarget && !applicationTarget && !resourceTarget && (
-          <>
+          <div className={staff.teamActions}>
             <TeamPinButton owner={owner} target={{ team: currentTeam.id, section: 'employees' }} />
             {!currentTeam.isExample && (
               <BusinessTeamOrganization
@@ -291,30 +362,8 @@ export default function TeamDirectory({
                 }}
               />
             )}
-          </>
+          </div>
         )}
-        <label>
-          {c('业务团队', 'Business team')}{' '}
-          <select
-            aria-label={c('业务团队', 'Business team')}
-            value={selected}
-            onChange={(e) => selectEntry(e.target.value)}
-          >
-            {selected && !teams.some((row) => row.id === selected) && (
-              <option value={selected} disabled={!currentTeam}>
-                {currentTeam?.name ??
-                  (selectionError
-                    ? c('无法读取所选团队', 'Selected team unavailable')
-                    : c('正在读取所选团队…', 'Loading selected team…'))}
-              </option>
-            )}
-            {teams.map((r) => (
-              <option value={r.id} key={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </select>
-        </label>
       </header>
       {error && <p role="alert">{error}</p>}
       {(selectionError || directory.error) && (
@@ -334,128 +383,29 @@ export default function TeamDirectory({
         )}
       {team && currentTeam && data && (
         <>
-          {!team.isExample && (
-            <nav aria-label={t('teamDirectory.title')}>
-              <a href={projectLink(null, team.id)}>{t('project.staffing.teamProjects')}</a>
-              {' · '}
-              <a
-                href={businessLink(new URLSearchParams(), {
-                  team: team.id,
-                  section: 'groups',
-                  archived: team.archivedAt ? 'yes' : null,
-                })}
-              >
-                {t('project.groups')}
-              </a>
-            </nav>
+          {who && (
+            <div className={staff.personal}>
+              <EmployeeDetail
+                key={owner.sessionId + ':' + who.id}
+                context={{ team, person: who, ready: data, accounts }}
+                session={owner.sessionId}
+                revision={revision}
+                refresh={refresh}
+              />
+            </div>
           )}
-          <dl className={teamCss.facts}>
-            <dt>{c('默认执行环境', 'Default execution environment')}</dt>
-            <dd>
-              {t('place.containerName')} ·{' '}
-              {data.online ? c('在线', 'Online') : c('离线', 'Offline')}
-            </dd>
-          </dl>
-          {!team.isExample && (
-            <details className={teamCss.notice} key={'export:' + team.id}>
-              <summary>{t('market.industry.export.title')}</summary>
-              <IndustryExport teamId={team.id} />
-              {!team.isExample && (
-                <a href={authoringLink(team.id, 'employees')}>{t('resourceDraft.create')}</a>
-              )}
-            </details>
-          )}
-          {!team.isExample && <TeamRules key={'rules:' + team.id} team={team} />}
-          {!team.isExample && !data.online && (
-            <details className={teamCss.notice}>
-              <summary>{c('准备团队容器', 'Prepare the team container')}</summary>
-              <p>{c('在运行此部署的电脑上执行', 'Run on the computer hosting this deployment')}</p>
-              <code>{prepareTeamCommand(team.id, data.nativeInstallation)}</code>
-            </details>
-          )}
-        </>
-      )}
-      {currentTeam && !currentTeam.isExample && !currentTeam.archivedAt && (
-        <EmployeeCreateEntry
-          key={'hire-' + currentTeam.id}
-          session={owner.sessionId + ':' + owner.workspace.id}
-          teams={[currentTeam]}
-          selected={currentTeam.id}
-        />
-      )}
-      {currentTeam && (
-        <TeamEmployeeRoster
-          key={'roster:' + currentTeam.id}
-          team={currentTeam}
-          selected={employeeTarget}
-          showRetired={showRetired}
-          sort={sort}
-          onSort={(value) => {
-            const next = new URLSearchParams(route)
-            next.set('team', currentTeam.id)
-            if (value === 'name') next.delete('sort')
-            else next.set('sort', value)
-            setWorkbenchHash('#employees?' + next, 'push')
-          }}
-          status={status}
-          query={rosterQuery}
-          session={owner.sessionId}
-          revision={revision}
-          refresh={refresh}
-          onEmployee={(id) => selectEntry(currentTeam.id, 'employee', id)}
-          onFilter={(value, text, replace) => {
-            const next = new URLSearchParams({ team: currentTeam.id })
-            if (value !== 'all') next.set('status', value)
-            if (text) next.set('q', text)
-            if (sort !== 'name') next.set('sort', sort)
-            if (showRetired) next.set('retired', 'show')
-            setWorkbenchHash(
-              '#employees?' + next,
-              replace ? 'replace' : 'push',
-              replace ? history.state : null,
-            )
-          }}
-          onToggleRetired={() => {
-            const next = new URLSearchParams(route)
-            next.set('team', currentTeam.id)
-            if (showRetired) next.delete('retired')
-            else next.set('retired', 'show')
-            setWorkbenchHash('#employees?' + next, 'push')
-          }}
-        />
-      )}
-      {team && currentTeam && data && (
-        <>
-          <h2>{c('团队准备', 'Team readiness')}</h2>
-          <ul className={css.rows}>
-            {data.resources.map((r) => (
-              <li key={r.id}>
-                <button type="button" onClick={() => selectEntry(selected, 'resource', r.id)}>
-                  {r.title}
-                </button>{' '}
-                ·{' '}
-                {r.missing.length
-                  ? c('待配置', 'Needs configuration')
-                  : r.kind === 'application'
-                    ? t('teamConfiguration.appAdoption.ready')
-                    : c('已就绪', 'Ready')}
-              </li>
-            ))}
-          </ul>
           {data.resources
             .filter((r) => r.id === edit)
             .map((r) => (
-              <section key={r.id} className={css.panel}>
-                <h3 ref={targetHeading} tabIndex={-1}>
-                  {who?.resourceId === r.id ? who.name : r.title}
-                </h3>
-                {who?.resourceId === r.id && (
-                  <EmployeeDetail
-                    key={owner.sessionId + ':' + who.id}
-                    context={{ team, person: who, ready: data, accounts }}
-                    session={owner.sessionId}
-                    revision={revision}
-                    refresh={refresh}
+              <section key={r.id} className={css.panel + ' ' + staff.settingsPanel}>
+                <h2>{t('task.rail.runtime')}</h2>
+                {team.isExample && (
+                  <StatusLabel
+                    label={
+                      r.missing.length ? c('待配置', 'Needs configuration') : c('已就绪', 'Ready')
+                    }
+                    mark={r.missing.length ? 'waiting' : 'complete'}
+                    tone={r.missing.length ? 'muted' : 'good'}
                   />
                 )}
                 {selectedResource?.id === r.id &&
@@ -544,7 +494,7 @@ export default function TeamDirectory({
                   </>
                 )}
                 {r.missing.length > 0 && (
-                  <ul>
+                  <ul className={staff.requirements}>
                     {r.missing.map((m) => (
                       <li key={m}>{missingLabel(m)}</li>
                     ))}
@@ -581,50 +531,51 @@ export default function TeamDirectory({
                       </a>
                     </p>
                   )}
-                {(['account', 'model', 'connection', 'collector'] as const)
-                  .filter(
-                    (k) =>
-                      !(remoteMcp && selectedResource?.id === r.id && k === 'connection') &&
-                      (r.missing.includes('binding:' + k) ||
-                        k in r.bindings ||
-                        (k === 'model' && r.inheritedModelId)),
-                  )
-                  .map((k) => (
-                    <label key={k}>
-                      {bindingNames[k]}{' '}
-                      <select
-                        aria-label={bindingNames[k]}
-                        disabled={busy}
-                        value={r.bindings[k] ?? ''}
-                        onChange={(e) => {
-                          if (e.target.value || k === 'model')
-                            void mutate(prefix + '/resources/' + r.id + '/bindings', 'PUT', {
-                              type: k,
-                              reference: e.target.value || null,
-                            })
-                        }}
-                      >
-                        <option value="">
-                          {k === 'model'
-                            ? [
-                                t('workspaceModel.inherit'),
-                                accounts.find((a) => a.id === r.inheritedModelId)?.name,
-                              ]
-                                .filter(Boolean)
-                                .join(' · ')
-                            : ''}
-                        </option>
-                        {accounts
-                          .filter((a) => a.kind === k && (a.active || a.id === r.bindings[k]))
-                          .map((a) => (
-                            <option key={a.id} value={a.id} disabled={!a.active}>
-                              {a.name}
-                            </option>
-                          ))}
-                      </select>
-                    </label>
-                  ))}
-                {(r.kind === 'employee-template' || r.kind === 'plan') && (
+                {!team.isExample &&
+                  (['account', 'model', 'connection', 'collector'] as const)
+                    .filter(
+                      (k) =>
+                        !(remoteMcp && selectedResource?.id === r.id && k === 'connection') &&
+                        (r.missing.includes('binding:' + k) ||
+                          k in r.bindings ||
+                          (k === 'model' && r.inheritedModelId)),
+                    )
+                    .map((k) => (
+                      <label key={k}>
+                        {bindingNames[k]}{' '}
+                        <select
+                          aria-label={bindingNames[k]}
+                          disabled={busy}
+                          value={r.bindings[k] ?? ''}
+                          onChange={(e) => {
+                            if (e.target.value || k === 'model')
+                              void mutate(prefix + '/resources/' + r.id + '/bindings', 'PUT', {
+                                type: k,
+                                reference: e.target.value || null,
+                              })
+                          }}
+                        >
+                          <option value="">
+                            {k === 'model'
+                              ? [
+                                  t('workspaceModel.inherit'),
+                                  accounts.find((a) => a.id === r.inheritedModelId)?.name,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')
+                              : t('market.forms.recipe.needsConfiguration')}
+                          </option>
+                          {accounts
+                            .filter((a) => a.kind === k && (a.active || a.id === r.bindings[k]))
+                            .map((a) => (
+                              <option key={a.id} value={a.id} disabled={!a.active}>
+                                {a.name}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                    ))}
+                {!team.isExample && (r.kind === 'employee-template' || r.kind === 'plan') && (
                   <button
                     disabled={busy || (!r.enabled && r.missing.length > 0)}
                     type="button"
@@ -645,7 +596,7 @@ export default function TeamDirectory({
                 )}
               </section>
             ))}
-          {who && team && (
+          {who && !team.isExample && (
             <MemoryPanel
               key={'memory:' + who.id}
               owner={owner}
@@ -654,7 +605,7 @@ export default function TeamDirectory({
               readers={[{ id: who.id, name: who.name, teamId: team.id }]}
             />
           )}
-          {who && (
+          {who && !team.isExample && (
             <EmployeeRecordGrants
               key={who.id}
               session={owner.sessionId}
@@ -662,8 +613,8 @@ export default function TeamDirectory({
               employee={who.id}
             />
           )}
-          {who && (
-            <section className={css.panel}>
+          {who && !team.isExample && (
+            <section className={css.panel + ' ' + staff.settingsPanel}>
               <h3>
                 {who.name} · {c('工具授权', 'Tool grants')}
               </h3>
@@ -675,7 +626,7 @@ export default function TeamDirectory({
                   value={app}
                   onChange={(e) => chooseApplication(e.target.value)}
                 >
-                  <option value="" />
+                  <option value="">{t('business.records.choose')}</option>
                   {team.resources
                     .filter((r) => r.resource.kind === 'application')
                     .map((r) => (
@@ -701,7 +652,7 @@ export default function TeamDirectory({
                     )
                   }}
                 >
-                  <option value="" />
+                  <option value="">{t('business.records.choose')}</option>
                   {usesMcpCatalog &&
                     discovered.data?.tools.map((item) => (
                       <option key={item.name} value={item.name}>
@@ -730,7 +681,7 @@ export default function TeamDirectory({
                   value={account}
                   onChange={(e) => setAccount(e.target.value)}
                 >
-                  <option value="" />
+                  <option value="">{t('business.records.choose')}</option>
                   {accounts
                     .filter((a) => a.kind === 'account' && a.active)
                     .map((v) => (
@@ -843,6 +794,119 @@ export default function TeamDirectory({
           )}
         </>
       )}
-    </section>
+      <TeamStaffContext key={selected} focused={!!target}>
+        <div className={staff.teamSection}>
+          {currentTeam && !currentTeam.isExample && !currentTeam.archivedAt && (
+            <EmployeeCreateEntry
+              key={'hire-' + currentTeam.id}
+              session={owner.sessionId + ':' + owner.workspace.id}
+              teams={[currentTeam]}
+              selected={currentTeam.id}
+            />
+          )}
+          {currentTeam && (
+            <TeamEmployeeRoster
+              key={'roster:' + currentTeam.id}
+              team={currentTeam}
+              selected={employeeTarget}
+              showRetired={showRetired}
+              sort={sort}
+              onSort={(value) => {
+                const next = new URLSearchParams(route)
+                next.set('team', currentTeam.id)
+                if (value === 'name') next.delete('sort')
+                else next.set('sort', value)
+                setWorkbenchHash('#employees?' + next, 'push', history.state)
+              }}
+              status={status}
+              query={rosterQuery}
+              session={owner.sessionId}
+              revision={revision}
+              refresh={refresh}
+              onEmployee={(id) => selectEntry(currentTeam.id, 'employee', id)}
+              onFilter={(value, text, replace) => {
+                const next = new URLSearchParams({ team: currentTeam.id })
+                if (value !== 'all') next.set('status', value)
+                if (text) next.set('q', text)
+                if (sort !== 'name') next.set('sort', sort)
+                if (showRetired) next.set('retired', 'show')
+                setWorkbenchHash('#employees?' + next, replace ? 'replace' : 'push', history.state)
+              }}
+              onToggleRetired={() => {
+                const next = new URLSearchParams(route)
+                next.set('team', currentTeam.id)
+                if (showRetired) next.delete('retired')
+                else next.set('retired', 'show')
+                setWorkbenchHash('#employees?' + next, 'push', history.state)
+              }}
+            />
+          )}
+        </div>
+        {team && currentTeam && data && (
+          <section className={staff.readiness}>
+            <h2>{c('团队准备', 'Team readiness')}</h2>
+            <ul className={staff.resources}>
+              {data.resources.map((r) => (
+                <li key={r.id}>
+                  <button type="button" onClick={() => selectEntry(selected, 'resource', r.id)}>
+                    <span>{r.title}</span>
+                    <small>
+                      {r.missing.length
+                        ? c('待配置', 'Needs configuration')
+                        : r.kind === 'application'
+                          ? t('teamConfiguration.appAdoption.ready')
+                          : c('已就绪', 'Ready')}
+                    </small>
+                    <ChevronRight size={15} aria-hidden />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {team && currentTeam && data && (
+          <>
+            {!team.isExample && (
+              <nav className={staff.teamLinks} aria-label={t('teamDirectory.title')}>
+                <a href={projectLink(null, team.id)}>{t('project.staffing.teamProjects')}</a>
+                <a
+                  href={businessLink(new URLSearchParams(), {
+                    team: team.id,
+                    section: 'groups',
+                    archived: team.archivedAt ? 'yes' : null,
+                  })}
+                >
+                  {t('project.groups')}
+                </a>
+              </nav>
+            )}
+            <dl className={teamCss.facts}>
+              <dt>{c('默认执行环境', 'Default execution environment')}</dt>
+              <dd>
+                {t('place.containerName')} ·{' '}
+                {data.online ? c('在线', 'Online') : c('离线', 'Offline')}
+              </dd>
+            </dl>
+            {!team.isExample && (
+              <details className={teamCss.notice} key={'export:' + team.id}>
+                <summary>{t('market.industry.export.title')}</summary>
+                <IndustryExport teamId={team.id} />
+                <a href={authoringLink(team.id, 'employees')}>{t('resourceDraft.create')}</a>
+              </details>
+            )}
+            {!team.isExample && <TeamRules key={'rules:' + team.id} team={team} />}
+            {!team.isExample && !data.online && (
+              <details className={teamCss.notice}>
+                <summary>{c('准备团队容器', 'Prepare the team container')}</summary>
+                <p>
+                  {c('在运行此部署的电脑上执行', 'Run on the computer hosting this deployment')}
+                </p>
+                <code>{prepareTeamCommand(team.id, data.nativeInstallation)}</code>
+              </details>
+            )}
+          </>
+        )}
+      </TeamStaffContext>
+    </TeamStaffLayout>
   )
 }

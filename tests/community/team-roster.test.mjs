@@ -391,6 +391,7 @@ test(
     await roster.getByRole('button', { name: '清空搜索' }).press('Enter')
     await rows.getByText(retired[0].name, { exact: true }).waitFor({ state: 'detached' })
     await page.goto(base + '&employee=' + retired[0].id)
+    await page.locator('summary').filter({ hasText: '团队名册与准备' }).click()
     await count(3)
     await rows.getByText(retired[0].name, { exact: true }).waitFor()
     assert.equal(await rows.getByText(retired[1].name, { exact: true }).count(), 0)

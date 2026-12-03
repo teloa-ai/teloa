@@ -288,16 +288,14 @@ test(
       await page.goto(route(a))
       const { clientX, clientY } = await pressMouseOn(page, openProfile)
       releaseRoster.resolve()
-      await page.locator(`[data-roster-id="${a.employee.id}"]`).waitFor()
-      await until(
-        () =>
-          openProfile.evaluate(
-            (element, { clientX, clientY }) =>
-              !element.contains(element.ownerDocument.elementFromPoint(clientX, clientY)),
-            { clientX, clientY },
-          ),
-        Boolean,
-        'loading the team roster moves the pressed profile button',
+      await page.locator(`[data-roster-id="${a.employee.id}"]`).waitFor({ state: 'attached' })
+      assert.ok(
+        await openProfile.evaluate(
+          (element, { clientX, clientY }) =>
+            element.contains(element.ownerDocument.elementFromPoint(clientX, clientY)),
+          { clientX, clientY },
+        ),
+        'loading the roster keeps the profile action under the pointer',
       )
     } finally {
       releaseRoster.resolve()

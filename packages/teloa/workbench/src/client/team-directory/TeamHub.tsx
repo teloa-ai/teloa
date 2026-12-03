@@ -24,6 +24,7 @@ import {
 import { authoringLink } from '../resource-drafts/links.ts'
 import { BusinessTeamOrganization } from './BusinessTeamOrganization.tsx'
 import css from './BusinessHome.module.css'
+import staff from './TeamStaff.module.css'
 import base from '../work/TaskPage.module.css'
 
 function openTeam(id: string, section?: string) {
@@ -175,7 +176,7 @@ export default function TeamHub({
   }
   return (
     <section
-      className={clsx(base.page, css.page)}
+      className={clsx(base.page, css.page, staff.controls)}
       data-team-directory
       aria-label={t('teamDirectory.title')}
     >
@@ -233,20 +234,22 @@ export default function TeamHub({
           </div>
         </header>
         <div className={css.filters} role="group" aria-label={t('teamDirectory.title')}>
-          <button
-            type="button"
-            aria-pressed={view === 'teams'}
-            onClick={() => change({ view: null, team: null, status: null })}
-          >
-            {t('teamDirectory.byTeam')}
-          </button>
-          <button
-            type="button"
-            aria-pressed={view === 'employees'}
-            onClick={() => change({ view: 'employees' })}
-          >
-            {t('teamDirectory.byEmployee')}
-          </button>
+          <div className={staff.viewSwitch}>
+            <button
+              type="button"
+              aria-pressed={view === 'teams'}
+              onClick={() => change({ view: null, team: null, status: null })}
+            >
+              {t('teamDirectory.byTeam')}
+            </button>
+            <button
+              type="button"
+              aria-pressed={view === 'employees'}
+              onClick={() => change({ view: 'employees' })}
+            >
+              {t('teamDirectory.byEmployee')}
+            </button>
+          </div>
           <input
             type="search"
             aria-label={t('teamDirectory.find')}

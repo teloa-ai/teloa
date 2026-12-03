@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { activateTeamEmployee, recordTeam, recordSource } from './business-fixture.mjs'
 
@@ -124,9 +125,14 @@ test(
     await page.goBack()
     await b.waitFor()
     assert.equal(await search.inputValue(), '合成核对')
+    const bEntry = page.url()
     await b.locator('[data-team-staff]').click()
     const roster = page.locator('[data-roster-id="' + f.b.employees[0].id + '"]')
     await roster.waitFor()
+    assert.equal(
+      await page.getByRole('link', { name: '按团队列', exact: true }).getAttribute('href'),
+      new URL(bEntry).hash,
+    )
     const exportTeam = page.locator('summary').filter({ hasText: '导出模板' })
     const teamRules = page.locator('summary').filter({ hasText: '已登记的交接依赖' })
     await exportTeam.click()
@@ -173,8 +179,23 @@ test(
       })
     await person.getByRole('button').first().press('Enter')
     await page.waitForURL((url) => url.hash.includes('employee=' + f.b.employees[0].id))
-    const heading = page.locator('h3[tabindex="-1"]').filter({ hasText: f.b.employees[0].name })
+    const heading = page.getByRole('heading', {
+      name: f.b.employees[0].name,
+      level: 1,
+      exact: true,
+    })
     await heading.waitFor()
+    const detail = page.locator('[data-team-staff]')
+    const returnLink = detail.getByRole('link', { name: '按员工列', exact: true })
+    assert.ok((await heading.boundingBox()).y < 260)
+    await returnLink.click()
+    await person.waitFor()
+    assert.equal(await search.inputValue(), f.b.employees[0].name)
+    assert.equal(
+      await hub.getByRole('combobox', { name: '团队', exact: true }).inputValue(),
+      f.b.id,
+    )
+    await person.getByRole('button').first().press('Enter')
     await page.reload()
     await heading.waitFor()
     assert.equal(await page.getByLabel('业务团队', { exact: true }).inputValue(), f.b.id)
@@ -200,6 +221,75 @@ test(
     assert.deepEqual(errors, [])
   },
 )
+
+test('sample employee rows fit their content and open a focused profile at desktop and narrow widths', async (t) => {
+  const f = await protocolFixture(t, { pairAssistant: false })
+  const { examples } = await f.json('GET', '/api/team-examples')
+  const { teamId } = await f.json('POST', '/api/team-examples', {
+    requestId: randomUUID(),
+    package: examples[0].package,
+  })
+  const team = await f.json('GET', '/api/teams/' + teamId)
+  const [person] = team.employees
+  f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+  await f.ctx.lifecycle.flush()
+  const browser = await firefox.launch()
+  t.after(() => browser.close())
+  const context = await browser.newContext({ locale: 'zh-CN', reducedMotion: 'reduce' })
+  assert.ok(
+    (
+      await context.request.post(f.base + '/api/session/login', {
+        data: { password: 'synthetic owner' },
+      })
+    ).ok(),
+  )
+  for (const width of [1480, 390]) {
+    const page = await context.newPage()
+    await page.setViewportSize({ width, height: 844 })
+    const query = new URLSearchParams({ view: 'employees', team: teamId, q: person.name })
+    await openWorkbenchPage(page, f.base + '/#teams?' + query, 'signed-in')
+    const row = page.locator('[data-roster-id="' + person.id + '"]')
+    await row.waitFor()
+    const table = page.getByRole('table', { name: '按员工列' })
+    assert.equal(await table.locator('thead th').count(), 3)
+    if (width > 900) {
+      const gap = await table.evaluate((el) => el.parentElement.clientHeight - el.offsetHeight)
+      assert.ok(Math.abs(gap) <= 2, 'the viewport fits the single row')
+    }
+    const fitsWindow = () =>
+      page.locator('main').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)
+    assert.ok(await fitsWindow())
+    const sort = page.getByRole('combobox', { name: '排序' })
+    assert.ok((await sort.boundingBox()).height >= (width < 760 ? 44 : 40))
+    await sort.focus()
+    await sort.press('End')
+    await sort.press('Enter')
+    await page.waitForURL(
+      (url) => new URLSearchParams(url.hash.split('?')[1]).get('sort') === 'duty',
+    )
+    const list = new URL(page.url()).hash
+    await row.locator('[data-teloa-entry]').press('Enter')
+    const heading = page.getByRole('heading', { name: person.name, level: 1 })
+    await heading.waitFor()
+    const profile = page.getByRole('button', { name: '打开员工档案' })
+    await profile.waitFor()
+    assert.ok((await profile.boundingBox()).y < 844)
+    assert.ok(await fitsWindow())
+    const related = page.locator('summary', { hasText: '团队名册与准备' })
+    assert.equal(await related.evaluate((el) => el.parentElement.open), false)
+    assert.equal(await page.getByRole('region', { name: '员工记忆' }).count(), 0)
+    assert.equal(await page.getByRole('alert').count(), 0)
+    await profile.click()
+    await page.getByRole('dialog').getByRole('tab', { name: '工作', exact: true }).waitFor()
+    await page.keyboard.press('Escape')
+    await related.press('Enter')
+    await page.getByRole('heading', { name: '团队准备', exact: true }).waitFor()
+    await page.getByRole('link', { name: '按员工列', exact: true }).click()
+    await row.waitFor()
+    assert.equal(new URL(page.url()).hash, list)
+    await page.close()
+  }
+})
 
 test(
   'two tabs can pin separate team pages concurrently and reopen the exact dashboard after a reload',
