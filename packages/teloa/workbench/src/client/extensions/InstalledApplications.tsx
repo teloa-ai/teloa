@@ -5,7 +5,8 @@ import { applicationInstallationLink } from '../applications/installation-link.t
 import { useI18n } from '../i18n/provider.tsx'
 import { useInstallationChanges } from './use-installation-changes.ts'
 import type { DirectoryOwner } from '../work/directory-data.ts'
-import { followMarketLink } from '../market-categories/directory-navigation.ts'
+import { MarketCardGrid, MarketEntryCard } from '../MarketDirectoryLayout.tsx'
+import { RefreshCw, Search } from 'lucide-react'
 import directory from '../MarketModuleDirectory.module.css'
 import list from '../MarketUnifiedList.module.css'
 
@@ -39,7 +40,8 @@ export function InstalledApplications({
   return (
     <section className={directory.panel} aria-label={t('market.apps.installed.modules')}>
       <div className={directory.toolbar}>
-        <label className={directory.search}>
+        <label className={directory.search} data-teloa-field-shell>
+          <Search size={16} aria-hidden />
           <span className={directory.searchLabel}>{t('market.apps.installed.search')}</span>
           <input
             value={query}
@@ -49,36 +51,30 @@ export function InstalledApplications({
           />
         </label>
         <button type="button" onClick={refresh}>
+          <RefreshCw size={15} aria-hidden />
           {t('market.apps.installed.refresh')}
         </button>
       </div>
       {!read.data ? (
         <RequestStatus error={read.error} />
       ) : read.data.items.length ? (
-        <ul className={list.rows}>
-          {read.data.items.map((app) => {
-            const target = applicationInstallationLink(app.teamId, app, filters)
-            return (
-              <li key={app.id} className={list.row}>
-                <a
-                  className={list.rowButton}
-                  href={target}
-                  data-market-target={target}
-                  onClick={(e) => followMarketLink(e, () => open(target))}
-                >
-                  <span className={list.rowMain}>
-                    <strong className={list.rowTitle}>{app.title}</strong>
-                    <span className={list.rowFacts}>
-                      {app.teamName} · {app.version} · {app.transport.toUpperCase()}
-                    </span>
-                  </span>
-                </a>
-              </li>
-            )
-          })}
-        </ul>
+        <MarketCardGrid>
+          {read.data.items.map((app) => (
+            <MarketEntryCard
+              key={app.teamId + '/' + app.id}
+              kind="apps"
+              link
+              target={applicationInstallationLink(app.teamId, app, filters)}
+              title={app.title}
+              credit={app.teamName + ' · ' + app.version + ' · ' + app.transport.toUpperCase()}
+              open={open}
+            />
+          ))}
+        </MarketCardGrid>
       ) : (
-        <p>{t('market.apps.installed.empty')}</p>
+        <p role="status" className={list.empty}>
+          {t('market.apps.installed.empty')}
+        </p>
       )}
       {(after || read.data?.next) && (
         <div className={directory.toolbar}>

@@ -9,6 +9,53 @@ import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 
+async function scrollMarketCards(page, width) {
+  const team = page.locator('[data-catalog-row="security-operations"]')
+  const results = page.getByRole('list').filter({ has: team })
+  await team.waitFor()
+  const layout = await results.evaluate((list) => ({
+    columns: globalThis.getComputedStyle(list).gridTemplateColumns.split(' ').length,
+    overflow: list.scrollWidth - list.clientWidth,
+    entries: list.querySelectorAll('[data-market-target]').length,
+  }))
+  assert.equal(layout.overflow, 0)
+  assert.ok(width === 390 ? layout.columns === 1 : layout.columns > 1)
+  assert.equal(layout.entries, await page.getByRole('main').locator('[data-market-target]').count())
+
+  const first = results.getByRole('listitem').first()
+  const last = results.getByRole('listitem').last()
+  const bounds = await first.boundingBox()
+  const height = page.viewportSize().height
+  assert.ok(bounds && bounds.y < height - 20, 'the first card starts in the viewport')
+  await page.mouse.move(bounds.x + 24, bounds.y + 20)
+  await page.mouse.wheel(0, 480)
+  const firstElement = await first.elementHandle()
+  await page.waitForFunction(
+    ({ el, top }) => el.getBoundingClientRect().top < top - 50,
+    { el: firstElement, top: bounds.y },
+    { timeout: 4000 },
+  )
+  await firstElement.dispose()
+
+  // Firefox limits an individual wheel event to roughly one viewport.
+  const pages = Math.ceil((await results.boundingBox()).height / height)
+  for (let i = 0; i < pages * 2; i++) {
+    await page.mouse.wheel(0, height)
+    if (
+      await last.evaluate((el) => el.getBoundingClientRect().bottom <= globalThis.innerHeight + 1)
+    )
+      break
+  }
+  const lastElement = await last.elementHandle()
+  await page.waitForFunction(
+    (el) => el.getBoundingClientRect().bottom <= globalThis.innerHeight + 1,
+    lastElement,
+    { timeout: 4000 },
+  )
+  await lastElement.dispose()
+  assert.equal(await page.evaluate(() => globalThis.document.scrollingElement.scrollTop), 0)
+}
+
 test(
   'market rows reopen the same edition and return the keyboard to its filtered directory',
   { timeout: 160000 },
@@ -27,6 +74,7 @@ test(
       const context = await browser.newContext({
         viewport: { width, height: width === 390 ? 844 : 900 },
         locale: 'zh-CN',
+        hasTouch: width === 390,
         reducedMotion: 'reduce',
       })
       assert.ok(
@@ -61,6 +109,14 @@ test(
       const search = page.getByRole('searchbox')
       const team = page.locator('[data-catalog-row="security-operations"]')
       await team.waitFor()
+      const info = page.getByRole('button', { name: '查看目录版本' })
+      const version = page.getByText('目录版本 ' + market.catalogVersion, { exact: true })
+      assert.equal(await version.isVisible(), false)
+      if (width === 390) await info.tap()
+      else await info.press('Enter')
+      await page.getByRole('tooltip').filter({ hasText: market.catalogVersion }).waitFor()
+      await page.keyboard.press('Escape')
+      await version.waitFor({ state: 'hidden' })
       await search.fill(pack.title)
       const previewUrl = f.base + '/api/team-preparations/preview'
       const initialPreview = (request) =>
@@ -186,6 +242,14 @@ test(
       assert.equal(await page.getByRole('tab', { name: '准备团队' }).count(), 0)
 
       await page.goto(f.base + '/#market?type=all')
+      if (width === 390) {
+        const industry = page.getByRole('combobox', { name: '行业筛选', exact: true })
+        await industry.selectOption({ index: 1 })
+        assert.equal(parameters().get('industry'), await industry.inputValue())
+        await industry.selectOption('')
+        assert.equal(parameters().has('industry'), false)
+      }
+      await scrollMarketCards(page, width)
       const publication = page
         .locator('[data-teloa-catalog-entry="' + foreign.id + '"] button')
         .filter({ hasText: foreign.version })

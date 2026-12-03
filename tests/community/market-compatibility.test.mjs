@@ -230,6 +230,9 @@ test(
       (r) => r.market.catalogVersion === index.catalogVersion,
       'signed directory selected',
     )
+    await page.getByRole('button', { name: '查看目录版本' }).click()
+    await page.getByRole('tooltip').filter({ hasText: index.catalogVersion }).waitFor()
+    await page.keyboard.press('Escape')
     const listing = await catalog()
     assert.equal((await api('GET', contentsPath(originalSales))).status, 404)
     for (const entry of listing.market.entries) {

@@ -13,26 +13,29 @@ import {
   compositionCountText,
 } from './market-preparation/publication-composition.ts'
 import { PublicationContents } from './market-preparation/PublicationContents.tsx'
-import { MarketTeamCard } from './MarketDirectoryLayout.tsx'
+import { MarketEntryCard } from './MarketDirectoryLayout.tsx'
 import { ContextDrawer } from './ContextDrawer.tsx'
 import { ToolbarIconButton } from './skills/ToolbarIconButton.tsx'
 import catalog from './market-reviews/MarketCatalogSection.module.css'
 import css from './MarketPage.module.css'
-import rows from './MarketUnifiedList.module.css'
+import { publicationKind } from './market-categories/catalog-view.ts'
 import { PublicationReviews } from './market-reviews/PublicationReviews.tsx'
 import type { MarketReviewAccess } from './market-reviews/port.ts'
 
 interface PublicationList {
+  showKind: boolean
   entries: MarketListing[]
   target: (entry: MarketListing) => string
   select: (detail: string) => void
 }
-export function MarketPublicationCards({ entries, target, select }: PublicationList) {
+export function MarketPublicationCards({ entries, target, select, showKind }: PublicationList) {
   const { t, locale } = useI18n()
   return entries.map((entry) => (
-    <MarketTeamCard
+    <MarketEntryCard
       key={entry.id + '@' + entry.version}
-      id={entry.id}
+      catalogId={entry.id}
+      showKind={showKind}
+      kind={publicationKind(entry.kind) ?? 'all'}
       target={target(entry)}
       title={publicationText(entry.title, locale)}
       description={publicationText(entry.summary, locale)}
@@ -50,46 +53,9 @@ export function MarketPublicationCards({ entries, target, select }: PublicationL
       action={t(
         entry.compatibility === 'adapted' ? 'market.primary.add' : 'market.catalog.official.view',
       )}
-      open={() => select(target(entry))}
+      open={select}
     />
   ))
-}
-export function MarketPublicationRows({ entries: visible, target, select }: PublicationList) {
-  const { t, locale } = useI18n()
-  if (!visible.length) return null
-  return (
-    <ul className={rows.rows}>
-      {visible.map((entry) => (
-        <li
-          className={rows.row}
-          key={entry.id + '@' + entry.version}
-          data-teloa-catalog-entry={entry.id}
-        >
-          <button
-            type="button"
-            className={rows.rowButton}
-            data-market-target={target(entry)}
-            onClick={() => select(target(entry))}
-          >
-            <span className={rows.rowMain}>
-              <span className={rows.rowTop}>
-                <strong className={rows.rowTitle}>{publicationText(entry.title, locale)}</strong>
-              </span>
-              <span className={rows.rowSummary}>{publicationText(entry.summary, locale)}</span>
-              <span className={rows.rowFacts}>
-                {t('market.catalog.solution.version')} {entry.version} ·{' '}
-                {t(
-                  entry.compatibility === 'adapted'
-                    ? 'market.compatibility.adapted'
-                    : 'market.compatibility.browse',
-                )}
-              </span>
-            </span>
-          </button>
-        </li>
-      ))}
-    </ul>
-  )
 }
 export function MarketPublicationDetail({
   entry,

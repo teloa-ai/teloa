@@ -1,4 +1,8 @@
 .page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
   container-name: teloa-market;
   container-type: inline-size;
   min-width: 0;
@@ -15,6 +19,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  overscroll-behavior-y: contain;
   overflow-wrap: anywhere;
 }
 .page .content {
@@ -693,7 +698,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin: 0 0 18px;
+  justify-content: space-between;
+  margin: 0;
 }
 .toolRow .globalSearch {
   flex: 1;
@@ -706,7 +712,10 @@
   font-size: var(--teloa-font-control);
 }
 .toolRow .lightSearch {
-  flex: 0 1 360px;
+  flex: 1 1 240px;
+  max-width: 420px;
+  min-width: 0;
+  min-height: 40px;
 }
 .page .toolRow .askAction {
   min-height: 36px;
@@ -2344,36 +2353,6 @@
   font-weight: var(--teloa-weight-heading);
 }
 
-.catalogRefresh {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-  margin-block: 10px;
-}
-.catalogRefresh button {
-  min-height: 36px;
-  padding: 6px 12px;
-  border: 1px solid var(--teloa-border-strong);
-  border-radius: 8px;
-  background: var(--teloa-surface);
-  color: var(--teloa-text);
-  font: inherit;
-  cursor: pointer;
-}
-.catalogRefresh button:hover:not(:disabled) {
-  background: var(--teloa-hover);
-}
-.catalogRefresh small {
-  color: var(--teloa-muted);
-  font-size: var(--teloa-font-caption);
-}
-@media (max-width: 600px) {
-  .catalogRefresh button {
-    min-height: 44px;
-  }
-}
-
 .pageHeader .headerActions .headerAction,
 .pageHeader .headerActions .toolMenu > summary {
   display: inline-flex;
@@ -2414,5 +2393,33 @@
 @media (max-width: 640px) {
   .pageHeader .headerActions .headerAction svg {
     display: none;
+  }
+}
+
+@container teloa-market (max-width: 620px) {
+  .toolRow .globalSearch {
+    flex-basis: 100%;
+    max-width: none;
+    min-height: 44px;
+  }
+  .pageHeader .headerActions {
+    justify-content: flex-start;
+  }
+}
+
+@container teloa-market (max-width: 480px) {
+  .pageHeader .headerActions {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pageHeader .headerActions .headerAction,
+  .pageHeader .headerActions .toolMenu > summary {
+    min-height: 44px;
+    white-space: normal;
+    text-align: center;
+  }
+  .headerActions .toolMenu > summary {
+    width: 100%;
   }
 }

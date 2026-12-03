@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import clsx from 'clsx'
 import type {
   MarketCategoryConfiguration,
@@ -9,23 +8,57 @@ import { useI18n } from '../i18n/provider.tsx'
 import { categoryLabel, type CategoryFilter, type ClassifiedRow } from './classification.ts'
 import css from '../MarketUnifiedList.module.css'
 
+interface FilterOption {
+  key: string
+  label: string
+  count?: string
+}
 function FilterRow({
   label,
   aria,
   sub,
-  children,
+  options,
+  selected,
+  choose,
 }: {
   label: string
   aria: string
   sub?: boolean
-  children: ReactNode
+  options: FilterOption[]
+  selected: string
+  choose: (key: string) => void
 }) {
+  if (options.length <= 1) return null
   return (
     <div className={clsx(css.filterRow, sub && css.filterRowSub)} role="group" aria-label={aria}>
       <span className={css.filterLabel} aria-hidden="true">
         {label}
       </span>
-      <div className={css.chips}>{children}</div>
+      <div className={css.chips}>
+        {options.map(({ key, label, count }) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={selected === key}
+            onClick={() => choose(key)}
+          >
+            {label}
+            {count !== undefined && <span>{count}</span>}
+          </button>
+        ))}
+      </div>
+      <select
+        className={css.filterSelect}
+        aria-label={aria}
+        value={selected}
+        onChange={(e) => choose(e.target.value)}
+      >
+        {options.map(({ key, label, count }) => (
+          <option key={key} value={key}>
+            {count === undefined ? label : label + ' · ' + count}
+          </option>
+        ))}
+      </select>
     </div>
   )
 }
@@ -56,85 +89,53 @@ export function MarketFilterBar({
   const root = industry?.split('/')[0],
     parent = industries.find((r) => r.key === root)
   const children = parent ? industries.filter((r) => r.key.startsWith(parent.key + '/')) : []
-  function buttons(
+  function options(
     dimension: MarketTaxonomyDimension,
-    options: MarketCategoryDefinition[],
-    rootRow = false,
-  ) {
-    const selected = dimension === 'functions' ? fn : industry
-    return options.flatMap((r) => {
-      const active = selected === r.key || !!(rootRow && selected?.startsWith(r.key + '/'))
-      const total = counts[dimension].get(r.key) ?? 0
-      if (!total && !active) return []
-      return [
-        <button
-          type="button"
-          key={r.key}
-          aria-pressed={active}
-          onClick={() =>
-            choose(dimension === 'functions' ? { industry, fn: r.key } : { industry: r.key, fn })
-          }
-        >
-          {categoryLabel(dimension, r, locale)}
-          <span>{number(total)}</span>
-        </button>,
-      ]
-    })
+    items: MarketCategoryDefinition[],
+    selected: string | null,
+    all = '',
+  ): FilterOption[] {
+    return [
+      { key: all, label: t('market.catalog.official.taxonomyAll') },
+      ...items.flatMap((item) => {
+        const total = counts[dimension].get(item.key) ?? 0
+        return total || item.key === selected
+          ? [{ key: item.key, label: categoryLabel(dimension, item, locale), count: number(total) }]
+          : []
+      }),
+    ]
   }
-  const sectors = buttons('industries', roots, true),
-    purposes = buttons(
-      'functions',
-      configuration.functions.filter((r) => r.enabled),
-    )
-  const sub = buttons('industries', children)
+  const selectedRoot = parent?.key ?? industry ?? ''
   return (
     <div className={css.filterBar}>
-      {!!sectors.length && (
+      <FilterRow
+        label={t('market.catalog.official.taxonomyIndustryLabel')}
+        aria={t('market.catalog.official.taxonomyIndustryAria')}
+        options={options('industries', roots, selectedRoot)}
+        selected={selectedRoot}
+        choose={(key) => choose({ industry: key || null, fn })}
+      />
+      {parent && (
         <FilterRow
-          label={t('market.catalog.official.taxonomyIndustryLabel')}
-          aria={t('market.catalog.official.taxonomyIndustryAria')}
-        >
-          <button
-            type="button"
-            aria-pressed={industry === null}
-            onClick={() => choose({ industry: null, fn })}
-          >
-            {t('market.catalog.official.taxonomyAll')}
-          </button>
-          {sectors}
-        </FilterRow>
-      )}
-      {parent && !!sub.length && (
-        <FilterRow
+          sub
           label={categoryLabel('industries', parent, locale)}
           aria={categoryLabel('industries', parent, locale)}
-          sub
-        >
-          <button
-            type="button"
-            aria-pressed={industry === parent.key}
-            onClick={() => choose({ industry: parent.key, fn })}
-          >
-            {t('market.catalog.official.taxonomyAll')}
-          </button>
-          {sub}
-        </FilterRow>
+          options={options('industries', children, industry, parent.key)}
+          selected={industry ?? parent.key}
+          choose={(key) => choose({ industry: key, fn })}
+        />
       )}
-      {!!purposes.length && (
-        <FilterRow
-          label={t('market.catalog.official.taxonomyFunctionLabel')}
-          aria={t('market.catalog.official.taxonomyFunctionAria')}
-        >
-          <button
-            type="button"
-            aria-pressed={fn === null}
-            onClick={() => choose({ industry, fn: null })}
-          >
-            {t('market.catalog.official.taxonomyAll')}
-          </button>
-          {purposes}
-        </FilterRow>
-      )}
+      <FilterRow
+        label={t('market.catalog.official.taxonomyFunctionLabel')}
+        aria={t('market.catalog.official.taxonomyFunctionAria')}
+        options={options(
+          'functions',
+          configuration.functions.filter((r) => r.enabled),
+          fn,
+        )}
+        selected={fn ?? ''}
+        choose={(key) => choose({ industry, fn: key || null })}
+      />
     </div>
   )
 }

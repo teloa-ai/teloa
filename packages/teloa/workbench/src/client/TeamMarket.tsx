@@ -2,7 +2,16 @@ import { ChecksumDetails } from './display/ChecksumDetails.tsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouteQuery } from './route-query.ts'
 import clsx from 'clsx'
-import { Search, Blocks, Upload, SlidersHorizontal, Plus } from 'lucide-react'
+import {
+  Search,
+  Blocks,
+  Upload,
+  SlidersHorizontal,
+  Plus,
+  Info,
+  RefreshCw,
+  PackageCheck,
+} from 'lucide-react'
 import { EmployeeAdoptionLinks } from './employees/EmployeeAdoptionLinks.tsx'
 import { authoringLink } from './resource-drafts/links.ts'
 import {
@@ -36,17 +45,19 @@ import {
   directoryQuery,
   marketLink,
   marketView,
+  resourceKinds,
 } from './market-categories/catalog-view.ts'
+import { Tooltip } from './conversation/primitives/Tooltip.tsx'
+import './conversation/design-platform.css'
 import { MarketFilterBar } from './market-categories/MarketFilterBar.tsx'
 import { useMarketCategories } from './market-categories/settings-api.ts'
-import { followMarketLink, useMarketNavigation } from './market-categories/directory-navigation.ts'
+import { useMarketNavigation } from './market-categories/directory-navigation.ts'
 import type { DirectoryOwner } from './work/directory-data.ts'
 import { IndustryExport } from './IndustryExport.tsx'
-import { MarketTeamCard, MarketTemplateDetails } from './MarketDirectoryLayout.tsx'
+import { MarketEntryCard, MarketCardGrid, MarketTemplateDetails } from './MarketDirectoryLayout.tsx'
 import {
   MarketPublicationDetail,
   MarketPublicationCards,
-  MarketPublicationRows,
   publicationText,
 } from './MarketPublication.tsx'
 import { IndustryResourceBrowser } from './IndustryResourceBrowser.tsx'
@@ -112,16 +123,24 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     params.set('createMcp', '1')
     location.hash = marketLink(params)
   }
+  const allKinds = kind === 'all'
+  const includesApplications = kind === 'apps' || allKinds
+  const includesSkills = kind === 'skill' || allKinds
   const installedMcp = useBusinessRead<{ items: TeamMcpApplication[] }>(
-    kind === 'apps' || kind === 'all' ? '/api/mcp-applications' : null,
+    includesApplications ? '/api/mcp-applications' : null,
     refresh,
     true,
   )
   const savedSkills = useBusinessRead<{ items: LocalSkillSummary[] }>(
-    kind === 'skill' || kind === 'all' ? '/api/skill-library' : null,
+    includesSkills ? '/api/skill-library' : null,
     skillRevision,
     true,
   )
+  const catalogComplete =
+    catalogReady &&
+    !catalogError &&
+    (!includesApplications || !!installedMcp.data) &&
+    (!includesSkills || !!savedSkills.data)
   function skillLink(id: string) {
     const params = directoryQuery(route)
     params.set('localSkill', id)
@@ -904,216 +923,229 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
           ) : (
             <>
               {navigation}
-              <div className={css.toolRow}>
-                <label className={clsx(css.globalSearch, css.lightSearch)} data-teloa-field-shell>
-                  <Search size={16} aria-hidden />
-                  <input
-                    type="search"
-                    aria-label={t('market.search.aria')}
-                    placeholder={t('market.primary.directorySearch')}
-                    value={query}
-                    onChange={(e) => updateDirectory({ q: e.target.value })}
-                  />
-                  {query && (
-                    <button type="button" onClick={() => updateDirectory({ q: null })}>
-                      {t('market.search.clear')}
-                    </button>
-                  )}
-                </label>
-              </div>
-
-              {kind === 'apps' && (
-                <>
-                  <button type="button" onClick={openMcpCreator}>
-                    {t('market.apps.createApp')}
-                  </button>
-                  <button type="button" onClick={() => setImportingSkill('apps')}>
-                    {t('market.apps.importSkill')}
-                  </button>
-                </>
-              )}
-              {kind === 'skill' && (
-                <button type="button" onClick={openSkillInstallations}>
-                  {t('market.installation.title')}
-                </button>
-              )}
-              {importingSkill && (
-                <AtomicSkillImport
-                  owner={owner}
-                  entryKey={importingSkill}
-                  close={() => setImportingSkill(null)}
-                  save={(r) => {
-                    setImportingSkill(null)
-                    setSkillRevision((n) => n + 1)
-                    location.hash = skillLink(r.id)
-                  }}
-                />
-              )}
-              {savedSkills.error && (
-                <p role="alert">
-                  {savedSkills.error}{' '}
-                  <button type="button" onClick={() => setSkillRevision((n) => n + 1)}>
-                    {t('common.retry')}
-                  </button>
-                </p>
-              )}
-              <div className={css.catalogRefresh}>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={async () => {
-                    setBusy(true)
-                    setError('')
-                    try {
-                      const updated = await teamRequest<{
-                        teams: CatalogEntry[]
-                        market: MarketDirectory | null
-                      }>('/api/catalog/refresh', 'POST', {})
-                      setCatalog(updated.teams)
-                      setCatalogReady(true)
-                      setCatalogError('')
-                      setMarket(updated.market)
-                    } catch {
-                      setError(t('market.compatibility.refreshFailed'))
-                    } finally {
-                      setBusy(false)
-                    }
-                  }}
-                >
-                  {t('market.compatibility.update')}
-                </button>
-                {market && (
-                  <small role="status">
-                    {t('market.catalog.official.version', { version: market.catalogVersion })}
-                  </small>
-                )}
-              </div>
-              <input
-                ref={fileInput}
-                type="file"
-                accept="application/json,.json"
-                hidden
-                onChange={(e) => void importLocalFile(e.currentTarget)}
-              />
-              {categories.error && (
-                <p role="alert">
-                  {categories.error}{' '}
-                  <button type="button" onClick={categories.refresh}>
-                    {t('market.preparation.retryCategories')}
-                  </button>
-                </p>
-              )}
-              {categories.data && listing && (
-                <MarketFilterBar
-                  configuration={categories.data}
-                  rows={listing.counts}
-                  filter={listing.filter}
-                  choose={({ industry, fn }) => updateDirectory({ industry, fn })}
-                />
-              )}
-              {installedMcp.error && (
-                <p role="alert">
-                  {installedMcp.error}{' '}
-                  <button type="button" onClick={() => setRefresh((n) => n + 1)}>
-                    {t('common.retry')}
-                  </button>
-                </p>
-              )}
-              {(kind === 'teams' || kind === 'all') && (
-                <ul className={clsx(rows.grid, rows.cards)}>
-                  {listing?.entries.map((row) => (
-                    <MarketTeamCard
-                      key={[row.source, row.key, row.version].join('/')}
-                      id={row.key}
-                      target={officialLink(row)}
-                      title={row.title}
-                      description={row.description}
-                      credit={
-                        t('market.catalog.solution.version') +
-                        ' ' +
-                        row.version +
-                        ' · ' +
-                        t('market.compatibility.adapted')
-                      }
-                      action={t('market.primary.add')}
-                      open={() => directory.open(officialLink(row))}
+              <div className={moduleCss.catalogPanel}>
+                <div className={css.toolRow}>
+                  <label className={clsx(css.globalSearch, css.lightSearch)} data-teloa-field-shell>
+                    <Search size={16} aria-hidden />
+                    <input
+                      type="search"
+                      aria-label={t('market.search.aria')}
+                      placeholder={t('market.primary.directorySearch')}
+                      value={query}
+                      onChange={(e) => updateDirectory({ q: e.target.value })}
                     />
-                  ))}
-                  {kind === 'teams' && listing && (
-                    <MarketPublicationCards
-                      entries={listing.publications}
-                      target={publicationLink}
-                      select={directory.open}
-                    />
-                  )}
-                </ul>
-              )}
-              {kind !== 'teams' && (
-                <ul className={rows.rows}>
-                  {listing?.mcpApplications.map((row) => (
-                    <li key={row.applicationId} className={rows.row}>
-                      <a
-                        className={rows.rowButton}
-                        href={mcpLink(row.teamId, row.applicationId, directoryQuery(route))}
-                      >
-                        <span className={rows.rowMain}>
-                          <strong className={rows.rowTitle}>{row.title}</strong>
-                          <span>{row.teamName} · MCP</span>
-                        </span>
-                      </a>
-                    </li>
-                  ))}
-                  {listing?.localSkills.map((item) => (
-                    <li key={item.id} className={rows.row}>
-                      <a
-                        className={rows.rowButton}
-                        href={skillLink(item.id)}
-                        data-market-target={skillLink(item.id)}
-                        onClick={(event) =>
-                          followMarketLink(event, () => directory.open(skillLink(item.id)))
-                        }
-                      >
-                        <span className={rows.rowMain}>
-                          <strong className={rows.rowTitle}>{item.metadata.title}</strong>
-                          <span className={rows.rowFacts}>
-                            {t('market.skill.import.localVersion', {
-                              version: item.metadata.version,
-                            })}
-                          </span>
-                        </span>
-                      </a>
-                    </li>
-                  ))}
-                  {listing?.resources.map(({ entry, resource }) => (
-                    <li className={rows.row} key={versionKey(resource) + '/' + entry.key}>
+                    {query && (
+                      <button type="button" onClick={() => updateDirectory({ q: null })}>
+                        {t('market.search.clear')}
+                      </button>
+                    )}
+                  </label>
+                  <div className={moduleCss.catalogActions}>
+                    {kind === 'apps' && (
+                      <>
+                        <button type="button" onClick={openMcpCreator}>
+                          <Plus size={16} aria-hidden />
+                          {t('market.apps.createApp')}
+                        </button>
+                        <button type="button" onClick={() => setImportingSkill('apps')}>
+                          <Upload size={16} aria-hidden />
+                          {t('market.apps.importSkill')}
+                        </button>
+                      </>
+                    )}
+                    {kind === 'skill' && (
+                      <button type="button" onClick={openSkillInstallations}>
+                        <PackageCheck size={16} aria-hidden />
+                        {t('market.installation.title')}
+                      </button>
+                    )}
+                    <div
+                      className={moduleCss.catalogUpdate}
+                      role="group"
+                      aria-label={t('market.catalog.official.title')}
+                    >
                       <button
                         type="button"
-                        className={rows.rowButton}
-                        data-market-target={officialLink(entry, resource)}
-                        disabled={!!requestedTeam && !hireTeam}
-                        onClick={() => directory.open(officialLink(entry, resource))}
+                        disabled={busy}
+                        onClick={async () => {
+                          setBusy(true)
+                          setError('')
+                          try {
+                            const updated = await teamRequest<{
+                              teams: CatalogEntry[]
+                              market: MarketDirectory | null
+                            }>('/api/catalog/refresh', 'POST', {})
+                            setCatalog(updated.teams)
+                            setCatalogReady(true)
+                            setCatalogError('')
+                            setMarket(updated.market)
+                          } catch {
+                            setError(t('market.compatibility.refreshFailed'))
+                          } finally {
+                            setBusy(false)
+                          }
+                        }}
                       >
-                        <span className={rows.rowMain}>
-                          <span className={rows.rowTop}>
-                            <strong className={rows.rowTitle}>{resource.title}</strong>
-                          </span>
-                          <span className={rows.rowSummary}>{resource.description}</span>
-                          <span className={rows.rowFacts}>
-                            {entry.title} · {resource.version} · {t('market.compatibility.adapted')}
-                          </span>
-                        </span>
+                        <RefreshCw size={15} aria-hidden />
+                        {t('market.compatibility.update')}
                       </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {kind !== 'teams' && listing && (
-                <MarketPublicationRows
-                  entries={listing.publications}
-                  target={publicationLink}
-                  select={directory.open}
+                      {market && (
+                        <Tooltip
+                          label={t('market.catalog.official.version', {
+                            version: market.catalogVersion,
+                          })}
+                          side="bottom"
+                          align="end"
+                          openOnClick
+                          portal
+                        >
+                          <button
+                            type="button"
+                            className={moduleCss.versionInfo}
+                            aria-label={t('market.catalog.official.showVersion')}
+                          >
+                            <Info size={16} aria-hidden />
+                          </button>
+                        </Tooltip>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                {importingSkill && (
+                  <AtomicSkillImport
+                    owner={owner}
+                    entryKey={importingSkill}
+                    close={() => setImportingSkill(null)}
+                    save={(r) => {
+                      setImportingSkill(null)
+                      setSkillRevision((n) => n + 1)
+                      location.hash = skillLink(r.id)
+                    }}
+                  />
+                )}
+                {savedSkills.error && (
+                  <p role="alert">
+                    {savedSkills.error}{' '}
+                    <button type="button" onClick={() => setSkillRevision((n) => n + 1)}>
+                      {t('common.retry')}
+                    </button>
+                  </p>
+                )}
+                <input
+                  ref={fileInput}
+                  type="file"
+                  accept="application/json,.json"
+                  hidden
+                  onChange={(e) => void importLocalFile(e.currentTarget)}
                 />
-              )}
+                {categories.error && (
+                  <p role="alert">
+                    {categories.error}{' '}
+                    <button type="button" onClick={categories.refresh}>
+                      {t('market.preparation.retryCategories')}
+                    </button>
+                  </p>
+                )}
+                {categories.data && listing && (
+                  <MarketFilterBar
+                    configuration={categories.data}
+                    rows={listing.counts}
+                    filter={listing.filter}
+                    choose={({ industry, fn }) => updateDirectory({ industry, fn })}
+                  />
+                )}
+                {installedMcp.error && (
+                  <p role="alert">
+                    {installedMcp.error}{' '}
+                    <button type="button" onClick={() => setRefresh((n) => n + 1)}>
+                      {t('common.retry')}
+                    </button>
+                  </p>
+                )}
+                {listing &&
+                  (listing.total > 0 ? (
+                    <MarketCardGrid>
+                      {listing.entries.map((row) => (
+                        <MarketEntryCard
+                          showKind={allKinds}
+                          key={[row.source, row.key, row.version].join('/')}
+                          kind="teams"
+                          catalogId={row.key}
+                          target={officialLink(row)}
+                          title={row.title}
+                          description={row.description}
+                          credit={
+                            t('market.catalog.solution.version') +
+                            ' ' +
+                            row.version +
+                            ' · ' +
+                            t('market.compatibility.adapted')
+                          }
+                          action={t('market.primary.add')}
+                          open={directory.open}
+                        />
+                      ))}
+                      {listing.mcpApplications.map((row) => (
+                        <MarketEntryCard
+                          showKind={allKinds}
+                          key={row.teamId + '/' + row.applicationId}
+                          kind="apps"
+                          link
+                          target={mcpLink(row.teamId, row.applicationId, directoryQuery(route))}
+                          title={row.title}
+                          credit={row.teamName + ' · MCP'}
+                          open={directory.open}
+                        />
+                      ))}
+                      {listing.localSkills.map((item) => (
+                        <MarketEntryCard
+                          showKind={allKinds}
+                          key={item.id}
+                          kind="skill"
+                          link
+                          target={skillLink(item.id)}
+                          title={item.metadata.title}
+                          credit={t('market.skill.import.localVersion', {
+                            version: item.metadata.version,
+                          })}
+                          description={item.metadata.categories.join(' · ')}
+                          open={directory.open}
+                        />
+                      ))}
+                      {listing.resources.map(({ entry, resource }) => (
+                        <MarketEntryCard
+                          showKind={allKinds}
+                          key={versionKey(resource) + '/' + entry.key}
+                          kind={resourceKinds[resource.kind]}
+                          target={officialLink(entry, resource)}
+                          title={resource.title}
+                          description={resource.description}
+                          credit={
+                            entry.title +
+                            ' · ' +
+                            resource.version +
+                            ' · ' +
+                            t('market.compatibility.adapted')
+                          }
+                          disabled={!!requestedTeam && !hireTeam}
+                          open={directory.open}
+                        />
+                      ))}
+                      <MarketPublicationCards
+                        showKind={allKinds}
+                        entries={listing.publications}
+                        target={publicationLink}
+                        select={directory.open}
+                      />
+                    </MarketCardGrid>
+                  ) : (
+                    catalogComplete && (
+                      <p className={rows.empty} role="status">
+                        {t('market.search.empty')}
+                      </p>
+                    )
+                  ))}
+              </div>
             </>
           )}
           {publication && (

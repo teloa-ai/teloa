@@ -37,7 +37,7 @@
   align-items: center;
 }
 .toolbar {
-  margin: 12px 0;
+  margin: 0 0 16px;
   min-width: 0;
 }
 .toolbar > * {
@@ -45,13 +45,20 @@
   min-width: 0;
 }
 .modes {
-  flex: none;
-  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  gap: 2px;
+  margin-bottom: 18px;
+  padding: 3px;
+  border: 1px solid var(--teloa-border);
+  border-radius: 10px;
+  background: var(--teloa-subtle);
 }
 .modes button[aria-pressed='true'] {
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 5px;
+  background: var(--teloa-surface);
+  color: var(--teloa-text);
+  box-shadow: 0 1px 3px var(--teloa-border);
+  font-weight: var(--teloa-weight-medium);
 }
 .panel button {
   font: inherit;
@@ -251,4 +258,98 @@
   height: 2px;
   border-radius: 2px;
   background: currentColor;
+}
+
+.catalogPanel {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.catalogActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.catalogActions button,
+.toolbar > button,
+.modes button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 7px 12px;
+  border: 1px solid var(--teloa-border);
+  border-radius: 8px;
+  background: var(--teloa-surface);
+  color: var(--teloa-text);
+  font: inherit;
+  font-size: var(--teloa-font-control);
+  cursor: pointer;
+}
+.catalogActions button:hover:enabled,
+.toolbar > button:hover:enabled,
+.modes button:hover:enabled {
+  background: var(--teloa-hover);
+}
+.modes button {
+  min-height: 32px;
+  border: 0;
+  background: transparent;
+  color: var(--teloa-muted);
+}
+.catalogActions button:focus-visible,
+.modes button:focus-visible {
+  outline: 2px solid var(--teloa-focus);
+  outline-offset: 2px;
+}
+.catalogActions button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.search {
+  gap: 8px;
+  max-width: 420px;
+}
+.search svg {
+  flex: none;
+  color: var(--teloa-muted);
+}
+@container teloa-market (max-width: 620px) {
+  .catalogActions button,
+  .toolbar > button {
+    min-height: 44px;
+  }
+  .catalogPanel {
+    gap: 16px;
+  }
+}
+
+.catalogUpdate {
+  display: inline-flex;
+  align-items: stretch;
+  max-width: 100%;
+}
+.catalogUpdate > button:has(+ .versionInfo) {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.catalogUpdate > .versionInfo {
+  flex: none;
+  width: 36px;
+  padding: 0;
+  border-inline-start: 0;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  color: var(--teloa-muted);
+}
+.catalogUpdate > button:focus-visible {
+  z-index: 1;
+}
+@container teloa-market (max-width: 620px) {
+  .catalogUpdate > .versionInfo {
+    width: 44px;
+  }
 }

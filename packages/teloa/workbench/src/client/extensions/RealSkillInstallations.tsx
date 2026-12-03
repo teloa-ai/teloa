@@ -4,6 +4,7 @@ import type { TeamSkillInstallation } from '@teloa/protocol'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { ToolbarIconButton } from '../skills/ToolbarIconButton.tsx'
+import { MarketCardGrid, MarketEntryCard } from '../MarketDirectoryLayout.tsx'
 import { useRouteQuery } from '../route-query.ts'
 import css from './RealSkillInstallations.module.css'
 
@@ -82,21 +83,15 @@ export function RealSkillInstallations({
         {!read.data ? (
           <RequestStatus error={read.error} />
         ) : read.data.items.length ? (
-          <div className={css.list}>
+          <MarketCardGrid>
             {read.data.items.map((row) => (
-              <button
-                type="button"
+              <MarketEntryCard
                 key={row.id}
-                data-market-target={row.id}
-                onClick={() => open(row)}
-              >
-                <span>
-                  <strong>{row.title}</strong>
-                  <small>
-                    {row.teamName} · {row.key} · {row.version}
-                  </small>
-                </span>
-                <span className={css.installationStatus}>
+                kind="skill"
+                target={row.id}
+                title={row.title}
+                credit={row.teamName + ' · ' + row.key + ' · ' + row.version}
+                status={
                   <span className={row.state === 'ready' ? css.good : css.warn}>
                     {t(
                       row.state === 'ready'
@@ -108,10 +103,11 @@ export function RealSkillInstallations({
                             : 'extension.skill.needsProgram',
                     )}
                   </span>
-                </span>
-              </button>
+                }
+                open={() => open(row)}
+              />
             ))}
-          </div>
+          </MarketCardGrid>
         ) : (
           <div className={css.empty}>
             <PackageOpen size={32} aria-hidden />

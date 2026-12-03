@@ -21,7 +21,7 @@ import {
   type ClassifiedRow,
 } from './classification.ts'
 
-const resourceKinds: Record<ResourceRef['kind'], MarketBrowseKind> = {
+export const resourceKinds: Record<ResourceRef['kind'], MarketBrowseKind> = {
   'employee-template': 'employees',
   application: 'apps',
   skill: 'skill',
@@ -35,13 +35,16 @@ const resourceKinds: Record<ResourceRef['kind'], MarketBrowseKind> = {
   dashboard: 'dashboard',
   extension: 'plugin',
 }
-const publicationKinds: Record<string, MarketBrowseKind> = {
-  solution: 'teams',
-  role: 'employees',
-  connector: 'apps',
-  skill: 'skill',
-  dashboard: 'dashboard',
-  model: 'model',
+const publicationKinds = new Map<string, MarketBrowseKind>([
+  ['solution', 'teams'],
+  ['role', 'employees'],
+  ['connector', 'apps'],
+  ['skill', 'skill'],
+  ['dashboard', 'dashboard'],
+  ['model', 'model'],
+])
+export function publicationKind(kind: string) {
+  return publicationKinds.get(kind)
 }
 const filterFields = ['type', 'q', 'industry', 'fn'] as const
 export function directoryQuery(raw: URLSearchParams) {
@@ -122,9 +125,9 @@ export function marketView(
   const publications =
     market?.entries.filter(
       (e) =>
-        (kind === 'all' || publicationKinds[e.kind] === kind) &&
+        (kind === 'all' || publicationKind(e.kind) === kind) &&
         include(
-          publicationKinds[e.kind],
+          publicationKind(e.kind),
           [
             e.id,
             e.version,
@@ -149,5 +152,11 @@ export function marketView(
           include('apps', [app.title, app.teamName, 'MCP'].join(' ')),
         )
       : []
-  return { entries, resources, publications, localSkills, mcpApplications, counts, filter }
+  const total =
+    entries.length +
+    resources.length +
+    publications.length +
+    localSkills.length +
+    mcpApplications.length
+  return { entries, resources, publications, localSkills, mcpApplications, counts, filter, total }
 }

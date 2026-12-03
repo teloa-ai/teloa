@@ -958,3 +958,85 @@
 .cards .skeletonCard .skeletonPill {
   height: 26px;
 }
+
+.cards .cardBundle {
+  display: grid;
+  place-items: center;
+  color: var(--staff-ink);
+}
+.cards .gridCard {
+  text-decoration: none;
+  align-items: stretch;
+}
+.cards .compactCard {
+  min-height: 132px;
+}
+.cards .cardCredit {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.cards .gridCard:disabled {
+  opacity: 0.65;
+  cursor: default;
+  border-color: var(--teloa-border);
+  background: var(--teloa-surface);
+  box-shadow: none;
+}
+.cardFoot {
+  flex-wrap: wrap;
+}
+.cardKind {
+  font-size: var(--teloa-font-caption);
+  color: var(--teloa-muted);
+}
+.cardFoot > .cardAction {
+  margin-inline-start: auto;
+}
+.filterSelect,
+.filterBar:empty {
+  display: none;
+}
+.filterBar .filterLabel {
+  align-self: baseline;
+  padding-block: 5px;
+}
+@container teloa-market (max-width: 620px) {
+  .filterBar {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+    gap: 10px 12px;
+  }
+  .filterBar .filterRow {
+    display: grid;
+    grid-column: auto;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    min-width: 0;
+  }
+  .filterBar .filterLabel {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .filterRow .chips {
+    display: none;
+  }
+  .filterSelect {
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 6px 10px;
+    font: inherit;
+    font-size: var(--teloa-font-control);
+    background: var(--teloa-surface);
+    color: var(--teloa-text);
+    border: 1px solid var(--teloa-border);
+    border-radius: 8px;
+  }
+  .filterSelect:focus-visible {
+    outline: 2px solid var(--teloa-focus);
+    outline-offset: 2px;
+  }
+}
