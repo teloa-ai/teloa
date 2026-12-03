@@ -1,3 +1,4 @@
+import { platformRetrievalApi } from './models/retrieval/platform-api.ts'
 import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { HardDrive } from 'lucide-react'
 import {
@@ -330,7 +331,7 @@ export default function TeamSettings({
       ) : tab === 'teloa-local-models' ? (
         <Suspense fallback={null}>
           <NodeLocalModels owner={owner} />
-          <LocalRetrievalSettings />
+          <LocalRetrievalSettings api={platformRetrievalApi} />
         </Suspense>
       ) : tab === 'agent-presets' ? (
         <Suspense fallback={null}>
@@ -349,7 +350,7 @@ export default function TeamSettings({
             modelRevision={modelRevision}
           />
           <Suspense fallback={null}>
-            <LocalRetrievalSettings />
+            <LocalRetrievalSettings api={platformRetrievalApi} />
           </Suspense>
         </>
       ) : tab === 'teloa-auto-dream' ? (

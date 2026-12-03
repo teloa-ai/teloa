@@ -188,7 +188,7 @@ test(
       return drawer
     }
     async function openTrial(drawer, scoped = false) {
-      const summary = drawer.getByText('关键词试搜与命中片段', { exact: true })
+      const summary = drawer.getByText('资料试搜与命中片段', { exact: true })
       if (scoped) {
         // Rechecking a scoped index can move the trial disclosure while the user's mouse is down.
         await drawer.getByText('资料索引状态', { exact: true }).press('Enter')

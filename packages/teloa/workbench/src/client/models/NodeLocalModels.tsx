@@ -49,7 +49,7 @@ function overview(source: LocalModelSource, page: LocalModelPage): LocalModelsOv
   }
 }
 const reasons = {
-  node_offline: 'place.offline',
+  node_offline: 'localModels.inventory.offline',
   node_model_inventory_capability_required: 'localModels.inventory.update',
   model_service_unavailable: 'localModels.inventory.unreachable',
   model_service_denied: 'localModels.inventory.denied',
@@ -110,6 +110,7 @@ function TargetModels({
   return (
     <>
       <LocalModelsView
+        embedded
         source={source}
         overview={live.data && target.online ? overview(source, live.data) : undefined}
         error={
@@ -204,20 +205,25 @@ export function NodeLocalModels({ owner }: { owner: DirectoryOwner }) {
     ? targets.find((row) => row.environmentId === chosen)
     : (targets.find((row) => !row.teamId) ?? targets[0])
   return (
-    <>
-      <label>
-        {t('place.environment')}{' '}
-        <select value={target?.environmentId ?? ''} onChange={(e) => setChosen(e.target.value)}>
-          {!target && <option value="">{t('place.unavailable')}</option>}
-          {targets.map((n) => (
-            <option key={n.environmentId} value={n.environmentId}>
-              {n.teamName ?? t('components.personal')} · {environmentLabel(t, n, targets)}
-              {n.online ? '' : ' · ' + t('place.offline')}
-            </option>
-          ))}
-        </select>
-      </label>
-      {target && <EnvironmentModels key={target.environmentId} target={target} />}
-    </>
+    <section className={css.localSection}>
+      <header className={css.environmentHeader}>
+        <h2>{t('localModels.title')}</h2>
+        <label>
+          {t('place.environment')}
+          <select value={target?.environmentId ?? ''} onChange={(e) => setChosen(e.target.value)}>
+            {!target && <option value="">{t('place.unavailable')}</option>}
+            {targets.map((n) => (
+              <option key={n.environmentId} value={n.environmentId}>
+                {n.teamName ?? t('components.personal')} · {environmentLabel(t, n, targets)}
+                {n.online ? '' : ' · ' + t('place.offline')}
+              </option>
+            ))}
+          </select>
+        </label>
+      </header>
+      <div className={css.localCard}>
+        {target && <EnvironmentModels key={target.environmentId} target={target} />}
+      </div>
+    </section>
   )
 }

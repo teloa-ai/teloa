@@ -1,3 +1,4 @@
+import type { EmbeddingLibrary } from './embedding/library.ts'
 import type { PoolClient } from 'pg'
 import {
   materialExcerptLimit,
@@ -66,11 +67,13 @@ export async function searchTeamMaterials(
   employee: string | null = null,
   project: string | null = null,
   pageSize = 100,
+  embeddings?: EmbeddingLibrary,
 ) {
   await requireFormalTeam(client, owner, team)
   if (employee !== null) await requireMaterialEmployee(client, owner, team, employee)
   if (!q || q.length > queryLimit || q.includes('\0'))
     throw new HttpError(422, 'invalid_material_query')
+  const semantic = await embeddings?.query(owner.workspace.id, q, client)
   const results = await client.query<{
     documentId: string
     version: number
@@ -94,7 +97,33 @@ export async function searchTeamMaterials(
          SELECT DISTINCT ON (document_id,version) *,coalesce(share_id,document_id) AS page_key FROM authorized
          ORDER BY document_id,version,share_id NULLS FIRST
        )
-       SELECT a.document_id AS "documentId",a.version,a.title,a.digest,a.share_id AS "projectShareId",a.page_key AS "pageKey",
+${
+  semantic
+    ? `       , scored AS (
+           SELECT a.*, hit.ordinal,hit.passage,hit.pos,
+             (strpos(lower(a.title),lower($4))>0 OR coalesce(hit.pos,0)>0) AS lexical, hit.score
+           FROM allowed a LEFT JOIN LATERAL (
+             SELECT p.ordinal,p.passage,strpos(lower(p.passage),lower($4)) AS pos,
+               (SELECT sum(v::double precision*qv) FROM unnest(e.embedding,$12::real[]) AS coord(v,qv)
+                  WHERE e.ordinal IS NOT NULL) AS score
+             FROM material_search_passages p
+             LEFT JOIN material_passage_embeddings e ON (e.document_id,e.version,e.ordinal)=(p.document_id,p.version,p.ordinal)
+               AND e.profile_hash=$11 AND EXISTS(SELECT 1 FROM workspace_embedding_models m WHERE m.workspace_id=$2 AND m.profile_hash=$11)
+             WHERE p.document_id=a.document_id AND p.version=a.version
+               AND (strpos(lower(p.passage),lower($4))>0 OR e.ordinal IS NOT NULL)
+             ORDER BY (strpos(lower(p.passage),lower($4))>0) DESC,score DESC NULLS LAST,p.ordinal LIMIT 1
+           ) hit ON true
+         ), ranked AS (
+           SELECT *,row_number() OVER (ORDER BY lexical DESC,score DESC NULLS LAST,page_key) AS position,
+             count(*) FILTER (WHERE NOT lexical) OVER (ORDER BY lexical DESC,score DESC NULLS LAST,page_key) AS semantic_position
+           FROM scored WHERE lexical OR score>0
+         )
+         SELECT document_id AS "documentId",version,title,digest,share_id AS "projectShareId",page_key AS "pageKey",
+           CASE WHEN ordinal IS NULL THEN title ELSE substr(passage,greatest(1,pos-48),$8::int) END AS excerpt,
+           (ordinal-1)*$7::int+greatest(0,pos-49) AS start
+         FROM ranked WHERE (lexical OR semantic_position<=8) AND ($5::uuid IS NULL
+           OR position>(SELECT position FROM ranked WHERE page_key=$5)) ORDER BY position`
+    : `       SELECT a.document_id AS "documentId",a.version,a.title,a.digest,a.share_id AS "projectShareId",a.page_key AS "pageKey",
          CASE WHEN hit.pos IS NULL THEN a.title ELSE substr(hit.passage,greatest(1,hit.pos-48),$8::int) END AS excerpt,
          (hit.ordinal-1)*$7::int+greatest(0,hit.pos-49) AS start
        FROM allowed a LEFT JOIN LATERAL (
@@ -102,7 +131,8 @@ export async function searchTeamMaterials(
          WHERE p.document_id=a.document_id AND p.version=a.version AND strpos(lower(p.passage),lower($4))>0
          ORDER BY p.ordinal LIMIT 1
        ) hit ON true WHERE ($5::uuid IS NULL OR a.page_key>$5) AND (hit.pos IS NOT NULL OR strpos(lower(a.title),lower($4))>0)
-       ORDER BY a.page_key LIMIT $10`,
+       ORDER BY a.page_key`
+} LIMIT $10`,
     [
       team,
       owner.workspace.id,
@@ -114,6 +144,7 @@ export async function searchTeamMaterials(
       materialExcerptLimit,
       project,
       pageSize + 1,
+      ...(semantic ? [semantic.profile, semantic.vector] : []),
     ],
   )
   const visible = results.rows.slice(0, pageSize)

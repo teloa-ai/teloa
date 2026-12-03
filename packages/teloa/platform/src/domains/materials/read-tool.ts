@@ -79,6 +79,7 @@ export async function readEmployeeMaterial(
           employee,
           project,
           32,
+          store.embeddings,
         )
   const returned = page.items.slice(0, 32)
   if (issued && call.kind === 'search') {

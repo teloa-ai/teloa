@@ -1,3 +1,4 @@
+import type { EmbeddingLibrary } from './embedding/library.ts'
 import { randomUUID } from 'node:crypto'
 import { reconcileTeamEditions } from './team-editions.ts'
 import type { Context } from 'cordis'
@@ -36,7 +37,9 @@ type Reserved = { document: string; file: string; version: number | null; hash: 
 type FromMessage = ReturnType<typeof materialFromMessage>
 export class MaterialStore {
   readonly ctx: Context
-  constructor(ctx: Context) {
+  readonly embeddings: EmbeddingLibrary
+  constructor(ctx: Context, embeddings: EmbeddingLibrary) {
+    this.embeddings = embeddings
     this.ctx = ctx
   }
   async document(client: PoolClient, owner: TeamScope, id: string, write = false) {

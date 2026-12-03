@@ -1,3 +1,4 @@
+export * from './models/embedding.ts'
 export * from './models/providers.ts'
 export * from './models/details.ts'
 export * from './models/profiles.ts'

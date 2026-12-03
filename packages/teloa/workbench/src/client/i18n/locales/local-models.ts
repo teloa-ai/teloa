@@ -13,6 +13,19 @@ type Row = readonly [
 ]
 export const LOCAL_MODELS_MESSAGE_ROWS: readonly Row[] = [
   [
+    'localModels.inventory.offline',
+    '所选 Node 已离线。重新连接后可查看它的 Ollama 模型。',
+    '所選 Node 已離線。重新連線後可查看它的 Ollama 模型。',
+    'The selected Node is offline. Reconnect it to see its Ollama models.',
+    '選択した Node はオフラインです。再接続すると Ollama モデルを確認できます。',
+    '선택한 Node가 오프라인입니다. 다시 연결하면 Ollama 모델을 볼 수 있습니다.',
+    'Node đã chọn đang ngoại tuyến. Kết nối lại để xem các mô hình Ollama trên Node.',
+    'El Node seleccionado está desconectado. Vuelve a conectarlo para ver sus modelos de Ollama.',
+    'Le Node sélectionné est hors ligne. Reconnectez-le pour voir ses modèles Ollama.',
+    'Der ausgewählte Node ist offline. Nach dem Verbinden sind seine Ollama-Modelle sichtbar.',
+    'O Node selecionado está offline. Reconecte-o para ver seus modelos Ollama.',
+  ],
+  [
     'localModels.inventory.loadUnknown',
     '此服务未报告当前加载的模型。',
     '此服務未回報目前已載入的模型。',

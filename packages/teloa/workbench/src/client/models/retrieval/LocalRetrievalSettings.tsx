@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { RefreshCw } from 'lucide-react'
 import type {
   EmbeddingProviderId,
   RetrievalModelApi,
@@ -18,7 +19,7 @@ export type LocalRetrievalSettingsProps = {
   focus?: number | undefined
   requestedProvider?: EmbeddingProviderId | undefined
 }
-/** 内置检索模型与 Ollama 同归本地模型设置；进入、切模型与刷新均只读，不承接自动加入资料。 */
+/** 两个设置入口共用平台状态，只有明确的用户操作才会准备或选用模型。 */
 export function LocalRetrievalSettings({
   api,
   visible = true,
@@ -74,13 +75,21 @@ export function LocalRetrievalSettings({
         <h2>{t('retrieval.resources.model')}</h2>
         {api && (
           <button type="button" onClick={refresh}>
+            <RefreshCw size={14} aria-hidden="true" />
             {t('collaboration.action.refresh')}
           </button>
         )}
       </header>
+      {api && (
+        <p className={css.retrievalIntro}>
+          <span>{t('retrieval.platform.location')}</span>{' '}
+          <a href="#materials">{t('library.title')}</a>
+        </p>
+      )}
       {(!api || (status && !p)) && (
         <p role="status">
-          {t('retrieval.keyword.noEmbedding')} <a href="#materials">{t('library.title')}</a>
+          {t('retrieval.keyword.noEmbedding')}{' '}
+          {!api && <a href="#materials">{t('library.title')}</a>}
         </p>
       )}
       {current?.readFailed && (

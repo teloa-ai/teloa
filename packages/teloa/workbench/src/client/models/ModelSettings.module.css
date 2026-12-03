@@ -1,0 +1,96 @@
+.section {
+  width: min(100%, 720px);
+  container: default-models / inline-size;
+  margin-block: 28px;
+  color: var(--teloa-text);
+}
+.section h2,
+.section legend {
+  margin: 0;
+  font-size: var(--teloa-font-section);
+  font-weight: var(--teloa-weight-heading);
+}
+.section h2 {
+  margin-bottom: 12px;
+}
+.form {
+  --teloa-select-height: 38px;
+  display: grid;
+  gap: 18px;
+  padding: 18px;
+  border: 1px solid var(--teloa-border);
+  border-radius: 14px;
+  background: var(--teloa-surface);
+  color: var(--teloa-text);
+  font-size: var(--teloa-font-control);
+}
+.modelPair,
+.retry > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+.modelPair label,
+.retry label {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  color: var(--teloa-secondary);
+}
+.form :is(select, input[type='number']) {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  box-sizing: border-box;
+  min-height: 38px;
+}
+.suggestion p {
+  margin: 2px 0 0 24px;
+  color: var(--teloa-muted);
+  line-height: var(--teloa-leading-body);
+}
+.retry {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.retry legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-size: var(--teloa-font-body);
+}
+.retry > div {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  border-top: 1px solid var(--teloa-border);
+  padding-top: 12px;
+}
+.footer [role='alert'] {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--teloa-warn);
+}
+@container default-models (max-width: 520px) {
+  .form {
+    --teloa-select-height: 44px;
+    padding: 14px;
+  }
+  .modelPair,
+  .retry > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .form :is(select, input[type='number'], button),
+  .suggestion label {
+    min-height: 44px;
+  }
+}

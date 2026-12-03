@@ -16,6 +16,7 @@
   "dependencies": {
     "@aws-sdk/client-bedrock-runtime": "3.1127.0",
     "@earendil-works/pi-ai": "1.2.0",
+    "@huggingface/tokenizers": "0.2.0",
     "@modelcontextprotocol/sdk": "1.30.0",
     "@teloa/protocol": "workspace:*",
     "@teloa/sdk": "workspace:*",
@@ -36,11 +37,13 @@
   },
   "scripts": {
     "platform": "node lib/server.js",
-    "test": "node --test tests/*.test.ts",
+    "test": "node --test tests/*.test.ts src/domains/*/tests/*.test.ts",
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json"
   },
   "files": [
-    "lib"
+    "lib",
+    "src/domains/materials/embedding/LICENSE-MODEL",
+    "src/domains/materials/embedding/PROVENANCE.md"
   ]
 }

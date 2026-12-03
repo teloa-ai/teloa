@@ -1,3 +1,4 @@
+import { materialEmbeddingSchema } from './material-embeddings.ts'
 import { businessChangesSchema } from './business-changes.ts'
 import { extensionPermissionsSchema } from './extension-permissions.ts'
 import { applicationOAuthSchema } from './application-oauth.ts'
@@ -1516,6 +1517,7 @@ const migrations = [
    CREATE OR REPLACE VIEW main_conversations AS
      SELECT id,owner_id,workspace_id,created_at,is_primary_assistant,is_side
      FROM conversations WHERE NOT is_side AND deleted_at IS NULL;`,
+  materialEmbeddingSchema,
 ]
 
 export const businessSchemaVersion = migrations.length

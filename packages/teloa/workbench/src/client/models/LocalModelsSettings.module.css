@@ -308,3 +308,97 @@
     align-items: flex-start;
   }
 }
+
+.localSection,
+.retrievalSettings {
+  width: min(100%, 720px);
+  box-sizing: border-box;
+  container: model-settings / inline-size;
+}
+.environmentHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 10px 20px;
+  margin-bottom: 12px;
+}
+.environmentHeader h2 {
+  margin: 0;
+  font-size: var(--teloa-font-page);
+  font-weight: var(--teloa-weight-heading);
+}
+.environmentHeader label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  color: var(--teloa-secondary);
+  font-size: var(--teloa-font-caption);
+}
+.environmentHeader select {
+  --teloa-select-height: 38px;
+  width: 100%;
+  max-width: 100%;
+  min-height: 38px;
+  box-sizing: border-box;
+}
+.localCard {
+  padding: 16px;
+  border: 1px solid var(--teloa-border);
+  border-radius: 14px;
+  background: var(--teloa-surface);
+}
+.localCard .address {
+  margin: 12px 0 0;
+  padding: 12px 0 0;
+}
+.address label {
+  min-width: 0;
+}
+.connectionNotice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--teloa-subtle);
+}
+.connectionNotice > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--teloa-warn);
+}
+.connectionNotice p {
+  margin: 0;
+}
+.retrievalSettings {
+  padding-top: 0;
+  margin-top: 28px;
+  border: 0;
+}
+.retrievalSettings .header {
+  margin-bottom: 8px;
+}
+.retrievalIntro {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 0 0 12px;
+  color: var(--teloa-secondary);
+}
+@container model-settings (max-width: 480px) {
+  .environmentHeader {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .localSection select {
+    --teloa-select-height: 44px;
+  }
+  .localSection select,
+  .localCard :is(button, input[type='url'], .install),
+  .retrievalSettings .header button {
+    min-height: 44px;
+  }
+}

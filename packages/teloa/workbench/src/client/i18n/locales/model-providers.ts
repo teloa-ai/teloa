@@ -287,8 +287,8 @@ export const MODEL_PROVIDER_MESSAGES = [
   ],
   [
     'modelProvider.defaults',
-    '工作空间默认模型',
-    '工作空間預設模型',
+    '模型默认设置',
+    '模型預設設定',
     'Workspace model defaults',
     'ワークスペースの既定モデル',
     '작업 공간 기본 모델',

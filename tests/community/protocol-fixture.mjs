@@ -87,7 +87,13 @@ export async function stopFixtureDatabase(database) {
 
 export async function protocolFixture(
   t,
-  { catalog, pairAssistant = true, toolAssessmentFile, manualFeedback } = {},
+  {
+    catalog,
+    pairAssistant = true,
+    toolAssessmentFile,
+    manualFeedback,
+    embeddingOllamaEndpoint,
+  } = {},
 ) {
   const dir = await mkdtemp(join(tmpdir(), 'teloa-protocol-'))
   const journal = new NodeJournal(join(dir, 'node.sqlite'))
@@ -115,6 +121,7 @@ export async function protocolFixture(
   ctx = await createPlatform({
     catalog,
     manualFeedback,
+    embeddingOllamaEndpoint,
     toolAssessmentFile,
     connectionString: database.getConnectionUri(),
     nodeSigningKey: generateKeyPairSync('ed25519').privateKey,

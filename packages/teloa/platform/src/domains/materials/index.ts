@@ -1,3 +1,7 @@
+import { dirname, join } from 'node:path'
+import { homedir } from 'node:os'
+import { EmbeddingLibrary } from './embedding/library.ts'
+import { registerRetrievalModels } from './embedding/routes.ts'
 import { materialPageCursor } from './library-directory.ts'
 export { trackedMaterialsPlugin } from './tracked-files.ts'
 import type { Context } from 'cordis'
@@ -60,9 +64,21 @@ const materialRequestBytes = 3 * 1024 * 1024
 
 export const materialsPlugin = {
   inject: ['database', 'http', 'identity', 'files', 'teams'],
-  apply(ctx: Context) {
+  apply(
+    ctx: Context,
+    config: { contentDirectory?: string | undefined; ollamaEndpoint?: string | undefined } = {},
+  ) {
     ctx.on('team-materials-adopted', indexInstalledMaterials)
-    const materials = new MaterialStore(ctx)
+    const root = join(
+      config.contentDirectory
+        ? dirname(config.contentDirectory)
+        : join(homedir(), '.teloa', 'platform'),
+      'embedding',
+    )
+    const embeddings = new EmbeddingLibrary(ctx.database.pool, root, config.ollamaEndpoint)
+    const materials = new MaterialStore(ctx, embeddings)
+    ctx.on('dispose', () => embeddings.close())
+    registerRetrievalModels(ctx, embeddings)
     ctx.set('materials', materials)
     registerMaterialLibrary(ctx, materials)
     registerMaterialCreationReceipts(ctx)
@@ -189,6 +205,9 @@ export const materialsPlugin = {
           url.searchParams.get('q')?.trim() ?? '',
           materialPageCursor(url),
           url.searchParams.get('asEmployee'),
+          null,
+          100,
+          url.searchParams.get('mode') === 'keyword' ? undefined : embeddings,
         ),
       )
     })

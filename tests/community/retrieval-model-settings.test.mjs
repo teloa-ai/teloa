@@ -115,7 +115,7 @@ test(
 )
 
 test(
-  'release model settings open the ordinary material library without an embedding download or service',
+  'release model and local-model settings expose the same platform preparation and open the library without downloading',
   { timeout: 90000 },
   async (t) => {
     const f = await protocolFixture(t, { pairAssistant: false })
@@ -135,17 +135,50 @@ test(
     page.on('request', (r) => requests.push(new URL(r.url())))
     await page.goto(f.base + '/#settings?section=models')
     const settings = page.getByRole('region', { name: '检索模型', exact: true })
-    await settings.getByRole('status').filter({ hasText: '关键词' }).waitFor()
-    assert.equal(await settings.getByRole('button').count(), 0)
+    const chooser = settings.getByRole('combobox', { name: '检索模型' })
+    await chooser.waitFor()
+    assert.equal(await chooser.inputValue(), 'qwen3-embedding-0.6b')
+    const defaults = page.getByRole('region', { name: '模型默认设置' })
+    const checkbox = defaults.getByRole('checkbox'),
+      retries = defaults.getByRole('spinbutton', { name: '最多重试次数' })
+    const checked = await checkbox.isChecked()
+    const bounds = await checkbox.boundingBox()
+    assert.ok(bounds.width <= 24)
+    assert.equal(await defaults.getByRole('combobox').count(), 2)
+    assert.equal(await defaults.getByRole('spinbutton').count(), 3)
+    await checkbox.setChecked(!checked)
+    await retries.fill('3')
+    const saved = page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === '/api/settings/models' &&
+        r.request().method() === 'PUT' &&
+        r.ok(),
+    )
+    await defaults.getByRole('button', { name: '保存修改' }).click()
+    await saved
+    await page.reload()
+    assert.equal(await retries.inputValue(), '3')
+    assert.equal(await checkbox.isChecked(), !checked)
+
+    const mutations = []
+    page.on('request', (req) => {
+      if (req.method() !== 'GET' && req.url().includes('/api/settings/retrieval-model'))
+        mutations.push(req.url())
+    })
+    await chooser.selectOption('embeddinggemma-2')
+    await settings.getByText(/安装并启动 Ollama/).waitFor()
+    await page.locator('#settings-entry-teloa-local-models').click()
+    await chooser.waitFor()
+    assert.equal(await chooser.inputValue(), 'qwen3-embedding-0.6b')
+    await chooser.selectOption('embeddinggemma-2')
+    await settings.getByText(/安装并启动 Ollama/).waitFor()
     await page.reload()
     await settings.getByRole('link', { name: '资料库', exact: true }).click()
     await page.getByRole('heading', { name: '资料库', exact: true }).waitFor()
     assert.equal(new URL(page.url()).hash, '#materials')
     assert.ok(requests.every((url) => url.origin === new URL(f.base).origin))
-    assert.ok(
-      !requests.some((url) =>
-        /api\/(?:pull|ps|tags)|LocalRetrievalModelPanel|retrieval-model\//.test(url.pathname),
-      ),
-    )
+    assert.deepEqual(mutations, [])
+    assert.ok(requests.some((url) => url.pathname === '/api/settings/retrieval-model'))
+    assert.ok(!requests.some((url) => /^\/api\/(pull|ps|tags|embed)$/.test(url.pathname)))
   },
 )

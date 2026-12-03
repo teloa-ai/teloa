@@ -114,6 +114,7 @@ export async function createPlatform(options: {
   manualFeedback?: boolean
   publicOrigin?: string
   nodeSigningKey?: KeyObject
+  embeddingOllamaEndpoint?: string
   contentDirectory?: string
   catalog?: CatalogOptions
   toolAssessmentFile?: string
@@ -155,7 +156,10 @@ export async function createPlatform(options: {
   install('resources', resourcesPlugin)
   install('handoff-rules', handoffRulesPlugin)
   install('teams', teamsPlugin)
-  install('materials', materialsPlugin)
+  install('materials', materialsPlugin, {
+    contentDirectory: options.contentDirectory,
+    ollamaEndpoint: options.embeddingOllamaEndpoint,
+  })
   install('groups', groupsPlugin)
   install('group-reply-drafts', groupReplyDraftsPlugin)
   install('team-export', teamExportPlugin)

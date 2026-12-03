@@ -222,6 +222,7 @@ export type RetrievalModelPresentationProps = {
   compact?: boolean
   embedded?: boolean
   joining?: boolean
+  onKeywords?: (() => void) | undefined
   onSelect?: (() => void) | undefined
   onRetry?: (() => void) | undefined
   onRefresh?: (() => void) | undefined
@@ -266,30 +267,43 @@ export function LocalRetrievalModelPresentation(p: RetrievalModelPresentationPro
       data-retrieval-model
     >
       {!p.compact && (
-        <button type="button" className={css.button} onClick={p.onBack}>
+        <button
+          type="button"
+          className={css.button}
+          data-teloa-action="secondary"
+          onClick={p.onBack}
+        >
           {t('knowledge.manager.back')}
         </button>
       )}
-      <header className={css.modelHeader}>
-        <h2>
-          {p.compact
-            ? t(p.joining ? 'retrieval.setup.title' : 'retrieval.resources.model')
-            : t('retrieval.model.title')}
-        </h2>
-        {p.compact && !p.embedded && (
-          <button
-            type="button"
-            className={css.close}
-            aria-label={t('retrieval.model.close')}
-            title={t('retrieval.model.close')}
-            disabled={p.busy || p.providerChangeBusy || active}
-            onClick={p.onBack}
-          >
-            <X size={16} aria-hidden="true" />
-          </button>
-        )}
-      </header>
+      {!p.embedded && (
+        <header className={css.modelHeader}>
+          <h2>
+            {p.compact
+              ? t(p.joining ? 'retrieval.setup.title' : 'retrieval.resources.model')
+              : t('retrieval.model.title')}
+          </h2>
+          {p.compact && !p.embedded && (
+            <button
+              type="button"
+              className={css.close}
+              aria-label={t('retrieval.model.close')}
+              title={t('retrieval.model.close')}
+              disabled={p.busy || p.providerChangeBusy || active}
+              onClick={p.onBack}
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          )}
+        </header>
+      )}
       {!p.compact && <p>{t('retrieval.model.summary')}</p>}
+      {status?.building && <p role="status">{t('retrieval.index.building')}</p>}
+      {status?.guidance === 'embedding_index_failed' && (
+        <p role="status" className={css.warning}>
+          {t('retrieval.platform.indexRetry')}
+        </p>
+      )}
       {p.error && (
         <p role="alert" className={css.error}>
           {p.error}
@@ -300,7 +314,12 @@ export function LocalRetrievalModelPresentation(p: RetrievalModelPresentationPro
       ) : !status.enabled || !provider ? (
         <>
           <p>{t('retrieval.model.disabled')}</p>
-          <button type="button" className={css.button} onClick={p.onExtensions}>
+          <button
+            type="button"
+            className={css.button}
+            data-teloa-action="secondary"
+            onClick={p.onExtensions}
+          >
             {t('retrieval.model.extensions')}
           </button>
         </>
@@ -319,6 +338,7 @@ export function LocalRetrievalModelPresentation(p: RetrievalModelPresentationPro
                   <button
                     type="button"
                     className={css.button}
+                    data-teloa-action="secondary"
                     disabled={p.busy || p.providerChangeBusy || active}
                     onClick={p.onRefresh}
                   >
@@ -368,6 +388,7 @@ export function LocalRetrievalModelPresentation(p: RetrievalModelPresentationPro
                 <button
                   type="button"
                   className={css.button}
+                  data-teloa-action="secondary"
                   disabled={p.busy || state?.phase === 'cancelling'}
                   onClick={p.onCancel}
                 >
@@ -379,6 +400,7 @@ export function LocalRetrievalModelPresentation(p: RetrievalModelPresentationPro
                   <button
                     type="button"
                     className={css.primary}
+                    data-teloa-action="primary"
                     disabled={!canPrepare || p.busy || p.readFailed}
                     onClick={p.onAsk}
                   >
@@ -390,10 +412,22 @@ export function LocalRetrievalModelPresentation(p: RetrievalModelPresentationPro
                   </button>
                 )
               )}
+              {selected && p.onKeywords && (
+                <button
+                  type="button"
+                  className={css.button}
+                  data-teloa-action="secondary"
+                  disabled={p.busy || p.readFailed}
+                  onClick={p.onKeywords}
+                >
+                  {t('retrieval.platform.keywords')}
+                </button>
+              )}
               {ready && !selected && p.onSelect && (
                 <button
                   type="button"
                   className={css.primary}
+                  data-teloa-action="primary"
                   disabled={p.busy || p.readFailed}
                   onClick={p.onSelect}
                 >
@@ -404,6 +438,7 @@ export function LocalRetrievalModelPresentation(p: RetrievalModelPresentationPro
                 <button
                   type="button"
                   className={css.primary}
+                  data-teloa-action="primary"
                   disabled={p.busy || p.readFailed}
                   onClick={p.onRetry}
                 >
@@ -500,6 +535,7 @@ export function LocalRetrievalModelPresentation(p: RetrievalModelPresentationPro
                 <button
                   type="button"
                   className={css.primary}
+                  data-teloa-action="primary"
                   disabled={p.busy || p.readFailed}
                   onClick={p.onConfirm}
                 >
@@ -510,6 +546,7 @@ export function LocalRetrievalModelPresentation(p: RetrievalModelPresentationPro
                 <button
                   type="button"
                   className={css.button}
+                  data-teloa-action="secondary"
                   disabled={p.busy}
                   onClick={p.onDismiss}
                 >
@@ -660,6 +697,14 @@ export function LocalRetrievalModelPanel({
         setConfirmation(undefined)
         if (compact) dismiss()
       }}
+      onKeywords={
+        api.useKeywords && providerId && !onReady
+          ? () =>
+              void snapshot.run((signal) =>
+                api.useKeywords!(providerId, snapshot.value!.provider!.profileHash, signal),
+              )
+          : undefined
+      }
       onSelect={
         !onReady && providerId
           ? () =>

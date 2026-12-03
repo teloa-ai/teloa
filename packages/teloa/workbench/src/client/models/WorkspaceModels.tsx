@@ -4,7 +4,9 @@ import { useI18n } from '../i18n/provider.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { teamRequest } from '../teams-client.ts'
 import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
-import css from '../work/TaskPage.module.css'
+import { Checkbox } from './dsh/Checkbox.tsx'
+import controls from './dsh/ModelsSection.module.css'
+import css from './ModelSettings.module.css'
 
 export function WorkspaceModels({
   owner,
@@ -37,7 +39,7 @@ export function WorkspaceModels({
     </option>
   ))
   return (
-    <section>
+    <section className={css.section} aria-label={t('modelProvider.defaults')}>
       <h2>{t('modelProvider.defaults')}</h2>
       <form
         className={css.form}
@@ -58,90 +60,100 @@ export function WorkspaceModels({
           }
         }}
       >
-        <label>
-          {t('workspaceModel.primary')}
-          <select
-            aria-label={t('workspaceModel.primary')}
-            value={draft.primaryId ?? ''}
-            onChange={(e) => update({ primaryId: e.target.value || null })}
-          >
-            <option value="">{t('workspaceModel.noDefault')}</option>
-            {options}
-          </select>
-        </label>
-        <label>
-          {t('workspaceModel.auxiliary')}
-          <select
-            aria-label={t('workspaceModel.auxiliary')}
-            value={draft.auxiliaryId ?? ''}
-            onChange={(e) => update({ auxiliaryId: e.target.value || null })}
-          >
-            <option value="">{t('workspaceModel.inherit')}</option>
-            {options}
-          </select>
-        </label>
-        <label>
-          <input
-            type="checkbox"
+        <div className={css.modelPair}>
+          <label>
+            {t('workspaceModel.primary')}
+            <select
+              disabled={busy}
+              aria-label={t('workspaceModel.primary')}
+              value={draft.primaryId ?? ''}
+              onChange={(e) => update({ primaryId: e.target.value || null })}
+            >
+              <option value="">{t('workspaceModel.noDefault')}</option>
+              {options}
+            </select>
+          </label>
+          <label>
+            {t('workspaceModel.auxiliary')}
+            <select
+              disabled={busy}
+              aria-label={t('workspaceModel.auxiliary')}
+              value={draft.auxiliaryId ?? ''}
+              onChange={(e) => update({ auxiliaryId: e.target.value || null })}
+            >
+              <option value="">{t('workspaceModel.inherit')}</option>
+              {options}
+            </select>
+          </label>
+        </div>
+        <div className={css.suggestion}>
+          <Checkbox
+            label={t('composerSuggestion.title')}
             checked={draft.suggestions}
-            onChange={(e) => update({ suggestions: e.target.checked })}
+            disabled={busy}
+            onChange={(suggestions) => update({ suggestions })}
           />
-          {t('composerSuggestion.title')}
-        </label>
-        <p>{t('composerSuggestion.detail')}</p>
-        <fieldset>
+          <p>{t('composerSuggestion.detail')}</p>
+        </div>
+        <fieldset className={css.retry} disabled={busy}>
           <legend>{t('workspaceModel.backoff')}</legend>
-          {(['maxRetries', 'initialDelayMs', 'maxDelayMs'] as const).map((field, i) => {
-            const scale = i === 0 ? 1 : 1000,
-              label = t(
-                i === 0
-                  ? 'workspaceModel.retries'
-                  : i === 1
-                    ? 'workspaceModel.delay'
-                    : 'workspaceModel.maximum',
+          <div>
+            {(['maxRetries', 'initialDelayMs', 'maxDelayMs'] as const).map((field, i) => {
+              const scale = i === 0 ? 1 : 1000,
+                label = t(
+                  i === 0
+                    ? 'workspaceModel.retries'
+                    : i === 1
+                      ? 'workspaceModel.delay'
+                      : 'workspaceModel.maximum',
+                )
+              return (
+                <label key={field}>
+                  {label}
+                  <input
+                    className={controls.input}
+                    aria-label={label}
+                    type="number"
+                    min={i === 0 ? 0 : i === 1 ? 0.1 : draft.backoff.initialDelayMs / 1000}
+                    max={i === 0 ? 10 : i === 1 ? 300 : 600}
+                    step={i === 0 ? 1 : 0.1}
+                    value={draft.backoff[field] / scale}
+                    onChange={(e) =>
+                      update({
+                        backoff: {
+                          ...draft.backoff,
+                          [field]: Math.round(e.target.valueAsNumber * scale) || 0,
+                        },
+                      })
+                    }
+                  />
+                </label>
               )
-            return (
-              <label key={field}>
-                {label}
-                <input
-                  aria-label={label}
-                  type="number"
-                  min={i === 0 ? 0 : i === 1 ? 0.1 : draft.backoff.initialDelayMs / 1000}
-                  max={i === 0 ? 10 : i === 1 ? 300 : 600}
-                  step={i === 0 ? 1 : 0.1}
-                  value={draft.backoff[field] / scale}
-                  onChange={(e) =>
-                    update({
-                      backoff: {
-                        ...draft.backoff,
-                        [field]: Math.round(e.target.valueAsNumber * scale) || 0,
-                      },
-                    })
-                  }
-                />
-              </label>
-            )
-          })}
+            })}
+          </div>
         </fieldset>
-        {base !== current && (
+        <footer className={css.footer}>
+          {base !== current && (
+            <button
+              data-teloa-action="secondary"
+              type="button"
+              onClick={() => {
+                setEdit(undefined)
+                setError('')
+              }}
+            >
+              {t('roleMemory.edit.current')}
+            </button>
+          )}
+          {error && <p role="alert">{error}</p>}
           <button
-            type="button"
-            onClick={() => {
-              setEdit(undefined)
-              setError('')
-            }}
+            data-teloa-action="primary"
+            type="submit"
+            disabled={!edit || busy || base !== current}
           >
-            {t('roleMemory.edit.current')}
+            {t('roleMemory.edit.save')}
           </button>
-        )}
-        {error && <p role="alert">{error}</p>}
-        <button
-          data-teloa-action="primary"
-          type="submit"
-          disabled={!edit || busy || base !== current}
-        >
-          {t('roleMemory.edit.save')}
-        </button>
+        </footer>
       </form>
     </section>
   )

@@ -34,6 +34,7 @@ type Confirmation =
   | { kind: 'pull'; row: LocalModelRow; overview: LocalModelsOverview }
   | { kind: 'attach' | 'remove'; name: string; overview: LocalModelsOverview }
 export type LocalModelsViewProps = {
+  embedded?: boolean
   overview: LocalModelsOverview | undefined
   error: string | undefined
   busy: boolean
@@ -53,6 +54,7 @@ export type LocalModelsViewProps = {
   onAddress: (value: string | null) => void
 }
 export function LocalModelsView({
+  embedded,
   overview,
   source,
   installedLabel,
@@ -166,27 +168,32 @@ export function LocalModelsView({
   return (
     <section className={css.page} ref={root} aria-label={t('localModels.title')}>
       <header className={css.header}>
-        <h2>{t('localModels.title')}</h2>
+        {embedded ? <h3>Ollama</h3> : <h2>{t('localModels.title')}</h2>}
         <button type="button" disabled={busy || loading} onClick={onRefresh}>
           <RefreshCw size={14} aria-hidden="true" />
           {t('collaboration.action.refresh')}
         </button>
       </header>
       {error && (
-        <p className={css.error} role="alert">
-          {error}
-        </p>
-      )}
-      {installHelp && (
-        <a
-          className={css.install}
-          href="https://ollama.com/download"
-          target="_blank"
-          rel="noreferrer"
-        >
-          {t('localModels.install')}
-          <ArrowUpRight size={14} aria-hidden="true" />
-        </a>
+        <div className={css.connectionNotice}>
+          <Info size={18} aria-hidden="true" />
+          <div>
+            <p className={css.error} role="alert">
+              {error}
+            </p>
+            {installHelp && (
+              <a
+                className={css.install}
+                href="https://ollama.com/download"
+                target="_blank"
+                rel="noreferrer"
+              >
+                {t('localModels.install')}
+                <ArrowUpRight size={14} aria-hidden="true" />
+              </a>
+            )}
+          </div>
+        </div>
       )}
       {!overview && loading && <p role="status">{t('localModels.loading')}</p>}
       {overview && (
