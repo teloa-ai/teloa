@@ -112,10 +112,11 @@ export type ChatDriver = ((turn: ChatTurn) => Promise<string>) & {
   inspectContext?: (request: {
     sessionId: string
     workspace: string | null
-    view: 'summary' | 'panel'
+    view: import('./context-inspection.ts').ContextView
     signal: AbortSignal
   }) => Promise<
-    | import('../workbench/composer-inspection.ts').ContextSummary
+    | import('../workbench/composer-inspection.ts').ContextMetrics
+    | import('../workbench/composer-inspection.ts').ConversationActivity
     | import('../workbench/composer-inspection.ts').ContextPanel
     | null
   >

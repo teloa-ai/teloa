@@ -19,6 +19,8 @@ export default defineConfig(
     '**/fixtures/**',
     '**/__snapshots__/**',
     'packages/teloa/workbench/public/assets/dsh-context-*-*.js',
+    'packages/teloa/workbench/public/assets/dsh-stats-*-*.js',
+    'packages/teloa/workbench/vendor/session-projection.js',
   ]),
   {
     files: ['**/*.{js,mjs,cjs,jsx}'],

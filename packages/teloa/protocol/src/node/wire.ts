@@ -1,5 +1,6 @@
 import {
   contextInspectionVersion,
+  conversationActivityVersion,
   contextReadQuery,
   contextReadReply,
 } from './context-inspection.ts'
@@ -105,10 +106,11 @@ export const privateCapabilitiesProtocolVersion = 7
 export const savedMaterialProtocolVersion = 12
 export const projectRetrospectiveProtocolVersion = 14
 export const projectDialogReceiptProtocolVersion = 19
-export const protocolVersion = contextInspectionVersion
+export const protocolVersion = conversationActivityVersion
 export const platformProtocolHeader = 'x-teloa-node-protocol'
 export const supportedProtocolVersions = [
   protocolVersion,
+  contextInspectionVersion,
   desktopHostProtocolVersion,
   turnReviewProtocolVersion,
   privateFileDetailProtocolVersion,

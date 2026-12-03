@@ -5,7 +5,7 @@ import type {} from '@deepseek-ai/dsh-cmdline'
 import type {} from '@deepseek-ai/dsh-session-query'
 import { contextSnapshot } from './context-snapshot.ts'
 import { readShellHistory } from './shell-history.ts'
-import type { NativeInputCheckpoint, NativeShellSource } from '@teloa/protocol/node'
+import type { NativeInputCheckpoint, NativeShellSource, ContextView } from '@teloa/protocol/node'
 import { inspectHistory } from './continuation-history.ts'
 
 export const name = 'teloa-continuation-inspector'
@@ -16,7 +16,7 @@ export function apply(
   config:
     | { anchor: NativeInputCheckpoint }
     | { source: NativeShellSource; offset: number }
-    | { context: { sessionId: string; view: 'summary' | 'panel' } },
+    | { context: { sessionId: string; view: ContextView } },
 ) {
   const exit = ctx.get('appExit')
   if (!exit) throw Error('inspection_launcher_unavailable')

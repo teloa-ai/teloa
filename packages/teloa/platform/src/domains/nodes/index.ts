@@ -1,5 +1,6 @@
 import {
   contextInspectionVersion,
+  conversationActivityVersion,
   contextPartBytes,
   contextPayloadLimit,
   type ContextSource,
@@ -467,11 +468,18 @@ export class NodeGateway {
   async readComposerContext(nodeId: string, source: ContextSource) {
     const socket = this.socketFor(nodeId)
     if (!socket) throw new HttpError(503, 'node_offline')
+    const version = this.protocolVersions.get(socket) ?? 0
+    if (version < conversationActivityVersion && source.view === 'activity')
+      throw new HttpError(409, 'context_unsupported')
+    const negotiated =
+      version < conversationActivityVersion && source.view === 'metrics'
+        ? { ...source, view: 'summary' as const }
+        : source
     const ticket = randomUUID(),
       parts: Buffer[] = []
     let offset = 0
     for (;;) {
-      const part = await this.contextReads.request(socket, { source, ticket, offset })
+      const part = await this.contextReads.request(socket, { source: negotiated, ticket, offset })
       const bytes = Buffer.from(part.bytes, 'base64')
       if (
         this.socketFor(nodeId) !== socket ||

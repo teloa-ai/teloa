@@ -465,7 +465,7 @@
     "conversation/inspection/SidebarRightTabBody.tsx",
     "conversation/inspection/SidebarRightTabTitle.tsx",
     "business/BusinessPage.tsx",
-    { "sourceOnly": "conversation/trajectory/TrajectoryView.tsx" },
-    { "sourceOnly": "conversation/trajectory/TrajectoryTimeline.tsx" }
+    "conversation/trajectory/TrajectoryView.tsx",
+    "conversation/trajectory/TrajectoryTimeline.tsx"
   ]
 }

@@ -1,6 +1,9 @@
 import { z } from 'zod'
 
 export const contextInspectionVersion = 23
+export const conversationActivityVersion = 24
+export const contextView = z.enum(['summary', 'panel', 'metrics', 'activity'])
+export type ContextView = z.infer<typeof contextView>
 export const contextPartBytes = 24 * 1024
 export const contextPayloadLimit = 32 * 1024 * 1024
 export const contextSource = z.strictObject({
@@ -8,7 +11,7 @@ export const contextSource = z.strictObject({
   executionId: z.uuid(),
   sessionId: z.string().min(1).max(256),
   directory: z.string().min(1).max(4096).nullable(),
-  view: z.enum(['summary', 'panel']),
+  view: contextView,
 })
 export type ContextSource = z.infer<typeof contextSource>
 export const contextReadQuery = z.strictObject({

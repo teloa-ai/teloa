@@ -14,6 +14,7 @@ interface ModalBaseProps {
   title: string
   description?: string
   children?: ReactNode
+  headerAction?: ReactNode
   footer?: ReactNode
   className?: string
   contentClassName?: string
@@ -53,6 +54,7 @@ export function Modal({
   description,
   children,
   footer,
+  headerAction,
   className,
   contentClassName,
   onKeyDownCapture,
@@ -90,6 +92,7 @@ export function Modal({
             <div className={clsx(css.content, contentClassName)}>
               <div className={css.header}>
                 <h2 className={css.title}>{title}</h2>
+                {headerAction}
                 <button
                   type="button"
                   className={css.close}

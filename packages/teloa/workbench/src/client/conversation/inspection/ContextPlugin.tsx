@@ -1,5 +1,7 @@
+import { loadClientBundle, type ClientBundle as Bundle } from './client-bundle.ts'
 import * as React from 'react'
 import * as ReactDOM from 'react-dom'
+import { SlidersHorizontal } from 'lucide-react'
 import * as jsxRuntime from 'react/jsx-runtime'
 import type { ContextPanel } from '@teloa/protocol'
 import { useI18n } from '../../i18n/provider.tsx'
@@ -69,11 +71,6 @@ function NativePreferences({ render, bound }: { render: PrefsView; bound: BoundP
   const state = React.useSyncExternalStore(store.subscribe, store.getSnapshot)
   return render({ useContextSettings: (selector) => selector(state), set: bound.set })
 }
-type Bundle = {
-  id: string
-  factory: (require: (name: string) => unknown) => { apply: (host: unknown) => void }
-}
-type Loader = { load: (bundle: Bundle) => void }
 const dependencies: Record<string, unknown> = {
   react: React,
   'react-dom': ReactDOM,
@@ -81,43 +78,6 @@ const dependencies: Record<string, unknown> = {
   '@deepseek-ai/dsh-client-ui-primitives': { MarkdownText, Menu, Tooltip, writeClipboard },
 }
 const asset = '/assets/dsh-context-0.65.0-070e82d3.js'
-let pending: Promise<Bundle> | undefined
-
-/** Load the unchanged classic DSH client through its published module-loader contract. */
-function readBundle() {
-  if (pending) return pending
-  pending = new Promise<Bundle>((resolve, reject) => {
-    const host = window as Window & { __ModuleLoader__?: Loader }
-    const previous = host.__ModuleLoader__
-    const script = document.createElement('script')
-    let captured: Bundle | undefined
-    const bridge: Loader = {
-      load(bundle) {
-        if (bundle.id === 'dsh-context') captured = bundle
-        else previous?.load(bundle)
-      },
-    }
-    const finish = () => {
-      if (host.__ModuleLoader__ === bridge) {
-        if (previous) host.__ModuleLoader__ = previous
-        else delete host.__ModuleLoader__
-      }
-      script.remove()
-      if (captured) resolve(captured)
-      else {
-        pending = undefined
-        reject(Error('context_plugin_unavailable'))
-      }
-    }
-    host.__ModuleLoader__ = bridge
-    script.onload = finish
-    script.onerror = finish
-    script.src = asset
-    document.head.append(script)
-  })
-  return pending
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
@@ -163,7 +123,17 @@ function mount(bundle: Bundle, snapshot: ContextPanel, sessionId: string, langua
   }
   const locale = {
     register: (_namespace: string, dictionaries: Record<string, Record<string, string>>) => {
-      dictionary = dictionaries[language] ?? dictionaries.en ?? {}
+      dictionary = {
+        ...(dictionaries[language] ?? dictionaries.en),
+        'settings.desc':
+          language === 'zh'
+            ? '设置统计粒度、趋势和排序。'
+            : 'Choose the granularity, trends and sorting.',
+        'gate.body':
+          language === 'zh'
+            ? '上下文浏览器需要 DeepSeek Harness v{minimum} 或更新版本。'
+            : 'The context browser requires DeepSeek Harness v{minimum} or later.',
+      }
       return noop
     },
     bind:
@@ -241,9 +211,11 @@ function mount(bundle: Bundle, snapshot: ContextPanel, sessionId: string, langua
 export default function ContextPlugin({
   snapshot,
   conversation,
+  actionHost,
 }: {
   snapshot: ContextPanel
   conversation: string
+  actionHost: HTMLElement | null
 }) {
   const { locale, t } = useI18n()
   const [view, setView] = React.useState<React.ReactElement | null>(null)
@@ -255,7 +227,7 @@ export default function ContextPlugin({
       release: (() => void) | undefined
     setView(null)
     setFailed(false)
-    void readBundle()
+    void loadClientBundle('dsh-context', asset)
       .then((bundle) => {
         if (!live) return
         const host = mount(bundle, snapshot, conversation, locale.startsWith('zh') ? 'zh' : 'en')
@@ -279,19 +251,21 @@ export default function ContextPlugin({
   }, [snapshot, conversation, locale])
   if (view)
     return (
-      <div
-        className={css.nativeView}
-        onClickCapture={(event) => {
-          if (
-            preferences &&
-            event.target instanceof Element &&
-            event.target.closest('.lc-pi-row-btn')
-          ) {
-            event.stopPropagation()
-            setSettings(true)
-          }
-        }}
-      >
+      <div className={css.nativeView}>
+        {preferences &&
+          actionHost &&
+          ReactDOM.createPortal(
+            <button
+              type="button"
+              className={css.metric}
+              aria-label={t('composer.contextSettings')}
+              title={t('composer.contextSettings')}
+              onClick={() => setSettings(true)}
+            >
+              <SlidersHorizontal size={16} aria-hidden="true" />
+            </button>,
+            actionHost,
+          )}
         {view}
         {settings && preferences && (
           <Modal

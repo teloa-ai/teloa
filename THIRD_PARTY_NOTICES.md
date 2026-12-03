@@ -144,11 +144,17 @@ pnpm licenses list --json          # full graph, used only for the DSH section b
   by that lockfile. `protobufjs` declares a `postinstall` script; it is skipped
   because the install always runs with `--ignore-scripts`.
 
+## Conversation trajectory and statistics
+
+The independent workbench uses the [DeepSeek Harness MIT license](packages/teloa/workbench/public/licenses/deepseek-harness.txt). The conversation event assembler, trajectory projection, turn navigator and anchored metric panels are adapted from the [pinned DSH sources](https://github.com/deepseek-ai/deepseek-harness/tree/687f282e8625c6b8d11ff58211a90524be2e4317/packages/client). Regenerate the browser-only projection with `node scripts/architecture/build-conversation-projection.mjs <clean-pinned-dsh-checkout>`.
+
+The statistics tab loads the unmodified `lib/client.js` from the MIT-licensed [@deepseek-ai/dsh-experimental-client-ui-stats version 0.2.3-alpha.3](https://www.npmjs.com/package/@deepseek-ai/dsh-experimental-client-ui-stats/v/0.2.3-alpha.3), SHA-256 `f3b4019b48c13a842beb2c849b98540b4b7695dcaf3559ccb63bb44c20a4d44f`. Its published definitions, table and styles run against the selected private session. [Upstream implementation](https://github.com/deepseek-ai/deepseek-harness/tree/841f76d3c51966375ebed9b25512ebce4ac02079/packages/experimental/client-ui-stats)
+
 ## Bundled context inspection plugin
 
 Teloa includes `dsh-context@0.65.0` by bowenliang123 under Apache-2.0.
 Source: https://github.com/bowenliang123/dsh-context. The installed package
-retains its `LICENSE`. The independent workbench serves the unmodified `lib/client.js` from that release (SHA-256 `070e82d3e5933471a058ee15e082683e44be6c9ce36a2e680cdc08eb1aca3a71`) and the [Apache-2.0 license](packages/teloa/workbench/public/licenses/dsh-context-0.65.0.txt). The private conversation footer and `/context` open its native conversation view. The Node adapter loads the matching server projection plugin.
+retains its `LICENSE`. The independent workbench serves the unmodified `lib/client.js` from that release (SHA-256 `070e82d3e5933471a058ee15e082683e44be6c9ce36a2e680cdc08eb1aca3a71`) and the [Apache-2.0 license](packages/teloa/workbench/public/licenses/dsh-context-0.65.0.txt). The dedicated full-context icon and `/context` open its native conversation view. The Node adapter loads the matching server projection plugin.
 
 ## Production dependencies (non-DSH)
 

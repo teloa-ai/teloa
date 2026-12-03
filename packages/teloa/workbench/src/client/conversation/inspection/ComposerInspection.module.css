@@ -1,5 +1,5 @@
 .modelTrigger,
-.stats {
+.metric {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -26,14 +26,28 @@
   flex: none;
 }
 .stats {
-  gap: 6px 18px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 2px 6px;
   flex-wrap: wrap;
   padding: 4px 8px;
   font-size: 12px;
   line-height: 18px;
   font-variant-numeric: tabular-nums;
 }
-.stats span {
+.metric {
+  gap: 5px;
+  min-height: 24px;
+  padding: 1px 5px;
+  white-space: nowrap;
+}
+.missing,
+.contextUsed {
+  margin: 4px 0;
+  color: var(--teloa-muted);
+}
+.stats > span {
   display: inline-flex;
   gap: 5px;
   align-items: center;
@@ -54,12 +68,13 @@
     display: none;
   }
 }
-.stats:hover,
+.metric:hover,
+.metric[aria-expanded='true'],
 .modelTrigger:hover {
   background: var(--teloa-hover);
   color: var(--teloa-text);
 }
-.stats:focus-visible,
+.metric:focus-visible,
 .modelTrigger:focus-visible,
 .options :focus-visible {
   outline: 2px solid var(--teloa-focus);
@@ -86,6 +101,16 @@
   border-radius: var(--dsw-radius-panel, 14px);
   background: var(--teloa-surface);
   color: var(--teloa-text);
+}
+.headerActions {
+  margin-inline-start: auto;
+}
+.headerActions button {
+  width: 30px;
+  height: 30px;
+}
+.nativeView :global(.lc-card:has(> .lc-pi-grid)) {
+  display: none;
 }
 .nativeView {
   height: 100%;

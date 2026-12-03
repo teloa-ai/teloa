@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { contextPanel, contextSummary, shellDetailPage } from '@teloa/protocol'
+import { inspectionSchemas, shellDetailPage } from '@teloa/protocol'
 import {
   contextPayloadLimit,
   nativeShellSource,
@@ -48,7 +48,7 @@ export async function readContext(
   const directory = workspace ?? (await realpath(defaultWorkspace).catch(() => null))
   if (!directory) return null
   const snapshot = await inspectNative(home, { context: { sessionId, view } }, directory, signal)
-  const parsed = (view === 'panel' ? contextPanel : contextSummary).safeParse(snapshot)
+  const parsed = inspectionSchemas[view].safeParse(snapshot)
   return parsed.success ? parsed.data : null
 }
 

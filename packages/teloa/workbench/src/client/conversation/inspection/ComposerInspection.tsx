@@ -1,6 +1,8 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
-import { Check, ChevronDown, Cpu, Database, Gauge, Layers, CircleGauge } from 'lucide-react'
-import type { ContextPanel, ContextSummary, ConversationModels } from '@teloa/protocol'
+import { useNativeSessionRead } from './use-native-session-read.ts'
+import { ComposerMetrics } from './ComposerMetrics.tsx'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { Check, ChevronDown, Cpu } from 'lucide-react'
+import type { ConversationModels } from '@teloa/protocol'
 import { useI18n } from '../../i18n/provider.tsx'
 import { teamRequest } from '../../teams-client.ts'
 import { useBusinessRead } from '../../business/read.tsx'
@@ -9,14 +11,18 @@ import css from './ComposerInspection.module.css'
 
 const ContextPlugin = lazy(() => import('./ContextPlugin.tsx'))
 type Sheet = 'context' | 'model'
-function ContextBody({ conversation, cut }: { conversation: string; cut: number }) {
+function ContextBody({
+  conversation,
+  cut,
+  actionHost,
+}: {
+  conversation: string
+  cut: number
+  actionHost: HTMLElement | null
+}) {
   const { t } = useI18n()
   const [revision, refresh] = useState(0)
-  const read = useBusinessRead<{ data: ContextPanel | null }>(
-    '/conversations/' + conversation + '/context-inspection?view=panel',
-    revision + cut,
-    true,
-  )
+  const read = useNativeSessionRead(conversation, 'panel', revision + cut)
   if (read.error)
     return (
       <div className={css.notice} role="status">
@@ -41,7 +47,11 @@ function ContextBody({ conversation, cut }: { conversation: string; cut: number 
   return (
     <div className={css.viewer}>
       <Suspense fallback={<p>{t('navigation.reading')}</p>}>
-        <ContextPlugin snapshot={read.data.data} conversation={conversation} />
+        <ContextPlugin
+          snapshot={read.data.data}
+          conversation={conversation}
+          actionHost={actionHost}
+        />
       </Suspense>
     </div>
   )
@@ -125,7 +135,8 @@ export function useComposerInspection(
   turnRevision: number,
   scope: string,
 ) {
-  const { t, number, percent } = useI18n()
+  const { t } = useI18n()
+  const [actionHost, setActionHost] = useState<HTMLDivElement | null>(null)
   const [stamp, refresh] = useState(0)
   const [sheet, setSheet] = useState<{ key: string; kind: Sheet } | null>(null)
   const path = conversation ? '/conversations/' + conversation : null
@@ -136,21 +147,25 @@ export function useComposerInspection(
   const active = sheet?.key === key ? sheet.kind : null
   const model = useBusinessRead<ConversationModels>(path && path + '/model', stamp + revision, true)
   const [cut, setCut] = useState(0)
+  const observed = useRef({ key, turnRevision })
   useEffect(() => {
-    const update = window.setTimeout(() => setCut((n) => n + 1), 400)
+    if (observed.current.key !== key) {
+      observed.current = { key, turnRevision }
+      return
+    }
+    if (observed.current.turnRevision === turnRevision) return
+    const update = window.setTimeout(() => {
+      observed.current = { key, turnRevision }
+      setCut((n) => n + 1)
+    }, 400)
     return () => window.clearTimeout(update)
   }, [key, turnRevision])
-  const metrics = useBusinessRead<{ data: ContextSummary | null }>(
-    path && path + '/context-inspection?view=summary',
-    cut,
-    true,
-  )
+  const metrics = useNativeSessionRead(conversation, 'metrics', cut)
   const data = metrics.data?.data
   const choice = model.data?.choices.find(
     (v) => v.id === (model.data?.accountId ?? model.data?.defaultId),
   )
   const close = () => setSheet(null)
-  const title = t('composer.context') + ' · dsh-context'
   const modelControl = conversation && (
     <button
       type="button"
@@ -166,65 +181,38 @@ export function useComposerInspection(
     </button>
   )
   const footer = conversation && (
-    <button
-      type="button"
-      className={css.stats}
-      title={title}
-      aria-label={title}
-      aria-haspopup="dialog"
-      onClick={() => open('context')}
-    >
-      {data && data.turns !== null && data.steps !== null && (
-        <span>
-          <Gauge />
-          {t('composer.counts', { turns: number(data.turns), steps: number(data.steps) })}
-          {data.speed !== null &&
-            ' · ' + number(data.speed, { maximumFractionDigits: 0 }) + ' tok/s'}
-        </span>
+    <ComposerMetrics
+      key={key}
+      data={data}
+      openPlugin={() => open('context')}
+      status={t(
+        metrics.error
+          ? metrics.error === 'context_unsupported'
+            ? 'place.upgrade'
+            : 'composer.contextUnavailable'
+          : metrics.data
+            ? data
+              ? 'insights.unknown'
+              : 'insights.empty'
+            : 'navigation.reading',
       )}
-      {data && data.tokens !== null && (
-        <span>
-          <Database />
-          {number(data.tokens, { notation: 'compact', maximumFractionDigits: 1 })} tok
-          {data.cacheHit !== null &&
-            ' · ' +
-              t('composer.cacheHit', {
-                rate: percent(data.cacheHit, {
-                  maximumFractionDigits:
-                    data.cacheHit < 1
-                      ? Math.max(1, Math.min(10, Math.ceil(-Math.log10(1 - data.cacheHit))))
-                      : 1,
-                }),
-              })}
-        </span>
-      )}
-      <span>
-        {data && data.used !== null && data.capacity ? (
-          <>
-            <CircleGauge />
-            {percent(data.used / data.capacity, { maximumFractionDigits: 0 })}
-          </>
-        ) : (
-          <>
-            <Layers />
-            {t('composer.context')}
-          </>
-        )}
-      </span>
-    </button>
+    />
   )
   const dialog = active && conversation && (
     <Modal
       key={key + active}
       open
-      title={active === 'context' ? title : t('composer.model')}
+      title={active === 'context' ? t('insights.contextBrowser') : t('composer.model')}
       closeLabel={t('market.common.close')}
+      headerAction={
+        active === 'context' ? <div className={css.headerActions} ref={setActionHost} /> : null
+      }
       className={active === 'context' ? css.panel! : css.modelPanel!}
       contentClassName={css.content!}
       onClose={close}
     >
       {active === 'context' ? (
-        <ContextBody conversation={conversation} cut={cut} />
+        <ContextBody conversation={conversation} cut={cut} actionHost={actionHost} />
       ) : (
         <ModelOptions
           conversation={conversation}

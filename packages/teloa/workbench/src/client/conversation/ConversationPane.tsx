@@ -1,3 +1,5 @@
+import { ConversationRail } from './insights/ConversationRail.tsx'
+import insightCss from './insights/insights.module.css'
 import { PrivateConversationMode } from '../models/presets/PrivateConversationMode.tsx'
 import { presetCopy } from '../models/presets/private-presets.ts'
 import { recordReferenceParts } from '@teloa/protocol'
@@ -148,6 +150,9 @@ function Row({
     </div>
   )
 }
+const ConversationInsights = lazy(() => import('./insights/ConversationInsights.tsx'))
+const conversationViews = ['chat', 'trajectory', 'stats'] as const
+type ConversationView = (typeof conversationViews)[number]
 const TurnReview = lazy(() => import('../files/change-review/TurnReview.tsx'))
 
 export function ConversationPane({
@@ -185,12 +190,19 @@ export function ConversationPane({
     chat.workRevision,
   )
   const assistantConversation = chat.place.data?.fixed === false
+  const ownerScope = chat.owner.sessionId + ':' + chat.owner.workspace.id
   const inspection = useComposerInspection(
     assistantConversation ? chat.id : undefined,
     chat.workRevision,
     chat.turnOutcomeRevision + chat.messages.length,
-    chat.owner.sessionId,
+    ownerScope,
   )
+  const showViews = !home && assistantConversation && !!chat.id
+  const [selection, setSelection] = useState<{ key: string; view: ConversationView }>()
+  const viewKey = ownerScope + '/' + chat.id
+  const view = showViews && selection?.key === viewKey ? selection.view : 'chat'
+  const [mobileRailHost, setMobileRailHost] = useState<HTMLDivElement | null>(null)
+  const savedScroll = useRef<{ key: string; top: number; following: boolean }>()
   const reviewLabels = turnReviewLabels(locale)
   const [reviewSource, setReviewSource] = useState<{
     conversation: string
@@ -272,7 +284,7 @@ export function ConversationPane({
     place: ConversationPlace
   }>()
   const hasMessages = chat.messages.length > 0 || chat.preview.length > 0
-  const hero = home || (chat.historyReady && !hasMessages)
+  const hero = view === 'chat' && (home || (chat.historyReady && !hasMessages))
   const phase = hero
     ? 'hero'
     : hasMessages || chat.historyReady || chat.error || chat.draft
@@ -369,6 +381,23 @@ export function ConversationPane({
     return () => observer.disconnect()
   }, [home])
   const nearEnd = useRef(true)
+  const selectView = (next: ConversationView) => {
+    if (next === view) return
+    if (view === 'chat' && scroller.current)
+      savedScroll.current = {
+        key: viewKey,
+        top: scroller.current.scrollTop,
+        following: nearEnd.current,
+      }
+    setSelection({ key: viewKey, view: next })
+  }
+  useLayoutEffect(() => {
+    if (view !== 'chat' || !scroller.current || savedScroll.current?.key !== viewKey) return
+    const saved = savedScroll.current
+    scroller.current.scrollTop = saved.following ? scroller.current.scrollHeight : saved.top
+    nearEnd.current = saved.following
+    savedScroll.current = undefined
+  }, [viewKey, view])
   const located = useRef<{ message: string; revision: number }>()
   useLayoutEffect(() => {
     const el = scroller.current
@@ -381,6 +410,11 @@ export function ConversationPane({
       /^[a-f0-9-]{36}$/i.test(match) &&
       (located.current?.message !== match || located.current.revision !== locationRevision)
     ) {
+      if (view !== 'chat') {
+        if (chat.messages.some((message) => message.id === match))
+          setSelection({ key: viewKey, view: 'chat' })
+        return
+      }
       const row = el.querySelector<HTMLElement>('[data-message-id="' + match + '"]')
       if (row) {
         located.current = { message: match, revision: locationRevision }
@@ -390,8 +424,8 @@ export function ConversationPane({
         return
       }
     }
-    if (nearEnd.current) el.scrollTop = el.scrollHeight
-  }, [home, chat.id, chat.messages, chat.preview, locationRevision])
+    if (view === 'chat' && nearEnd.current) el.scrollTop = el.scrollHeight
+  }, [home, chat.id, chat.messages, chat.preview, locationRevision, view, viewKey])
   const unavailableEmployee = chat.place.data?.employee?.available === false
   const presetText = presetCopy(locale)
   const rejection = chat.promptRejection
@@ -458,23 +492,96 @@ export function ConversationPane({
         data-teloa-home-input={(hero && home) || undefined}
       >
         <div className={css.root} data-phase={phase}>
+          {showViews && (
+            <div className={insightCss.tabBar}>
+              <div role="tablist" aria-label={t('insights.views')} className={insightCss.tabs}>
+                {conversationViews.map((tab, index) => (
+                  <button
+                    type="button"
+                    key={tab}
+                    role="tab"
+                    id={'tab-' + chat.id + '-' + tab}
+                    aria-selected={view === tab}
+                    tabIndex={view === tab ? 0 : -1}
+                    aria-controls={'conversation-panel-' + chat.id}
+                    onClick={() => selectView(tab)}
+                    onKeyDown={(event) => {
+                      const offset =
+                        event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
+                      if (!offset && event.key !== 'Home' && event.key !== 'End') return
+                      event.preventDefault()
+                      const next =
+                        conversationViews[
+                          event.key === 'Home'
+                            ? 0
+                            : event.key === 'End'
+                              ? 2
+                              : (index + offset + 3) % 3
+                        ]!
+                      selectView(next)
+                      document.getElementById('tab-' + chat.id + '-' + next)?.focus()
+                    }}
+                  >
+                    {t(
+                      tab === 'chat'
+                        ? 'insights.chat'
+                        : tab === 'stats'
+                          ? 'insights.statistics'
+                          : 'insights.trajectory',
+                    )}
+                  </button>
+                ))}
+              </div>
+              <div ref={setMobileRailHost} />
+            </div>
+          )}
           <div
             className={css.body}
+            role={showViews ? 'tabpanel' : undefined}
+            id={showViews ? 'conversation-panel-' + chat.id : undefined}
+            aria-labelledby={showViews ? 'tab-' + chat.id + '-' + view : undefined}
             data-conversation-content=""
             data-conversation-session={chat.id}
             data-conversation-region="chat"
             data-content-phase={phase}
           >
             <div
-              className={css.scrollBody}
+              className={clsx(css.scrollBody, view !== 'chat' && insightCss.inspectionScroll)}
               data-conversation-scroll=""
               ref={scroller}
               onScroll={(e) => {
                 const el = e.currentTarget
-                nearEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
+                if (view === 'chat')
+                  nearEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
               }}
             >
-              {!hero && (
+              {view !== 'chat' && chat.id && (
+                <div className={insightCss.content} data-view={view}>
+                  <Suspense fallback={<p role="status">{t('navigation.reading')}</p>}>
+                    <ConversationInsights
+                      key={viewKey}
+                      conversation={chat.id}
+                      view={view}
+                      revision={
+                        chat.turnOutcomeRevision +
+                        chat.messages.length +
+                        chat.toolRevision.history +
+                        chat.toolRevision.latest
+                      }
+                      messages={chat.messages}
+                    />
+                  </Suspense>
+                </div>
+              )}
+              {!home && !hero && view === 'chat' && (
+                <ConversationRail
+                  key={viewKey}
+                  messages={chat.messages}
+                  scroll={scroller}
+                  mobileHost={showViews ? mobileRailHost : null}
+                />
+              )}
+              {!hero && view === 'chat' && (
                 <div className={css.viewArea}>
                   <div className={flow.root}>
                     <div className={flow.column} role="log" aria-live="off">

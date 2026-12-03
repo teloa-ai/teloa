@@ -107,7 +107,7 @@ export function useComposerCommands({
             label: t('composer.context'),
             icon: IconDatabaseOutlineRegular,
             run: openContext,
-            description: 'dsh-context',
+            description: t('insights.openContext'),
           },
         ]
       : []),

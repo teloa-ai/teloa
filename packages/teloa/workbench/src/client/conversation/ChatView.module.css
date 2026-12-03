@@ -62,6 +62,13 @@
   flex-direction: column;
 }
 
+@media (max-width: 650px) {
+  .column[role='log'] {
+    box-sizing: border-box;
+    padding-inline: 16px;
+  }
+}
+
 /* The flow slot's display:contents anchor preserves layout but not selector ancestry.
    `hidden="until-found"` retains a searchable zero-height box; hidden and empty
    Seats do not contribute spacing. */

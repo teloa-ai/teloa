@@ -1,5 +1,5 @@
 import { NativeContextReader } from './context-reader.ts'
-import { contextInspectionVersion } from '@teloa/protocol/node'
+import { contextInspectionVersion, conversationActivityVersion } from '@teloa/protocol/node'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
 import { WebSocket } from 'ws'
@@ -746,7 +746,10 @@ export class TeloaNode {
       const socket = this.active
       if (
         !socket ||
-        (this.protocolVersions.get(socket) ?? 0) < contextInspectionVersion ||
+        (this.protocolVersions.get(socket) ?? 0) <
+          (frame.source.view === 'activity' || frame.source.view === 'metrics'
+            ? conversationActivityVersion
+            : contextInspectionVersion) ||
         this.pairing.binding.teamId
       )
         throw new ControlError('context_not_negotiated')

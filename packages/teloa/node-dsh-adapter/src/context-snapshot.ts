@@ -1,8 +1,18 @@
 import type { SessionObservation } from '@deepseek-ai/dsh-session-query'
-import { contextSummary, type ContextPanel, type ContextSummary } from '@teloa/protocol'
+import {
+  contextSummary,
+  conversationActivity,
+  activityEventTypes,
+  type ContextPanel,
+  type ContextMetrics,
+  type ConversationActivity,
+} from '@teloa/protocol'
+import type { ContextView } from '@teloa/protocol/node'
+
 import type {} from '@deepseek-ai/dsh-session-stats/types'
 import type {} from '@deepseek-ai/dsh-token-meter/client'
 
+const activityTypes = new Set<string>(activityEventTypes)
 const contentEvents = new Set([
   'request/header',
   'system/message',
@@ -26,8 +36,8 @@ export function contextSnapshot(
   observation: SessionObservation,
   sessionId: string,
   directory: string,
-  view: 'summary' | 'panel',
-): ContextPanel | ContextSummary | null {
+  view: ContextView,
+): ContextPanel | ContextMetrics | ConversationActivity | null {
   const { header, projections } = observation
   if (
     header.id !== sessionId ||
@@ -54,8 +64,16 @@ export function contextSnapshot(
   const stats = values.sessionStats
   const usage = values.tokenUsage
   const pressure = values.contextPressure
+  if (view === 'activity') {
+    return conversationActivity.parse({
+      projections: { sessionStats: stats, tokenUsage: usage },
+      records: observation.events
+        .filter((event) => activityTypes.has(event.type))
+        .map(({ seq, time, type, data, surfaceOp }) => ({ seq, time, type, data, surfaceOp })),
+    })
+  }
   const input = usage && usage.cacheReadTokens + usage.cacheWriteTokens + usage.uncachedInputTokens
-  return contextSummary.parse({
+  const summary = contextSummary.parse({
     turns: stats?.turns ?? null,
     steps: stats?.steps ?? null,
     speed: stats && stats.decodeMs > 0 ? (stats.decodeTokens * 1000) / stats.decodeMs : null,
@@ -64,4 +82,17 @@ export function contextSnapshot(
     used: pressure?.projectedTokens ?? pressure?.pressureTokens ?? null,
     capacity: pressure?.contextWindow ?? null,
   })
+  if (view === 'summary') return summary
+  return {
+    ...summary,
+    ...(stats && {
+      timing: {
+        modelMs: stats.llmMs,
+        toolMs: stats.toolMs,
+        firstTokenMs: stats.ttftSteps > 0 ? stats.ttftMs / stats.ttftSteps : null,
+      },
+    }),
+    ...(usage && { usage }),
+    ...(values.contextBreakdown && { breakdown: values.contextBreakdown }),
+  }
 }

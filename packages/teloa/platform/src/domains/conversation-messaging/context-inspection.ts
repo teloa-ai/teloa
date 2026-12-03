@@ -1,5 +1,6 @@
 import type { Context } from 'cordis'
-import { contextPanel, contextSummary } from '@teloa/protocol'
+import { inspectionSchemas } from '@teloa/protocol'
+import { contextView } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 
 export function registerContextInspection(ctx: Context) {
@@ -10,8 +11,9 @@ export function registerContextInspection(ctx: Context) {
     async ({ request, params, url }) => {
       const owner = await ctx.identity.requireOwnerView(request, url)
       const conversationId = params.id!
-      const view = url.searchParams.get('view') ?? 'summary'
-      if (view !== 'panel' && view !== 'summary') throw new HttpError(400, 'invalid_context_view')
+      const parsedView = contextView.safeParse(url.searchParams.get('view') ?? 'summary')
+      if (!parsedView.success) throw new HttpError(400, 'invalid_context_view')
+      const view = parsedView.data
       const source = async () => {
         const { rows } = await ctx.database.pool.query<{
           node: string | null
@@ -57,7 +59,7 @@ export function registerContextInspection(ctx: Context) {
         current.directory !== directory
       )
         throw new HttpError(409, 'context_unavailable')
-      const parsed = (view === 'panel' ? contextPanel : contextSummary).safeParse(result)
+      const parsed = inspectionSchemas[view].safeParse(result)
       if (!parsed.success) throw new HttpError(409, 'context_unavailable')
       return { data: parsed.data }
     },

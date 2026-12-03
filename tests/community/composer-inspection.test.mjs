@@ -9,8 +9,10 @@ import { TeloaNode } from '../../packages/teloa/node/lib/index.js'
 import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
+import { openPeer } from './scripted-node.mjs'
 import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { answer } from './model-response.mjs'
+import { checkConversationInsights } from './conversation-insights-check.mjs'
 import { until } from './compose-project.mjs'
 
 test('the independent workbench serves the original licensed dsh-context release', async () => {
@@ -32,9 +34,60 @@ test('the independent workbench serves the original licensed dsh-context release
     await readFile(join(source, 'LICENSE')),
   )
 })
+test('the served statistics plugin matches the pinned npm browser asset', async () => {
+  const bytes = await readFile(
+    'packages/teloa/workbench/dist/assets/dsh-stats-0.2.3-alpha.3-f3b4019b.js',
+  )
+  assert.equal(
+    createHash('sha256').update(bytes).digest('hex'),
+    'f3b4019b48c13a842beb2c849b98540b4b7695dcaf3559ccb63bb44c20a4d44f',
+  )
+})
+test('a v23 Node keeps its original summary and refuses the newer event view', async (t) => {
+  const f = await protocolFixture(t)
+  const peer = await openPeer(f.endpoint, f.pairing, f.journal.key, { versions: [23] })
+  try {
+    const source = {
+      conversationId: randomUUID(),
+      executionId: randomUUID(),
+      sessionId: 'private-session',
+      directory: '/workspace',
+      view: 'metrics',
+    }
+    const result = f.ctx.nodes.readComposerContext(f.pairing.binding.nodeId, source)
+    const query = await peer.receive('contextReadQuery')
+    assert.equal(query.source.view, 'summary')
+    const summary = {
+      turns: 2,
+      steps: 3,
+      speed: null,
+      tokens: null,
+      cacheHit: null,
+      used: null,
+      capacity: null,
+    }
+    peer.send({
+      type: 'contextReadReply',
+      id: query.id,
+      result: {
+        ticket: query.ticket,
+        offset: 0,
+        bytes: Buffer.from(JSON.stringify(summary)).toString('base64'),
+        next: null,
+      },
+    })
+    assert.deepEqual(await result, summary)
+    await assert.rejects(
+      f.ctx.nodes.readComposerContext(f.pairing.binding.nodeId, { ...source, view: 'activity' }),
+      /context_unsupported/,
+    )
+  } finally {
+    await peer.stop()
+  }
+})
 test(
   'the private composer selects the next model and opens the pinned plugin on the original DSH history',
-  { timeout: 120000 },
+  { timeout: 180000 },
   async (t) => {
     const f = await protocolFixture(t)
     const workspace = await realpath(f.dir)
@@ -49,7 +102,13 @@ test(
       const next = request.messages.some((m) => m.role === 'tool')
         ? '读取完成'
         : { tool: 'read', args: { file_path: 'inspection.txt' } }
-      answer(res, request.model, next, {
+      const longAnswer = JSON.stringify(request.messages).includes('给出分页样例')
+        ? Array.from(
+            { length: 70 },
+            (_, n) => '第 ' + (n + 1) + ' 行是用于核对轮次跳转的样例。',
+          ).join('\n\n')
+        : next
+      answer(res, request.model, longAnswer, {
         prompt_tokens: 24,
         completion_tokens: 3,
         total_tokens: 27,
@@ -157,6 +216,20 @@ test(
     assert.equal(summary.data.steps, 2)
     assert.equal(summary.data.tokens, 54)
     assert.ok(!JSON.stringify(summary).includes('inspection.txt'))
+    const { data: metrics } = await f.json('GET', context + 'metrics')
+    assert.deepEqual(metrics.usage, {
+      uncachedInputTokens: 32,
+      cacheReadTokens: 16,
+      outputTokens: 6,
+      cacheWriteTokens: 0,
+    })
+    assert.ok(metrics.timing.modelMs >= 0)
+    assert.ok(metrics.breakdown.toolsTokens > 0)
+    assert.ok(!JSON.stringify(metrics).includes('inspection.txt'))
+    for (const view of ['metrics', 'activity']) {
+      assert.equal((await f.api('GET', context + view, undefined, '')).status, 401)
+      assert.equal((await f.api('GET', context + view + '&asEmployee=' + randomUUID())).status, 403)
+    }
     const response = await f.api('GET', context + 'panel')
     assert.equal(response.status, 200)
     assert.equal(response.headers.get('cache-control'), 'no-store')
@@ -177,12 +250,13 @@ test(
     assert.ok(JSON.stringify(panel.records).includes(marker))
     assert.equal(panelReads.length, 0)
     await page
-      .getByRole('button', { name: '上下文 · dsh-context' })
+      .getByRole('button', { name: '会话统计', exact: true })
       .getByText(/1 轮 · 2 步/u)
       .waitFor()
-    await page.getByRole('button', { name: '上下文 · dsh-context' }).click()
-    const dialog = page.getByRole('dialog', { name: '上下文 · dsh-context' })
-    await dialog.getByText('上下文浏览器', { exact: true }).first().waitFor({ timeout: 20000 })
+    await page.getByRole('button', { name: '查看完整上下文', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '上下文浏览器' })
+    await dialog.locator('.lc-br-cat-row').first().waitFor({ timeout: 20000 })
+    assert.doesNotMatch(await dialog.innerText(), /dsh-context/iu)
     assert.equal(await dialog.locator('.lc-error').count(), 0)
     const category = (label) => dialog.locator('.lc-br-cat-row').filter({ hasText: label })
     const activeBody = dialog.locator('.lc-br-body')
@@ -204,9 +278,10 @@ test(
     await activeBody.getByText('file_path', { exact: true }).waitFor()
     await activeBody.getByText(marker, { exact: false }).first().waitFor()
     await category('工具结果').click()
-    await dialog.getByRole('button', { name: /打开插件设置/ }).click()
+    await dialog.getByRole('button', { name: '上下文显示设置', exact: true }).click()
     const settings = page.getByRole('dialog', { name: '上下文显示设置' })
     await settings.getByRole('button', { name: /步/ }).first().click()
+    assert.doesNotMatch(await settings.innerText(), /dsh-context/iu)
     await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
     await settings.waitFor({ state: 'hidden' })
@@ -219,17 +294,20 @@ test(
     await dialog.waitFor({ state: 'hidden' })
     if (evidence) await page.screenshot({ path: join(evidence, 'desktop-conversation.png') })
     const input = composer.locator('[data-composer-input]')
+    const pluginButton = page.getByRole('button', { name: '查看完整上下文', exact: true })
+    assert.equal((await pluginButton.innerText()).trim(), '')
+    assert.equal(await pluginButton.getAttribute('title'), '查看完整上下文')
     await input.fill('/context')
-    await page
-      .getByRole('option', { name: /context/i })
-      .first()
-      .click()
-    await dialog.getByText('上下文浏览器', { exact: true }).first().waitFor()
+    const contextCommand = page.getByRole('option', { name: /context/i }).first()
+    await contextCommand.waitFor()
+    assert.doesNotMatch(await contextCommand.innerText(), /dsh-context/iu)
+    await contextCommand.click()
+    await dialog.locator('.lc-br-cat-row').first().waitFor()
     await page.evaluate((id) => {
       globalThis.location.hash = 'conversation=' + id
     }, other.id)
     await dialog.waitFor({ state: 'hidden' })
-    await page.getByRole('button', { name: '上下文 · dsh-context' }).click()
+    await page.getByRole('button', { name: '查看完整上下文', exact: true }).click()
     await page.getByText('第一轮对话完成后，这里会显示上下文。').waitFor()
     assert.equal(await page.getByRole('dialog').getByText(marker, { exact: false }).count(), 0)
     await page.keyboard.press('Escape')
@@ -249,6 +327,7 @@ test(
       await opened.waitFor({ state: 'hidden' })
       await userMessage.hover()
     }
+    await checkConversationInsights({ f, page, path, chat, other, prompt, evidence })
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 844 })
       const microphone = composer.getByRole('button', { name: '语音输入', exact: true })
@@ -262,12 +341,19 @@ test(
           Math.abs(voiceBox.y - sendBox.y) < 8,
       )
       assert.ok(await composer.evaluate((el) => el.scrollWidth <= el.clientWidth))
-      const footer = page.getByRole('button', { name: '上下文 · dsh-context' })
-      await footer.getByText(/1 轮 · 2 步/u).waitFor()
+      const footer = page.getByRole('button', { name: '查看完整上下文', exact: true })
+      await footer.waitFor()
       if (evidence)
         await page.screenshot({ path: join(evidence, 'mobile-conversation-' + width + '.png') })
+      if (width === 390) {
+        await page.route(
+          '**/context-inspection?view=panel',
+          (route) => route.fulfill({ status: 429, json: { error: 'context_busy' } }),
+          { times: 1 },
+        )
+      }
       await footer.click()
-      await dialog.getByText('上下文浏览器', { exact: true }).first().waitFor()
+      await dialog.locator('.lc-br-cat-row').first().waitFor()
       assert.ok(
         await dialog.evaluate((el) => {
           const box = el.getBoundingClientRect()
@@ -275,6 +361,18 @@ test(
         }),
       )
       await page.keyboard.press('Escape')
+      for (const name of ['会话统计', 'Token 用量', '上下文']) {
+        await page.getByRole('button', { name, exact: true }).click()
+        const details = page.getByRole('dialog', { name, exact: true })
+        await details.locator('dd').first().waitFor()
+        assert.ok(
+          await details.evaluate((el) => {
+            const rect = el.getBoundingClientRect()
+            return rect.left >= 0 && rect.right <= globalThis.innerWidth + 1
+          }),
+        )
+        await page.keyboard.press('Escape')
+      }
     }
     assert.deepEqual(errors, [])
   },

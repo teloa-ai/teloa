@@ -1,5 +1,36 @@
 [
   {
+    "pages": ["C01", "S10"],
+    "packageDirectory": "packages/client/ui-chat",
+    "files": [
+      ["src/client/chat/TurnNavigator.tsx", "conversation/insights/TurnNavigator.tsx"],
+      [
+        "src/client/chat/TurnNavigator.module.css",
+        "conversation/insights/TurnNavigator.module.css"
+      ],
+      ["src/client/chat/stat-dialog.ts", "conversation/inspection/stat-dialog.ts"],
+      ["src/client/chat/stat-dialog.module.css", "conversation/inspection/stat-dialog.module.css"]
+    ]
+  },
+  {
+    "pages": ["C01"],
+    "packageDirectory": "packages/client/ui-conversation",
+    "files": [
+      [
+        "src/client/skeleton/ContextMeter.module.css",
+        "conversation/inspection/ContextMeter.module.css"
+      ]
+    ]
+  },
+  {
+    "pages": ["S10"],
+    "packageDirectory": "packages/client/ui-primitives",
+    "files": [
+      ["src/SegmentedControl.tsx", "conversation/primitives/SegmentedControl.tsx"],
+      ["src/SegmentedControl.module.css", "conversation/primitives/SegmentedControl.module.css"]
+    ]
+  },
+  {
     "pages": ["C02"],
     "packageDirectory": "packages/client/ui-attachment",
     "files": [
@@ -136,8 +167,7 @@
         "conversation/trajectory/TrajectoryTimeline.module.css"
       ],
       ["src/client/locales.ts", "conversation/trajectory/locales.ts"]
-    ],
-    "sourceOnly": true
+    ]
   },
   {
     "pages": ["C03"],

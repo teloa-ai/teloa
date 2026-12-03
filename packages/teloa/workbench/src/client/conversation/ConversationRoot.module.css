@@ -457,6 +457,13 @@ button.crumb:hover {
   );
 }
 
+/* Keep text in the first row of a narrow composer readable above scrolling messages. */
+@media (max-width: 650px) {
+  .root[data-phase='active'] .composerSeat:has(.turnReviewOption) {
+    background: var(--dsw-alias-bg-base);
+  }
+}
+
 /* An open @/slash menu (data-trigger-menu, ui-input-trigger) renders inside
    the input card, so the seat's stacking context caps its z-index; lift the
    seat above the back-to-bottom control (z-index 8, ui-chat ChatView) while
