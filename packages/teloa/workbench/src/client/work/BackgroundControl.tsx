@@ -58,6 +58,10 @@ export default function BackgroundControl({
       refresh()
     }
   }
+  const actionLabel =
+    command.current && failure
+      ? t('task.directory.retry')
+      : t(data?.paused ? 'background.resume' : 'background.pause')
   return (
     <div className={css.backgroundControl}>
       {data?.paused && (
@@ -72,13 +76,13 @@ export default function BackgroundControl({
       <button
         type="button"
         className={css.hubTab}
+        aria-label={actionLabel}
+        title={actionLabel}
         disabled={!data || busy}
         onClick={() => void toggle()}
       >
         {data?.paused ? <Play size={14} /> : <Pause size={14} />}
-        {command.current && failure
-          ? t('task.directory.retry')
-          : t(data?.paused ? 'background.resume' : 'background.pause')}
+        <span>{actionLabel}</span>
       </button>
     </div>
   )

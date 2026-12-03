@@ -1,3 +1,4 @@
+import { environmentLabel, readableMachineName } from './environment-label.ts'
 import { useCallback, useEffect, useState } from 'react'
 import { Monitor } from 'lucide-react'
 import type { PersonalNodeRegistration } from '@teloa/protocol'
@@ -56,12 +57,12 @@ export function DeviceLocations({ owner }: { owner: DirectoryOwner }) {
   return (
     <section className={css.page}>
       <h2>{t('workspaceSettings.title')}</h2>
-      <div className={css.add}>
-        <button type="button" onClick={() => setPairing(true)}>
+      <div className={css.deviceActions}>
+        <button type="button" className={css.primaryAction} onClick={() => setPairing(true)}>
           {t('nodePair.add')}
         </button>
         <button type="button" onClick={refresh}>
-          {t('team.refresh')}
+          {t('place.refreshDevices')}
         </button>
       </div>
       {pairing && <PersonalPairing close={() => setPairing(false)} onPaired={refresh} />}
@@ -74,13 +75,15 @@ export function DeviceLocations({ owner }: { owner: DirectoryOwner }) {
         <ul className={css.list}>
           {personal.map((node) => {
             const profile = node.profile
+            const label = environmentLabel(t, node, personal)
+            const machine = readableMachineName(node.machine)
             return (
               <li key={node.nodeId} className={css.row}>
                 <div className={css.summary}>
                   <Monitor aria-hidden="true" size={20} />
                   <div>
-                    <strong>{node.name ?? node.nodeId}</strong>
-                    {node.machine && node.machine !== node.name && <small>{node.machine}</small>}
+                    <strong>{label}</strong>
+                    {machine && machine !== label && <small>{machine}</small>}
                     {profile && (
                       <>
                         <small>{profile.account}</small>

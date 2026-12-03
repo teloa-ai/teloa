@@ -50,7 +50,7 @@ export function IndustryResourceBrowser<T extends Resource>({
 }: {
   resources: readonly T[]
   render: (resource: T) => ReactNode
-  status: (resource: T) => string
+  status?: (resource: T) => string
   showCategories?: boolean
   title?: string | undefined
   kindLabel?: ((kind: IndustryResourceKind) => string) | undefined
@@ -109,7 +109,28 @@ export function IndustryResourceBrowser<T extends Resource>({
       )}
       <div className={css.main}>
         <div className={css.toolbar}>
-          <strong>
+          {showCategories && (
+            <select
+              className={css.compactFilter}
+              aria-label={t('market.industry.browser.categories')}
+              value={kind}
+              onChange={(event) => setKind(event.target.value as typeof kind)}
+            >
+              <option value="all">
+                {t('market.industry.browser.allCount', { count: resources.length })}
+              </option>
+              {industryBrowserGroups.map((group) => (
+                <optgroup key={group.title} label={t(group.title)}>
+                  {group.kinds.map((value) => (
+                    <option key={value} value={value}>
+                      {kindLabel(value)} · {count(value)}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          )}
+          <strong className={showCategories && !query && !title ? css.desktopCount : undefined}>
             {title ??
               (kind === 'all' ? t('market.industry.browser.allResources') : kindLabel(kind))}{' '}
             · {rows.length}
@@ -138,7 +159,7 @@ export function IndustryResourceBrowser<T extends Resource>({
                     {kindLabel(resource.kind)} · v{resource.version}
                   </small>
                 </span>
-                <em>{status(resource)}</em>
+                {status && <em>{status(resource)}</em>}
                 <ChevronRight size={14} />
               </button>
             ))}
@@ -160,7 +181,8 @@ export function IndustryResourceBrowser<T extends Resource>({
                   <span>{kindLabel(selected.kind)}</span>
                   <strong>{selected.title}</strong>
                   <small>
-                    v{selected.version} · {status(selected)}
+                    v{selected.version}
+                    {status && ' · ' + status(selected)}
                   </small>
                 </header>
                 <div className={css.body} data-resource-id={selected.id}>

@@ -17,7 +17,6 @@
 .tree h4 {
   font-size: var(--teloa-font-caption);
   color: var(--teloa-muted);
-  cursor: pointer;
   padding: 6px 4px;
   letter-spacing: 0.02em;
 }
@@ -62,7 +61,11 @@
   border-bottom: 1px solid var(--teloa-border);
   font-size: var(--teloa-font-caption);
 }
-.toolbar input {
+.compactFilter {
+  display: none;
+}
+.toolbar input,
+.compactFilter {
   width: 145px;
   max-width: 100%;
   min-width: 0;
@@ -219,7 +222,8 @@
 }
 .tree button:focus-visible,
 .resource:focus-visible,
-.toolbar input:focus-visible {
+.toolbar input:focus-visible,
+.compactFilter:focus-visible {
   outline: 2px solid var(--teloa-focus);
   outline-offset: -2px;
 }
@@ -240,28 +244,21 @@
     grid-template-columns: 1fr;
     min-height: 0;
   }
-  .tree {
-    border-right: 0;
-    border-bottom: 1px solid var(--teloa-border);
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
+  .tree,
+  .desktopCount {
+    display: none;
   }
-  .tree > button {
-    width: auto;
-  }
-  .tree > section {
-    margin: 0;
-    flex: 1 1 90px;
-  }
-  .tree section button {
-    white-space: nowrap;
-  }
-  .tree button,
   .resource {
     min-height: 44px;
   }
-  .toolbar input {
+  .compactFilter {
+    display: block;
+    color: var(--teloa-text);
+  }
+  .toolbar input,
+  .compactFilter {
+    flex: 1 1 130px;
+    min-height: 44px;
     font-size: var(--teloa-font-touch-input);
   }
   .workbench {

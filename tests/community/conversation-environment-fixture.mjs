@@ -11,7 +11,12 @@ export async function pairedEnvironments(
   beforeRead,
   answerQuestion,
   officeFor,
-  { reportsWorkingFiles = false, reportsExecutionTeam = false, desktopLauncher = false } = {},
+  {
+    reportsWorkingFiles = false,
+    reportsExecutionTeam = false,
+    desktopLauncher = false,
+    reportedNames = {},
+  } = {},
 ) {
   const f = await protocolFixture(t, { pairAssistant: false })
   const peers = [],
@@ -59,7 +64,7 @@ export async function pairedEnvironments(
       {
         directory,
         kind,
-        name,
+        name: reportedNames[name] ?? name,
         platformHost,
         desktopLauncher,
       },
@@ -99,12 +104,15 @@ export async function pairedEnvironments(
     ])
     await until(
       () => f.json('GET', root + '/context'),
-      (r) => r.environments.some((e) => e.id === peer.id && e.online && e.profile?.name === name),
+      (r) =>
+        r.environments.some(
+          (e) => e.id === peer.id && e.online && e.profile?.name === (reportedNames[name] ?? name),
+        ),
       'authenticated environment profile',
     )
     return peer
   }
   const personal = await add('personal', 'computer', true)
   const container = await add('container', 'container')
-  return { ...f, root, conversation, personal, container, turns }
+  return { ...f, root, conversation, personal, container, turns, addEnvironment: add }
 }

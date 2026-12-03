@@ -1,3 +1,4 @@
+import { materialChoiceLabel } from './library/material-choice-label.ts'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Download } from 'lucide-react'
 import { downloadReviewedPackage, exportErrorText } from './download-reviewed-package.ts'
@@ -146,7 +147,7 @@ export function IndustryExport({ teamId }: { teamId: string }) {
                   checked={selected[item.documentId]?.version === item.version}
                   onChange={(e) => select(item, e.target.checked)}
                 />
-                {item.title} · v{item.version} · {item.digest.slice(0, 12)}
+                {materialChoiceLabel(item, options.data!.items)}
               </label>
             ))}
             {!options.data.items.length && <p>{t('export.none')}</p>}
@@ -168,7 +169,7 @@ export function IndustryExport({ teamId }: { teamId: string }) {
           <ul>
             {Object.values(selected).map((item) => (
               <li key={item.documentId}>
-                {item.title} · v{item.version} · {item.digest.slice(0, 12)}{' '}
+                {materialChoiceLabel(item, Object.values(selected))}{' '}
                 <button type="button" onClick={() => select(item, false)}>
                   {t('export.remove', { title: item.title, version: item.version })}
                 </button>
@@ -194,7 +195,6 @@ export function IndustryExport({ teamId }: { teamId: string }) {
           <OfficialSubmission />
           <IndustryResourceBrowser
             resources={preview.resources.map((r) => ({ ...r, id: versionKey(r) }))}
-            status={(r) => r.version}
             render={(r) => (
               <>
                 <p>{r.description}</p>

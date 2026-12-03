@@ -1,3 +1,4 @@
+import { environmentLabel } from '../environments/environment-label.ts'
 import { useState } from 'react'
 import type {
   ConversationPlace,
@@ -174,7 +175,7 @@ export function DialogueAssignment({
               {place.teams.find((team) =>
                 place.teamId ? team.id === place.teamId : team.isGeneral,
               )?.name ?? t('place.generalTeam')}
-              {selected?.profile && ' · ' + selected.profile.name}
+              {selected?.profile && ' · ' + environmentLabel(t, selected, place.environments)}
               {place.directory && (
                 <>
                   {' '}

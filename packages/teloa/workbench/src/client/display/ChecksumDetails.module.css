@@ -1,0 +1,15 @@
+.details {
+  margin-block: 6px;
+  color: var(--teloa-muted);
+  font-size: var(--teloa-font-control);
+}
+.details summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.details code {
+  display: block;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}

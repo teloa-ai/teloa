@@ -1,3 +1,4 @@
+import { optionLabel } from '../display/option-label.ts'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import type { ProjectDirectory, ProjectMemoryShare } from '@teloa/protocol'
@@ -87,10 +88,12 @@ export function ShareMemoryForm({
           <option value="">{t('project.memory.choose')}</option>
           {choices?.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.title}
-              {choices.some((other) => other.id !== p.id && other.title === p.title)
-                ? ' · ' + p.id.slice(0, 8)
-                : ''}
+              {optionLabel(
+                p,
+                choices,
+                (row) => row.title,
+                (row) => row.id,
+              )}
             </option>
           ))}
         </select>

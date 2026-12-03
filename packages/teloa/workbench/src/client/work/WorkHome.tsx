@@ -72,10 +72,12 @@ export function WorkHome({
         <section className={css.attentionStrip} aria-label={t('home.overview.attention')}>
           <div className={css.attentionSummary}>
             <strong>
-              {attentionStatusText(
-                { count: attentionCount ?? 0, known: attentionCount !== undefined },
-                t,
-              )}
+              {attentionCount === 0
+                ? t('attention.empty.none')
+                : attentionStatusText(
+                    { count: attentionCount ?? 0, known: attentionCount !== undefined },
+                    t,
+                  )}
             </strong>
             {data && data.employeeTasks > 0 && (
               <span className={css.attentionMeta}>
@@ -93,7 +95,7 @@ export function WorkHome({
               location.hash = 'attention'
             }}
           >
-            {t('home.handleTogether')}
+            {t(attentionCount ? 'home.handleTogether' : 'home.viewAttention')}
             <ArrowRight size={14} aria-hidden="true" />
           </button>
         </section>

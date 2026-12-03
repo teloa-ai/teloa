@@ -1,3 +1,4 @@
+import { ChecksumDetails } from '../display/ChecksumDetails.tsx'
 import type { FixedMaterialRef } from '@teloa/protocol'
 import { CheckCircle2, FolderOpen } from 'lucide-react'
 import { useI18n } from '../i18n/provider.tsx'
@@ -20,9 +21,8 @@ export function KnowledgeSaveReceiptCard({
       <dl>
         <dt>{t('material.version')}</dt>
         <dd>v{edition.version}</dd>
-        <dt>SHA-256</dt>
-        <dd title={edition.digest}>{edition.digest.slice(0, 12)}</dd>
       </dl>
+      <ChecksumDetails digest={edition.digest} />
       <div className={css.actions}>
         <a href={'#materials?' + target}>
           <FolderOpen size={14} aria-hidden="true" />

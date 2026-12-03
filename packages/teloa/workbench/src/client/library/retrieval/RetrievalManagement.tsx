@@ -1,3 +1,4 @@
+import { optionLabel } from '../../display/option-label.ts'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import type { MaterialIndexEntry, MaterialSearchReceipt, TeamDetail } from '@teloa/protocol'
 import { ContextDrawer } from '../../ContextDrawer.tsx'
@@ -44,10 +45,12 @@ export function RetrievalManagement({
             <option value="">{t('material.chooseTeam')}</option>
             {options?.map((option) => (
               <option key={option.id} value={option.id}>
-                {option.name}
-                {options.some((other) => other.id !== option.id && other.name === option.name)
-                  ? ' · ' + option.id.slice(0, 8)
-                  : ''}
+                {optionLabel(
+                  option,
+                  options,
+                  (row) => row.name,
+                  (row) => row.id,
+                )}
               </option>
             ))}
           </select>

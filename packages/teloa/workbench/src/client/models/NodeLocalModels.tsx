@@ -1,3 +1,4 @@
+import { environmentLabel } from '../environments/environment-label.ts'
 import { useState } from 'react'
 import {
   isLoopbackModelOrigin,
@@ -210,7 +211,7 @@ export function NodeLocalModels({ owner }: { owner: DirectoryOwner }) {
           {!target && <option value="">{t('place.unavailable')}</option>}
           {targets.map((n) => (
             <option key={n.environmentId} value={n.environmentId}>
-              {n.teamName ?? t('components.personal')} · {n.name ?? n.environmentId}
+              {n.teamName ?? t('components.personal')} · {environmentLabel(t, n, targets)}
               {n.online ? '' : ' · ' + t('place.offline')}
             </option>
           ))}

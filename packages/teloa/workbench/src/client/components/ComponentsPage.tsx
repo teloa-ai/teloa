@@ -1,3 +1,4 @@
+import { environmentLabel } from '../environments/environment-label.ts'
 import { useId, useState, type ReactNode } from 'react'
 import type { ComponentTarget, ModuleState } from '@teloa/protocol'
 import { RequestStatus } from '../business/read.tsx'
@@ -128,7 +129,7 @@ export function ComponentsPage({ owner }: { owner: DirectoryOwner }) {
     ? targets.find((n) => n.nodeId === choice)
     : (targets.find((n) => !n.revoked && !n.teamId) ?? targets[0])
   const name = (n: ComponentTarget) =>
-    (n.teamName ?? t('components.personal')) + ' · ' + (n.name ?? n.nodeId)
+    (n.teamName ?? t('components.personal')) + ' · ' + environmentLabel(t, n, targets)
   const connection = (n: ComponentTarget) =>
     t(n.revoked ? 'place.revoked' : n.online ? 'nodePair.online' : 'place.offline')
   const observation = target?.observation

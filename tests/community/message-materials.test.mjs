@@ -353,8 +353,9 @@ test(
     const receipt = panel.getByRole('region', { name: '资料保存结果' })
     await receipt.getByRole('heading', { name: f.command.title }).waitFor()
     const digest = createHash('sha256').update(f.command.body).digest('hex')
-    await receipt.getByText(digest.slice(0, 12), { exact: true }).waitFor()
-    assert.equal(await receipt.getByTitle(digest, { exact: true }).count(), 1)
+    assert.ok(!(await receipt.innerText()).includes(digest.slice(0, 12)))
+    await receipt.getByText('校验信息', { exact: true }).click()
+    await receipt.getByText('SHA-256 · ' + digest, { exact: true }).waitFor()
     assert.equal(await receipt.getByText('v1', { exact: true }).count(), 1)
     const items = (await f.json('GET', library + '/items?view=space&folder=' + f.command.folder))
       .items

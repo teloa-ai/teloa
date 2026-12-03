@@ -1,3 +1,4 @@
+import { environmentLabel } from '../../environments/environment-label.ts'
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import type { AssistantMode, PresetDocument, PrivatePresetSettings } from '@teloa/protocol'
 import type { DirectoryOwner } from '../../work/directory-data.ts'
@@ -163,7 +164,7 @@ function PresetControls({
         {...(target?.creator && { startCreatorDraft: createDraft })}
       />
       <p>
-        {t('components.target')} · {target?.name ?? target?.id ?? t('place.unavailable')}
+        {t('components.target')} · {target ? environmentLabel(t, target) : t('place.noTarget')}
         {target && !target.online ? ' · ' + t('place.offline') : ''}
       </p>
     </>

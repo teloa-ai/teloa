@@ -1,3 +1,4 @@
+import { materialChoiceLabel } from '../library/material-choice-label.ts'
 import { useState } from 'react'
 import type { FixedMaterialRef, MaterialTaskReference } from '@teloa/protocol'
 import { scopePath, RequestStatus, useBusinessRead } from '../business/read.tsx'
@@ -111,7 +112,7 @@ export function TaskMaterialReferences({
               <option value="">—</option>
               {choices.data?.items.map((row) => (
                 <option key={row.documentId} value={row.documentId}>
-                  {row.title} · v{row.version} · {row.digest.slice(0, 8)}
+                  {materialChoiceLabel(row, choices.data!.items)}
                 </option>
               ))}
             </select>

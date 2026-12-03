@@ -34,14 +34,14 @@ export async function ownedComponentTargets(
 ): Promise<ComponentTarget[]> {
   type Row = Pick<
     ComponentTarget,
-    'nodeId' | 'environmentId' | 'name' | 'teamId' | 'teamName' | 'revoked'
+    'nodeId' | 'environmentId' | 'kind' | 'name' | 'teamId' | 'teamName' | 'revoked'
   > & {
     observationId: string | null
     receivedAt: Date | null
     components: unknown
   }
   const { rows } = await db.pool.query<Row>(
-    `SELECT b.node_id AS "nodeId", b.environment_id AS "environmentId", b.profile->>'name' AS name,
+    `SELECT b.node_id AS "nodeId", b.environment_id AS "environmentId", b.profile->>'name' AS name, b.profile->>'kind' AS kind,
     b.team_id AS "teamId",t.name AS "teamName",b.revoked_at IS NOT NULL AS revoked,r.observation_id AS "observationId",
     r.received_at AS "receivedAt",r.components FROM node_bindings b LEFT JOIN node_component_reports r ON r.node_id=b.node_id
     LEFT JOIN visible_teams t ON t.id=b.team_id AND t.workspace_id=b.workspace_id WHERE b.owner_id=$1 AND b.workspace_id=$2

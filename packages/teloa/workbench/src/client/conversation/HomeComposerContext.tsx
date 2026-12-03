@@ -1,5 +1,6 @@
+import { environmentLabel } from '../environments/environment-label.ts'
 import { useState } from 'react'
-import { FolderOpen, FolderUp } from 'lucide-react'
+import { File, Folder, FolderOpen, FolderUp } from 'lucide-react'
 import type {
   ChangeConversationPlace,
   ConversationPlace,
@@ -13,6 +14,15 @@ import type { PlaceRequest } from './use-place-request.ts'
 import css from './HomeComposerContext.module.css'
 import type { DirectoryOwner } from '../work/directory-data.ts'
 import { useRegisteredProjectFolders } from '../environments/project-folder-state.ts'
+
+function folderName(path: string) {
+  return (
+    path
+      .replace(/[/\\]+$/, '')
+      .split(/[/\\]/)
+      .at(-1) || path
+  )
+}
 
 export function HomeComposerContext({
   owner,
@@ -36,7 +46,7 @@ export function HomeComposerContext({
     await request.save(place.revision, change)
   }
   function name(e: EnvironmentChoice) {
-    const label = e.profile?.name ?? e.id.slice(0, 8)
+    const label = environmentLabel(t, e, place.environments)
     return e.available
       ? e.online
         ? label
@@ -52,9 +62,9 @@ export function HomeComposerContext({
     ? ''
     : wanted.kind === 'team'
       ? (place.teams.find((team) => team.id === wanted.teamId)?.name ??
-        (wanted.teamId || t('place.noTeam')))
+        t(wanted.teamId ? 'business.more.team' : 'place.noTeam'))
       : [
-          requestedEnvironment ? name(requestedEnvironment) : wanted.environmentId,
+          requestedEnvironment ? name(requestedEnvironment) : t('place.environment'),
           wanted.kind === 'directory' ? (wanted.path ?? t('place.reset')) : '',
         ]
           .filter(Boolean)
@@ -108,7 +118,11 @@ export function HomeComposerContext({
           onClick={() => setPicker(current.id)}
         >
           <FolderOpen size={14} />
-          <span>{place.directory ?? current.profile.directory}</span>
+          <span>
+            {place.directory && place.directory !== current.profile.directory
+              ? folderName(place.directory)
+              : t('place.defaultFolderName')}
+          </span>
         </button>
       )}
       {current?.profile &&
@@ -207,8 +221,8 @@ export function HostNotice({ environment }: { environment: EnvironmentChoice }) 
         }
       }}
     >
-      <summary title={profile.account + ' · ' + profile.name}>
-        {profile.account} · {profile.name}
+      <summary title={profile.account + ' · ' + environmentLabel(t, environment)}>
+        {profile.account} · {environmentLabel(t, environment)}
       </summary>
       <p className={css.notice}>
         {t(profile.platformHost ? 'place.host' : 'place.machine', { account: profile.account })}
@@ -250,15 +264,15 @@ function DirectoryPicker({
     setRevision((n) => n + 1)
   }
   return (
-    <section data-environment-directory={environment.id}>
-      <p>
-        {environment.profile?.name} · {environment.profile?.account}
+    <section className={css.picker} data-environment-directory={environment.id}>
+      <p className={css.pickerEnvironment}>
+        {environmentLabel(t, environment)}
+        {environment.profile?.account && ' · ' + environment.profile.account}
       </p>
       {!!registered.data?.folders.length && (
         <label>
           {t('workspaceSettings.directoryAria')}
           <select
-            aria-label={t('workspaceSettings.directoryAria')}
             disabled={!environment.online}
             value={registered.data.folders.find((row) => row.path === path)?.id ?? ''}
             onChange={(e) => {
@@ -276,13 +290,15 @@ function DirectoryPicker({
         </label>
       )}
       <form
+        className={css.pathForm}
         onSubmit={(e) => {
           e.preventDefault()
           open(input)
         }}
       >
         <label>
-          {t('place.path')} <input value={input} onChange={(e) => setInput(e.target.value)} />
+          {t('place.path')}
+          <input value={input} spellCheck={false} onChange={(e) => setInput(e.target.value)} />
         </label>
         <button type="submit" disabled={!environment.online}>
           {t('place.inspect')}
@@ -291,49 +307,67 @@ function DirectoryPicker({
       {!environment.online ? (
         <p role="status">{t('place.offline')}</p>
       ) : listing.data ? (
-        <>
-          <p>{listing.data.path}</p>
+        <div className={css.directoryListing}>
+          <p className={css.currentPath} dir="auto">
+            {listing.data.path}
+          </p>
           {listing.data.parent && (
             <button type="button" onClick={() => open(listing.data!.parent!)}>
-              <FolderUp size={14} />
-              {t('place.parent')}
+              <FolderUp size={16} aria-hidden="true" /> {t('place.parent')}
             </button>
           )}
-          <ul>
-            {listing.data.entries.map((entry) => (
-              <li key={entry.name}>
-                {entry.kind === 'directory' || entry.kind === 'link' ? (
-                  <button type="button" onClick={() => open(entry.path)}>
-                    {entry.name}
-                  </button>
-                ) : (
-                  entry.name
-                )}
-              </li>
-            ))}
-          </ul>
-          {pages.length > 0 && (
-            <button type="button" onClick={() => setPages((p) => p.slice(0, -1))}>
-              {t('library.back')}
-            </button>
+          {listing.data.entries.length > 0 && (
+            <ul>
+              {listing.data.entries.map((entry) => (
+                <li key={entry.name}>
+                  {entry.kind === 'directory' || entry.kind === 'link' ? (
+                    <button type="button" onClick={() => open(entry.path)}>
+                      <Folder size={16} aria-hidden="true" /> {entry.name}
+                    </button>
+                  ) : (
+                    <span>
+                      <File size={16} aria-hidden="true" /> {entry.name}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
           )}
-          {listing.data.next && (
-            <button type="button" onClick={() => setPages((p) => [...p, listing.data!.next!])}>
-              {t('artifact.publication.more')}
-            </button>
+          {(pages.length > 0 || listing.data.next) && (
+            <div className={css.pickerActions}>
+              {pages.length > 0 && (
+                <button type="button" onClick={() => setPages((p) => p.slice(0, -1))}>
+                  {t('library.back')}
+                </button>
+              )}
+              {listing.data.next && (
+                <button type="button" onClick={() => setPages((p) => [...p, listing.data!.next!])}>
+                  {t('artifact.publication.more')}
+                </button>
+              )}
+            </div>
           )}
-          <button type="button" disabled={busy} onClick={() => void select(listing.data!.path)}>
-            {t('place.choose')}
-          </button>
-        </>
+        </div>
       ) : (
         <RequestStatus
           error={listing.error === 'directory_unavailable' ? t('place.unavailable') : listing.error}
         />
       )}
-      <button type="button" disabled={busy} onClick={() => void select(null)}>
-        {t('place.reset')}
-      </button>
+      <footer className={css.pickerActions}>
+        {environment.online && listing.data && (
+          <button
+            type="button"
+            className={css.choose}
+            disabled={busy}
+            onClick={() => void select(listing.data!.path)}
+          >
+            {t('place.choose')}
+          </button>
+        )}
+        <button type="button" disabled={busy} onClick={() => void select(null)}>
+          {t('place.reset')}
+        </button>
+      </footer>
     </section>
   )
 }

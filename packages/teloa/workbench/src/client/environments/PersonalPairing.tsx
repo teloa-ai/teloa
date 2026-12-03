@@ -1,3 +1,4 @@
+import { environmentLabel, readableMachineName } from './environment-label.ts'
 import { useEffect, useState } from 'react'
 import {
   personalNodeOffer,
@@ -160,8 +161,9 @@ export function PersonalPairing({ close, onPaired }: { close: () => void; onPair
         )}
         {review && (
           <section className={css.editor} aria-label={t('nodePair.review')}>
-            <strong>{review.machine}</strong>
-            {review.profile.name !== review.machine && <p>{review.profile.name}</p>}
+            <strong>{environmentLabel(t, review)}</strong>
+            {readableMachineName(review.machine) &&
+              review.machine !== environmentLabel(t, review) && <p>{review.machine}</p>}
             <p>{review.profile.account}</p>
             <p>
               {t('place.workspace')} <code>{review.profile.directory}</code>

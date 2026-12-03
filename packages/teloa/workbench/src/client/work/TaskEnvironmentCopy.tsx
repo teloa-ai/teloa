@@ -1,3 +1,4 @@
+import { environmentLabel } from '../environments/environment-label.ts'
 import { useState } from 'react'
 import {
   canonicalJson,
@@ -134,7 +135,7 @@ export function TaskEnvironmentCopy({
                   {pending.directory ??
                     candidates?.find((entry) => entry.id === pending.environmentId)?.profile
                       ?.directory ??
-                    pending.environmentId}
+                    t('place.environment')}
                 </p>
               ) : options.data ? (
                 <>
@@ -152,7 +153,7 @@ export function TaskEnvironmentCopy({
                       </option>
                       {candidates?.map((entry) => (
                         <option key={entry.id} value={entry.id}>
-                          {entry.profile?.name} · {entry.profile?.directory}
+                          {environmentLabel(t, entry, candidates)} · {entry.profile?.directory}
                         </option>
                       ))}
                     </select>

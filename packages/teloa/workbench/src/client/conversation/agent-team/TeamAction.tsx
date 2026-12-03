@@ -150,7 +150,15 @@ function TeamMemberRow({
 }
 
 /** Task card with a two-line description clamp expanded from a toggle in the meta row. */
-function TaskCard({ task, t }: { task: TeamTask; t: TeamTranslate }) {
+function TaskCard({
+  task,
+  tasks,
+  t,
+}: {
+  task: TeamTask
+  tasks: readonly TeamTask[]
+  t: TeamTranslate
+}) {
   const [expanded, setExpanded] = useState(false)
   const [clamped, setClamped] = useState(false)
   const textRef = useRef<HTMLParagraphElement>(null)
@@ -199,14 +207,16 @@ function TaskCard({ task, t }: { task: TeamTask; t: TeamTranslate }) {
             />
           </button>
         )}
-        <span>{task.id}</span>
         <span>
           {t('owner')}: {task.ownerName ?? t('unowned')}
         </span>
         {task.status === 'pending' && <span>{task.ready ? t('ready') : t('blocked')}</span>}
         {task.blockedBy.length > 0 && (
           <span>
-            {t('blockedBy')}: {task.blockedBy.join(', ')}
+            {t('blockedBy')}:{' '}
+            {task.blockedBy
+              .map((id) => tasks.find((other) => other.id === id)?.subject ?? t('tasks'))
+              .join(', ')}
           </span>
         )}
         {task.writeScopes.length > 0 && (
@@ -430,7 +440,7 @@ function ExecutionTeamAction({
                         </h3>
                         <div className={css.tasks}>
                           {team.tasks.map((task) => (
-                            <TaskCard key={task.id} task={task} t={t} />
+                            <TaskCard key={task.id} task={task} tasks={team.tasks} t={t} />
                           ))}
                         </div>
                       </>

@@ -1,3 +1,4 @@
+import { environmentLabel } from './environment-label.ts'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { ArrowUp, ArrowDown, Folder } from 'lucide-react'
 import { useProjectFolderManagement } from './project-folder-state.ts'
@@ -40,11 +41,11 @@ export function ProjectFolderSettings({
         >
           {!selected && <option value="">{t('place.unavailable')}</option>}
           {active.map((n) => {
-            const name = n.profile?.name ?? n.name
+            const name = environmentLabel(t, n, active)
             return (
               <option key={n.environmentId} value={n.environmentId}>
-                {n.teamName && name && n.teamName !== name && n.teamName + ' · '}
-                {name ?? n.teamName ?? n.environmentId}
+                {n.teamName && n.teamName !== name && n.teamName + ' · '}
+                {name}
                 {n.online ? '' : ' · ' + t('place.offline')}
               </option>
             )

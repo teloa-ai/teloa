@@ -162,9 +162,22 @@
   min-width: 0;
   color: var(--teloa-muted);
 }
-.settingsBreadcrumb strong {
-  color: var(--teloa-text);
-}
 .conversationTitle {
   display: contents;
+}
+
+.settingsBreadcrumb > span {
+  flex: none;
+}
+.settingsBreadcrumb strong {
+  color: var(--teloa-text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 560px) {
+  .settingsBreadcrumb {
+    gap: 5px;
+  }
 }

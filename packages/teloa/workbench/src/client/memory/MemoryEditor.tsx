@@ -1,3 +1,4 @@
+import { materialChoiceLabel } from '../library/material-choice-label.ts'
 import { useEffect, useRef, useState, type FormEvent, type MutableRefObject } from 'react'
 import type { FixedMaterialRef, MemoryScope, MemorySource, MemoryVersion } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
@@ -334,7 +335,7 @@ export function MemoryEditor({
                   <option value="">—</option>
                   {choices.data?.items.map((m) => (
                     <option key={materialKey(m)} value={materialKey(m)}>
-                      {m.title} · v{m.version} · {m.digest.slice(0, 8)}
+                      {materialChoiceLabel(m, choices.data!.items)}
                     </option>
                   ))}
                 </select>

@@ -1,3 +1,4 @@
+import type { EnvironmentProfile } from './environments.ts'
 import { z } from 'zod'
 
 const version = z
@@ -27,6 +28,7 @@ export interface ComponentTarget {
   nodeId: string
   environmentId: string
   name: string | null
+  kind?: EnvironmentProfile['kind'] | null
   teamId: string | null
   teamName: string | null
   online: boolean

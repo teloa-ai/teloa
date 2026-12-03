@@ -22,8 +22,12 @@ async function settings(
   const target =
     environment &&
     (
-      await c.query<{ id: string; node: string; name: string | null }>(
-        `SELECT environment_id AS id,node_id AS node,profile->>'name' AS name FROM node_bindings WHERE environment_id=$1 AND workspace_id=$2 AND owner_id=$3 AND team_id IS NULL AND revoked_at IS NULL`,
+      await c.query<
+        Pick<NonNullable<PrivatePresetSettings['target']>, 'id' | 'name' | 'kind'> & {
+          node: string
+        }
+      >(
+        `SELECT environment_id AS id,node_id AS node,profile->>'name' AS name,profile->>'kind' AS kind FROM node_bindings WHERE environment_id=$1 AND workspace_id=$2 AND owner_id=$3 AND team_id IS NULL AND revoked_at IS NULL`,
         [environment, owner.workspace.id, owner.userId],
       )
     ).rows[0]
@@ -33,6 +37,7 @@ async function settings(
       ? {
           id: target.id,
           name: target.name,
+          kind: target.kind ?? null,
           online: ctx.nodes.online(target.node),
           canRead: ctx.nodes.supportsPresetDocuments(target.node),
           creator: ctx.nodes.supportsAssistantCreator(target.node),

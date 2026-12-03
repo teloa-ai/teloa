@@ -1,3 +1,4 @@
+import { ChecksumDetails } from './display/ChecksumDetails.tsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouteQuery } from './route-query.ts'
 import clsx from 'clsx'
@@ -708,7 +709,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                           ? t('market.preparation.matchesReviewed')
                           : t('market.preparation.unreviewed')}
                     </p>
-                    <small>SHA-256 {full.digest}</small>
+                    <ChecksumDetails digest={full.digest} />
                   </header>
                   {receipt ? (
                     <section className={form.panel} role="status">
@@ -733,7 +734,6 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                           content: (
                             <IndustryResourceBrowser
                               resources={visible}
-                              status={(r) => r.version}
                               render={(r) => (
                                 <>
                                   <p>{r.description}</p>
@@ -949,35 +949,37 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                   </button>
                 </p>
               )}
-              <button
-                type="button"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true)
-                  setError('')
-                  try {
-                    const updated = await teamRequest<{
-                      teams: CatalogEntry[]
-                      market: MarketDirectory | null
-                    }>('/api/catalog/refresh', 'POST', {})
-                    setCatalog(updated.teams)
-                    setCatalogReady(true)
-                    setCatalogError('')
-                    setMarket(updated.market)
-                  } catch {
-                    setError(t('market.compatibility.refreshFailed'))
-                  } finally {
-                    setBusy(false)
-                  }
-                }}
-              >
-                {t('market.compatibility.update')}
-              </button>
-              {market && (
-                <small role="status">
-                  {t('market.catalog.official.version', { version: market.catalogVersion })}
-                </small>
-              )}
+              <div className={css.catalogRefresh}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true)
+                    setError('')
+                    try {
+                      const updated = await teamRequest<{
+                        teams: CatalogEntry[]
+                        market: MarketDirectory | null
+                      }>('/api/catalog/refresh', 'POST', {})
+                      setCatalog(updated.teams)
+                      setCatalogReady(true)
+                      setCatalogError('')
+                      setMarket(updated.market)
+                    } catch {
+                      setError(t('market.compatibility.refreshFailed'))
+                    } finally {
+                      setBusy(false)
+                    }
+                  }}
+                >
+                  {t('market.compatibility.update')}
+                </button>
+                {market && (
+                  <small role="status">
+                    {t('market.catalog.official.version', { version: market.catalogVersion })}
+                  </small>
+                )}
+              </div>
               <input
                 ref={fileInput}
                 type="file"

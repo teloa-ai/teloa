@@ -80,6 +80,20 @@ const copy = r(
 
 export const WORK_DIRECTORY_MESSAGE_ROWS = [
   r(
+    'home.viewAttention',
+    '查看待办',
+    '查看待辦',
+    'View inbox',
+    '受信トレイを開く',
+    '받은 편지함 보기',
+    'Xem hộp thư',
+    'Ver pendientes',
+    'Voir les demandes',
+    'Posteingang öffnen',
+    'Ver pendências',
+  ),
+
+  r(
     'conversationManagement.restore',
     '恢复对话',
     '還原對話',

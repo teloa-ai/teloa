@@ -119,9 +119,14 @@ export function ProjectForm({
     </div>
   )
   return (
-    <dialog ref={dialog} className={css.dialog} aria-label={title} {...dismiss}>
+    <dialog
+      ref={dialog}
+      className={css.dialog + ' ' + css.projectDialog}
+      aria-label={title}
+      {...dismiss}
+    >
       <form
-        className={css.form}
+        className={css.form + ' ' + css.projectForm}
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -215,7 +220,7 @@ export function ProjectForm({
               />
             </label>
           </details>
-          <fieldset disabled={busy}>
+          <fieldset className={css.memberChoices} disabled={busy}>
             <legend>{t('collaboration.form.selectMembers')}</legend>
             {members.map((m) => (
               <label className={css.check} key={m.id}>
@@ -240,6 +245,9 @@ export function ProjectForm({
                     t(m.status === 'retired' ? 'role.state.retired' : 'roleLifecycle.retiring')}
               </label>
             ))}
+            {!people.error && !members.length && (
+              <p>{t(people.data ? 'project.members.empty' : 'project.loading')}</p>
+            )}
             {people.error && <p role="alert">{people.error}</p>}
           </fieldset>
           <label>

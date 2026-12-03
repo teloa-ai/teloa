@@ -2343,3 +2343,33 @@
 .loadedFallback > h3 {
   font-weight: var(--teloa-weight-heading);
 }
+
+.catalogRefresh {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-block: 10px;
+}
+.catalogRefresh button {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--teloa-border-strong);
+  border-radius: 8px;
+  background: var(--teloa-surface);
+  color: var(--teloa-text);
+  font: inherit;
+  cursor: pointer;
+}
+.catalogRefresh button:hover:not(:disabled) {
+  background: var(--teloa-hover);
+}
+.catalogRefresh small {
+  color: var(--teloa-muted);
+  font-size: var(--teloa-font-caption);
+}
+@media (max-width: 600px) {
+  .catalogRefresh button {
+    min-height: 44px;
+  }
+}

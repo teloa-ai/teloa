@@ -184,7 +184,7 @@ test(
       .waitFor()
     assert.deepEqual(calls, [])
     await page.locator('aside nav').getByRole('button', { name: '工作台', exact: true }).click()
-    await briefing.getByRole('button', { name: '一起处理' }).click()
+    await briefing.getByRole('button', { name: '查看待办' }).click()
     await page.getByRole('heading', { name: '没有需要你处理的事项' }).waitFor()
     const team = await recordTeam(json, '首页合成团队')
     const source = await recordSource(json, team, '合成来源')

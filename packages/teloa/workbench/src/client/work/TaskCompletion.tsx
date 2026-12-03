@@ -16,7 +16,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import css from './TaskPage.module.css'
 import { ReportFollowUp } from './ReportFollowUp.tsx'
 import { directoryLink } from './directory-route.ts'
-import { evidenceDownloadPath } from '../artifacts/ArtifactAssetPreview.tsx'
+import { ReportEvidenceLink } from './ReportEvidenceLink.tsx'
 import { ReportPreviewButton } from '../artifacts/ArtifactReader.tsx'
 
 type WithoutRequest<T> = T extends { requestId: string } ? Omit<T, 'requestId'> : never
@@ -193,10 +193,7 @@ export function TaskCompletion({
               <ul>
                 {detail.data.files.map((ref) => (
                   <li key={ref.id}>
-                    <a download href={evidenceDownloadPath({ file: ref, employee: null })}>
-                      {ref.id}
-                    </a>{' '}
-                    · {ref.digest}
+                    <ReportEvidenceLink file={ref} />
                   </li>
                 ))}
               </ul>
@@ -531,10 +528,7 @@ export function TaskCompletion({
             <ul>
               {detail.data.files.map((ref) => (
                 <li key={ref.id}>
-                  <a download href={evidenceDownloadPath({ file: ref, employee: null })}>
-                    {ref.id}
-                  </a>{' '}
-                  · {ref.digest}
+                  <ReportEvidenceLink file={ref} />
                 </li>
               ))}
               {detail.data.report.gaps.map((g) => (
@@ -542,8 +536,14 @@ export function TaskCompletion({
               ))}
               {detail.data.report.resolutions?.map((r) => (
                 <li key={r.gapId}>
-                  {follow.data?.gaps.find((g) => g.id === r.gapId)?.title ?? r.gapId} ·{' '}
-                  {r.evidence.join(', ')}
+                  {follow.data?.gaps.find((g) => g.id === r.gapId)?.title ?? t('delivery.gaps')} ·{' '}
+                  {r.evidence
+                    .map(
+                      (id) =>
+                        detail.data?.files.find((file) => file.id === id)?.title ??
+                        t('delivery.evidence'),
+                    )
+                    .join(', ')}
                 </li>
               ))}
             </ul>

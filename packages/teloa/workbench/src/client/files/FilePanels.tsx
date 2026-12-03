@@ -1,3 +1,4 @@
+import { environmentLabel } from '../environments/environment-label.ts'
 import {
   lazy,
   Suspense,
@@ -279,13 +280,13 @@ export default function FilePanels({
     if (chosen && !changingPlace)
       selectFile(
         { environment: chosen.id, path: entry.path, title: entry.name },
-        chosen.profile?.name ?? chosen.id,
+        environmentLabel(t, chosen, place.environments),
       )
   }
   useEffect(() => {
     if (!requestedFile) return
     const origin = place.environments.find((e) => e.id === requestedFile.environment)
-    selectFile(requestedFile, origin?.profile?.name ?? requestedFile.environment, true)
+    selectFile(requestedFile, environmentLabel(t, origin, place.environments), true)
     fileOpened()
   }, [requestedFile])
   function environmentContent(file?: FileTab, item?: TerminalView): ReactNode {
@@ -300,7 +301,11 @@ export default function FilePanels({
     if (item)
       return (
         <Suspense fallback={<p role="status">{t('pty.connecting')}</p>}>
-          <TerminalBody key={item.id} tab={item} name={origin.profile?.name ?? origin.id} />
+          <TerminalBody
+            key={item.id}
+            tab={item}
+            name={environmentLabel(t, origin, place.environments)}
+          />
         </Suspense>
       )
     if (file)

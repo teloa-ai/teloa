@@ -1,3 +1,4 @@
+import type { EnvironmentProfile } from './environments.ts'
 import { z } from 'zod'
 
 export const assistantMode = z.enum(['standard', 'creator'])
@@ -22,6 +23,7 @@ export interface PrivatePresetSettings {
   target: {
     id: string
     name: string | null
+    kind?: EnvironmentProfile['kind'] | null
     online: boolean
     canRead: boolean
     creator: boolean

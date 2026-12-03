@@ -20,6 +20,7 @@ import { ApprovalParameters } from '../conversation/approval/ApprovalParameters.
 import { OperationOutcome } from '../conversation/approval/OperationOutcome.tsx'
 import { TaskRunConfiguration } from './TaskRunConfiguration.tsx'
 import { QuotaWaitNotice } from './QuotaWaitNotice.tsx'
+import { ReportEvidenceLink } from './ReportEvidenceLink.tsx'
 import css from './TaskPage.module.css'
 
 const executionStates = new Map<string, readonly [MessageKey, StatusPillTone]>([
@@ -64,7 +65,7 @@ function ExecutionDetail({
   )
   const savedReport =
     run.reportVersion && run.reportId
-      ? readReportEdition(report.data, task.id, run.reportVersion, run.reportId)?.report
+      ? readReportEdition(report.data, task.id, run.reportVersion, run.reportId)
       : undefined
   const [approvalAttempt, retryApproval] = useState(0)
   const operation = useBusinessRead<BackgroundRecord>(
@@ -91,12 +92,27 @@ function ExecutionDetail({
               ? t('mcp.action.updateNode')
               : run.reason)}
       </p>
-      <p>{run.id}</p>
+      <details className={css.technicalDetails}>
+        <summary>{t('workspaceModel.execution')}</summary>
+        <dl>
+          <dt>{t('workspaceModel.execution')}</dt>
+          <dd>
+            <code>{run.id}</code>
+          </dd>
+          {run.workflowId && (
+            <>
+              <dt>Temporal</dt>
+              <dd>
+                <code>{run.workflowId}</code>
+              </dd>
+            </>
+          )}
+        </dl>
+      </details>
       {run.quotaWait && <QuotaWaitNotice {...run.quotaWait} />}
       {run.purpose && (
         <TaskRunConfiguration task={task.id} execution={run.id} revision={revision} />
       )}
-      {run.workflowId && <p>Temporal · {run.workflowId}</p>}
       {run.nodeId && <ExecutionDiagnostics id={run.id} revision={revision} />}
       {run.nodeId && (
         <ModelUsage path={'/executions/' + run.id + '/model-usage'} revision={revision} />
@@ -119,18 +135,26 @@ function ExecutionDetail({
         (savedReport ? (
           <section>
             <h3>
-              {savedReport.title} · v{run.reportVersion}
+              {savedReport.report.title} · v{run.reportVersion}
             </h3>
-            <p>{savedReport.body}</p>
+            <p>{savedReport.report.body}</p>
             <ul>
-              {savedReport.evidence.map((e) => (
-                <li key={e.id}>
-                  <a href={'/api/teams/' + task.teamId + '/evidence/' + e.id + '/content'}>
-                    {e.id}
-                  </a>{' '}
-                  · {e.digest}
-                </li>
-              ))}
+              {savedReport.report.evidence.map((ref) => {
+                const file = savedReport.files.find(
+                  (candidate) => candidate.id === ref.id && candidate.digest === ref.digest,
+                )
+                return (
+                  <li key={ref.id}>
+                    {file ? (
+                      <ReportEvidenceLink file={file} />
+                    ) : (
+                      <a href={'/api/teams/' + task.teamId + '/evidence/' + ref.id + '/content'}>
+                        {t('delivery.evidence')}
+                      </a>
+                    )}
+                  </li>
+                )
+              })}
             </ul>
           </section>
         ) : (

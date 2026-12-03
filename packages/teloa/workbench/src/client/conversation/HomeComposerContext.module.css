@@ -168,3 +168,132 @@
     max-width: 100%;
   }
 }
+
+.picker {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+  color: var(--teloa-text);
+  font-size: var(--teloa-font-body);
+}
+.picker p,
+.picker ul {
+  margin: 0;
+}
+.pickerEnvironment {
+  color: var(--teloa-secondary);
+}
+.picker label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--teloa-secondary);
+  font-size: var(--teloa-font-control);
+}
+.pathForm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+}
+.pathForm label {
+  flex: 1 1 180px;
+}
+.picker input,
+.picker select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  border: 1px solid var(--teloa-border-strong);
+  border-radius: 8px;
+  padding: 7px 10px;
+  color: var(--teloa-text);
+  background: var(--teloa-surface);
+  font: inherit;
+}
+.picker select {
+  max-width: 100%;
+}
+.picker input,
+.currentPath {
+  font-family: var(--teloa-design-mono);
+}
+.picker button,
+.directoryListing li > span {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 38px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--teloa-border);
+  border-radius: 8px;
+  background: var(--teloa-surface);
+  color: var(--teloa-text);
+  font: inherit;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.picker button:not(:disabled) {
+  cursor: pointer;
+}
+.picker button:hover:not(:disabled) {
+  background: var(--teloa-hover);
+}
+.picker :is(button, input, select):focus-visible {
+  outline: 2px solid var(--teloa-focus);
+  outline-offset: 2px;
+}
+.directoryListing {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.currentPath {
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: var(--teloa-secondary);
+  background: var(--teloa-subtle);
+  font-size: var(--teloa-font-control);
+  overflow-wrap: anywhere;
+}
+.directoryListing ul {
+  list-style: none;
+  padding: 0;
+}
+.directoryListing > button,
+.directoryListing li > :is(button, span) {
+  width: 100%;
+  border-color: transparent;
+  background: transparent;
+}
+.directoryListing svg {
+  flex: none;
+  color: var(--teloa-muted);
+}
+.pickerActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+footer.pickerActions {
+  border-top: 1px solid var(--teloa-border);
+  padding-top: 14px;
+}
+.picker .choose,
+.picker .choose:hover:not(:disabled) {
+  background: var(--teloa-primary);
+  color: var(--teloa-on-primary);
+  border-color: var(--teloa-primary);
+}
+@media (max-width: 600px) {
+  .picker button,
+  .picker input,
+  .picker select {
+    min-height: 44px;
+  }
+  .picker input {
+    font-size: var(--teloa-font-touch-input);
+  }
+}

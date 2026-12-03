@@ -1,3 +1,4 @@
+import { environmentLabel } from '../environments/environment-label.ts'
 import { useRef, useState } from 'react'
 import { FileText } from 'lucide-react'
 import {
@@ -147,7 +148,7 @@ export function TrackedFileSetup({
           <select value={environment} disabled={locked} onChange={(e) => setChosen(e.target.value)}>
             {nodes.map((n) => (
               <option key={n.environmentId} value={n.environmentId}>
-                {n.name ?? n.environmentId}
+                {environmentLabel(t, n, nodes)}
                 {n.online ? '' : ' · ' + t('place.offline')}
               </option>
             ))}

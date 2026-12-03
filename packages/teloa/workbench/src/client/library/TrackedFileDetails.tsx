@@ -1,3 +1,4 @@
+import { environmentLabel } from '../environments/environment-label.ts'
 import { useState } from 'react'
 import type { TrackedMaterialState } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
@@ -54,7 +55,7 @@ export function TrackedFileDetails({
   return (
     <section data-tracked-source>
       <p role="status">
-        {t(status[source.status])} · {source.environmentName}
+        {t(status[source.status])} · {environmentLabel(t, { name: source.environmentName })}
       </p>
       {source.active && (
         <>

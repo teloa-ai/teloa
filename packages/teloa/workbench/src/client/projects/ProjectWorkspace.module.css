@@ -1018,3 +1018,18 @@
   font-size: var(--teloa-font-section);
   font-weight: var(--teloa-weight-heading);
 }
+
+.projectForm .memberChoices {
+  min-width: 0;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--teloa-border);
+  border-radius: 8px;
+}
+.memberChoices legend {
+  padding-inline: 4px;
+}
+.memberChoices p {
+  margin: 0;
+  color: var(--teloa-muted);
+}

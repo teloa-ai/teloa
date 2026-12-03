@@ -1,3 +1,4 @@
+import { materialChoiceLabel } from '../library/material-choice-label.ts'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import type { ProjectDetail, ProjectMaterialItem, ProjectMaterialContent } from '@teloa/protocol'
@@ -13,10 +14,6 @@ import { useDialogDismiss } from '../use-dialog-dismiss.ts'
 import { projectLink, useProjectRoute } from './route.ts'
 import css from './ProjectWorkspace.module.css'
 
-function editionLabel(item: ProjectMaterialItem) {
-  return item.title + ' · v' + item.version + ' · ' + item.digest.slice(0, 8)
-}
-
 function ProjectMaterialPicker({
   project,
   write,
@@ -29,7 +26,7 @@ function ProjectMaterialPicker({
     input = useRef<HTMLInputElement>(null)
   const [base, setBase] = useState(project.revision),
     [q, setQ] = useState('')
-  const [chosen, choose] = useState<ProjectMaterialItem[]>([])
+  const [chosen, choose] = useState<(ProjectMaterialItem & { label: string })[]>([])
   const path = '/api/projects/' + project.id + '/materials'
   const candidates = useDirectoryPages<ProjectMaterialItem>(
     path + '/candidates?' + new URLSearchParams({ q }),
@@ -49,7 +46,11 @@ function ProjectMaterialPicker({
             version,
             digest,
           }))
-          write.start(base, { kind: 'add', editions }, chosen.map(editionLabel))
+          write.start(
+            base,
+            { kind: 'add', editions },
+            chosen.map((item) => item.label),
+          )
         }}
       >
         <header>
@@ -114,11 +115,16 @@ function ProjectMaterialPicker({
                   checked={chosen.some((i) => i.id === row.id)}
                   onChange={(e) =>
                     choose((items) =>
-                      e.target.checked ? [...items, row] : items.filter((i) => i.id !== row.id),
+                      e.target.checked
+                        ? [
+                            ...items,
+                            { ...row, label: materialChoiceLabel(row, candidates.page!.items) },
+                          ]
+                        : items.filter((i) => i.id !== row.id),
                     )
                   }
                 />
-                <span>{editionLabel(row)}</span>
+                <span>{materialChoiceLabel(row, candidates.page!.items)}</span>
               </label>
             ))
           )}
@@ -198,7 +204,6 @@ export function ProjectMaterials(props: Props) {
           {list.page.items.map((item) => (
             <li key={item.id} data-project-material={item.id}>
               <a
-                aria-describedby={'edition-' + item.id}
                 className={css.itemOpen}
                 href={projectLink(
                   project.id,
@@ -208,9 +213,8 @@ export function ProjectMaterials(props: Props) {
                   route.filters,
                 )}
               >
-                {item.title} · v{item.version}
+                {materialChoiceLabel(item, list.page!.items)}
               </a>
-              <small id={'edition-' + item.id}>{item.digest.slice(0, 8)}</small>
               {!archived && (
                 <label>
                   <input
@@ -225,7 +229,7 @@ export function ProjectMaterials(props: Props) {
                           shareId: item.id,
                           enabled: e.target.checked,
                         },
-                        [editionLabel(item)],
+                        [materialChoiceLabel(item, list.page!.items)],
                       )
                     }
                   />
@@ -241,7 +245,7 @@ export function ProjectMaterials(props: Props) {
                   })}
                   onClick={() =>
                     write.start(project.revision, { kind: 'remove', shareId: item.id }, [
-                      editionLabel(item),
+                      materialChoiceLabel(item, list.page!.items),
                     ])
                   }
                 >

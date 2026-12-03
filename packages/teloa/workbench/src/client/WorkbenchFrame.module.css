@@ -2169,3 +2169,19 @@
     display: inline-flex;
   }
 }
+
+@media (max-width: 560px) {
+  .backgroundControl button > span {
+    display: none;
+  }
+  .backgroundControl button {
+    justify-content: center;
+    min-width: 38px;
+    min-height: 40px;
+    padding-inline: 8px;
+  }
+  .backgroundControl > :is([role='status'], [role='alert']) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}

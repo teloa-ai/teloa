@@ -1,3 +1,4 @@
+import { environmentLabel } from '../environments/environment-label.ts'
 import {
   useEffect,
   useLayoutEffect,
@@ -265,7 +266,7 @@ export function AssistantMiniChat({
       )}
       {snapshot.environment?.profile?.kind === 'container' && (
         <small className={css.target}>
-          {t('place.environment')} · {snapshot.environment.profile.name}
+          {t('place.environment')} · {environmentLabel(t, snapshot.environment)}
         </small>
       )}
       <form

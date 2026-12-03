@@ -1,5 +1,19 @@
 export const MATERIAL_EDITION_ROWS = [
   [
+    'material.checksumDetails',
+    '校验信息',
+    '校驗資訊',
+    'Verification details',
+    '検証情報',
+    '검증 정보',
+    'Thông tin xác minh',
+    'Datos de verificación',
+    'Détails de vérification',
+    'Prüfinformationen',
+    'Dados de verificação',
+  ],
+
+  [
     'library.copy.invalid',
     '请核对副本名称和正文。正文限 512 KB 的 UTF-8 文本。',
     '請核對副本名稱和內文。內文限 512 KB 的 UTF-8 文字。',

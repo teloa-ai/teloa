@@ -2647,3 +2647,17 @@
   min-height: var(--teloa-action-inline, 24px);
   line-height: var(--teloa-leading-label, 1.5);
 }
+
+.technicalDetails {
+  margin-top: 4px;
+  color: var(--teloa-secondary);
+  font-size: var(--teloa-font-control);
+}
+.technicalDetails summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.technicalDetails :is(code, dd) {
+  overflow-wrap: anywhere;
+  user-select: all;
+}

@@ -153,7 +153,8 @@ test(
     await panel.getByRole('button', { name: '关联工作' }).click()
     await picker.getByRole('textbox').fill('交接说明')
     const check = picker.getByRole('checkbox', {
-      name: new RegExp('v2.*' + update.digest.slice(0, 8)),
+      name: '交接说明 · v2',
+      exact: true,
     })
     await check.check()
     const out = resolve('.runtime/project-material-evidence')
@@ -176,9 +177,7 @@ test(
     await reload()
     const recovery = panel.locator('[data-project-material-recovery]')
     const recover = recovery.getByRole('button', { name: '核对原请求', exact: true })
-    await recovery
-      .getByText('交接说明 · v2 · ' + update.digest.slice(0, 8), { exact: true })
-      .waitFor()
+    await recovery.getByText('交接说明 · v2', { exact: true }).waitFor()
     const resubmit = panel.getByRole('button', { name: '重新提交原请求', exact: true })
     const proofPath = '/api/projects/requests/' + commands[0].requestId
     assert.equal(await resubmit.count(), 0)
@@ -300,7 +299,15 @@ test(
     await page.setViewportSize({ width: 390, height: 844 })
     await panel.getByRole('button', { name: '关联工作' }).click()
     await picker.getByRole('textbox').fill('交接说明')
-    await picker.getByRole('checkbox', { name: new RegExp(doc.digest.slice(0, 8)) }).check()
+    const sameTitle = picker.getByRole('checkbox', { name: /^交接说明 · v1(?: \(\d+\))?$/u })
+    await sameTitle.first().waitFor()
+    const labels = await sameTitle.evaluateAll((inputs) =>
+      inputs.map((input) => input.labels[0].textContent.trim()),
+    )
+    assert.ok(labels.length > 0)
+    assert.equal(new Set(labels).size, labels.length)
+    assert.ok(!(await picker.innerText()).includes(doc.digest.slice(0, 8)))
+    await sameTitle.first().check()
     await picker.screenshot({ path: out + '/narrow.png', animations: 'disabled' })
     await page.keyboard.press('Escape')
     await f.json('POST', shares, { ...add, requestId: randomUUID(), expectedRevision: 5 })
@@ -354,7 +361,7 @@ test(
     })
     await reload()
     await recovery
-      .getByText(target.title + ' · v' + target.version + ' · ' + target.digest.slice(0, 8), {
+      .getByText(target.title + ' · v' + target.version, {
         exact: true,
       })
       .waitFor()

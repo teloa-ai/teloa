@@ -260,11 +260,7 @@ export function DashboardShareGroup({
       {saved === 'damaged' || recovery.storageError ? (
         <p role="alert">{t('dashboardShare.pending')}</p>
       ) : null}
-      {pending ? (
-        <p>
-          {pending.name} · {pending.snapshot.slice(0, 12)}
-        </p>
-      ) : null}
+      {pending ? <p>{pending.name}</p> : null}
       {notice && <p role={notice === 'dashboardShare.sent' ? 'status' : 'alert'}>{t(notice)}</p>}
       {list.error ? (
         <p role="alert">

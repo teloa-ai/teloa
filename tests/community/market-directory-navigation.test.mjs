@@ -78,6 +78,26 @@ test(
         [pack.source, pack.key, pack.version, pack.digest],
       )
       await page.getByRole('tab', { name: '包含资源' }).waitFor()
+      const resourceRow = page.getByRole('listbox').getByRole('option').first()
+      await resourceRow.waitFor()
+      assert.equal(((await resourceRow.innerText()).match(/\d+\.\d+\.\d+/g) ?? []).length, 1)
+      if (width === 390) {
+        const categories = page.getByRole('combobox', { name: '行业资源分类' })
+        await categories.selectOption('skill')
+        await resourceRow.filter({ hasText: '技能' }).waitFor()
+        assert.equal(
+          await page.getByRole('listbox').getByRole('option').count(),
+          pack.resources.filter((row) => row.kind === 'skill').length,
+        )
+        await categories.selectOption('all')
+      }
+      const checksum = page
+        .locator('details')
+        .filter({ has: page.getByText('校验信息', { exact: true }) })
+      assert.ok(!(await page.getByRole('main').innerText()).includes(pack.digest))
+      await checksum.locator('summary').press('Enter')
+      await checksum.getByText('SHA-256 · ' + pack.digest, { exact: true }).waitFor()
+      await checksum.locator('summary').press('Enter')
       assert.equal(parameters().get('package'), pack.key)
       assert.equal(parameters().get('version'), pack.version)
       assert.equal(parameters().get('source'), pack.source)

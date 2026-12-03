@@ -455,10 +455,6 @@ export default function ProjectsPage({
                     {t('task.filter.reset')}
                   </button>
                 )}
-                <button type="button" onClick={() => setForm('new')}>
-                  <Plus size={16} />
-                  {t('project.create')}
-                </button>
               </div>
             )}
             {list.page?.next && (

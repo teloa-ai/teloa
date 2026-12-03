@@ -352,7 +352,8 @@ export default function TeamDirectory({
           <dl className={teamCss.facts}>
             <dt>{c('默认执行环境', 'Default execution environment')}</dt>
             <dd>
-              {data.online ? c('在线', 'Online') : c('离线', 'Offline')} · {team.environmentId}
+              {t('place.containerName')} ·{' '}
+              {data.online ? c('在线', 'Online') : c('离线', 'Offline')}
             </dd>
           </dl>
           {!team.isExample && (
