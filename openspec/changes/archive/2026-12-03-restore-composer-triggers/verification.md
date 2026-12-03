@@ -6,6 +6,8 @@
 - `pnpm check:quality --base fba77839` 通过。上游文件引用语法的控制字符判断使用 Unicode Cc 字符类别，与原接受范围一致。
 - 验证使用本地模型服务应答和临时工作目录；未调用外部生产模型或部署服务。
 
+补充核验发现来源检查未登记非 UI 包中的浏览器语法。补全该包及 `src/grammar.ts` 入口后，`pnpm check:workbench-sources` 和指定含两个固定提交的上游 Git 仓库运行 `pnpm check:workbench-sources --dsh <checkout>` 均通过，53 个页面均有迁移目标。
+
 ## Workflow follow-up
 
 - 严格校验变更，归档并同步主规范。Git 提交采用 DCO 签署。

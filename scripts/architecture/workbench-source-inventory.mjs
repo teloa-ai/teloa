@@ -122,6 +122,7 @@ families
 const dshPrefix = '@deepseek-ai/dsh-'
 const packageDirectories = new Map([
   ['packages/util/brand', dshPrefix + 'brand'],
+  ['packages/context/file-reference', dshPrefix + 'file-reference'],
   ['packages/extensions/cordis-client-runner', dshPrefix + 'cordis-client-runner'],
 ])
 const exceptionalDirectories = {
@@ -184,9 +185,11 @@ function inspectUpstream(directory) {
   assert.equal(manifest.name, name)
   assert.equal(manifest.version, version)
   assert.equal(manifest.repository.directory, directory)
-  const entry = ['src/client/index.tsx', 'src/client/index.ts', 'src/index.tsx', 'src/index.ts']
-    .map((p) => directory + '/' + p)
-    .find((p) => upstream.files.has(p))
+  const candidates =
+    directory === 'packages/context/file-reference'
+      ? ['src/grammar.ts']
+      : ['src/client/index.tsx', 'src/client/index.ts', 'src/index.tsx', 'src/index.ts']
+  const entry = candidates.map((p) => directory + '/' + p).find((p) => upstream.files.has(p))
   assert.ok(entry, 'Missing browser source entry for ' + name)
   const closure = engineGraph.follow([entry])
   assert.deepEqual(closure.unresolved, [], 'Inspect unresolved upstream imports for ' + name)
