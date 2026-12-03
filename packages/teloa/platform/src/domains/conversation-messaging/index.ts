@@ -1,3 +1,4 @@
+import { registerContextInspection } from './context-inspection.ts'
 import { registerTurnFileReview } from './turn-file-review.ts'
 import { registerShellDetail } from './shell-detail.ts'
 import { checkConversationRecord } from '../records/index.ts'
@@ -28,6 +29,7 @@ export const conversationMessagingPlugin = {
     registerContinuation(ctx)
     mountEmployeeForward(ctx)
     mountTaskDialogueDrafts(ctx)
+    registerContextInspection(ctx)
     registerShellDetail(ctx)
     registerTurnFileReview(ctx)
     ctx.http.route(

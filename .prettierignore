@@ -14,6 +14,7 @@ pnpm-lock.yaml
 CLAUDE.md
 **/fixtures/**
 **/__snapshots__/**
+packages/teloa/workbench/public/assets/dsh-context-*-*.js
 config/dsh-package-versions.json
 packages/teloa/sdk/openapi.json
 

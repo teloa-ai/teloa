@@ -252,16 +252,22 @@ export async function sendEvidence(
   response: ServerResponse,
   result: { title: string; digest: string; bytes: number; stream: Readable },
 ) {
-  response.writeHead(200, {
-    'content-type': 'application/octet-stream',
-    'content-length': result.bytes,
-    'content-digest': contentDigest(result.digest),
-    'cache-control': 'no-store',
-    'x-content-type-options': 'nosniff',
-    'content-disposition':
-      "attachment; filename*=UTF-8''" + encodeURIComponent(result.title).replace(/'/g, '%27'),
-  })
-  await pipeline(result.stream, response)
+  try {
+    if (response.destroyed) return
+    response.writeHead(200, {
+      'content-type': 'application/octet-stream',
+      'content-length': result.bytes,
+      'content-digest': contentDigest(result.digest),
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'content-disposition':
+        "attachment; filename*=UTF-8''" + encodeURIComponent(result.title).replace(/'/g, '%27'),
+    })
+    await pipeline(result.stream, response)
+  } finally {
+    // The preview can close after the file was verified and before the pipeline owns it.
+    result.stream.destroy()
+  }
 }
 declare module 'cordis' {
   interface Context {

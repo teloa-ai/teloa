@@ -1,3 +1,4 @@
+import teamCss from './business/BusinessWorkspace.module.css'
 import { useEffect, useRef, useState } from 'react'
 import {
   examplePackageRef,
@@ -103,7 +104,7 @@ export function ExampleTeamActions({ team, onRemoved }: { team: string; onRemove
     }
   }
   return (
-    <section aria-label={t('example.label')}>
+    <section className={teamCss.exampleActions} aria-label={t('example.label')}>
       <p>{t('example.fiction')}</p>
       <a href={'#market?example=' + encodeURIComponent(team)}>{t('example.create')}</a>{' '}
       <Button variant="ghost" size="sm" disabled={busy} onClick={() => void remove()}>

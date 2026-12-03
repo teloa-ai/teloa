@@ -63,7 +63,10 @@ export function checkRuntimeDependencies(root) {
   const checkout = realpathSync(root)
   const packages = workspacePackages(checkout)
   const byDir = new Map(packages.map((pkg) => [pkg.dir, pkg]))
-  const engineVersions = readManifest(join(checkout, 'config/dsh-package-versions.json')).versions
+  const { versions, communityPlugins } = readManifest(
+    join(checkout, 'config/dsh-package-versions.json'),
+  )
+  const engineVersions = { ...communityPlugins, ...versions }
   const errors = []
   for (const origin of packages.filter((p) => p.role !== 'legacy')) {
     const seen = new Set()

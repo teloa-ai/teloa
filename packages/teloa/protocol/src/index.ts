@@ -1,5 +1,6 @@
 export * from './models/providers.ts'
 export * from './workbench/shell-detail.ts'
+export * from './workbench/composer-inspection.ts'
 export { canonicalJson } from './canonical-json.ts'
 export {
   capabilityToolName,

@@ -71,6 +71,7 @@ test('guest tools open the themed account dialog and preserve a draft through si
   for (const trigger of [
     guest.getByRole('button', { name: '附件', exact: true }),
     guest.getByRole('button', { name: '执行环境', exact: true }),
+    guest.getByRole('button', { name: '语音输入', exact: true }),
     guest.getByRole('region', { name: '继续工作' }).getByRole('button'),
     start,
   ]) {

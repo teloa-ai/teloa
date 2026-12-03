@@ -221,3 +221,34 @@
     flex-direction: column;
   }
 }
+
+.navigation .desktop {
+  gap: 4px 17px;
+}
+.navigation .desktop button {
+  position: relative;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 10px 2px 12px;
+  background: transparent;
+  font: inherit;
+  color: var(--teloa-muted);
+}
+.navigation .desktop button:hover,
+.navigation .desktop button[aria-current='page'] {
+  color: var(--teloa-text);
+}
+.navigation .desktop button[aria-current='page'] {
+  font-weight: 600;
+  box-shadow: none;
+}
+.navigation .desktop button[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  inset-inline: 2px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+}

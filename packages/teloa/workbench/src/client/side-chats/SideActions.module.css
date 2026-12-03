@@ -87,3 +87,30 @@
     position: relative;
   }
 }
+
+.messageActions[data-message-tools] {
+  align-items: center;
+  gap: 2px;
+}
+.messageActions[data-message-tools] > button {
+  display: inline-grid;
+  place-items: center;
+  position: relative;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--teloa-muted);
+  background: transparent;
+  border: 0;
+}
+.messageActions[data-message-tools] > button:is(:hover, :focus-visible) {
+  background: var(--teloa-hover);
+  color: var(--teloa-text);
+}
+.messageActions[data-message-tools] > button > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

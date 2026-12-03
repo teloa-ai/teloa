@@ -1,4 +1,11 @@
 import {
+  contextInspectionVersion,
+  contextPartBytes,
+  contextPayloadLimit,
+  type ContextSource,
+  type contextPart,
+} from '@teloa/protocol/node'
+import {
   matchesShellSource,
   type TurnReviewPage,
   type TurnReviewSource,
@@ -232,6 +239,15 @@ export class NodeGateway {
     timeout: 'turn_review_timeout',
     status: { turn_review_unavailable: 404 },
   })
+  private readonly contextReads = new NodeReadRequests<
+    { source: ContextSource; ticket: string; offset: number },
+    z.infer<typeof contextPart>
+  >((id, query) => ({ type: 'contextReadQuery', id, ...query }), {
+    busy: 'context_busy',
+    unsupported: 'context_unsupported',
+    timeout: 'context_timeout',
+    status: { context_unavailable: 404, context_too_large: 413 },
+  })
   private readonly shellReads = new NodeReadRequests<
     ShellDetailSource,
     z.infer<typeof shellDetailResponse>
@@ -448,6 +464,32 @@ export class NodeGateway {
       throw new HttpError(409, 'turn_review_unavailable')
     return result.review
   }
+  async readComposerContext(nodeId: string, source: ContextSource) {
+    const socket = this.socketFor(nodeId)
+    if (!socket) throw new HttpError(503, 'node_offline')
+    const ticket = randomUUID(),
+      parts: Buffer[] = []
+    let offset = 0
+    for (;;) {
+      const part = await this.contextReads.request(socket, { source, ticket, offset })
+      const bytes = Buffer.from(part.bytes, 'base64')
+      if (
+        this.socketFor(nodeId) !== socket ||
+        part.ticket !== ticket ||
+        part.offset !== offset ||
+        !bytes.length ||
+        bytes.length > contextPartBytes ||
+        offset + bytes.length > contextPayloadLimit ||
+        (part.next !== null &&
+          (part.next !== offset + bytes.length || bytes.length !== contextPartBytes))
+      )
+        throw new HttpError(409, 'context_unavailable')
+      parts.push(bytes)
+      if (part.next === null) break
+      offset = part.next
+    }
+    return JSON.parse(Buffer.concat(parts).toString('utf8')) as unknown
+  }
   async readShellDetail(nodeId: string, source: ShellDetailSource) {
     const socket = this.socketFor(nodeId)
     if (!socket) throw new HttpError(503, 'node_offline')
@@ -628,6 +670,7 @@ export class NodeGateway {
     this.skillHostReads.detach(socket)
     this.directories.detach(socket)
     this.localModelQueries.detach(socket)
+    this.contextReads.detach(socket)
     this.shellReads.detach(socket)
     this.turnReviews.detach(socket)
     this.continuationReads.detach(socket)
@@ -926,6 +969,8 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(desktopHostCapability))
         this.desktopSessions.set(socket, null)
       if (negotiated.capabilities.includes(turnReviewCapability)) this.turnReviews.enable(socket)
+      if (version >= contextInspectionVersion && !pairing.binding.teamId)
+        this.contextReads.enable(socket)
       if (version >= shellDetailProtocolVersion && !pairing.binding.teamId)
         this.shellReads.enable(socket)
       if (version >= continuationProtocolVersion && !pairing.binding.teamId)
@@ -1200,6 +1245,11 @@ export class NodeGateway {
     if (frame.type === 'turnReviewReply') {
       if (!this.turnReviews.supported(socket)) throw new ControlError('turn_review_not_negotiated')
       this.turnReviews.receive(socket, frame)
+      return
+    }
+    if (frame.type === 'contextReadReply') {
+      if (!this.contextReads.supported(socket)) throw new ControlError('context_not_negotiated')
+      this.contextReads.receive(socket, frame)
       return
     }
     if (frame.type === 'shellDetailReply') {

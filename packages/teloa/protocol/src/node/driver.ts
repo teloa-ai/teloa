@@ -109,6 +109,16 @@ export type ChatDriver = ((turn: ChatTurn) => Promise<string>) & {
   supportsModelProviders?: true
   /** The adapter rechecks a supplied continuation under an exclusive native write lease. */
   supportsCheckedContinuation?: true
+  inspectContext?: (request: {
+    sessionId: string
+    workspace: string | null
+    view: 'summary' | 'panel'
+    signal: AbortSignal
+  }) => Promise<
+    | import('../workbench/composer-inspection.ts').ContextSummary
+    | import('../workbench/composer-inspection.ts').ContextPanel
+    | null
+  >
   readShellDetail?: (request: {
     source: import('./shell-detail.ts').NativeShellSource
     workspace: string

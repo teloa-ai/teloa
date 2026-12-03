@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
+import { Readable } from 'node:stream'
+import { sendEvidence } from '../../packages/teloa/platform/lib/domains/evidence/index.js'
 import { ArtifactPublications } from '../../packages/teloa/platform/lib/domains/publications/store.js'
 import { confirmPublication } from '../../packages/teloa/protocol/lib/index.js'
 import { canonicalJson, sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
@@ -8,6 +10,22 @@ import { until } from './compose-project.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { sourceReport } from './handoff-fixture.mjs'
+
+test('a verified preview releases its stream if the reader disconnects before the first byte', async () => {
+  const bytes = Buffer.from('preview'),
+    file = { title: 'preview.txt', bytes: bytes.length, digest: sha256(bytes) }
+  const disconnected = Readable.from([bytes])
+  await sendEvidence({ destroyed: true }, { ...file, stream: disconnected })
+  assert.equal(disconnected.destroyed, true)
+  const failed = Readable.from([bytes])
+  const response = {
+    writeHead() {
+      throw Error('headers unavailable')
+    },
+  }
+  await assert.rejects(sendEvidence(response, { ...file, stream: failed }), /headers unavailable/)
+  assert.equal(failed.destroyed, true)
+})
 
 test(
   'a fixed report or selected record fields publish as independent copies with their own attachment and audience',

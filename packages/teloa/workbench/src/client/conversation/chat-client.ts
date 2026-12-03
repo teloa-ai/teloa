@@ -613,6 +613,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       if (entry.kind === 'modelSettingsChanged') {
         setSuggestion(undefined)
         void refresh()
+        refreshPlace()
       }
       if (
         entry.kind === 'messageChanged' ||

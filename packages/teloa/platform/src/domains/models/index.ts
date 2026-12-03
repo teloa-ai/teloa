@@ -1,4 +1,5 @@
 import type { Context } from 'cordis'
+import { registerConversationModels } from './conversation.ts'
 import { modelCatalog } from './catalog.ts'
 import type { PoolClient } from 'pg'
 import {
@@ -36,15 +37,17 @@ export class WorkspaceModelSettings {
       throw new HttpError(409, 'node_model_capability_required')
     return null
   }
-  async primary(c: PoolClient, owner: TeamScope) {
+  async primary(c: PoolClient, owner: TeamScope, conversationId?: string) {
     const { rows } = await c.query<{ id: string; available: boolean }>(
-      `SELECT s.preferences->>'primaryId' AS id,
+      `SELECT chosen.id,
       a.id IS NOT NULL AND (a.settings->'secret'->>'mode'<>'platform' OR v.id IS NOT NULL) AS available
-      FROM workspace_model_settings s JOIN workspaces w ON w.id=s.workspace_id AND w.owner_id=$2
-      LEFT JOIN team_accounts a ON a.id=(s.preferences->>'primaryId')::uuid AND a.workspace_id=w.id AND a.team_id IS NULL AND a.kind='model'
+      FROM workspaces w LEFT JOIN workspace_model_settings s ON s.workspace_id=w.id
+      LEFT JOIN conversations c ON c.id=$3 AND c.workspace_id=w.id AND c.owner_id=w.owner_id
+      CROSS JOIN LATERAL (SELECT coalesce(c.composer_model_id,(s.preferences->>'primaryId')::uuid) AS id) chosen
+      LEFT JOIN team_accounts a ON a.id=chosen.id AND a.workspace_id=w.id AND a.team_id IS NULL AND a.kind='model'
       LEFT JOIN bindable_credentials v ON v.id=(a.settings->'secret'->>'credentialId')::uuid AND v.workspace_id=w.id AND v.team_id IS NULL AND v.revoked_at IS NULL
-      WHERE w.id=$1 AND s.preferences->>'primaryId' IS NOT NULL`,
-      [owner.workspace.id, owner.userId],
+      WHERE w.id=$1 AND w.owner_id=$2 AND chosen.id IS NOT NULL`,
+      [owner.workspace.id, owner.userId, conversationId ?? null],
     )
     return rows[0] ?? null
   }
@@ -111,6 +114,7 @@ export const modelsPlugin = {
   apply(ctx: Context) {
     const models = new WorkspaceModelSettings()
     ctx.set('workspaceModels', models)
+    registerConversationModels(ctx, models)
     ctx.http.route(ctx, 'GET', '/api/settings/model-providers', async ({ request, url }) => {
       await ctx.identity.requireOwnerView(request, url)
       return modelCatalog()

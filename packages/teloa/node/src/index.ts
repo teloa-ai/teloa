@@ -1,3 +1,5 @@
+import { NativeContextReader } from './context-reader.ts'
+import { contextInspectionVersion } from '@teloa/protocol/node'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
 import { WebSocket } from 'ws'
@@ -188,6 +190,7 @@ export class TeloaNode {
   private readonly conversationTails = new Map<string, Promise<void>>()
   private readonly turnReviews = new TurnFileReviews()
   private readonly turnReviewSockets = new WeakSet<WebSocket>()
+  private readonly contextReader = new NativeContextReader()
   private readonly shellReads = new WeakMap<WebSocket, number>()
   private readonly continuationReads = new WeakMap<WebSocket, number>()
   private readonly queued = new Set<string>()
@@ -739,6 +742,29 @@ export class TeloaNode {
             : { error: busy ? 'turn_review_busy' : 'turn_review_unavailable' },
         }),
       )
+    } else if (frame.type === 'contextReadQuery') {
+      const socket = this.active
+      if (
+        !socket ||
+        (this.protocolVersions.get(socket) ?? 0) < contextInspectionVersion ||
+        this.pairing.binding.teamId
+      )
+        throw new ControlError('context_not_negotiated')
+      void this.contextReader
+        .read(
+          socket,
+          frame,
+          this.runChat.inspectContext,
+          (source) =>
+            this.journal.nativeSession(this.pairing.binding, source.conversationId) ===
+              source.sessionId &&
+            this.journal.snapshot(this.pairing.binding, source.executionId).state !== 'unknown',
+        )
+        .then((result) => {
+          if (this.active === socket && socket.readyState === WebSocket.OPEN)
+            socket.send(encodeControl({ type: 'contextReadReply', id: frame.id, result }))
+        })
+        .catch(() => {})
     } else if (frame.type === 'shellDetailQuery') {
       const socket = this.active
       if (

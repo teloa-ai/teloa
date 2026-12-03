@@ -900,3 +900,103 @@
 .workspace button {
   min-height: var(--teloa-action-inline, 24px);
 }
+
+.backLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--teloa-muted);
+  text-decoration: none;
+  margin-bottom: 9px;
+  font-size: var(--teloa-font-caption);
+}
+.backLink:hover {
+  color: var(--teloa-text);
+}
+.viewFilters {
+  display: flex;
+  align-items: end;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  background: var(--teloa-surface);
+  border: 1px solid var(--teloa-border);
+  border-radius: 12px;
+  margin: 0 0 16px;
+}
+.viewFilters label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--teloa-secondary);
+  font-size: var(--teloa-font-caption);
+}
+.viewFilters select {
+  min-width: 132px;
+  max-width: 100%;
+  height: 35px;
+  font: inherit;
+  font-size: var(--teloa-font-control);
+  color: var(--teloa-text);
+  background: var(--teloa-background);
+  border: 1px solid var(--teloa-border-strong);
+  border-radius: 7px;
+  padding: 0 10px;
+}
+.viewFilters .archivedFilter {
+  margin-inline-start: auto;
+  order: 1;
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  min-height: 35px;
+  cursor: pointer;
+}
+.archivedFilter input {
+  accent-color: var(--teloa-primary);
+}
+.exampleActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 2px;
+  margin: 0 0 10px;
+}
+.exampleActions p {
+  margin: 0;
+  margin-inline-end: auto;
+  color: var(--teloa-muted);
+}
+.exampleActions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--teloa-border);
+  border-radius: 7px;
+  color: var(--teloa-text);
+  text-decoration: none;
+  font-weight: 550;
+}
+.exampleActions a:hover {
+  background: var(--teloa-hover);
+}
+@container business-workspace (max-width:620px) {
+  .viewFilters {
+    gap: 10px;
+  }
+  .viewFilters label:not(.archivedFilter) {
+    flex: 1;
+  }
+  .viewFilters select {
+    min-width: 0;
+    width: 100%;
+  }
+  .viewFilters .archivedFilter {
+    margin-inline-start: 0;
+  }
+  .exampleActions p {
+    flex-basis: 100%;
+  }
+}

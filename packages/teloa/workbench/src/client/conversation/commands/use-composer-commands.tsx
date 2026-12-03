@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { GroupParticipant } from '@teloa/protocol'
 import clsx from 'clsx'
 import { useI18n } from '../../i18n/provider.tsx'
@@ -7,6 +7,7 @@ import { Tooltip } from '../primitives/Tooltip.tsx'
 import {
   IconPaperclipOutlineRegular,
   IconFolderOpenOutlineRegular,
+  IconDatabaseOutlineRegular,
   IconPaperPlaneOutlineRegular,
   IconPlusOutlineMedium,
   IconUserOutlineRegular,
@@ -22,6 +23,8 @@ interface CommandInput {
   enabled: boolean
   text: string
   change: (text: string) => void
+  openModel?: (() => void) | undefined
+  openContext?: (() => void) | undefined
   openFile: () => void
   openFeedback?: ((trigger: HTMLElement) => void) | undefined
   openMaterialCommand?: (() => void) | undefined
@@ -35,6 +38,8 @@ export function useComposerCommands({
   text,
   change,
   openFile,
+  openModel,
+  openContext,
   openFeedback,
   openMaterialCommand,
   mentionEmployees,
@@ -66,6 +71,28 @@ export function useComposerCommands({
             icon: IconPaperPlaneOutlineRegular,
             run: () => openFeedback(editor),
             description: t('composerCommands.feedbackDescription'),
+          },
+        ]
+      : []),
+    ...(openModel
+      ? [
+          {
+            name: 'model',
+            label: t('composer.model'),
+            icon: IconDatabaseOutlineRegular,
+            run: openModel,
+            description: '',
+          },
+        ]
+      : []),
+    ...(openContext
+      ? [
+          {
+            name: 'context',
+            label: t('composer.context'),
+            icon: IconDatabaseOutlineRegular,
+            run: openContext,
+            description: 'dsh-context',
           },
         ]
       : []),
@@ -228,31 +255,39 @@ export function useComposerCommands({
                 )}
               </div>
               {rows.map((row, position) => (
-                <button
-                  key={row.name}
-                  id={optionId(position)}
-                  type="button"
-                  role="option"
-                  tabIndex={-1}
-                  aria-selected={position === index}
-                  className={clsx(menu.item, position === index && menu.active)}
-                  onMouseDown={(event) => {
-                    if (event.button === 0) event.preventDefault()
-                  }}
-                  onClick={() => choose(position)}
-                  onMouseMove={() => setActive(row.name)}
-                >
-                  <span className={menu.itemIcon} aria-hidden>
-                    <row.icon size={14} />
-                  </span>
-                  <span className={menu.itemName}>{row.label}</span>
-                  {!listEmployees && row.label.toLowerCase() !== row.name && (
-                    <span className={menu.itemAlias}>{row.name}</span>
-                  )}
-                  {row.description && (
-                    <span className={menu.itemDescription}>{row.description}</span>
-                  )}
-                </button>
+                <Fragment key={row.name}>
+                  {!listEmployees &&
+                    !query &&
+                    (row.name === 'model' || (!openModel && row.name === 'context')) && (
+                      <div className={menu.sectionTitle} role="presentation">
+                        {t('composerCommands.commands')}
+                      </div>
+                    )}
+                  <button
+                    id={optionId(position)}
+                    type="button"
+                    role="option"
+                    tabIndex={-1}
+                    aria-selected={position === index}
+                    className={clsx(menu.item, position === index && menu.active)}
+                    onMouseDown={(event) => {
+                      if (event.button === 0) event.preventDefault()
+                    }}
+                    onClick={() => choose(position)}
+                    onMouseMove={() => setActive(row.name)}
+                  >
+                    <span className={menu.itemIcon} aria-hidden>
+                      <row.icon size={14} />
+                    </span>
+                    <span className={menu.itemName}>{row.label}</span>
+                    {!listEmployees && row.label.toLowerCase() !== row.name && (
+                      <span className={menu.itemAlias}>{row.name}</span>
+                    )}
+                    {row.description && (
+                      <span className={menu.itemDescription}>{row.description}</span>
+                    )}
+                  </button>
+                </Fragment>
               ))}
             </div>
           </MenuSurface>

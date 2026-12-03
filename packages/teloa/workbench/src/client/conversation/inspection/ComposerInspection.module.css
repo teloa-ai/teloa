@@ -1,0 +1,170 @@
+.modelTrigger,
+.stats {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--teloa-muted);
+  font: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  border-radius: 7px;
+}
+.modelTrigger {
+  gap: 5px;
+  height: 32px;
+  padding: 0 6px;
+  max-width: clamp(112px, 17vw, 224px);
+}
+.modelTrigger span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.modelTrigger svg,
+.stats svg {
+  flex: none;
+}
+.stats {
+  gap: 6px 18px;
+  flex-wrap: wrap;
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.stats span {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+.stats svg {
+  width: 13px;
+  height: 13px;
+}
+@container (max-width: 510px) {
+  .modelTrigger {
+    width: 30px;
+    padding: 0;
+    min-height: 32px;
+    flex: none;
+  }
+  .modelTrigger span,
+  .modelTrigger svg:last-child {
+    display: none;
+  }
+}
+.stats:hover,
+.modelTrigger:hover {
+  background: var(--teloa-hover);
+  color: var(--teloa-text);
+}
+.stats:focus-visible,
+.modelTrigger:focus-visible,
+.options :focus-visible {
+  outline: 2px solid var(--teloa-focus);
+  outline-offset: 2px;
+}
+.panel.panel {
+  width: min(1120px, 100%);
+  max-height: 100%;
+  padding: 0;
+}
+.content.content {
+  box-sizing: border-box;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 0 16px;
+}
+.panel .content > div:last-child {
+  margin-top: 0;
+  padding: 0 12px;
+}
+.panel.panel,
+.modelPanel.modelPanel {
+  border: 1px solid var(--teloa-border-strong);
+  border-radius: var(--dsw-radius-panel, 14px);
+  background: var(--teloa-surface);
+  color: var(--teloa-text);
+}
+.nativeView {
+  height: 100%;
+  min-height: 0;
+}
+.preferencePanel.preferencePanel {
+  max-height: 100%;
+  overflow: auto;
+  background: var(--teloa-surface);
+}
+/* Placement and global insights belong to the DSH workbench shell. */
+.preferences :global(.lc-settings-row:nth-child(-n + 2)) {
+  display: none;
+}
+.viewer {
+  min-width: 0;
+  height: min(72dvh, 810px);
+  color: var(--teloa-text);
+  overflow: auto;
+}
+.modelPanel.modelPanel {
+  max-height: 100%;
+  padding: 0;
+}
+.notice {
+  padding: 28px 12px;
+  color: var(--teloa-muted);
+  text-align: center;
+}
+.options {
+  display: grid;
+  gap: 4px;
+}
+.options button {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--teloa-text);
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 10px 12px;
+  text-align: start;
+  cursor: pointer;
+}
+.options button[aria-pressed='true'],
+.options button:hover {
+  background: var(--teloa-hover);
+}
+.options button:disabled {
+  opacity: 0.65;
+}
+.options button small {
+  display: block;
+  color: var(--teloa-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.options a {
+  margin: 8px 12px;
+  color: var(--teloa-secondary);
+  text-underline-offset: 3px;
+}
+@media (max-width: 600px) {
+  .content.content {
+    padding: 0 0 8px;
+  }
+  .panel .content > div:last-child {
+    padding: 0 2px;
+  }
+  .stats {
+    gap: 3px 9px;
+  }
+  .modelTrigger {
+    max-width: 112px;
+  }
+  .viewer {
+    height: 69dvh;
+  }
+}

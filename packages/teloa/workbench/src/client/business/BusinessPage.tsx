@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState } from 'react'
+import { ArrowLeft } from 'lucide-react'
 import { TeamPinButton } from '../team-directory/PinnedTeamPages.tsx'
 import { draftOrigin } from '../resource-drafts/links.ts'
 import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
@@ -134,7 +135,12 @@ export default function BusinessPage({
         <div className={css.container}>
           <header className={css.header}>
             <div>
-              {!employee && <a href="#teams">{t('teamDirectory.all')}</a>}
+              {!employee && (
+                <a className={css.backLink} href="#teams">
+                  <ArrowLeft size={14} />
+                  {t('teamDirectory.all')}
+                </a>
+              )}
               <h1>{team.data?.name ?? t('navigation.v2.business')}</h1>
             </div>
             <div className={css.actions}>
@@ -159,70 +165,70 @@ export default function BusinessPage({
                   {t('business.builder.title')}
                 </button>
               )}
+            </div>
+          </header>
+          <div className={css.viewFilters}>
+            <label className={css.archivedFilter}>
+              <input
+                type="checkbox"
+                checked={archived}
+                onChange={(e) =>
+                  navigate(new URLSearchParams(), {
+                    archived: e.target.checked ? 'yes' : null,
+                    section: 'dashboards',
+                  })
+                }
+              />
+              {t('business.team.archivedList')}
+            </label>
+            <label>
+              {zh ? '业务团队' : 'Business team'}{' '}
+              <select
+                aria-label={zh ? '业务团队' : 'Business team'}
+                value={id ?? ''}
+                onChange={(e) =>
+                  navigate(new URLSearchParams(), {
+                    team: e.target.value,
+                    section: 'dashboards',
+                    archived: archived ? 'yes' : null,
+                  })
+                }
+              >
+                {team.data && list.data && !list.data.teams.some((v) => v.id === team.data!.id) && (
+                  <option value={team.data.id}>{team.data.name}</option>
+                )}
+                {list.data?.teams.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {team.data && (
               <label>
-                <input
-                  type="checkbox"
-                  checked={archived}
-                  onChange={(e) =>
-                    navigate(new URLSearchParams(), {
-                      archived: e.target.checked ? 'yes' : null,
-                      section: 'dashboards',
-                    })
-                  }
-                />
-                {t('business.team.archivedList')}
-              </label>
-              <label>
-                {zh ? '业务团队' : 'Business team'}{' '}
+                {zh ? '查看范围' : 'Viewing scope'}{' '}
                 <select
-                  aria-label={zh ? '业务团队' : 'Business team'}
-                  value={id ?? ''}
+                  aria-label={zh ? '查看范围' : 'Viewing scope'}
+                  value={employee ?? ''}
                   onChange={(e) =>
-                    navigate(new URLSearchParams(), {
-                      team: e.target.value,
-                      section: 'dashboards',
-                      archived: archived ? 'yes' : null,
+                    navigate(route, {
+                      team: team.data!.id,
+                      employee: e.target.value || null,
+                      before: null,
+                      historyBefore: null,
                     })
                   }
                 >
-                  {team.data &&
-                    list.data &&
-                    !list.data.teams.some((v) => v.id === team.data!.id) && (
-                      <option value={team.data.id}>{team.data.name}</option>
-                    )}
-                  {list.data?.teams.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name}
+                  <option value="">{zh ? '本人' : 'Owner'}</option>
+                  {team.data.employees.map((e) => (
+                    <option value={e.id} key={e.id}>
+                      {e.name}
                     </option>
                   ))}
                 </select>
               </label>
-              {team.data && (
-                <label>
-                  {zh ? '查看范围' : 'Viewing scope'}{' '}
-                  <select
-                    aria-label={zh ? '查看范围' : 'Viewing scope'}
-                    value={employee ?? ''}
-                    onChange={(e) =>
-                      navigate(route, {
-                        team: team.data!.id,
-                        employee: e.target.value || null,
-                        before: null,
-                        historyBefore: null,
-                      })
-                    }
-                  >
-                    <option value="">{zh ? '本人' : 'Owner'}</option>
-                    {team.data.employees.map((e) => (
-                      <option value={e.id} key={e.id}>
-                        {e.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-            </div>
-          </header>
+            )}
+          </div>
           {id && !employee && (archived || team.data?.archivedAt) && (
             <Suspense fallback={null}>
               <TeamPurgeImpactPanel

@@ -1,4 +1,9 @@
 import {
+  contextInspectionVersion,
+  contextReadQuery,
+  contextReadReply,
+} from './context-inspection.ts'
+import {
   privateFileDetailProtocolVersion,
   shellDetailProtocolVersion,
   shellDetailQuery,
@@ -100,10 +105,11 @@ export const privateCapabilitiesProtocolVersion = 7
 export const savedMaterialProtocolVersion = 12
 export const projectRetrospectiveProtocolVersion = 14
 export const projectDialogReceiptProtocolVersion = 19
-export const protocolVersion = desktopHostProtocolVersion
+export const protocolVersion = contextInspectionVersion
 export const platformProtocolHeader = 'x-teloa-node-protocol'
 export const supportedProtocolVersions = [
   protocolVersion,
+  desktopHostProtocolVersion,
   turnReviewProtocolVersion,
   privateFileDetailProtocolVersion,
   projectDialogReceiptProtocolVersion,
@@ -387,6 +393,8 @@ const controlFrame = z.union([
   turnReviewReply,
   shellDetailQuery,
   shellDetailReply,
+  contextReadQuery,
+  contextReadReply,
   continuationQuery,
   continuationResponse,
   directoryResult,

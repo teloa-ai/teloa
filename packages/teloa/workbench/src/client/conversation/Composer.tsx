@@ -37,6 +37,10 @@ interface Props {
   attachments?: React.ReactNode
   onPasteFiles?: (files: File[]) => void
   hasFiles?: boolean
+  openModel?: (() => void) | undefined
+  openContext?: (() => void) | undefined
+  trailing?: React.ReactNode
+  footer?: React.ReactNode
   tools?: React.ReactNode
   continuation?: React.ReactNode
   openFile: () => void
@@ -64,6 +68,8 @@ export function Composer(props: Props) {
     text: props.text,
     change: props.change,
     openFile: props.openFile,
+    openModel: props.openModel,
+    openContext: props.openContext,
     openFeedback: props.openFeedback,
     openMaterialCommand: props.openMaterialCommand,
     mentionEmployees: props.mentionEmployees,
@@ -184,6 +190,7 @@ export function Composer(props: Props) {
           </div>
           <div className={css.trailing}>
             {props.continuation}
+            {props.trailing}
             <button
               key={stop?.executionId ?? 'send'}
               type="button"
@@ -227,7 +234,9 @@ export function Composer(props: Props) {
           }
         }}
       />
-      <div className={css.dock} data-composer-dock />
+      <div className={css.dock} data-composer-dock>
+        {props.footer}
+      </div>
     </div>
   )
 }

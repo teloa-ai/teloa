@@ -1,10 +1,11 @@
+import { FileClock, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import type { PublicationPage, PublicationTarget } from '@teloa/protocol'
 import { RequestStatus, scopePath, useBusinessRead } from '../business/read.tsx'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { type DirectoryOwner, useWorkChanges } from '../work/directory-data.ts'
-import { originId, publicationLink, usePublicationRequests } from './publication-requests.ts'
+import { publicationLink, usePublicationRequests } from './publication-requests.ts'
 import { ArtifactPublicationRules } from './ArtifactPublicationRules.tsx'
 import { PublicationRecovery } from './PublicationRecovery.tsx'
 import { PublishedCopy } from './PublishedCopy.tsx'
@@ -43,13 +44,14 @@ export function ArtifactPublicationDirectory({
     setPages([])
   }
   return (
-    <section className={css.panel} aria-label={t('library.publications')}>
+    <section className={css.panel + ' ' + css.publications} aria-label={t('library.publications')}>
       <header className={css.directoryHeading}>
         <div>
-          <h2>{t('library.publications')}</h2>
+          <h1>{t('library.publications')}</h1>
           <p>{t('artifact.directory.description')}</p>
         </div>
         <button type="button" onClick={refresh}>
+          <RefreshCw size={15} aria-hidden="true" />
           {t('artifact.publication.refresh')}
         </button>
       </header>
@@ -143,11 +145,15 @@ export function ArtifactPublicationDirectory({
               {r.kind === 'publish' ? (
                 <p>
                   {targeted.data?.items.find((v) => v.id === r.command.target.id)?.name ??
-                    r.command.target.id}{' '}
+                    t('artifact.publication.' + r.command.target.kind)}{' '}
                   ·{' '}
                   {r.command.source.kind === 'report'
                     ? 'v' + r.command.source.version
-                    : originId(r.command.source)}
+                    : t(
+                        r.command.source.kind === 'record'
+                          ? 'artifact.directory.business-record'
+                          : 'artifact.directory.artifact',
+                      )}
                 </p>
               ) : (
                 <p>{t('artifact.directory.withdrawPending')}</p>
@@ -161,7 +167,12 @@ export function ArtifactPublicationDirectory({
       {list.data ? (
         <>
           <div className={css.directory}>
-            {!list.data.items.length && <p>{t('artifact.directory.empty')}</p>}
+            {!list.data.items.length && (
+              <div className={css.emptyDirectory} role="status">
+                <FileClock size={25} strokeWidth={1.5} aria-hidden="true" />
+                <p>{t('artifact.directory.empty')}</p>
+              </div>
+            )}
             {list.data.items.map((v) => (
               <article className={css.copy} key={v.id}>
                 <h3>{v.title}</h3>

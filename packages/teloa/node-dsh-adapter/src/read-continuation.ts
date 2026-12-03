@@ -4,8 +4,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { shellDetailPage } from '@teloa/protocol'
-import { nativeShellSource, nativeInputCheckpoint, type ChatDriver } from '@teloa/protocol/node'
+import { contextPanel, contextSummary, shellDetailPage } from '@teloa/protocol'
+import {
+  contextPayloadLimit,
+  nativeShellSource,
+  nativeInputCheckpoint,
+  type ChatDriver,
+} from '@teloa/protocol/node'
 
 const run = promisify(execFile)
 type Request = Parameters<NonNullable<ChatDriver['inspectContinuation']>>[0]
@@ -35,6 +40,18 @@ export async function readShellDetail(
   return page.success ? page.data : null
 }
 
+export async function readContext(
+  home: string,
+  defaultWorkspace: string,
+  { sessionId, workspace, view, signal }: Parameters<NonNullable<ChatDriver['inspectContext']>>[0],
+) {
+  const directory = workspace ?? (await realpath(defaultWorkspace).catch(() => null))
+  if (!directory) return null
+  const snapshot = await inspectNative(home, { context: { sessionId, view } }, directory, signal)
+  const parsed = (view === 'panel' ? contextPanel : contextSummary).safeParse(snapshot)
+  return parsed.success ? parsed.data : null
+}
+
 async function inspectNative(
   home: string,
   config: object,
@@ -53,6 +70,18 @@ async function inspectNative(
         { id: 'session-title-llm', disabled: true },
         {
           insert: [
+            ...('context' in config
+              ? [
+                  {
+                    id: 'teloa-inspection-stats',
+                    name: fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-session-stats')),
+                  },
+                  {
+                    id: 'teloa-inspection-context',
+                    name: fileURLToPath(import.meta.resolve('dsh-context')),
+                  },
+                ]
+              : []),
             {
               id: 'teloa-continuation-inspector',
               name: fileURLToPath(new URL('./continuation-inspector.js', import.meta.url)),
@@ -74,7 +103,7 @@ async function inspectNative(
         // The read-only child must stop before the platform's response deadline.
         // DSH can keep running to dispose plugins after receiving SIGTERM.
         killSignal: 'SIGKILL',
-        maxBuffer: 64 * 1024,
+        maxBuffer: 'context' in config ? contextPayloadLimit + 1024 : 64 * 1024,
         env: {
           PATH: process.env.PATH,
           DSH_HOME: home,
@@ -84,8 +113,13 @@ async function inspectNative(
       },
     )
     return JSON.parse(stdout.trim())
-  } catch {
+  } catch (error) {
     signal.throwIfAborted()
+    if (
+      'context' in config &&
+      (error as NodeJS.ErrnoException)?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
+    )
+      throw Error('context_too_large', { cause: error })
     return null
   } finally {
     await rm(dir, { recursive: true, force: true })

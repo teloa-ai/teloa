@@ -1,3 +1,4 @@
+import { ChevronDown, SlidersHorizontal } from 'lucide-react'
 import { useState } from 'react'
 import { savePublicationRule } from '@teloa/protocol'
 import type {
@@ -51,9 +52,16 @@ export function ArtifactPublicationRules(props: Props) {
   const [open, setOpen] = useState(false),
     { t } = useI18n()
   return (
-    <section className={css.directory}>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <section className={css.rulesSection}>
+      <button
+        className={css.rulesTrigger}
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <SlidersHorizontal size={15} aria-hidden="true" />
         {t('artifact.rules.entry')}
+        <ChevronDown size={14} aria-hidden="true" />
       </button>
       {open && <Editor {...props} />}
     </section>

@@ -2,7 +2,7 @@ import { ChecksumDetails } from './display/ChecksumDetails.tsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouteQuery } from './route-query.ts'
 import clsx from 'clsx'
-import { Search } from 'lucide-react'
+import { Search, Blocks, Upload, SlidersHorizontal, Plus } from 'lucide-react'
 import { EmployeeAdoptionLinks } from './employees/EmployeeAdoptionLinks.tsx'
 import { authoringLink } from './resource-drafts/links.ts'
 import {
@@ -538,6 +538,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
         aria-label={t('capabilityCenter.createOrImport')}
         title={t('capabilityCenter.createOrImport')}
       >
+        <Plus size={15} aria-hidden="true" />
         {t('market.create.action')}
       </summary>
       <div>
@@ -572,7 +573,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
         </div>
         <div className={css.headerActions}>
           <a
-            className={css.addedBadge}
+            className={css.headerAction}
             href={
               '#settings?' +
               new URLSearchParams({
@@ -581,11 +582,12 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
               })
             }
           >
+            <SlidersHorizontal size={15} aria-hidden="true" />
             {t('market.modules.manageCategories')}
           </a>
           <button
             type="button"
-            className={css.addedBadge}
+            className={css.headerAction}
             aria-pressed={installed}
             onClick={() =>
               updateDirectory({
@@ -595,10 +597,16 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
               })
             }
           >
+            <Blocks size={15} aria-hidden="true" />
             {t('market.apps.mineTitle')}
           </button>
           {!installed && (
-            <button type="button" onClick={() => fileInput.current?.click()}>
+            <button
+              className={css.headerAction}
+              type="button"
+              onClick={() => fileInput.current?.click()}
+            >
+              <Upload size={15} aria-hidden="true" />
               {t('market.preparation.importFile')}
             </button>
           )}
@@ -1021,7 +1029,11 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                       title={row.title}
                       description={row.description}
                       credit={
-                        row.source + ' · ' + row.version + ' · ' + t('market.compatibility.adapted')
+                        t('market.catalog.solution.version') +
+                        ' ' +
+                        row.version +
+                        ' · ' +
+                        t('market.compatibility.adapted')
                       }
                       action={t('market.primary.add')}
                       open={() => directory.open(officialLink(row))}
@@ -1066,8 +1078,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                           <span className={rows.rowFacts}>
                             {t('market.skill.import.localVersion', {
                               version: item.metadata.version,
-                            })}{' '}
-                            · {item.metadata.id}
+                            })}
                           </span>
                         </span>
                       </a>

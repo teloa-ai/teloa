@@ -77,6 +77,22 @@
   background: var(--teloa-hover);
   color: var(--teloa-text);
 }
+.guestVoice {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  color: var(--teloa-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.guestVoice:hover,
+.guestVoice:focus-visible {
+  color: var(--teloa-text);
+  background: var(--teloa-hover);
+}
 .guestTools svg {
   flex: none;
 }

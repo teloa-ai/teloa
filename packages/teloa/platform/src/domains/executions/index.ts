@@ -286,7 +286,7 @@ export class Executions {
       const mode = policy ? 'standard' : recordedMode
       if (expectedMode !== undefined && mode !== expectedMode)
         throw new HttpError(409, 'assistant_mode_changed')
-      const primary = policy ? null : await this.models.primary(client, scope)
+      const primary = policy ? null : await this.models.primary(client, scope, conversationId)
       if (primary && !primary.available) throw new HttpError(409, 'execution_model_unavailable')
       const modelId = policy ? await policy.model(client) : (primary?.id ?? null)
       if (policy?.kind === 'employee' && !modelId)

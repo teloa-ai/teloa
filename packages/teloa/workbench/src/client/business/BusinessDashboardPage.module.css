@@ -366,6 +366,38 @@
 .card:hover {
   background: var(--teloa-subtle);
 }
+.cardTitle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  color: var(--teloa-text);
+}
+.cardTitle > svg:first-child {
+  color: var(--teloa-secondary);
+}
+.cardTitle > svg:last-child {
+  margin-inline-start: auto;
+  color: var(--teloa-muted);
+}
+.cardWidgets {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 0 4px;
+}
+.cardWidgets > span {
+  background: var(--teloa-subtle);
+  color: var(--teloa-secondary);
+  border: 1px solid var(--teloa-border);
+  border-radius: 5px;
+  padding: 3px 7px;
+  font-size: var(--teloa-font-caption);
+}
+.cards:has(> .card:only-child) {
+  grid-template-columns: minmax(0, 560px);
+}
 .card strong {
   font-size: var(--teloa-font-body);
   font-weight: var(--teloa-weight-medium);

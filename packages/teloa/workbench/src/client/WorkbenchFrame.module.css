@@ -2185,3 +2185,14 @@
     overflow-wrap: anywhere;
   }
 }
+
+.chatHeaderTools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  min-width: 0;
+}
+.chatHeaderTools:empty {
+  display: none;
+}

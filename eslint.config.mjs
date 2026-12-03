@@ -18,6 +18,7 @@ export default defineConfig(
     '.claude/**',
     '**/fixtures/**',
     '**/__snapshots__/**',
+    'packages/teloa/workbench/public/assets/dsh-context-*-*.js',
   ]),
   {
     files: ['**/*.{js,mjs,cjs,jsx}'],

@@ -1,4 +1,4 @@
-import { ArrowRight, ArrowUp, Monitor, Paperclip } from 'lucide-react'
+import { ArrowRight, ArrowUp, Mic, Monitor, Paperclip } from 'lucide-react'
 import { useId } from 'react'
 import { ConversationWelcome } from './ConversationWelcome.tsx'
 import { guestCopy } from './guest-copy.ts'
@@ -77,6 +77,18 @@ export function GuestHome({
               </div>
             )}
             <div className={input.trailing}>
+              {signedOut && (
+                <button
+                  type="button"
+                  className={css.guestVoice}
+                  aria-label={t('composer.voice')}
+                  title={copy.voice}
+                  aria-description={copy.voice}
+                  onClick={openAccount}
+                >
+                  <Mic size={16} aria-hidden="true" />
+                </button>
+              )}
               <button
                 type="submit"
                 className={input.primary}

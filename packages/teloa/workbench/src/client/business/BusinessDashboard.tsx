@@ -173,37 +173,48 @@ export function BusinessDashboard({
         </header>
         {items.length ? (
           <div className={css.cards}>
-            {items.map((r) => (
-              <button
-                type="button"
-                className={css.card}
-                data-dashboard-card={r.id}
-                key={r.id}
-                onClick={() =>
-                  navigate(route, {
-                    team: team.id,
-                    board: r.id,
-                    range: null,
-                    rangeAt: null,
-                    through: null,
-                  })
-                }
-              >
-                <strong>{r.resource.title}</strong>
-                <small>{r.resource.description}</small>
-                {r.resource.kind === 'dashboard' && (
+            {items.map((r) => {
+              const widgets =
+                r.settings?.kind === 'dashboard'
+                  ? r.settings.cards
+                  : r.resource.kind === 'dashboard'
+                    ? r.resource.definition.cards
+                    : []
+              return (
+                <button
+                  type="button"
+                  className={css.card}
+                  data-dashboard-card={r.id}
+                  key={r.id}
+                  onClick={() =>
+                    navigate(route, {
+                      team: team.id,
+                      board: r.id,
+                      range: null,
+                      rangeAt: null,
+                      through: null,
+                    })
+                  }
+                >
+                  <span className={css.cardTitle}>
+                    <BarChart3 size={18} aria-hidden="true" />
+                    <strong>{r.resource.title}</strong>
+                    <ArrowUpRight size={15} aria-hidden="true" />
+                  </span>
+                  <small>{r.resource.description}</small>
+                  {widgets.length > 0 && (
+                    <span className={css.cardWidgets}>
+                      {widgets.slice(0, 3).map((widget, i) => (
+                        <span key={i}>{widget.title}</span>
+                      ))}
+                    </span>
+                  )}
                   <small>
-                    {t('business.dashboards.widgets', {
-                      count: number(
-                        r.settings?.kind === 'dashboard'
-                          ? r.settings.cards.length
-                          : r.resource.definition.cards.length,
-                      ),
-                    })}
+                    {t('business.dashboards.widgets', { count: number(widgets.length) })}
                   </small>
-                )}
-              </button>
-            ))}
+                </button>
+              )
+            })}
           </div>
         ) : (
           <div className={base.empty}>

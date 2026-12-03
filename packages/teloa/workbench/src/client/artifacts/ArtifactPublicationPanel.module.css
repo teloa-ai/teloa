@@ -152,3 +152,82 @@
 .directoryFilters {
   grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
 }
+
+.publications {
+  gap: 18px;
+}
+.publications .directoryHeading {
+  align-items: center;
+  gap: 12px;
+}
+.publications h1 {
+  font-size: var(--teloa-font-page);
+  line-height: var(--teloa-leading-heading);
+  margin: 0 0 5px;
+}
+.publications .directoryHeading p,
+.emptyDirectory {
+  color: var(--teloa-muted);
+}
+.publications .directoryHeading button,
+.rulesTrigger.rulesTrigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  background: var(--teloa-surface);
+  white-space: nowrap;
+}
+.publications .directoryFilters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+  gap: 12px 16px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--teloa-border);
+  background: var(--teloa-surface);
+}
+.directoryFilters label {
+  color: var(--teloa-secondary);
+  font-size: var(--teloa-font-control);
+}
+.rulesSection {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+}
+.rulesTrigger {
+  justify-self: start;
+}
+.rulesTrigger[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+.emptyDirectory {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 12px;
+  min-height: 150px;
+  border: 1px dashed var(--teloa-border);
+  border-radius: 12px;
+  text-align: center;
+  padding: 12px;
+}
+.publications .directory:has(> .emptyDirectory) {
+  border: 0;
+  padding: 0;
+}
+@media (max-width: 520px) {
+  .publications .directoryFilters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 12px;
+    gap: 10px;
+  }
+  .publications .directoryHeading {
+    align-items: start;
+  }
+  .publications .directoryHeading button {
+    font-size: var(--teloa-font-caption);
+  }
+}

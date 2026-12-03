@@ -6,7 +6,7 @@
 
 平台将执行编号关联到 Teloa Node、执行环境与 DSH 原生会话号。工作台按任务或对话的可见范围展示进度、工具与审批摘要。查询引擎轨迹和上下文详情时，仍按对应执行的授权范围核对。Node 离线时可读平台已同步的内容，节点上尚未回传的细节待重连后核实。[B0 领域契约](../b0-domain-contract.md)
 
-旧工作台在以下基线固定 DSH `0.2.1-rc.2` 并默认装配 `dsh-context@0.65.0`，当时的前端通过会话页签、右栏或 `/context` 展示上下文。重构后保留观察能力，完整插件面板怎样接入独立工作台留待后续讨论。[DSH 版本基线](../../../../config/dsh-baseline.json) · 插件依赖 `37f13123:packages/bundle/package.json` · 默认装配 `37f13123:packages/bundle/cordis.patch.yml` · [第三方组件说明](../../../../THIRD_PARTY_NOTICES.md#bundled-context-inspection-plugin)
+旧工作台在以下基线固定 DSH `0.2.1-rc.2` 并默认装配 `dsh-context@0.65.0`，当时的前端通过会话页签、右栏或 `/context` 展示上下文。2026-12-02 用户确认在独立工作台接入完整的原生会话面板。私人主聊底栏显示原会话的轮数、步数、生成速度、累计 token、缓存命中和上下文占用。缺少来源的指标留空。点击底栏或输入 `/context` 打开固定插件的会话界面，查看系统提示词、工具定义与参数、原始消息、工具结果及请求趋势。平台在读取前后核对本人身份、原执行及个人 Node 绑定，Node 从本地 DSH 历史重建快照。摘要和面板分别按需读取，原日志保留在原 Node。[DSH 版本基线](../../../../config/dsh-baseline.json) · 插件依赖 `37f13123:packages/bundle/package.json` · 默认装配 `37f13123:packages/bundle/cordis.patch.yml` · [第三方组件说明](../../../../THIRD_PARTY_NOTICES.md#bundled-context-inspection-plugin)
 
 ## 查看私人助手的 Shell 调用
 

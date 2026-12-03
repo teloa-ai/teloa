@@ -103,11 +103,11 @@ export function HomeComposerContext({
             ))}
           </select>
         </label>
-      ) : (
-        <span className={css.fixed} aria-label={t('place.environment')}>
+      ) : !current || !current.available || !current.online ? (
+        <span className={css.fixed} role="status">
           {current ? name(current) : t('place.noTarget')}
         </span>
-      )}
+      ) : null}
       {current?.profile && (
         <button
           type="button"

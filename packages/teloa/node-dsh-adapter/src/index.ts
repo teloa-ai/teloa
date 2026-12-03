@@ -40,7 +40,7 @@ import {
   modelAttempt,
   type NativeInputCheckpoint,
 } from '@teloa/protocol/node'
-import { readContinuation, readShellDetail } from './read-continuation.ts'
+import { readContext, readContinuation, readShellDetail } from './read-continuation.ts'
 import { measuredUsage } from './model-attempts.ts'
 import { checklistTools } from './execution-team.ts'
 import { helperTool } from './execution-helpers.ts'
@@ -87,6 +87,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
   run.reviewsTurnFiles = true
   run.reportsExecutionTeam = true
   run.supportsModelProviders = true
+  run.inspectContext = (request) => readContext(options.home, options.workspace, request)
   run.readShellDetail = (request) => readShellDetail(options.home, request)
   run.inspectContinuation = (request) => readContinuation(options.home, request)
   run.supportsCheckedContinuation = true

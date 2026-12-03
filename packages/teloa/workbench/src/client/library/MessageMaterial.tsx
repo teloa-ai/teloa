@@ -1,3 +1,4 @@
+import { BookmarkPlus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import {
   canonicalJson,
@@ -47,12 +48,18 @@ export function useMessageMaterial(kind: Props['kind'], parentId: string | null,
     choose(undefined)
     select({ kind, parentId, messageId, session, body, ...(command && { command }) })
   }
-  function action(messageId: string, body: string, begin?: BeginSurfacePress) {
+  function action(messageId: string, body: string, begin?: BeginSurfacePress, compact = false) {
     if (!parentId || !body.trim()) return null
     const show = () => open(messageId, body)
     return (
-      <button type="button" onPointerDown={(event) => begin?.(event, show)} onClick={show}>
-        {t('material.message.save')}
+      <button
+        type="button"
+        title={compact ? t('material.message.save') : undefined}
+        onPointerDown={(event) => begin?.(event, show)}
+        onClick={show}
+      >
+        {compact && <BookmarkPlus size={15} aria-hidden="true" />}
+        <span>{t('material.message.save')}</span>
       </button>
     )
   }

@@ -34,7 +34,7 @@
 | 资料检索                | 平台负责授权、查询及结果可见范围；读取 Node 本地文件须经该 Node 的授权。按 [B4](../core/b4-context/knowledge-retrieval.md) 先做关键词检索，结合实际效果决定是否引入嵌入。 |
 | 带页面的第三方 DSH 扩展 | 沿用 A5-D09 的独立页面隔离与受控接口方向，通用跨端桥接按 NODE-D10 延后。官方工作台可以先独立交付。                                                                        |
 
-工作台按执行编号关联 Node 上的 DSH 原生会话，展示用户可见的进度、工具和审批摘要。执行轨迹与上下文观察优先复用 DSH 和 `dsh-context`，完整插件面板接入此工作台的方式后续再讨论。[B7 Agent 可观测性](../core/b7-observability/agent-observability.md)
+工作台按执行编号关联 Node 上的 DSH 原生会话，展示用户可见的进度、工具和审批摘要。执行轨迹复用 DSH。私人主聊可从输入框底栏或 `/context` 打开原版 `dsh-context` 会话面板。[B7 Agent 可观测性](../core/b7-observability/agent-observability.md)
 
 原工作台按 DSH 前端插件装配，重构对话界面和官方入口时逐个对照上述分工。DSH 单个 `client.js` 的限制留在插件兼容范围。新工作台可以运行后，再用实际构建测量首屏体积和可用时间。[D1 首屏性能](d1-web-workbench.md#首屏性能d1-d04)
 

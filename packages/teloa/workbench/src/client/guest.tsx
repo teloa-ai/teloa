@@ -11,6 +11,7 @@ import {
   useWorkbenchKeyboard,
   useKeyboardTarget,
 } from './shortcuts/use-shortcuts.ts'
+import { WorkbenchPortal } from './conversation/primitives/workbench-portal.ts'
 import { ShortcutOverlay } from './shortcuts/ShortcutOverlay.tsx'
 import { useWorkbenchWrite } from './use-workbench-write.ts'
 import { useMousePress } from './use-mouse-press.ts'
@@ -255,7 +256,12 @@ function GuestWorkbench({
     previousRoute = useRef<string>(),
     currentSession = useRef(account?.principal?.sessionId),
     currentView = useRef(view),
-    frame = useRef<HTMLDivElement>(null)
+    frame = useRef<HTMLDivElement | null>(null)
+  const [portalRoot, setPortalRoot] = useState<HTMLDivElement | null>(null)
+  const attachFrame = useCallback((node: HTMLDivElement | null) => {
+    frame.current = node
+    setPortalRoot(node)
+  }, [])
   currentView.current = view
   const searchScope = account?.principal
     ? account.principal.sessionId + ':' + account.principal.workspace.id
@@ -513,7 +519,7 @@ function GuestWorkbench({
   )
   const workbench = (
     <div
-      ref={frame}
+      ref={attachFrame}
       lang={locale}
       data-guest-workbench
       data-theme={colorScheme}
@@ -694,7 +700,7 @@ function GuestWorkbench({
             {account ? initials || <UserRound size={16} /> : copy.login}
           </button>
           {account?.principal && view === 'messages' && !groupRoute.open && (
-            <div ref={setConversationMenu} />
+            <div ref={setConversationMenu} className={css.chatHeaderTools} />
           )}
         </header>
         {!awaitingIdentity && <WorkbenchHubNavigation view={view} onSelect={select} />}
@@ -927,7 +933,9 @@ function GuestWorkbench({
   )
   return (
     <KeyboardContext.Provider value={keyboard}>
-      <ToastProvider store={toastStore}>{workbench}</ToastProvider>
+      <WorkbenchPortal.Provider value={portalRoot}>
+        <ToastProvider store={toastStore}>{workbench}</ToastProvider>
+      </WorkbenchPortal.Provider>
     </KeyboardContext.Provider>
   )
 }

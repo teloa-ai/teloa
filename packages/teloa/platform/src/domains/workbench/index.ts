@@ -72,6 +72,9 @@ export const workbenchPlugin = {
       response.end(content)
     }
     ctx.http.route(ctx, 'GET', '/', ({ response }) => serve(response, 'index.html'))
+    ctx.http.route(ctx, 'GET', '/licenses/dsh-context-0.65.0.txt', ({ response }) =>
+      serve(response, 'licenses/dsh-context-0.65.0.txt'),
+    )
     ctx.http.route(ctx, 'GET', '/licenses/deepseek-harness.txt', ({ response }) =>
       serve(response, 'licenses/deepseek-harness.txt'),
     )

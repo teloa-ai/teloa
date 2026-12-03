@@ -26,6 +26,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
 import { DetailsMenu } from '../artifacts/DetailsMenu.tsx'
+import { ArrowLeft } from 'lucide-react'
 import { ArtifactPublicationDirectory } from '../artifacts/ArtifactPublicationDirectory.tsx'
 import { MaterialEditor, type DraftMaterial } from './MaterialEditor.tsx'
 import { MaterialAccess } from './MaterialAccess.tsx'
@@ -67,10 +68,14 @@ export default function MaterialLibrary({
       team = route.get('team')
     if (employee === '') return <RequestStatus error={t('library.sourceReadFailed')} />
     return (
-      <section className={css.page}>
-        <div className={css.resourceContent}>
+      <section className={css.publicationViewport}>
+        <div className={css.publicationPage}>
           {(!employee || team) && (
-            <a href={team ? scopedLibraryLink(team, employee) : '#materials'}>
+            <a
+              className={css.publicationBack}
+              href={team ? scopedLibraryLink(team, employee) : '#materials'}
+            >
+              <ArrowLeft size={14} aria-hidden="true" />
               {t('library.back')}
             </a>
           )}

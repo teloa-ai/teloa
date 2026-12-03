@@ -8,6 +8,7 @@ import { ConversationResourceRecovery } from './recovery/ConversationResourceRec
 import { useDialogueTaskCards, DialogueTaskCardView } from './DialogueTaskCards.tsx'
 import { DialogueProjectCard, useDialogueProjectCards } from './DialogueProjectCards.tsx'
 import { TurnOutcome, useTurnOutcomes } from './TurnOutcome.tsx'
+import { ListPlus, UserRoundPlus } from 'lucide-react'
 import { ContinueFromMessage } from './continuation/ContinueFromMessage.tsx'
 import { ChatToolGroup } from './tool-activity/ChatToolGroup.tsx'
 import { useConversationTools } from './tool-activity/use-conversation-tools.ts'
@@ -31,6 +32,7 @@ import { PromptRejectionToast } from './PromptRejectionToast.tsx'
 import { HomeSubmissionNotice } from './HomeSubmissionNotice.tsx'
 import { BindingStatus } from './BindingStatus.tsx'
 import { OpenExample } from '../TeamExample.tsx'
+import { useComposerInspection } from './inspection/ComposerInspection.tsx'
 import { Composer } from './Composer.tsx'
 import { AssistantVoiceMessage } from '../voice/AssistantVoiceMessage.tsx'
 import { QuoteRegion, SideLauncher } from '../side-chats/selection.tsx'
@@ -183,6 +185,12 @@ export function ConversationPane({
     chat.workRevision,
   )
   const assistantConversation = chat.place.data?.fixed === false
+  const inspection = useComposerInspection(
+    assistantConversation ? chat.id : undefined,
+    chat.workRevision,
+    chat.turnOutcomeRevision + chat.messages.length,
+    chat.owner.sessionId,
+  )
   const reviewLabels = turnReviewLabels(locale)
   const [reviewSource, setReviewSource] = useState<{
     conversation: string
@@ -278,6 +286,16 @@ export function ConversationPane({
   }, [home])
   async function submit(text: string, grantId?: string) {
     const id = chat.id
+    if (
+      !grantId &&
+      assistantConversation &&
+      (text.trim() === '/model' || text.trim() === '/context')
+    ) {
+      chat.setDraft('')
+      if (text.trim() === '/model') inspection.openModel?.()
+      else inspection.openContext?.()
+      return
+    }
     if (!grantId && text.trim() === '/file') {
       if (filePicker.current && chat.fileDraft.ready && !chat.sending) {
         chat.setDraft('')
@@ -471,21 +489,24 @@ export function ConversationPane({
                         return (
                           <Fragment key={item.id}>
                             <QuoteRegion
+                              compact
                               origin={{ kind: 'message', messageId: item.id }}
                               text={item.body}
                               actions={
                                 <>
-                                  {messageMaterial.action(item.id, item.body)}
+                                  {messageMaterial.action(item.id, item.body, undefined, true)}
                                   {assistantConversation &&
                                   chat.id &&
                                   (item.body.trim() || item.attachments?.length) ? (
                                     <button
                                       type="button"
+                                      title={t('employeeForward.open')}
                                       onClick={() =>
                                         setForwarding({ conversation: chat.id!, message: item })
                                       }
                                     >
-                                      {t('employeeForward.open')}
+                                      <UserRoundPlus size={15} aria-hidden="true" />
+                                      <span>{t('employeeForward.open')}</span>
                                     </button>
                                   ) : null}
                                   {!chat.archived &&
@@ -495,6 +516,7 @@ export function ConversationPane({
                                     chat.id && (
                                       <button
                                         type="button"
+                                        title={t('home.action.newTask')}
                                         onClick={() =>
                                           setAssigning({
                                             conversation: chat.id!,
@@ -503,7 +525,8 @@ export function ConversationPane({
                                           })
                                         }
                                       >
-                                        {t('home.action.newTask')}
+                                        <ListPlus size={15} aria-hidden="true" />
+                                        <span>{t('home.action.newTask')}</span>
                                       </button>
                                     )}
                                 </>
@@ -915,10 +938,13 @@ export function ConversationPane({
                     />
                   )}
                   {chat.archived ? (
-                    <p className={shell.notice} role="status">
-                      {t('workDirectory.management.archived')}{' '}
-                      {t('workDirectory.archive.noRestore')}
-                    </p>
+                    <>
+                      <p className={shell.notice} role="status">
+                        {t('workDirectory.management.archived')}{' '}
+                        {t('workDirectory.archive.noRestore')}
+                      </p>
+                      <div className={shell.notice}>{inspection.footer}</div>
+                    </>
                   ) : !home && approval ? (
                     <WorkApproval
                       key={approval.approvalId}
@@ -993,10 +1019,12 @@ export function ConversationPane({
                       }
                       text={chat.draft}
                       change={chat.setDraft}
-                      tools={
+                      footer={inspection.footer}
+                      openModel={inspection.openModel}
+                      openContext={inspection.openContext}
+                      trailing={
                         <>
-                          <AttachmentPicker chat={chat} input={filePicker} />
-                          {home && chat.id && <SideLauncher />}
+                          {inspection.modelControl}
                           {chat.id &&
                             chat.place.data &&
                             !chat.place.data.fixed &&
@@ -1008,6 +1036,12 @@ export function ConversationPane({
                                 conversation={chat.id}
                               />
                             )}
+                        </>
+                      }
+                      tools={
+                        <>
+                          <AttachmentPicker chat={chat} input={filePicker} />
+                          {home && chat.id && <SideLauncher />}
                           {chat.id && chat.place.data && (
                             <HomeComposerContext
                               key={chat.id}
@@ -1072,6 +1106,7 @@ export function ConversationPane({
           </div>
         </div>
       </div>
+      {inspection.dialog}
       {reviewSource && reviewSource.conversation === chat.id && (
         <Suspense>
           <TurnReview

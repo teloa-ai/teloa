@@ -37,8 +37,8 @@ export function MarketPublicationCards({ entries, target, select }: PublicationL
       title={publicationText(entry.title, locale)}
       description={publicationText(entry.summary, locale)}
       credit={
-        entry.id +
-        ' · ' +
+        t('market.catalog.solution.version') +
+        ' ' +
         entry.version +
         ' · ' +
         t(
@@ -77,7 +77,7 @@ export function MarketPublicationRows({ entries: visible, target, select }: Publ
               </span>
               <span className={rows.rowSummary}>{publicationText(entry.summary, locale)}</span>
               <span className={rows.rowFacts}>
-                {entry.id} · {entry.version} ·{' '}
+                {t('market.catalog.solution.version')} {entry.version} ·{' '}
                 {t(
                   entry.compatibility === 'adapted'
                     ? 'market.compatibility.adapted'

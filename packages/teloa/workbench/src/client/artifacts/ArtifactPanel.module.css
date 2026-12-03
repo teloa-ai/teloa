@@ -13,6 +13,16 @@
   border-radius: 0;
   border-width: 0 0 0 1px;
 }
+/* A modal opened from a flex toolbar belongs to the viewport top layer. */
+dialog.panel:modal {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  height: 100dvh;
+  max-height: 100dvh;
+  width: min(620px, 100vw);
+  max-width: 100vw;
+}
 .panel[open] {
   display: flex;
   flex-direction: column;

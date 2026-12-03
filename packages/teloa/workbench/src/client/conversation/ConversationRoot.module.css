@@ -341,6 +341,10 @@ button.crumb:hover {
 
 .turnReviewOption {
   align-self: flex-start;
+  margin-inline-start: max(
+    var(--dsh-composer-side-clearance, 12px),
+    calc((100% - var(--dsh-composer-card-max-width)) / 2)
+  );
 }
 
 /* Common seat for the composer chain (fallback + elected overlay siblings). */

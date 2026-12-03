@@ -1587,3 +1587,30 @@
   inset-inline-start: 12px;
   pointer-events: none;
 }
+
+.publicationViewport {
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  background: var(--teloa-background);
+  color: var(--teloa-text);
+  scrollbar-gutter: stable;
+}
+.publicationPage {
+  box-sizing: border-box;
+  max-width: 1280px;
+  margin-inline: auto;
+  padding: clamp(18px, 2.2vw, 36px) clamp(18px, 3.3vw, 56px) 48px;
+}
+.publicationBack {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 13px;
+  text-decoration: none;
+  color: var(--teloa-muted);
+  font-size: var(--teloa-font-control);
+}
+.publicationBack:hover {
+  color: var(--teloa-text);
+}

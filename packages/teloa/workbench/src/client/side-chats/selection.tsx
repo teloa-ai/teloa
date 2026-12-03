@@ -1,3 +1,4 @@
+import { MessageCircleQuestion } from 'lucide-react'
 import { createContext, useContext, useRef, type ReactNode, type SyntheticEvent } from 'react'
 import type { SideSource } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
@@ -45,11 +46,13 @@ export function QuoteRegion({
   origin,
   text,
   children,
+  compact = false,
   actions,
 }: {
   origin: Origin
   text: string
   children: ReactNode | ((controls: ReactNode) => ReactNode)
+  compact?: boolean
   actions?: ReactNode
 }) {
   const context = useContext(SideSelection),
@@ -101,9 +104,14 @@ export function QuoteRegion({
     saved.current = selected()
   }
   const controls = (
-    <div className={css.messageActions} data-quote-actions={renderControls ? 'inline' : 'overlay'}>
+    <div
+      className={css.messageActions}
+      data-message-tools={compact || undefined}
+      data-quote-actions={renderControls ? 'inline' : 'overlay'}
+    >
       {actions}
       <button
+        title={compact ? t('side.ask') : undefined}
         type="button"
         onPointerDown={(e) => {
           if (selected()) e.preventDefault()
@@ -113,13 +121,16 @@ export function QuoteRegion({
           context.pick({ origin, text, ...(span ?? { start: 0, end: 0 }) })
         }}
       >
-        {t(
-          origin.kind === 'return'
-            ? context.group
-              ? 'side.bringGroup'
-              : 'side.bring'
-            : 'side.ask',
-        )}
+        {compact && <MessageCircleQuestion size={15} aria-hidden="true" />}
+        <span>
+          {t(
+            origin.kind === 'return'
+              ? context.group
+                ? 'side.bringGroup'
+                : 'side.bring'
+              : 'side.ask',
+          )}
+        </span>
       </button>
     </div>
   )

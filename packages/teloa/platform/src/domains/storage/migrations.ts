@@ -1492,6 +1492,8 @@ const migrations = [
   `ALTER TABLE platform_credentials ADD COLUMN material_kind text NOT NULL DEFAULT 'key' CHECK(material_kind IN ('key','aws','headers')),
      ADD COLUMN field_names text[] NOT NULL DEFAULT '{}';
    CREATE OR REPLACE VIEW bindable_credentials AS SELECT * FROM platform_credentials WHERE purpose='binding';`,
+  `ALTER TABLE conversations ADD COLUMN composer_model_id uuid REFERENCES team_accounts(id),
+    ADD COLUMN composer_model_revision integer NOT NULL DEFAULT 0;`,
 ]
 
 export const businessSchemaVersion = migrations.length

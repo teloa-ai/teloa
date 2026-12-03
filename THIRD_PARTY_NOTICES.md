@@ -148,9 +148,7 @@ pnpm licenses list --json          # full graph, used only for the DSH section b
 
 Teloa includes `dsh-context@0.65.0` by bowenliang123 under Apache-2.0.
 Source: https://github.com/bowenliang123/dsh-context. The installed package
-retains its `LICENSE`; Teloa uses the plugin's native conversation tab,
-right sidebar and `/context` command. It is a community plugin, separate
-from the official DeepSeek Harness packages listed below.
+retains its `LICENSE`. The independent workbench serves the unmodified `lib/client.js` from that release (SHA-256 `070e82d3e5933471a058ee15e082683e44be6c9ce36a2e680cdc08eb1aca3a71`) and the [Apache-2.0 license](packages/teloa/workbench/public/licenses/dsh-context-0.65.0.txt). The private conversation footer and `/context` open its native conversation view. The Node adapter loads the matching server projection plugin.
 
 ## Production dependencies (non-DSH)
 

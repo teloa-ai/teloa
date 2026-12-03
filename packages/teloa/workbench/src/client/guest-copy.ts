@@ -10,6 +10,7 @@ const en = {
   placeholder: 'Describe your goal, ask a question, or start a project…',
   start: 'Start working',
   attach: 'Sign in to use attachments',
+  voice: 'Sign in to use voice input',
   environment: 'Sign in to choose a work environment',
   resume: 'Find your pending work, recent conversations, and automations.',
   form: {
@@ -52,6 +53,7 @@ const zh = {
   placeholder: '描述你的目标、提出问题，或开始一个项目…',
   start: '开始工作',
   attach: '登录后添加附件',
+  voice: '登录后使用语音输入',
   environment: '登录后选择执行环境',
   resume: '查看待办、最近对话和自动化。',
   form: {
@@ -91,6 +93,7 @@ const zhHant = {
   placeholder: '描述你的目標、提出問題，或開始一個專案…',
   start: '開始工作',
   attach: '登入後新增附件',
+  voice: '登入後使用語音輸入',
   environment: '登入後選擇執行環境',
   resume: '查看待辦、最近對話和自動化。',
   form: {
