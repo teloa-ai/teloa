@@ -91,12 +91,19 @@ test(
       await p.waitForFunction(() =>
         globalThis.document.activeElement?.getAttribute('aria-label')?.includes('复核草稿'),
       )
-      await card('review')
-        .getByRole('button', { name: '设为新任务默认: 复核草稿', pressed: false })
-        .click()
-      await card('review')
-        .getByRole('button', { name: '新任务默认: 复核草稿', pressed: true })
-        .waitFor()
+      const selectReview = card('review').getByRole('button', {
+        name: '设为新任务默认: 复核草稿',
+        pressed: false,
+      })
+      await selectReview.press('Enter')
+      const current = card('review').getByRole('button', {
+        name: '新任务默认: 复核草稿',
+        pressed: true,
+      })
+      await current.waitFor()
+      assert.ok(await current.evaluate((el) => el === el.ownerDocument.activeElement))
+      await current.press('Space')
+      await current.click()
       await creator.click()
       assert.deepEqual(await calls(), ['view:review', 'default:review', 'creator', 'close'])
       phase = 'checking available and broken presets on ' + screen
@@ -105,12 +112,12 @@ test(
         await creator.waitFor({ state: 'hidden' })
         if (mode === 'broken') {
           await card('cordis').getByRole('alert').waitFor()
-          assert.equal(
-            await card('cordis')
-              .getByRole('button', { name: /设为新任务默认|加载失败/, pressed: false })
-              .getAttribute('aria-disabled'),
-            'true',
-          )
+          const unavailable = card('cordis').getByRole('button', {
+            name: /加载失败/,
+            pressed: false,
+          })
+          assert.equal(await unavailable.getAttribute('aria-disabled'), 'true')
+          await unavailable.press('Enter')
         }
         if (mode === 'custom')
           assert.equal(
@@ -120,6 +127,9 @@ test(
             0,
           )
       }
+      await show('saving')
+      assert.ok(await selectReview.isDisabled())
+      await selectReview.press('Space')
       await show('developer')
       await card('ptc').waitFor()
       assert.deepEqual(await calls(), ['view:review', 'default:review', 'creator', 'close'])

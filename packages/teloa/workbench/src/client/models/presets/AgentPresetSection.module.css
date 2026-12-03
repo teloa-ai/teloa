@@ -38,8 +38,8 @@
 
 .groupHead {
   margin: 0;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--teloa-font-caption, 12px);
+  font-weight: var(--teloa-weight-medium, 500);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--dsw-alias-label-tertiary);
@@ -50,43 +50,33 @@
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 268px), 1fr));
   /* Match neighboring cards within a row, without stretching shorter rows. */
   gap: 12px;
 }
 
 .card {
-  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
-  border-radius: var(--dsw-radius-xl);
+  min-width: 0;
+  border: 1px solid var(--teloa-border-strong);
+  border-radius: var(--teloa-design-r3);
   display: flex;
   flex-direction: column;
-  background: var(--dsw-alias-settings-card-fill);
-  transition:
-    border-color 0.16s,
-    background 0.16s;
+  background: var(--teloa-surface);
 }
 
-.card:hover:not(.cardActive) {
-  background: var(--dsw-alias-interactive-bg-hover);
+@media (hover: hover) {
+  .card:has(> .cardMain[aria-pressed='false']:not([aria-disabled='true']):hover) {
+    border-color: var(--teloa-control-border);
+    background: var(--teloa-subtle);
+  }
 }
 
-/* The default preset reads as selected exactly like the Appearance cubes:
-   platform fill + the bluish-400 border (static token — the bluish-400 step
-   has no alias-layer name). */
 .cardActive {
-  background: var(--dsw-alias-bg-module-platform);
-  border-color: var(--dsw-static-neutral-bluish-400);
+  background: color-mix(in srgb, var(--teloa-accent-bg) 55%, var(--teloa-surface));
+  border-color: var(--teloa-accent);
 }
 
-/* Mode selection is off, not the preset itself: mute only the selectable
-   body while the independent view/copy/location actions stay fully usable. */
-/* A broken preset reads as damaged before anything else: the card cannot be
-   picked, so its border carries the warning the disabled body cannot. */
 .cardBroken {
-  border-color: var(--dsw-alias-state-error-primary);
-}
-
-.cardBroken:hover {
   border-color: var(--dsw-alias-state-error-primary);
 }
 
@@ -137,16 +127,6 @@
   opacity: 1;
 }
 
-.cardMain[aria-disabled='true'] {
-  cursor: default;
-}
-
-.cardMain:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid
-    var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: -2px;
-}
-
 /* The same reason, for a screen reader. A pointer reveals the badge's tooltip
    and a keyboard reveals it by focusing the card, but neither announces it;
    this node is what does. Keeping it out of the card face is what lets a
@@ -164,35 +144,40 @@
 /* The card body is the control that picks the preset. */
 .cardMain {
   flex: 1;
+  min-width: 0;
   appearance: none;
   border: 0;
   background: none;
   font: inherit;
   color: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 14px 16px 12px;
-  border-radius: var(--dsw-radius-xl) var(--dsw-radius-xl) 0 0;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 16px;
+  border-radius: var(--teloa-design-r3) var(--teloa-design-r3) 0 0;
 }
 
-.cardMain:disabled {
+.cardMain[aria-pressed='true'],
+.cardMain[aria-disabled='true'] {
   cursor: default;
-  opacity: 0.5;
 }
 
 .cardMain:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid
-    var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: -2px;
+  outline: 2px solid var(--teloa-focus);
+  outline-offset: -4px;
 }
 
 .cardHead {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  row-gap: 4px;
+  column-gap: 10px;
   /* Anchors the broken badge's tooltip: the badge itself stays unpositioned so
      the tooltip resolves against the card's own width instead of against a
      badge that sits partway across it. A tooltip grown from the badge would
@@ -201,7 +186,7 @@
 }
 
 .cardIdentity {
-  flex: 1;
+  flex: 1 1 7em;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -210,7 +195,7 @@
 
 .cardName {
   min-width: 0;
-  font-size: 15px;
+  font-size: var(--teloa-font-section, 14px);
   font-weight: 600;
   line-height: 1.4;
   overflow: hidden;
@@ -218,18 +203,52 @@
   white-space: nowrap;
 }
 
-/* Bounded to four lines. A preset publishes its own description, so one long
-   one would otherwise stretch every card in its grid row. Clamping is CSS
-   alone: the whole text stays in the DOM for assistive
-   tech, and the card offers it on hover when it is actually cut off. The
-   description does not grow to fill the card — `-webkit-line-clamp` on a
-   flex-stretched box leaves the clamp height and the box height disagreeing,
-   so auto margins center the text between the header and footer instead. */
+.selection {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin-inline-start: auto;
+  color: var(--teloa-accent);
+  font-size: var(--teloa-font-caption, 12px);
+  font-weight: var(--teloa-weight-medium, 500);
+  line-height: 1.4;
+}
+
+.selectionMark {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--teloa-control-border);
+  border-radius: 50%;
+}
+
+.cardActive .selectionMark {
+  background: var(--teloa-accent);
+  border-color: var(--teloa-accent);
+  color: var(--teloa-on-accent);
+}
+
+@media (forced-colors: active) {
+  .cardActive {
+    border-color: Highlight;
+  }
+  .cardActive .selectionMark {
+    forced-color-adjust: none;
+    background: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
+  }
+}
+
+/* Long descriptions stay readable in the tooltip without stretching their grid row. */
 .cardDesc {
-  margin-block: auto;
-  font-size: 13px;
+  font-size: var(--teloa-font-body, 13px);
   line-height: 1.55;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--teloa-secondary);
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
@@ -244,23 +263,23 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 2px;
-  padding: 6px 10px;
-  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  padding: 4px 8px;
+  border-top: 1px solid var(--teloa-border);
 }
 
 .cardHelp {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin-right: auto;
+  margin-inline-end: auto;
 }
 
 .helpButton {
-  padding: 5px 6px;
-  min-height: 28px;
-  font-size: 12px;
+  padding: 0 8px;
+  min-height: var(--teloa-button-icon-size, 32px);
+  font-size: var(--teloa-font-caption, 12px);
   font-weight: 400;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--teloa-secondary);
 }
 
 .helpButton:hover,
@@ -275,16 +294,19 @@
   appearance: none;
   border: 0;
   border-radius: var(--dsw-radius-sm);
-  padding: 6px;
+  width: var(--teloa-button-icon-size, 32px);
+  height: var(--teloa-button-icon-size, 32px);
+  padding: 0;
   background: none;
   color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
 }
 
 .iconButton:hover {
-  background: var(--dsw-alias-bg-layer-1);
+  background: var(--teloa-hover);
   color: var(--dsw-alias-label-primary);
 }
 
@@ -298,8 +320,7 @@
   content: attr(data-tip);
   position: absolute;
   bottom: calc(100% + 6px);
-  left: 50%;
-  transform: translateX(-50%);
+  inset-inline-end: 0;
   padding: 3px 8px;
   border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-label-primary);

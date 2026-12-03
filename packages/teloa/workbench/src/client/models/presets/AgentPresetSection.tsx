@@ -4,10 +4,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { canStageCreator, requiresCodingTools } from './preset-display.ts'
 import { Button } from '../../conversation/primitives/Button.tsx'
 import { Modal } from '../../conversation/primitives/Modal.tsx'
-import { Tag } from '../../conversation/primitives/Tag.tsx'
 import { Tooltip } from '../../conversation/primitives/Tooltip.tsx'
 import {
   IconBrowseOutlineRegular,
+  IconCheckOutlineMedium,
   IconPlusOutlineRegular,
 } from '../../conversation/primitives/icons/index.tsx'
 import {
@@ -167,6 +167,7 @@ export function AgentPresetSection({
                 {rows.map((row) => {
                   const display = presetDisplayText(row, t)
                   const help = presetGuide(row.id, builtIn ? 'system' : 'user')
+                  const unavailable = row.broken !== undefined || state.saving
                   const selectionAction =
                     row.broken !== undefined
                       ? t('brokenBadge')
@@ -187,12 +188,11 @@ export function AgentPresetSection({
                         type="button"
                         className={css.cardMain}
                         aria-pressed={row.isDefault}
-                        disabled={row.isDefault || (row.broken === undefined && state.saving)}
-                        aria-disabled={row.broken !== undefined}
+                        aria-disabled={unavailable || undefined}
                         aria-label={`${selectionAction}: ${display.name}`}
                         title={selectionAction}
                         onClick={() => {
-                          if (row.broken === undefined) void makeDefault(row.id)
+                          if (!unavailable && !row.isDefault) void makeDefault(row.id)
                         }}
                       >
                         <span className={css.cardHead}>
@@ -208,12 +208,15 @@ export function AgentPresetSection({
                                 </span>
                               </span>
                             )}
-                            <Tag tone={row.isDefault ? 'solid' : 'outline'}>
-                              {row.isDefault
-                                ? t('inUse')
-                                : t(builtIn ? 'builtInGroup' : 'customGroup')}
-                            </Tag>
                           </span>
+                          {row.isDefault || row.broken === undefined ? (
+                            <span className={css.selection} aria-hidden="true">
+                              {row.isDefault && t('inUse')}
+                              <span className={css.selectionMark}>
+                                {row.isDefault && <IconCheckOutlineMedium size={13} />}
+                              </span>
+                            </span>
+                          ) : null}
                         </span>
                         <CardDescription text={display.description ?? t('noDescription')} />
                         {row.broken === undefined ? null : (
@@ -227,6 +230,7 @@ export function AgentPresetSection({
                           <div className={css.cardHelp}>
                             <Button
                               variant="ghost"
+                              size="sm"
                               className={css.helpButton}
                               aria-label={`${t('modeExplanation')}: ${display.name}`}
                               onClick={() => {
@@ -237,6 +241,7 @@ export function AgentPresetSection({
                             </Button>
                             <Button
                               variant="ghost"
+                              size="sm"
                               className={css.helpButton}
                               aria-label={`${t('howToUse')}: ${display.name}`}
                               onClick={() => {

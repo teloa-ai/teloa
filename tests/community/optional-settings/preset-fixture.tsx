@@ -44,7 +44,7 @@ const rows: AgentPresetRow[] = [
     description: '核对提交的文本。',
   },
 ]
-type Variant = 'ready' | 'custom' | 'broken' | 'no-creator' | 'developer' | 'reference'
+type Variant = 'ready' | 'custom' | 'broken' | 'saving' | 'no-creator' | 'developer' | 'reference'
 const calls: string[] = []
 const load = async () => {}
 const referenceRows: AgentPresetRow[] = [
@@ -76,7 +76,7 @@ function Sample({ variant }: { variant: Variant }) {
   })
   return (
     <AgentPresetSection
-      state={{ rows: list, error: null, saving: false, view }}
+      state={{ rows: list, error: null, saving: variant === 'saving', view }}
       t={t}
       load={load}
       developerTools={variant === 'developer' || variant === 'reference'}

@@ -553,16 +553,6 @@
   }
 }
 
-/* 原生 Agent 预设页按公开设置标识接入工作台字阶，不依赖其 CSS 模块类名。 */
-.content[data-teloa-settings-page='agent-presets'] span[title] {
-  font-size: var(--teloa-font-list);
-  font-weight: var(--teloa-weight-regular);
-}
-.content[data-teloa-settings-page='agent-presets'] h3 {
-  font-size: var(--teloa-font-caption);
-  font-weight: var(--teloa-weight-medium);
-}
-
 .content :where(summary) {
   box-sizing: border-box;
   min-height: var(--teloa-action-inline, 24px);

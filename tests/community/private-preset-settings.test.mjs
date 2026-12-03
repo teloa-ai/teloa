@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto'
 import { realpath } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
 import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index.js'
 import { TeloaNode } from '../../packages/teloa/node/lib/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
@@ -11,6 +10,22 @@ import { MAIN_LOCALES } from '../../packages/teloa/workbench/src/client/i18n/loc
 import { presetCopy } from '../../packages/teloa/workbench/src/client/models/presets/private-presets.ts'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { until } from './compose-project.mjs'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
+
+function cardAppearance(card) {
+  return card.evaluate((el) => {
+    const style = el.ownerDocument.defaultView.getComputedStyle(el)
+    const control = el.querySelector('button[aria-pressed]')
+    return {
+      border: style.borderTopColor,
+      fill: style.backgroundColor,
+      opacity: el.ownerDocument.defaultView.getComputedStyle(control).opacity,
+      hasCheck: Boolean(control.querySelector('svg')),
+      descriptionTop: control.querySelector('span[title=""]').getBoundingClientRect().top,
+      footerTop: control.nextElementSibling.getBoundingClientRect().top,
+    }
+  })
+}
 
 test('the shipped languages describe the private Creator workflow in the original three examples', () => {
   const introductions = new Set(),
@@ -82,10 +97,11 @@ test(
     assert.equal((await f.api('GET', docs + 'unknown')).status, 404)
     const first = await f.json('POST', '/conversations', {}),
       initial = await f.json('POST', '/conversations/assistant', {})
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const context = await browser.newContext({
       locale: 'zh-CN',
+      colorScheme: 'light',
       viewport: { width: 1366, height: 900 },
       reducedMotion: 'reduce',
     })
@@ -110,6 +126,27 @@ test(
     await card(page, 'teloa-standard').waitFor()
     await second.goto(route, { waitUntil: 'domcontentloaded' })
     await card(second, 'cordis').waitFor()
+    for (const scheme of ['dark', 'light']) {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.locator('[data-guest-workbench][data-theme="' + scheme + '"]').waitFor()
+      const [selected, available] = await Promise.all(
+        ['teloa-standard', 'cordis'].map((id) => cardAppearance(card(page, id))),
+      )
+      assert.equal(selected.opacity, '1')
+      assert.equal(available.opacity, '1')
+      assert.ok(selected.hasCheck && !available.hasCheck)
+      assert.notEqual(selected.fill, available.fill)
+      assert.notEqual(selected.border, available.border)
+      assert.equal(selected.descriptionTop, available.descriptionTop)
+      assert.equal(selected.footerTop, available.footerTop)
+      if (process.env.TELOA_UI_EVIDENCE)
+        await card(page, 'teloa-standard')
+          .locator('xpath=ancestor::section[1]')
+          .screenshot({
+            path: join(process.env.TELOA_UI_EVIDENCE, 'preset-cards-' + scheme + '.png'),
+            animations: 'disabled',
+          })
+    }
     if (process.env.TELOA_UI_EVIDENCE) {
       for (const [screen, p] of [
         ['desktop', page],
@@ -169,8 +206,10 @@ test(
       .getByRole('button', { name: /设为新主聊默认/ })
       .click()
     await card(second, 'cordis')
-      .getByRole('button', { name: /新主聊默认/, disabled: true })
+      .getByRole('button', { name: /新主聊默认/, pressed: true })
       .waitFor()
+    assert.ok((await cardAppearance(card(second, 'cordis'))).hasCheck)
+    assert.equal((await cardAppearance(card(second, 'teloa-standard'))).hasCheck, false)
     assert.equal((await mode(first.id)).mode, 'standard')
     assert.equal((await mode(initial.id)).mode, 'standard')
     const requestId = randomUUID(),
@@ -184,9 +223,9 @@ test(
     assert.equal(wrong.status, 409)
     await card(second, 'teloa-standard')
       .getByRole('button', { name: /设为新主聊默认/ })
-      .click()
+      .press('Space')
     await card(page, 'teloa-standard')
-      .getByRole('button', { name: /新主聊默认/, disabled: true })
+      .getByRole('button', { name: /新主聊默认/, pressed: true })
       .waitFor()
     assert.deepEqual(await f.json('POST', '/conversations', { requestId }), inherited)
     await page.getByRole('button', { name: '让 Agent 帮我创建预设模式' }).click()
@@ -205,7 +244,7 @@ test(
     )
     await second.reload({ waitUntil: 'domcontentloaded' })
     await card(second, 'teloa-standard')
-      .getByRole('button', { name: /新主聊默认/, disabled: true })
+      .getByRole('button', { name: /新主聊默认/, pressed: true })
       .waitFor()
     assert.equal(await second.getByRole('button', { name: '让 Agent 帮我创建预设模式' }).count(), 0)
     assert.equal((await f.api('GET', docs + 'creator')).status, 503)
