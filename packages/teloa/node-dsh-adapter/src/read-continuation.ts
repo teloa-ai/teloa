@@ -1,15 +1,27 @@
 import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import {
+  loadOptionalPatches,
+  PROFILE_PATCH_FILENAME,
+  readProfileManifest,
+  resolveProfileDir,
+} from '@deepseek-ai/dsh-app-boot'
+import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
 import { inspectionSchemas, shellDetailPage } from '@teloa/protocol'
 import {
   contextPayloadLimit,
   nativeShellSource,
   nativeInputCheckpoint,
   type ChatDriver,
+  type NativeInputCheckpoint,
+  type NativeShellSource,
+  type ContextView,
+  type ContextPluginRead,
 } from '@teloa/protocol/node'
 
 const run = promisify(execFile)
@@ -55,7 +67,7 @@ export async function readContext(
   if (!directory) return null
   const snapshot = await inspectNative(
     home,
-    { context: { sessionId, view, query } },
+    { context: { sessionId, view, ...(query && { query }) } },
     directory,
     signal,
   )
@@ -63,16 +75,72 @@ export async function readContext(
   return parsed.success ? parsed.data : null
 }
 
+function usesStockHeadlessProfile(home: string) {
+  try {
+    const dir = resolveProfileDir('headless', home)
+    const manifest = readProfileManifest('teloa', dir)
+    const bundles = manifest.dsh?.profile?.bundles
+    const stock = PROFILE_TEMPLATES.headless!.bundles
+    return (
+      bundles?.length === stock.length &&
+      stock.every((bundle, index) => bundles[index] === bundle) &&
+      !Object.keys(manifest.dependencies ?? {}).length &&
+      !existsSync(join(dir, 'node_modules')) &&
+      !loadOptionalPatches('teloa', join(dir, PROFILE_PATCH_FILENAME))?.length &&
+      !loadOptionalPatches('teloa', join(home, PROFILE_PATCH_FILENAME))?.length
+    )
+  } catch {
+    // The full launcher owns custom configuration, setup and its diagnostics.
+    return false
+  }
+}
+
 async function inspectNative(
   home: string,
-  config: object,
+  config:
+    | { anchor: NativeInputCheckpoint }
+    | { source: NativeShellSource; offset: number }
+    | { context: { sessionId: string; view: ContextView; query?: ContextPluginRead } },
   workspace: string,
   signal: AbortSignal,
 ): Promise<unknown> {
   const cwd = await realpath(workspace).catch(() => null)
   if (cwd !== workspace) return null
-  const dir = await mkdtemp(join(tmpdir(), 'teloa-inspect-session-'))
+  const deadline = performance.now() + 9000
+  const read = async (args: string[], maxBuffer: number) => {
+    const { stdout } = await run(process.execPath, args, {
+      cwd,
+      signal,
+      timeout: Math.max(1, Math.ceil(deadline - performance.now())),
+      // Finish before the platform deadline even if a plugin delays disposal after SIGTERM.
+      killSignal: 'SIGKILL',
+      maxBuffer,
+      env: {
+        PATH: process.env.PATH,
+        DSH_HOME: home,
+        DSH_TELEMETRY_DISABLED: '1',
+        ...(process.platform === 'win32' && { SystemRoot: process.env.SystemRoot }),
+      },
+    })
+    return JSON.parse(stdout.trim()) as unknown
+  }
+  let dir: string | undefined
   try {
+    if (
+      'context' in config &&
+      config.context.view === 'metrics' &&
+      usesStockHeadlessProfile(home)
+    ) {
+      const reader = fileURLToPath(new URL('./native-metrics.js', import.meta.url))
+      try {
+        return await read([reader, home, config.context.sessionId], 64 * 1024)
+      } catch (error) {
+        signal.throwIfAborted()
+        // Let the full profile handle logs the projection-only reader could not replay.
+        if ((error as { code?: unknown }).code !== 1) throw error
+      }
+    }
+    dir = await mkdtemp(join(tmpdir(), 'teloa-inspect-session-'))
     const patch = join(dir, 'inspection.patch.yml')
     await writeFile(
       patch,
@@ -87,7 +155,7 @@ async function inspectNative(
                     id: 'teloa-inspection-stats',
                     name: fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-session-stats')),
                   },
-                  ...(['panel', 'plugin'].includes((config.context as { view: string }).view)
+                  ...(['panel', 'plugin'].includes(config.context.view)
                     ? [
                         {
                           id: 'teloa-inspection-plugin-reader',
@@ -114,26 +182,10 @@ async function inspectNative(
       { mode: 0o600 },
     )
     const bin = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh/lib/bin.js'))
-    const { stdout } = await run(
-      process.execPath,
+    return await read(
       [bin, '--profile', 'headless', '--patch', patch],
-      {
-        cwd,
-        signal,
-        timeout: 9000,
-        // The read-only child must stop before the platform's response deadline.
-        // DSH can keep running to dispose plugins after receiving SIGTERM.
-        killSignal: 'SIGKILL',
-        maxBuffer: 'context' in config ? contextPayloadLimit + 1024 : 64 * 1024,
-        env: {
-          PATH: process.env.PATH,
-          DSH_HOME: home,
-          DSH_TELEMETRY_DISABLED: '1',
-          ...(process.platform === 'win32' && { SystemRoot: process.env.SystemRoot }),
-        },
-      },
+      'context' in config ? contextPayloadLimit + 1024 : 64 * 1024,
     )
-    return JSON.parse(stdout.trim())
   } catch (error) {
     signal.throwIfAborted()
     if (
@@ -143,6 +195,6 @@ async function inspectNative(
       throw Error('context_too_large', { cause: error })
     return null
   } finally {
-    await rm(dir, { recursive: true, force: true })
+    if (dir) await rm(dir, { recursive: true, force: true })
   }
 }

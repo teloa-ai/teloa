@@ -7,6 +7,7 @@ import type {
   BackgroundRecord,
   ToolIdentity,
   ConversationStopTarget,
+  ConversationComposerState,
   ConversationStopReceipt,
   AssistantMode,
   AssistantModeState,
@@ -64,6 +65,8 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const [directoryRevision, refreshDirectory] = useState(0)
   const [messages, setMessages] = useState<VisibleMessage[]>([])
   const [historyReady, setHistoryReady] = useState(false)
+  const [homeHistory, setHomeHistory] =
+    useState<Pick<ConversationComposerState, 'hasMessages' | 'failedInput'>>()
   const [preview, setPreview] = useState<{ id: string; executionId: string; text: string }[]>([])
   const [stopTarget, setStopTarget] = useState<ConversationStopTarget>()
   const [stopping, setStopping] = useState<string>()
@@ -161,10 +164,6 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const row = useRef<Selection>()
   const unavailable = useRef<string>()
   const primaryId = useRef<string>()
-  const primaryScope = useRef(scope)
-  primaryScope.current = scope
-  const atHome = useRef(home)
-  atHome.current = home
   const pending = useRef<DraftRequest>()
   const checkingText = useRef<DraftRequest>()
   const [textReceipt, setTextReceipt] = useState<'unconfirmed' | 'checking' | 'missing'>()
@@ -185,6 +184,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     setStopping(undefined)
     setMessages([])
     setHistoryReady(false)
+    setHomeHistory(undefined)
     setSuggestion(undefined)
     setPreview([])
     setId(undefined)
@@ -308,26 +308,29 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     try {
       do {
         current.again = false
-        const result = await teamRequest<{
-          archived?: boolean
-          messages: VisibleMessage[]
-          cursor: string
-          hasMore: boolean
-          suggestions?: string[]
-          suggestionAnchor?: string
-          stopTarget?: ConversationStopTarget
-          latestExecution: { id: string; state: string; reason: string | null } | null
-        }>(
-          '/conversations/' + current.id + '/messages?after=' + current.cursor,
-          'GET',
-          undefined,
-          current.reads.signal,
-        )
+        const path = '/conversations/' + current.id
+        const result = home
+          ? await teamRequest<ConversationComposerState>(
+              path + '/composer-state',
+              'GET',
+              undefined,
+              current.reads.signal,
+            )
+          : await teamRequest<{
+              archived?: boolean
+              messages: VisibleMessage[]
+              cursor: string
+              hasMore: boolean
+              suggestions?: string[]
+              suggestionAnchor?: string
+              stopTarget?: ConversationStopTarget
+              latestExecution: ConversationComposerState['latestExecution']
+            }>(path + '/messages?after=' + current.cursor, 'GET', undefined, current.reads.signal)
         if (row.current !== current) return
         setHistoryReady(true)
         if (result.archived && primaryId.current === current.id) {
           primaryId.current = undefined
-          if (atHome.current) void selectHome()
+          if (home) void selectHome(current)
         }
         current.latestExecutionId = result.latestExecution?.id
         setLatestExecution(result.latestExecution?.id)
@@ -340,6 +343,10 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
           ['failed', 'cancelled'].includes(result.latestExecution.state)
         )
           setPreview((prev) => prev.filter((p) => p.executionId !== result.latestExecution?.id))
+        if ('hasMessages' in result) {
+          setHomeHistory({ hasMessages: result.hasMessages, failedInput: result.failedInput })
+          continue
+        }
         const next = result.suggestions?.[0]
         setSuggestion(
           next && result.suggestionAnchor
@@ -488,6 +495,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     setStopping(undefined)
     setMessages([])
     setHistoryReady(false)
+    setHomeHistory(undefined)
     setSuggestion(undefined)
     setPreview([])
     setWork([])
@@ -525,14 +533,14 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     void refresh()
     void refreshWork().catch(fail)
   }
-  async function selectHome() {
+  async function selectHome(previous: Selection) {
     try {
       const primary = await api<{ id: string }>('/conversations/assistant', {})
-      if (primaryScope.current !== scope || !atHome.current) return
+      if (row.current !== previous) return
       primaryId.current = primary.id
       select(primary.id, false)
     } catch (reason) {
-      if (primaryScope.current === scope && atHome.current) fail(reason)
+      if (row.current === previous) fail(reason)
     }
   }
   const snapshot = (value: WorkbenchSubscription) => {
@@ -560,6 +568,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const notice = (value: WorkbenchNotice) => {
     if (
       value.type === 'text' &&
+      !home &&
       value.conversationId === row.current?.id &&
       !row.current.messages.has(value.messageId)
     ) {
@@ -651,18 +660,16 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         }
         // A bookmarked conversation can load while the platform resolves the private assistant.
         const requested = conversationIdFromHash()
-        if (requested && requested !== unavailable.current && !atHome.current)
-          select(requested, false)
+        if (requested && requested !== unavailable.current && !home) select(requested, false)
         const primary = await api<{ id: string }>('/conversations/assistant', {})
         if (!current()) return
         primaryId.current = primary.id
         const linked = conversationIdFromHash()
         // Read the current route after the reply. A directory bookmark can have its own search.
-        if (atHome.current || !linked || linked !== unavailable.current)
+        if (home || !linked || linked !== unavailable.current)
           select(
-            atHome.current ? primary.id : (linked ?? primary.id),
-            !atHome.current &&
-              (!location.hash || location.hash === '#assistant' || Boolean(linked)),
+            home ? primary.id : (linked ?? primary.id),
+            !home && (!location.hash || location.hash === '#assistant' || Boolean(linked)),
           )
         refreshDirectory((n) => n + 1)
       } catch (reason) {
@@ -692,6 +699,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     feed.current = shared
     void restoreSelection(false)
     const onHash = () => {
+      if (home) return
       const next = conversationIdFromHash()
       if (next) {
         select(next, false)
@@ -709,12 +717,6 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       shared.close()
       feed.current = undefined
       window.removeEventListener('hashchange', onHash)
-    }
-  }, [scope])
-  useEffect(() => {
-    if (home) {
-      if (primaryId.current) select(primaryId.current, false)
-      else if (row.current) void selectHome()
     }
   }, [home, scope])
   const send = async (value = draft, grantId?: string) => {
@@ -880,6 +882,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     planRevision: placeRevision + backgroundRevision,
     suggestion,
     historyReady,
+    homeHistory,
     hasPendingMessage: () => Boolean(pending.current),
     messages,
     fileRevision,

@@ -140,6 +140,18 @@ test(
     assert.equal((await api('GET', '/api/work/home', undefined, '')).status, 401)
     const primary = await json('POST', '/conversations/assistant', {})
     const blank = await json('POST', '/conversations', {})
+    const statePath = '/conversations/' + primary.id + '/composer-state'
+    assert.deepEqual(await json('GET', statePath), {
+      hasMessages: false,
+      latestExecution: null,
+      failedInput: null,
+    })
+    assert.equal((await api('GET', statePath, undefined, '')).status, 401)
+    assert.equal((await api('GET', statePath + '?asEmployee=' + randomUUID())).status, 403)
+    assert.equal(
+      (await api('GET', '/conversations/' + randomUUID() + '/composer-state')).status,
+      404,
+    )
     assert.deepEqual(await home(), {
       taskCount: 0,
       planCount: 0,
@@ -285,9 +297,36 @@ test(
     await openTitle('独立的合成对话').click()
     await page.locator('[role=log]').getByText('已保存的合成回复').waitFor()
     assert.equal(new URL(page.url()).hash, '#conversation=' + blank.id)
-    await showHome()
+    const editor = page.locator('[data-composer-input]')
+    const draft = '这是独立对话的草稿'
+    await editor.fill(draft)
+    const homeReads = []
+    const trackHomeRead = (request) => {
+      const url = new URL(request.url())
+      if (request.method() === 'GET' && /\/(messages|context-inspection)$/.test(url.pathname))
+        homeReads.push(url.pathname)
+    }
+    const primaryLookup = '**/conversations/assistant'
+    const releaseLookup = Promise.withResolvers()
+    await page.route(primaryLookup, async (route) => {
+      await releaseLookup.promise
+      await route.continue()
+    })
+    page.on('request', trackHomeRead)
+    try {
+      await showHome()
+      await briefing.waitFor()
+      assert.doesNotMatch(await editor.innerText(), new RegExp(draft))
+      assert.equal(await page.getByRole('button', { name: '会话统计', exact: true }).count(), 0)
+    } finally {
+      releaseLookup.resolve()
+      await page.unroute(primaryLookup)
+    }
     await page.locator('[data-conversation-session="' + primary.id + '"]').waitFor()
-    await page.locator('[data-composer-input]').fill('来自首页的私人问题')
+    await page.getByRole('button', { name: '选择模型', exact: true }).waitFor()
+    assert.deepEqual(homeReads, [])
+    page.off('request', trackHomeRead)
+    await editor.fill('来自首页的私人问题')
     await page.getByRole('button', { name: '发送消息', exact: true }).click()
     await page.locator('[role=log]').getByText('已保存的合成回复').waitFor()
     assert.equal(new URL(page.url()).hash, '#conversation=' + primary.id)
@@ -296,6 +335,17 @@ test(
       ['来自首页的私人问题', '已保存的合成回复'],
     )
     assert.equal((await json('GET', '/conversations/' + blank.id + '/messages')).messages.length, 2)
+    const primaryState = await json('GET', statePath)
+    assert.deepEqual(Object.keys(primaryState).sort(), [
+      'failedInput',
+      'hasMessages',
+      'latestExecution',
+    ])
+    assert.equal(primaryState.hasMessages, true)
+    assert.equal(primaryState.latestExecution.state, 'completed')
+    await showHome()
+    await openTitle('独立的合成对话').click()
+    await editor.getByText(draft, { exact: true }).waitFor()
     await showHome()
     await page.reload()
     await openTitle('来自首页的私人问题').waitFor()

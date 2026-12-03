@@ -1,10 +1,18 @@
 import { maxMessageFiles } from './message-files.ts'
 import { assistantMode } from './conversation-directory.ts'
 import { z } from 'zod'
+import type { ConversationSnapshot, VisibleMessage } from './feed.ts'
 import { applicationConnectionChoices } from './application-connections.ts'
 export interface ConversationStopTarget {
   executionId: string
   requested: boolean
+}
+export interface ConversationComposerState {
+  archived?: true
+  stopTarget?: ConversationStopTarget
+  latestExecution: ConversationSnapshot['latestExecution']
+  hasMessages: boolean
+  failedInput: Pick<VisibleMessage, 'id' | 'executionId'> | null
 }
 export interface ConversationStopReceipt {
   executionId: string

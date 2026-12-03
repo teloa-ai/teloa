@@ -99,6 +99,19 @@ test(
     await page.getByText('本周计划已准备。', { exact: true }).waitFor()
     const ghost = page.locator('[data-composer-suggestion]')
     await ghost.getByText(nextStep, { exact: true }).waitFor()
+    const primaryRoute = new URL(page.url()).hash
+    await page
+      .locator('aside nav')
+      .getByRole('button', { name: /^工作台(?:\s|$)/ })
+      .click()
+    await page.locator('[data-teloa-home-briefing]').waitFor()
+    await page.getByRole('button', { name: '选择模型', exact: true }).waitFor()
+    assert.equal(await ghost.count(), 0)
+    assert.equal(await page.getByRole('button', { name: '查看完整上下文', exact: true }).count(), 0)
+    await page.evaluate((hash) => {
+      globalThis.location.hash = hash
+    }, primaryRoute)
+    await ghost.getByText(nextStep, { exact: true }).waitFor()
     const clearBox = async () => {
       await box.press('ControlOrMeta+a')
       await box.press('Backspace')

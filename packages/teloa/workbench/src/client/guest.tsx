@@ -884,11 +884,12 @@ function GuestWorkbench({
                 filesOpen={filesOpen}
                 openFiles={() => setFilesOpen(true)}
                 closeFiles={() => setFilesOpen(false)}
-                key={account.principal.sessionId}
+                key={account.principal.sessionId + ':' + view}
                 owner={account.principal}
                 home={view === 'home'}
                 attentionCount={needCount}
                 initialDraft={prompt}
+                onDraftHandled={() => setPrompt('')}
                 onEngaged={() => {
                   if (window.matchMedia('(max-width: 740px)').matches) setDirectoryOpen(false)
                   select('messages')

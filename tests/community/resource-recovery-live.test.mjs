@@ -122,6 +122,13 @@ test(
     }
     await open(desktop, conversation)
     await loseAttachment(1)
+    const composerState = await f.json('GET', root + '/composer-state')
+    assert.equal(composerState.hasMessages, true)
+    assert.equal(composerState.latestExecution.reason, 'message_attachments_unavailable')
+    assert.deepEqual(composerState.failedInput, {
+      id: requests[0].messageId,
+      executionId: requests[0].executionId,
+    })
     const summary = desktop.locator('summary').filter({ hasText: '资料读取失败记录' })
     await summary.press('Enter')
     const earliest = desktop.getByRole('region', { name: '资料失败 · 第 2 轮', exact: true })

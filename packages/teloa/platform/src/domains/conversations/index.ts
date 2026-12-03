@@ -6,6 +6,7 @@ import {
   newConversationInput,
   turnReviewRetentionMs,
   type AssistantMode,
+  type ConversationComposerState,
 } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { registerConversationManagement } from './management.ts'
@@ -35,6 +36,28 @@ export async function requireConversation(
   )
   if (!row.rowCount) throw new HttpError(404, 'conversation_not_found')
   return row.rows[0]!
+}
+
+async function readExecutionState(client: Pick<PoolClient, 'query'>, id: string) {
+  const [latest, stoppable] = await Promise.all([
+    client.query<NonNullable<ConversationComposerState['latestExecution']>>(
+      `SELECT e.id,e.state,CASE WHEN e.state<>'failed' OR e.review_reason=ANY($2::text[]) THEN e.review_reason END AS reason
+          FROM executions e JOIN conversation_messages input ON input.id=e.input_id
+          WHERE e.conversation_id=$1 ORDER BY input.sequence DESC,e.continuation_of IS NOT NULL DESC LIMIT 1`,
+      [id, conversationFailureReasons],
+    ),
+    client.query<NonNullable<ConversationComposerState['stopTarget']>>(
+      `SELECT e.id AS "executionId",e.stop_command_id IS NOT NULL AS requested
+         FROM executions e JOIN conversation_messages m ON m.id=e.input_id WHERE e.conversation_id=$1
+         AND e.task_id IS NULL AND (e.state IN ('queued','accepted','running') OR (e.state='needs-review' AND e.stop_command_id IS NOT NULL))
+         ORDER BY CASE e.state WHEN 'running' THEN 0 WHEN 'accepted' THEN 1 WHEN 'queued' THEN 2 ELSE 3 END,m.sequence LIMIT 1`,
+      [id],
+    ),
+  ])
+  return {
+    latestExecution: latest.rows[0] ?? null,
+    ...(stoppable.rows[0] && { stopTarget: stoppable.rows[0] }),
+  }
 }
 
 export async function saveExecutionMessage(
@@ -156,6 +179,33 @@ export const conversationsPlugin = {
       )
       return { conversations: result.rows }
     })
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/conversations/:id/composer-state',
+      async ({ request, params, url }) => {
+        const scope = await ctx.identity.require(request)
+        if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+        const id = params.id!
+        const current = await requireConversation(ctx.database.pool, scope, id)
+        const state = await readExecutionState(ctx.database.pool, id)
+        const { rows } = await ctx.database.pool.query<
+          Pick<ConversationComposerState, 'hasMessages' | 'failedInput'>
+        >(
+          `SELECT EXISTS(SELECT 1 FROM conversation_messages WHERE conversation_id=$1) AS "hasMessages",
+          CASE WHEN $2::boolean THEN (
+            SELECT json_build_object('id',id,'executionId',execution_id) FROM conversation_messages
+            WHERE conversation_id=$1 AND role='user' ORDER BY sequence DESC LIMIT 1
+          ) END AS "failedInput"`,
+          [id, state.latestExecution?.state === 'failed'],
+        )
+        return {
+          ...(current.archived && { archived: true as const }),
+          ...state,
+          ...rows[0]!,
+        } satisfies ConversationComposerState
+      },
+    )
     ctx.http.route(ctx, 'GET', '/conversations/:id/messages', async ({ request, params, url }) => {
       const scope = await ctx.identity.require(request)
       if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
@@ -218,19 +268,7 @@ export const conversationsPlugin = {
           }),
         )
       if (before !== null) messages.reverse()
-      const latest = await ctx.database.pool.query(
-        `SELECT e.id,e.state,CASE WHEN e.state<>'failed' OR e.review_reason=ANY($2::text[]) THEN e.review_reason END AS reason
-          FROM executions e JOIN conversation_messages input ON input.id=e.input_id
-          WHERE e.conversation_id=$1 ORDER BY input.sequence DESC,e.continuation_of IS NOT NULL DESC LIMIT 1`,
-        [params.id, conversationFailureReasons],
-      )
-      const stoppable = await ctx.database.pool.query(
-        `SELECT e.id AS "executionId",e.stop_command_id IS NOT NULL AS requested
-         FROM executions e JOIN conversation_messages m ON m.id=e.input_id WHERE e.conversation_id=$1
-         AND e.task_id IS NULL AND (e.state IN ('queued','accepted','running') OR (e.state='needs-review' AND e.stop_command_id IS NOT NULL))
-         ORDER BY CASE e.state WHEN 'running' THEN 0 WHEN 'accepted' THEN 1 WHEN 'queued' THEN 2 ELSE 3 END,m.sequence LIMIT 1`,
-        [params.id],
-      )
+      const executionState = await readExecutionState(ctx.database.pool, params.id!)
       const suggestion = (
         await ctx.database.pool.query<{ content: string[]; anchor: string }>(
           `SELECT a.content,a.anchor FROM conversation_assistance a JOIN main_conversations v ON v.id=a.conversation_id JOIN workspace_model_settings s ON s.workspace_id=v.workspace_id
@@ -241,7 +279,7 @@ export const conversationsPlugin = {
       ).rows[0]
       return {
         ...(current.archived ? { archived: true } : {}),
-        ...(stoppable.rows[0] ? { stopTarget: stoppable.rows[0] } : {}),
+        ...executionState,
         ...(suggestion
           ? { suggestions: suggestion.content, suggestionAnchor: suggestion.anchor }
           : {}),
@@ -249,7 +287,6 @@ export const conversationsPlugin = {
         messages,
         cursor: messages.at(-1)?.cursor ?? (tail ? '0' : cursor),
         hasMore: rows.length > 100,
-        latestExecution: latest.rows[0] ?? null,
       }
     })
   },

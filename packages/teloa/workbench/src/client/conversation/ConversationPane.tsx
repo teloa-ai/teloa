@@ -208,7 +208,9 @@ export function ConversationPane({
   const { locale, t } = useI18n()
   const record = !home && chat.id ? selectedRecord(chat.id) : undefined
   const day = useCalendarDay()
-  const latestUserMessage = chat.messages.filter((item) => item.role === 'user').at(-1)
+  const latestUserMessage = home
+    ? chat.homeHistory?.failedInput
+    : chat.messages.filter((item) => item.role === 'user').at(-1)
   const previews = chat.preview.filter((item) => !chat.messages.some((m) => m.id === item.id))
   const messageMaterial = useMessageMaterial('conversation', chat.id ?? null, chat.owner.sessionId)
   const sources = useDialogueMaterialSources(
@@ -231,7 +233,14 @@ export function ConversationPane({
   const inspection = useComposerInspection(
     assistantConversation ? chat.id : undefined,
     chat.workRevision,
-    chat.turnOutcomeRevision + chat.messages.length,
+    !home && chat.historyReady
+      ? [
+          chat.latestExecution,
+          chat.state,
+          chat.messages.at(-1)?.id,
+          chat.state === 'running' ? chat.turnOutcomeRevision : '',
+        ].join('/')
+      : undefined,
     ownerScope,
   )
   const [commandSheet, setCommandSheet] = useState<{ scope: string; kind: PrivateSheet }>()
@@ -276,7 +285,7 @@ export function ConversationPane({
   const [mobileRailHost, setMobileRailHost] = useState<HTMLDivElement | null>(null)
   const savedScroll = useRef<{ key: string; top: number; following: boolean }>()
   const turnReviews = useTurnReviews(
-    assistantConversation ? chat.id : undefined,
+    !home && assistantConversation ? chat.id : undefined,
     ownerScope,
     chat.place.data?.environments
       .filter((env) => env.online)
@@ -337,7 +346,7 @@ export function ConversationPane({
     !!chat.place.data?.employee?.projectId,
   )
   const turnOutcomes = useTurnOutcomes(
-    chat.id,
+    home ? undefined : chat.id,
     chat.messages,
     chat.latestExecution,
     chat.owner.sessionId,
@@ -363,7 +372,8 @@ export function ConversationPane({
     message: VisibleMessage
     place: ConversationPlace
   }>()
-  const hasMessages = chat.messages.length > 0 || chat.preview.length > 0
+  const hasStoredMessages = home ? chat.homeHistory?.hasMessages : chat.messages.length > 0
+  const hasMessages = hasStoredMessages || chat.preview.length > 0
   const hero = view === 'chat' && (home || (chat.historyReady && !hasMessages))
   const phase = hero
     ? 'hero'
@@ -1088,7 +1098,7 @@ export function ConversationPane({
                   <HomeSubmissionNotice chat={chat} />
                   {chat.id &&
                     chat.historyReady &&
-                    chat.messages.length > 0 &&
+                    hasStoredMessages &&
                     (!home || assistantConversation) && (
                       <ConversationResourceRecovery
                         key={'resources:' + chat.owner.sessionId + ':' + chat.id}
@@ -1220,7 +1230,9 @@ export function ConversationPane({
                       }}
                       attachments={<DraftAttachments chat={chat} />}
                       suggestion={
-                        chat.state === 'completed' || !chat.state ? chat.suggestion : undefined
+                        !home && (chat.state === 'completed' || !chat.state)
+                          ? chat.suggestion
+                          : undefined
                       }
                       text={chat.draft}
                       change={chat.setDraft}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
@@ -206,10 +206,12 @@ test(
       colorScheme: 'dark',
     })
     const errors = [],
-      panelReads = []
+      panelReads = [],
+      metricsReads = []
     page.on('pageerror', (e) => errors.push(e.message))
     page.on('request', (r) => {
       if (r.url().includes('context-inspection?view=panel')) panelReads.push(r.url())
+      if (r.url().includes('context-inspection?view=metrics')) metricsReads.push(r.url())
     })
     await page.request.post(f.base + '/api/session/login', {
       data: { password: 'synthetic owner' },
@@ -303,6 +305,25 @@ test(
     assert.ok(metrics.timing.modelMs >= 0)
     assert.ok(metrics.breakdown.toolsTokens > 0)
     assert.ok(!JSON.stringify(metrics).includes('inspection.txt'))
+    const customPlugin = join(workspace, 'inspection-profile.mjs')
+    const loaded = join(workspace, 'inspection-profile-loaded')
+    const patch = join(workspace, 'dsh-home', 'cordis.patch.yml')
+    await writeFile(
+      customPlugin,
+      `import { writeFile } from 'node:fs/promises'
+export async function apply() { await writeFile(${JSON.stringify(loaded)}, 'loaded') }`,
+    )
+    await writeFile(
+      patch,
+      JSON.stringify([{ insert: [{ id: 'test-inspection-profile', name: customPlugin }] }]),
+      { flag: 'wx' },
+    )
+    try {
+      assert.deepEqual((await f.json('GET', context + 'metrics')).data, metrics)
+      assert.equal(await readFile(loaded, 'utf8'), 'loaded')
+    } finally {
+      await rm(patch)
+    }
     for (const view of ['metrics', 'activity']) {
       assert.equal((await f.api('GET', context + view, undefined, '')).status, 401)
       assert.equal((await f.api('GET', context + view + '&asEmployee=' + randomUUID())).status, 403)
@@ -428,15 +449,49 @@ test(
     assert.doesNotMatch(await contextCommand.innerText(), /dsh-context/iu)
     await contextCommand.click()
     await dialog.locator('.lc-br-cat-row').first().waitFor()
-    await page.evaluate((id) => {
-      globalThis.location.hash = 'conversation=' + id
-    }, other.id)
-    await dialog.waitFor({ state: 'hidden' })
-    await page.getByRole('button', { name: '查看完整上下文', exact: true }).click()
-    await page.getByText('第一轮对话完成后，这里会显示上下文。').waitFor()
-    assert.equal(await page.getByRole('dialog').getByText(marker, { exact: false }).count(), 0)
-    await page.keyboard.press('Escape')
-    await page.goto(f.base + '/#conversation=' + chat.id)
+    const emptyMetrics = '**/conversations/' + other.id + '/context-inspection?view=metrics'
+    const releaseMetrics = Promise.withResolvers()
+    const delivered = Promise.withResolvers()
+    await page.route(
+      emptyMetrics,
+      async (route) => {
+        const response = await route.fetch()
+        await releaseMetrics.promise
+        try {
+          await route.fulfill({ response })
+        } finally {
+          delivered.resolve()
+        }
+      },
+      { times: 1 },
+    )
+    const switchTo = (id) =>
+      page.evaluate((id) => {
+        globalThis.location.hash = 'conversation=' + id
+      }, id)
+    try {
+      const pendingMetrics = page.waitForRequest(emptyMetrics)
+      await switchTo(other.id)
+      await pendingMetrics
+      await dialog.waitFor({ state: 'hidden' })
+      await page.getByRole('button', { name: '查看完整上下文', exact: true }).click()
+      await page.getByText('第一轮对话完成后，这里会显示上下文。').waitFor()
+      assert.equal(await page.getByRole('dialog').getByText(marker, { exact: false }).count(), 0)
+      await page.keyboard.press('Escape')
+      const before = metricsReads.length
+      await switchTo(chat.id)
+      const counts = page
+        .getByRole('button', { name: '会话统计', exact: true })
+        .filter({ hasText: '1 轮' })
+      await counts.waitFor()
+      releaseMetrics.resolve()
+      await delivered.promise
+      assert.equal(await counts.count(), 1)
+      assert.deepEqual(metricsReads.slice(before), [f.base + context + 'metrics'])
+    } finally {
+      releaseMetrics.resolve()
+      await page.unroute(emptyMetrics)
+    }
     const userMessage = page
       .locator('[data-message-id]')
       .filter({ has: page.getByText(prompt, { exact: true }) })

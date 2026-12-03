@@ -50,6 +50,7 @@ export default function SignedInConversation({
   onEngaged,
   onSessionLost,
   initialDraft,
+  onDraftHandled,
   attentionCount,
 }: {
   headerActions: HTMLElement | null
@@ -68,6 +69,7 @@ export default function SignedInConversation({
   onEngaged: () => void
   onSessionLost: () => void
   initialDraft: string
+  onDraftHandled: () => void
   attentionCount: number | undefined
 }) {
   const { t } = useI18n()
@@ -196,9 +198,10 @@ export default function SignedInConversation({
     if (!chat.id || !seed.current) return
     if (!chat.draft) chat.setDraft(seed.current)
     seed.current = ''
+    onDraftHandled()
   }, [chat.id])
   function openConversation(id: string, message?: string) {
-    chat.select(id, false)
+    if (!home) chat.select(id, false)
     onEngaged()
     const target = new URLSearchParams({ conversation: id })
     if (message) target.set('message', message)

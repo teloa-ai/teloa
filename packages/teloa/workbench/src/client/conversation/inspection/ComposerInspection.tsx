@@ -60,7 +60,7 @@ function ContextBody({
 export function useComposerInspection(
   conversation: string | undefined,
   revision: number,
-  turnRevision: number,
+  turnRevision: string | undefined,
   scope: string,
 ) {
   const { t } = useI18n()
@@ -77,7 +77,11 @@ export function useComposerInspection(
   const [cut, setCut] = useState(0)
   const observed = useRef({ key, turnRevision })
   useEffect(() => {
-    if (observed.current.key !== key) {
+    if (
+      observed.current.key !== key ||
+      observed.current.turnRevision === undefined ||
+      turnRevision === undefined
+    ) {
       observed.current = { key, turnRevision }
       return
     }
@@ -88,7 +92,8 @@ export function useComposerInspection(
     }, 400)
     return () => window.clearTimeout(update)
   }, [key, turnRevision])
-  const metrics = useNativeSessionRead(conversation, 'metrics', cut)
+  const history = turnRevision === undefined ? undefined : conversation
+  const metrics = useNativeSessionRead(history, 'metrics', cut)
   const data = metrics.data?.data
   const close = () => setSheet(null)
   const modelControl = conversation && (
@@ -102,7 +107,7 @@ export function useComposerInspection(
       refresh={() => refresh((n) => n + 1)}
     />
   )
-  const footer = conversation && (
+  const footer = history && (
     <ComposerMetrics
       key={key}
       data={data}
