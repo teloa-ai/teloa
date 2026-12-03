@@ -9,7 +9,6 @@ export default defineConfig(
   globalIgnores([
     '**/node_modules/**',
     'packages/**/lib/**',
-    'packages/cli/libexec/**',
     '**/dist/**',
     '**/coverage/**',
     '.runtime/**',
@@ -19,7 +18,6 @@ export default defineConfig(
     '.claude/**',
     '**/fixtures/**',
     '**/__snapshots__/**',
-    'packages/harness-dsh/compat/**',
   ]),
   {
     files: ['**/*.{js,mjs,cjs,jsx}'],

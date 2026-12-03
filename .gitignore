@@ -1,6 +1,5 @@
 node_modules/
 packages/**/lib/
-packages/cli/libexec/
 dist/
 *.tsbuildinfo
 .runtime/

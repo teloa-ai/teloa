@@ -1,7 +1,6 @@
 # Dependencies, build output and local runtime data.
 **/node_modules/**
 packages/**/lib/**
-packages/cli/libexec/**
 **/dist/**
 **/coverage/**
 .runtime/**
@@ -15,7 +14,6 @@ pnpm-lock.yaml
 CLAUDE.md
 **/fixtures/**
 **/__snapshots__/**
-packages/harness-dsh/compat/**
 config/dsh-package-versions.json
 packages/teloa/sdk/openapi.json
 
