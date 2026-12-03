@@ -33,16 +33,7 @@ import { createRoot } from 'react-dom/client'
 import type { TeloaFeedbackModel } from './about/TeloaFeedbackClient.ts'
 import { flushSync } from 'react-dom'
 import clsx from 'clsx'
-import {
-  ArrowUp,
-  Menu,
-  PanelRight,
-  PanelLeft,
-  Plus,
-  Search,
-  Settings2,
-  UserRound,
-} from 'lucide-react'
+import { Menu, PanelRight, PanelLeft, Plus, Search, Settings2, UserRound } from 'lucide-react'
 import {
   WorkbenchNavigationBrand,
   WorkbenchNavigationItems,
@@ -61,6 +52,7 @@ import {
   workbenchStyle,
 } from './display/workbench-display.ts'
 import { guestCopy } from './guest-copy.js'
+import { GuestHome } from './GuestHome.tsx'
 import { personalAvatarInitials } from './personal-identity.js'
 import { installGuestStyles } from './guest-styles.js'
 import { SettingsLayout, settingsPageTitle } from './SettingsLayout.js'
@@ -496,12 +488,8 @@ function GuestWorkbench({
   })
   const row = primaryNavigation.find(([id]) => id === (view === 'team' ? 'spaces' : view)),
     hubRow = workbenchHubNavigation.find(([id]) => id === view),
-    title = hubRow
-      ? t(account?.principal ? 'navigation.home' : hubRow[1])
-      : row
-        ? t(row[1])
-        : t('navigation.v2.settings'),
-    Icon = row?.[2] ?? Settings2
+    title = hubRow ? t(hubRow[1]) : row ? t(row[1]) : t('navigation.v2.settings'),
+    Icon = row?.[2] ?? hubRow?.[2] ?? Settings2
   const settingsEntry =
     options.settings?.entries.find((row) => row.id === selectedSettings) ??
     options.settings?.entries[0]
@@ -517,7 +505,7 @@ function GuestWorkbench({
       type="button"
       className={clsx(css.profileButton, css.avatar)}
       aria-label={accountLabel}
-      disabled={pending}
+      aria-disabled={pending || undefined}
       onClick={() => request('account')}
     >
       {initials || <UserRound size={16} aria-hidden />}
@@ -549,61 +537,53 @@ function GuestWorkbench({
         aria-hidden={awaitingIdentity || undefined}
         style={awaitingIdentity ? { visibility: 'hidden' } : undefined}
       >
-        {account?.principal ? (
-          <>
-            <div className={css.navHeader}>
-              {brand}
-              <div className={css.quickActions}>
-                <button
-                  type="button"
-                  className={css.newWork}
-                  aria-label={t('navigation.new')}
-                  title={t('navigation.new')}
-                  onClick={() => select('home')}
-                >
-                  <Plus size={16} aria-hidden />
-                </button>
-                <button
-                  type="button"
-                  className={css.iconButton}
-                  aria-label={t('navigation.search')}
-                  title={t('navigation.search') + ' · ⌘ K'}
-                  onClick={search.show}
-                >
-                  <Search size={16} aria-hidden />
-                </button>
-              </div>
-            </div>
-            <div className={css.assistantEntry}>
-              <button
-                type="button"
-                className={css.assistantPrimary}
-                title="Teloa"
-                onClick={openPrimary}
-              >
-                <EmployeeAvatar assistant size="sm" />
-                <span>Teloa</span>
-              </button>
-              <button
-                type="button"
-                className={clsx(css.iconButton, css.assistantToggle)}
-                aria-pressed={companionVisible}
-                aria-label={companionLabel}
-                title={companionLabel}
-                onClick={() => setCompanionVisible(!companionVisible)}
-              >
-                {companionVisible ? <Eye size={16} /> : <EyeOff size={16} />}
-              </button>
-            </div>
-          </>
-        ) : (
-          <>
-            {brand}
-            <button type="button" className={css.newWork} onClick={() => select('home')}>
-              <Plus size={16} />
-              <span>{t('navigation.new')}</span>
+        <div className={css.navHeader}>
+          {brand}
+          <div className={css.quickActions}>
+            <button
+              type="button"
+              className={css.newWork}
+              aria-label={t('navigation.new')}
+              title={t('navigation.new')}
+              onClick={() => select('home')}
+            >
+              <Plus size={16} aria-hidden />
             </button>
-          </>
+            {account?.principal && (
+              <button
+                type="button"
+                className={css.iconButton}
+                aria-label={t('navigation.search')}
+                title={t('navigation.search') + ' · ⌘ K'}
+                onClick={search.show}
+              >
+                <Search size={16} aria-hidden />
+              </button>
+            )}
+          </div>
+        </div>
+        {account?.principal && (
+          <div className={css.assistantEntry}>
+            <button
+              type="button"
+              className={css.assistantPrimary}
+              title="Teloa"
+              onClick={openPrimary}
+            >
+              <EmployeeAvatar assistant size="sm" />
+              <span>Teloa</span>
+            </button>
+            <button
+              type="button"
+              className={clsx(css.iconButton, css.assistantToggle)}
+              aria-pressed={companionVisible}
+              aria-label={companionLabel}
+              title={companionLabel}
+              onClick={() => setCompanionVisible(!companionVisible)}
+            >
+              {companionVisible ? <Eye size={16} /> : <EyeOff size={16} />}
+            </button>
+          </div>
         )}
         <div className={css.navScroll}>
           <WorkbenchNavigationItems
@@ -623,34 +603,20 @@ function GuestWorkbench({
           )}
         </div>
         <div className={css.navFooter}>
-          {account?.principal ? (
-            <div className={css.footerTools}>
-              {accountButton}
-              <span className={css.footerSpacer} />
-              <button
-                type="button"
-                className={clsx(css.iconButton, view === 'settings' && css.active)}
-                aria-label={t('navigation.v2.settings')}
-                title={t('navigation.v2.settings')}
-                onClick={() => select('settings')}
-              >
-                <Settings2 size={16} aria-hidden />
-              </button>
-            </div>
-          ) : (
-            <>
-              <button
-                type="button"
-                className={css.navItem}
-                aria-current={view === 'settings' ? 'page' : undefined}
-                onClick={() => select('settings')}
-              >
-                <Settings2 size={16} />
-                <span>{t('navigation.v2.settings')}</span>
-              </button>
-              <div className={css.account}>{accountButton}</div>
-            </>
-          )}
+          <div className={css.footerTools}>
+            {accountButton}
+            <span className={css.footerSpacer} />
+            <button
+              type="button"
+              className={clsx(css.iconButton, view === 'settings' && css.active)}
+              aria-current={view === 'settings' ? 'page' : undefined}
+              aria-label={t('navigation.v2.settings')}
+              title={t('navigation.v2.settings')}
+              onClick={() => select('settings')}
+            >
+              <Settings2 size={16} aria-hidden />
+            </button>
+          </div>
         </div>
       </aside>
       {navOpen && (
@@ -685,7 +651,7 @@ function GuestWorkbench({
               <strong>{settingsTitle}</strong>
             </div>
           ) : (
-            <strong>{title}</strong>
+            <strong>{hubRow ? t('navigation.home') : title}</strong>
           )}
           {account?.principal && view === 'messages' && !groupRoute.open && (
             <button
@@ -722,7 +688,7 @@ function GuestWorkbench({
             type="button"
             className={clsx(css.button, guestCss.headerAccount)}
             aria-label={accountLabel}
-            disabled={pending}
+            aria-disabled={pending || undefined}
             onClick={() => request('account')}
           >
             {account ? initials || <UserRound size={16} /> : copy.login}
@@ -889,52 +855,35 @@ function GuestWorkbench({
                 onSessionLost={refreshIdentity}
               />
             </Suspense>
+          ) : view === 'home' ? (
+            <GuestHome
+              prompt={prompt}
+              maxLength={options.maxPromptLength}
+              pending={pending}
+              signedOut={!account}
+              notice={notice}
+              change={(value) => {
+                setPrompt(value)
+                options.onPromptChange(value)
+              }}
+              start={() => request('start')}
+              openAccount={() => request('account')}
+            />
           ) : (
             <div className={guestCss.content}>
-              {view === 'home' ? (
-                <section className={guestCss.home}>
-                  <h1>{copy.title}</h1>
-                  <form
-                    className={guestCss.composer}
-                    onSubmit={(event) => {
-                      event.preventDefault()
-                      request('start')
-                    }}
-                  >
-                    <textarea
-                      aria-label={copy.prompt}
-                      placeholder={copy.placeholder}
-                      maxLength={options.maxPromptLength}
-                      value={prompt}
-                      onChange={(event) => {
-                        setPrompt(event.target.value)
-                        options.onPromptChange(event.target.value)
-                      }}
-                    />
-                    <div className={guestCss.composerActions}>
-                      <button type="submit" className={guestCss.primary} disabled={pending}>
-                        <span>{pending ? copy.waiting : copy.start}</span>
-                        <ArrowUp size={16} />
-                      </button>
-                    </div>
-                  </form>
-                  <p className={guestCss.hint}>{copy.hint}</p>
-                </section>
-              ) : (
-                <section className={guestCss.empty}>
-                  <Icon size={32} />
-                  <h1>{title}</h1>
-                  <p>{copy.description[view]}</p>
-                  <button
-                    type="button"
-                    className={guestCss.primary}
-                    disabled={pending}
-                    onClick={() => request('account')}
-                  >
-                    {accountLabel}
-                  </button>
-                </section>
-              )}
+              <section className={guestCss.empty}>
+                <Icon size={24} aria-hidden="true" />
+                <h1>{title}</h1>
+                <p>{copy.description[view]}</p>
+                <button
+                  type="button"
+                  className={guestCss.primary}
+                  aria-disabled={pending || undefined}
+                  onClick={() => request('account')}
+                >
+                  {accountLabel}
+                </button>
+              </section>
               {notice && (
                 <p className={guestCss.notice} role="status">
                   {notice}

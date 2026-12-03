@@ -3,7 +3,7 @@ import { useI18n } from './i18n/provider.js'
 import { conversationHeaderCopy } from './conversation-header-copy.js'
 import css from './ConversationWelcome.module.css'
 
-export function ConversationWelcome() {
+export function ConversationWelcome({ subtitle }: { subtitle?: string | undefined }) {
   const { locale } = useI18n()
   return (
     <span className={css.welcome}>
@@ -11,7 +11,7 @@ export function ConversationWelcome() {
       <span role="heading" aria-level={1} className={css.headline}>
         {conversationHeaderCopy(locale, 'greeting')}
       </span>
-      <span className={css.subtitle}>{conversationHeaderCopy(locale, 'welcome')}</span>
+      <span className={css.subtitle}>{subtitle ?? conversationHeaderCopy(locale, 'welcome')}</span>
     </span>
   )
 }

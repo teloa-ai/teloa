@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DeploymentSession } from '@teloa/protocol'
 import { authenticate, signOut } from './session-client.ts'
+import { openDialog } from './dialog-focus.ts'
+import { useDialogDismiss } from './use-dialog-dismiss.ts'
+import { guestCopy } from './guest-copy.ts'
+import { resolveProductLocale } from './i18n/locale.ts'
+import base from './conversation/directory/dialog-base.module.css'
+import actions from './conversation/directory/ConversationActions.module.css'
 import css from './AccountDialog.module.css'
 
 interface Props {
@@ -16,13 +22,10 @@ export function AccountDialog({ state, onClose, onChange, language }: Props) {
   const [proof, setProof] = useState('')
   const [error, setError] = useState('')
   const [working, setWorking] = useState(false)
-  const zh = language.startsWith('zh'),
-    setup = state.status === 'setup-required'
-  useEffect(() => {
-    const el = dialog.current!
-    el.showModal()
-    return () => el.close()
-  }, [])
+  const copy = guestCopy(resolveProductLocale(language))
+  const setup = state.status === 'setup-required'
+  useEffect(() => openDialog(dialog.current), [])
+  const dismiss = useDialogDismiss(onClose, !working)
   async function submit(event: React.FormEvent) {
     event.preventDefault()
     if (working) return
@@ -35,31 +38,27 @@ export function AccountDialog({ state, onClose, onChange, language }: Props) {
       } else onChange(await authenticate(password, setup ? proof : undefined))
       onClose()
     } catch {
-      setError(zh ? '请核对输入并重试。' : 'Check your details and try again.')
+      setError(copy.form.error)
     } finally {
       setWorking(false)
     }
   }
-  const title =
-    state.status === 'signed-in'
-      ? zh
-        ? '账号'
-        : 'Account'
-      : setup
-        ? zh
-          ? '设置登录密码'
-          : 'Set a password'
-        : zh
-          ? '登录'
-          : 'Sign in'
+  const title = state.status === 'signed-in' ? copy.account : setup ? copy.form.setup : copy.login
   return (
-    <dialog ref={dialog} aria-labelledby="account-title" className={css.dialog} onCancel={onClose}>
-      <form onSubmit={submit}>
-        <h2 id="account-title">{title}</h2>
+    <dialog
+      ref={dialog}
+      aria-labelledby="account-title"
+      className={`${base.dialog} ${actions.dialog} ${css.account}`}
+      {...dismiss}
+    >
+      <form onSubmit={submit} className={actions.content} aria-busy={working}>
+        <header className={actions.header}>
+          <h2 id="account-title">{title}</h2>
+        </header>
         {setup && (
           <>
-            <label>
-              {zh ? '部署初始化码' : 'Deployment setup code'}
+            <label className={actions.field}>
+              {copy.form.code}
               <input
                 required
                 value={proof}
@@ -68,12 +67,8 @@ export function AccountDialog({ state, onClose, onChange, language }: Props) {
               />
             </label>
             <details className={css.setupHelp}>
-              <summary>{zh ? '如何获取初始化码' : 'How to get the setup code'}</summary>
-              <p>
-                {zh
-                  ? '在部署机器的 Teloa 目录中，按启动方式运行对应的命令。'
-                  : 'In the Teloa directory on the deployment machine, use the command for your installation.'}
-              </p>
+              <summary>{copy.form.help}</summary>
+              <p>{copy.form.instructions}</p>
               <dl>
                 <dt>pnpm</dt>
                 <dd>
@@ -87,17 +82,13 @@ export function AccountDialog({ state, onClose, onChange, language }: Props) {
                   </code>
                 </dd>
               </dl>
-              <p>
-                {zh
-                  ? '如果自定义了状态目录或 Compose 项目名，请使用启动时的同一设置。'
-                  : 'If you chose a state directory or Compose project name at startup, use the same setting here.'}
-              </p>
+              <p>{copy.form.custom}</p>
             </details>
           </>
         )}
         {state.status !== 'signed-in' && (
-          <label>
-            {zh ? '密码' : 'Password'}
+          <label className={actions.field}>
+            {copy.form.password}
             <input
               required
               type="password"
@@ -107,13 +98,17 @@ export function AccountDialog({ state, onClose, onChange, language }: Props) {
             />
           </label>
         )}
-        {error && <p role="alert">{error}</p>}
-        <footer>
-          <button type="button" onClick={onClose}>
-            {zh ? '取消' : 'Cancel'}
+        {error && (
+          <p role="alert" className={css.error}>
+            {error}
+          </p>
+        )}
+        <footer className={actions.footer}>
+          <button type="button" disabled={working} onClick={onClose}>
+            {copy.form.cancel}
           </button>
-          <button type="submit" disabled={working}>
-            {state.status === 'signed-in' ? (zh ? '退出登录' : 'Sign out') : title}
+          <button type="submit" className={actions.primary} disabled={working}>
+            {state.status === 'signed-in' ? copy.form.logout : title}
           </button>
         </footer>
       </form>

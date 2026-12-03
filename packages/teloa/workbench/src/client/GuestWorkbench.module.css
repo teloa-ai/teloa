@@ -1,152 +1,130 @@
-.guest {
-  --teloa-background: var(--teloa-design-bg);
-  --teloa-surface: var(--teloa-design-surface);
-  --teloa-sidebar: var(--teloa-design-sidebar);
-  --teloa-subtle: var(--teloa-design-subtle);
-  --teloa-border: var(--teloa-design-border);
-  --teloa-text: var(--teloa-design-text);
-  --teloa-muted: var(--teloa-design-muted);
-  --teloa-hover: var(--teloa-design-hover);
-  --teloa-focus: var(--teloa-design-muted);
-  --teloa-accent: var(--teloa-design-accent);
-  --teloa-shadow: var(--teloa-design-shadow);
-  --teloa-font-caption: var(--teloa-design-text-xs);
-  --teloa-font-control: var(--teloa-design-text-sm);
-  --teloa-font-body: var(--teloa-design-text-base);
-  --teloa-font-reading: var(--teloa-design-text-body);
-  --teloa-weight-medium: 500;
-  --teloa-weight-heading: 600;
-  --teloa-z-navigation: 71;
-  --teloa-z-nav-mask: 70;
-  --dsw-alias-brand-primary: var(--teloa-design-accent);
-  --dsw-alias-bg-mask-2: var(--teloa-design-overlay);
-  font-family: var(--teloa-design-font);
-}
-.guest * {
+.guest *,
+.guest *::before,
+.guest *::after {
   box-sizing: border-box;
 }
-.guest button,
-.guest textarea {
+.guest :where(button, textarea) {
   font-family: inherit;
 }
-.guest button:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-.guest button:focus-visible {
+.guest :where(button, textarea):focus-visible {
   outline: 2px solid var(--teloa-focus);
   outline-offset: 2px;
 }
+.guest button[aria-disabled='true'],
+.headerAccount[aria-disabled='true'] {
+  cursor: progress;
+  opacity: 0.6;
+}
 .headerAccount {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
-/* 访客侧栏沿用旧结构（品牌行 + 整宽新建），1.0 工作台侧栏把间距收进行容器，这里补回访客自己的留白。 */
-.guest aside nav {
-  margin-top: 4px;
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: clamp(32px, calc(30dvh - 150px), 160px) 16px 40px;
+  min-width: 0;
 }
-.guest aside > div:first-child {
-  padding-bottom: 14px;
+.hero .draft {
+  max-width: 712px;
+}
+.draft:has(textarea:focus-visible) {
+  outline: 2px solid var(--teloa-focus);
+  outline-offset: 2px;
+}
+.draft textarea {
+  display: block;
+  width: 100%;
+  max-height: 30dvh;
+  field-sizing: content;
+  resize: none;
+  border: 0;
+  background: transparent;
+}
+.draft textarea:focus-visible {
+  outline: none;
+}
+.draft textarea::placeholder {
+  color: var(--teloa-muted);
+  opacity: 1;
+}
+.guestTools {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  min-width: 0;
+}
+.guestTools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: var(--teloa-action-compact);
+  padding: 3px 6px;
+  border: 0;
+  border-radius: var(--teloa-design-r1);
+  background: transparent;
+  color: var(--teloa-secondary);
+  font: inherit;
+  font-size: var(--teloa-font-control);
+  line-height: var(--teloa-leading-label);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.guestTools button:hover {
+  background: var(--teloa-hover);
+  color: var(--teloa-text);
+}
+.guestTools svg {
+  flex: none;
 }
 .content {
   height: 100%;
   min-height: 0;
   overflow: auto;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 48px 32px;
-}
-.home {
-  width: 100%;
-  max-width: 740px;
-}
-.home h1,
-.empty h1 {
-  margin: 0 0 28px;
-  font-size: var(--teloa-font-page);
-  line-height: var(--teloa-leading-heading);
-  font-weight: var(--teloa-weight-heading);
-  color: var(--teloa-text);
-}
-.home h1 {
-  text-align: center;
-}
-.composer {
-  width: 100%;
-  border: 1px solid var(--teloa-border);
-  border-radius: var(--teloa-design-r3);
-  background: var(--teloa-surface);
-  box-shadow: 0 2px 12px #00000005;
-  padding: 16px;
-}
-.composer:focus-within {
-  border-color: var(--teloa-focus);
-  box-shadow: 0 0 0 1px var(--teloa-focus);
-}
-.composer textarea {
-  display: block;
-  width: 100%;
-  min-height: 110px;
-  max-height: 40vh;
-  resize: vertical;
-  border: 0;
-  outline: none;
-  color: var(--teloa-text);
-  background: transparent;
-  font-size: var(--teloa-design-text-body);
-  line-height: var(--teloa-leading-body);
-}
-.composer textarea::placeholder {
-  color: var(--teloa-muted);
-}
-.composerActions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  margin-top: 12px;
-}
-.primary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 8px 14px;
-  border: 0;
-  border-radius: 9px;
-  background: var(--teloa-text);
-  color: var(--teloa-background);
-  font-size: var(--teloa-design-text-sm);
-  font-weight: 500;
-  cursor: pointer;
-}
-.primary:hover {
-  opacity: 0.9;
-}
-.hint {
-  text-align: center;
-  margin: 16px 0 0;
-  font-size: var(--teloa-font-caption);
-  color: var(--teloa-muted);
+  padding: clamp(32px, 16dvh, 160px) var(--teloa-page-gutter) 32px;
 }
 .empty {
-  max-width: 520px;
+  max-width: 480px;
   text-align: center;
 }
 .empty > svg {
-  color: var(--teloa-muted);
-  margin-bottom: 18px;
+  box-sizing: content-box;
+  padding: 12px;
+  border-radius: var(--teloa-design-r3);
+  background: var(--teloa-subtle);
+  color: var(--teloa-secondary);
 }
 .empty h1 {
+  margin: 12px 0 6px;
   font-size: var(--teloa-font-page);
-  margin-bottom: 10px;
+  font-weight: var(--teloa-weight-heading);
+  line-height: var(--teloa-leading-heading);
 }
 .empty p {
-  margin: 0 0 24px;
+  margin: 0 0 20px;
   color: var(--teloa-muted);
   font-size: var(--teloa-font-body);
   line-height: var(--teloa-leading-body);
+}
+.primary {
+  min-height: var(--teloa-control-height);
+  padding: 6px 16px;
+  border: 0;
+  border-radius: var(--teloa-design-r1);
+  background: var(--teloa-primary);
+  color: var(--teloa-on-primary);
+  font: inherit;
+  font-size: var(--teloa-font-control);
+  cursor: pointer;
+}
+.primary:hover {
+  filter: brightness(0.94);
 }
 .notice {
   color: var(--teloa-muted);
@@ -154,39 +132,23 @@
   line-height: var(--teloa-leading-body);
   margin: 12px 0 0;
   text-align: center;
+  max-width: 740px;
+  width: 100%;
 }
 @media (max-width: 740px) {
-  .content {
-    padding: 32px 20px;
-    align-items: flex-start;
+  .hero {
+    padding-block-start: clamp(24px, 5dvh, 44px);
+    padding-bottom: 32px;
   }
-  .home {
-    margin-top: 15vh;
+  .draft textarea {
+    font-size: var(--teloa-font-touch-input);
   }
-  .home h1 {
-    font-size: var(--teloa-font-page);
-    margin-bottom: 24px;
-  }
-  .composer textarea {
-    font-size: var(--teloa-font-section);
-    min-height: 120px;
+  .guestTools button {
+    min-height: 36px;
   }
   .primary {
     min-height: 44px;
   }
-  .empty {
-    margin-top: 15vh;
-  }
-  .headerAccount {
-    min-height: 36px !important;
-  }
-}
-.content {
-  flex-direction: column;
-}
-.notice {
-  max-width: 740px;
-  width: 100%;
 }
 .settingsMain {
   display: flex;

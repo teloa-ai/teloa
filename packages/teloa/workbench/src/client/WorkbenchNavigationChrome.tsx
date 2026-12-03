@@ -1,5 +1,16 @@
 import clsx from 'clsx'
-import { LayoutGrid, MessageSquare, Users, Library, Folder, Store, X } from 'lucide-react'
+import {
+  CalendarClock,
+  Inbox,
+  LayoutGrid,
+  ListTodo,
+  MessageSquare,
+  Users,
+  Library,
+  Folder,
+  Store,
+  X,
+} from 'lucide-react'
 import type { WorkbenchView } from './navigation.ts'
 import { useI18n } from './i18n/provider.js'
 import { applicationProductName, type ApplicationPresentation } from './application-presentation.js'
@@ -22,10 +33,10 @@ const primaryNavigationGroupKeys = {
 } as const
 
 export const workbenchHubNavigation = [
-  ['home', 'workbench.hub.overview'],
-  ['attention', 'navigation.attention'],
-  ['tasks', 'navigation.tasks'],
-  ['plans', 'navigation.plans'],
+  ['home', 'workbench.hub.overview', LayoutGrid],
+  ['attention', 'navigation.attention', Inbox],
+  ['tasks', 'navigation.tasks', ListTodo],
+  ['plans', 'navigation.plans', CalendarClock],
 ] as const
 export type WorkbenchHubView = (typeof workbenchHubNavigation)[number][0]
 export const isWorkbenchHubView = (view: WorkbenchView): view is WorkbenchHubView =>

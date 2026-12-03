@@ -1,9 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { openDialog } from '../dialog-focus.ts'
 import { useDialogDismiss } from '../use-dialog-dismiss.ts'
 import { useI18n } from '../i18n/provider.tsx'
-import base from '../AccountDialog.module.css'
+import base from '../conversation/directory/dialog-base.module.css'
 import css from './BusinessBuilderPanel.module.css'
 
 export function LeaveDraft() {
@@ -48,7 +47,7 @@ export function LeaveDraft() {
   }, [target])
   const dismiss = useDialogDismiss(() => choose(null))
   if (!target) return null
-  return createPortal(
+  return (
     <dialog
       ref={dialog}
       className={[base.dialog, css.leaveDialog, css.panel].join(' ')}
@@ -78,7 +77,6 @@ export function LeaveDraft() {
           {t('business.plan.continue')}
         </button>
       </div>
-    </dialog>,
-    document.body,
+    </dialog>
   )
 }

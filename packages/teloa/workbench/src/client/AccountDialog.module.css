@@ -1,51 +1,41 @@
-.dialog {
-  width: min(380px, 88vw);
-  box-sizing: border-box;
-  color: CanvasText;
-  background: Canvas;
-  border: 1px solid #8886;
-  border-radius: 14px;
-  font:
-    14px/1.5 system-ui,
-    sans-serif;
-  padding: 24px;
-}
-.dialog::backdrop {
-  background: #18181855;
-}
-.dialog h2 {
-  font-size: 20px;
-  margin: 0 0 16px;
-}
-.dialog label {
-  display: grid;
-  gap: 5px;
-  margin: 12px 0;
-}
-.dialog input,
-.dialog button {
-  font: inherit;
-  color: inherit;
-  background: Canvas;
-  border: 1px solid #8888;
-  padding: 7px 10px;
-  border-radius: 6px;
-}
-.dialog footer {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-  margin-top: 20px;
+.account {
+  width: 400px;
 }
 .setupHelp {
-  font-size: 0.9em;
+  margin: 8px 0 16px;
+  color: var(--teloa-muted);
+  font-size: var(--teloa-font-caption);
 }
 .setupHelp summary {
+  width: fit-content;
+  padding-block: 4px;
+  color: var(--teloa-secondary);
   cursor: pointer;
 }
+.setupHelp p {
+  margin: 8px 0;
+}
+.setupHelp dl {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: var(--teloa-design-r1);
+  background: var(--teloa-subtle);
+}
+.setupHelp dt {
+  color: var(--teloa-text);
+  font-weight: var(--teloa-weight-medium);
+}
 .setupHelp dd {
-  margin: 0 0 8px;
+  margin: 2px 0 8px;
+}
+.setupHelp dd:last-child {
+  margin-bottom: 0;
 }
 .setupHelp code {
+  font-family: var(--teloa-font-mono);
   overflow-wrap: anywhere;
+}
+.error {
+  margin: 12px 0 0;
+  color: var(--teloa-danger);
 }

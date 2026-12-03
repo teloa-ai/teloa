@@ -235,7 +235,7 @@
     0 0 0 1px var(--teloa-border-strong),
     var(--teloa-composer-shadow);
 }
-.frame :global([data-teloa-home] [data-composer-card]) {
+.frame :global(:is([data-teloa-home], [data-guest-home]) [data-composer-card]) {
   --dsw-radius-panel: 16px;
   border-radius: 16px;
 }

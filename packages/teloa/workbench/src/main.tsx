@@ -1,4 +1,5 @@
 import { createRoot } from 'react-dom/client'
+import { createPortal } from 'react-dom'
 import { mountGuestWorkbench } from './client/guest.tsx'
 import { readSession } from './client/session-client.ts'
 import { endWorkbenchSession } from './client/feeds/shared-events.ts'
@@ -10,6 +11,7 @@ import type { DeploymentSession } from '@teloa/protocol'
 
 const language = navigator.language || 'en'
 document.documentElement.lang = language
+const workbench = document.getElementById('workbench')!
 const accountRoot = createRoot(document.getElementById('account')!)
 let current: DeploymentSession | undefined
 let sessionRead = 0
@@ -56,19 +58,22 @@ async function openAccount() {
   const state = await readSession()
   return new Promise<void>((resolve) => {
     accountRoot.render(
-      <AccountDialog
-        language={document.documentElement.lang || language}
-        state={state}
-        onChange={update}
-        onClose={() => {
-          accountRoot.render(null)
-          resolve()
-        }}
-      />,
+      createPortal(
+        <AccountDialog
+          language={document.documentElement.lang || language}
+          state={state}
+          onChange={update}
+          onClose={() => {
+            accountRoot.render(null)
+            resolve()
+          }}
+        />,
+        workbench.querySelector('[data-guest-workbench]') ?? workbench,
+      ),
     )
   })
 }
-const shell = mountGuestWorkbench(document.getElementById('workbench')!, {
+const shell = mountGuestWorkbench(workbench, {
   product: 'Free',
   sessionPending: true,
   onLocaleChange: (locale) => {
