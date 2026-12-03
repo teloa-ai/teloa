@@ -290,8 +290,10 @@ test(
       assert.equal(await editor.innerText(), '还没发送的草稿')
       await launcher.focus()
       await launcher.press('Enter')
-      await editor.press('ArrowDown')
-      await list.getByRole('option', { name: /反馈/, selected: true }).waitFor()
+      for (const name of [/目标/, /计划/, /反馈/]) {
+        await editor.press('ArrowDown')
+        await list.getByRole('option', { name, selected: true }).waitFor()
+      }
       assert.equal(
         await editor.evaluate(
           (e) =>

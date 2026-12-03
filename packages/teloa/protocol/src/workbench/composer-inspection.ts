@@ -109,4 +109,5 @@ export const inspectionSchemas = {
   panel: contextPanel,
   metrics: contextMetrics,
   activity: conversationActivity,
+  export: z.strictObject({ log: z.string().min(1) }),
 } as const

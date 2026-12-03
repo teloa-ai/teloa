@@ -1,4 +1,4 @@
-import type { VisibleMessage } from '@teloa/protocol'
+import { conversationMentionLabels, type VisibleMessage } from '@teloa/protocol'
 
 export interface TurnRailItem {
   turn: number
@@ -42,7 +42,8 @@ export function visibleTurns(messages: readonly VisibleMessage[]) {
       if (message.executionId) byExecution.set(message.executionId, item)
     } else {
       const item = message.executionId ? byExecution.get(message.executionId) : turns.at(-1)
-      if (item && message.body.trim()) item.response = preview(message.body, 120)
+      if (item && message.body.trim())
+        item.response = preview(conversationMentionLabels(message.body), 120)
     }
   }
   return turns

@@ -37,17 +37,36 @@ export function contextSnapshot(
   sessionId: string,
   directory: string,
   view: ContextView,
-): ContextPanel | ContextMetrics | ConversationActivity | null {
+): ContextPanel | ContextMetrics | ConversationActivity | { log: string } | null {
   const { header, projections } = observation
   if (
     header.id !== sessionId ||
     header.cwd !== directory ||
     header.parentSession ||
     header.origin ||
-    observation.inheritedEventCount ||
-    !projections
+    observation.inheritedEventCount
   )
     return null
+  if (view === 'export') {
+    const first = {
+      type: 'session',
+      version: header.version,
+      id: header.id,
+      createdAt: header.createdAt,
+      cwd: header.cwd,
+      isSeeded: header.isSeeded,
+      delegationDepth: header.delegationDepth ?? 0,
+      agentPreset: header.agentPreset,
+    }
+    return {
+      log: [
+        JSON.stringify(first),
+        ...observation.events.map((event) => JSON.stringify(event)),
+        '',
+      ].join('\n'),
+    }
+  }
+  if (!projections) return null
   const values = projections.values
   if (view === 'panel') {
     const selected = Object.fromEntries(

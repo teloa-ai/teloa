@@ -520,6 +520,7 @@ export * from './workbench/side-chats.ts'
 export * from './workbench/terminals.ts'
 export * from './workbench/node-enrollment.ts'
 export * from './workbench/employee-integrations.ts'
+export * from './workbench/composer-triggers.ts'
 export * from './workbench/conversation-directory.ts'
 
 export * from './workbench/employee-dialogues.ts'

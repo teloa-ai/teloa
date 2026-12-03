@@ -57,6 +57,9 @@ export class ConversationPlaces {
       ...(!stored.fixed &&
         !n.revoked &&
         this.ctx.nodes.supportsAssistantCreator(n.nodeId) && { supportsCreator: true as const }),
+      ...(!stored.fixed &&
+        !n.revoked &&
+        this.ctx.nodes.supportsComposerCommands(n.nodeId) && { composerCommands: true as const }),
       profile: n.profile,
     }))
     const environmentId = stored.environmentId ?? nodes.rows[0]?.id ?? null
@@ -203,6 +206,7 @@ export class ConversationPlaces {
   }
 }
 const directoryInput = z.strictObject({
+  referenceQuery: z.string().max(1024).optional(),
   path: environmentPath.optional(),
   after: z.string().max(1024).optional(),
 })
@@ -244,14 +248,21 @@ export const environmentsPlugin = {
           input = directoryInput.safeParse(Object.fromEntries(url.searchParams))
         if (!input.success) throw new HttpError(422, 'invalid_directory')
         const target = () =>
-          ctx.database.transaction((c) => workspaceTarget(c, owner, params.id!, false))
+          ctx.database.transaction((c) =>
+            workspaceTarget(c, owner, params.id!, input.data.referenceQuery !== undefined),
+          )
         const { nodeId } = await target()
+        if (input.data.referenceQuery !== undefined && !ctx.nodes.supportsComposerCommands(nodeId))
+          throw new HttpError(409, 'node_composer_commands_required')
         const result = await ctx.nodes.readDirectory(nodeId, {
+          ...(input.data.referenceQuery !== undefined && {
+            referenceQuery: input.data.referenceQuery,
+          }),
           path: input.data.path ?? null,
           after: input.data.after ?? null,
           entries: true,
         })
-        await target()
+        if ((await target()).nodeId !== nodeId) throw new HttpError(409, 'environment_unavailable')
         return result
       },
     )

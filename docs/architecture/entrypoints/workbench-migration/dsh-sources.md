@@ -4,6 +4,8 @@
 
 上游源码取 `dsh-v0.2.1-rc.2` 的提交 `687f282e8625c6b8d11ff58211a90524be2e4317`。表内 `ui-*` 是 `@deepseek-ai/dsh-client-` 后的包名。各包的 `package.json#repository.directory` 定位固定提交的源目录。常规 UI 包在 `packages/client/<包名后缀>/`，例外在表中注明。组件名可在发布包 `lib/types` 和 `lib/client.js` 或其组件导出中交叉核对。例如 `ui-conversation` 的 `src/client/skeleton/InputBar`、`ui-chat` 的 `src/client/chat/ChatView` 和 `ui-sidebar-terminal` 的 `src/client/LazyTerminalBody`。实施时取对应 TS/TSX 和样式源码，保留翻译、图标和许可。独立前端正常构建，无须加载 DSH 的模块装载器。
 
+私人对话的命令行复用 DSH 的 `command-goal`、`plan-mode`、`command-compact` 和 `file-reference-local/search`。工作台采用其浏览器端文件提及语法，运行时通过所选个人 Node 协商能力。平台按本人及工作空间解析明确选择的会话引用，仅取所引对话最近二十条可见消息，每条最多 2048 个字符。执行时固定摘录并标记截断，原消息保留引用。回退采用已有对话副本机制，按所选用户消息的序号截取前缀。[输入框操作说明](../../../teams/conversation-environments.md#用斜杠调用命令用--引用文件和对话)
+
 ## 当前 Teloa 源码的完整取材范围
 
 `git ls-tree -r --name-only 61192a3b -- packages/client/ui-workbench/src packages/client/ui-kit/src packages/realtime-voice/src/client` 可列出基准路径。逐页表标出主要入口和接线位置，迁移范围包含入口实际使用的各层组件、交互、样式及资源。公共源码只需迁入一次，各使用页面都要核对行为。

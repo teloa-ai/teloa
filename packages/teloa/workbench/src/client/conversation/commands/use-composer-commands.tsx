@@ -1,7 +1,10 @@
 import { Fragment, useContext, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { GroupParticipant } from '@teloa/protocol'
 import clsx from 'clsx'
-import { MessagesSquare } from 'lucide-react'
+import { MessagesSquare, ChevronRight, CornerLeftUp } from 'lucide-react'
+import type { LexicalEditor } from 'lexical'
+import { useActiveMention } from './editor-reference.ts'
+import { useReferenceRows, type MenuRow, type ReferenceScope } from './use-reference-rows.ts'
 import { SideSelection } from '../../side-chats/selection.tsx'
 import { useI18n } from '../../i18n/provider.tsx'
 import { MenuSurface } from '../primitives/MenuSurface.tsx'
@@ -12,7 +15,6 @@ import {
   IconDatabaseOutlineRegular,
   IconPaperPlaneOutlineRegular,
   IconPlusOutlineMedium,
-  IconUserOutlineRegular,
 } from '../primitives/icons/index.tsx'
 import { rankByName } from '../primitives/rank-by-name.ts'
 import { attachNativeComposerMenuViewport } from './native-menu-viewport.ts'
@@ -21,6 +23,9 @@ import menu from './MenuView.module.css'
 import input from '../InputBar.module.css'
 
 interface CommandInput {
+  lexical: LexicalEditor
+  scope?: ReferenceScope | undefined
+  privateCommands?: MenuRow[] | undefined
   editor: HTMLElement | null
   enabled: boolean
   text: string
@@ -36,6 +41,9 @@ interface CommandInput {
 /** The fixed DSH command rows and the original workbench viewport share the resident draft editor. */
 export function useComposerCommands({
   editor,
+  lexical,
+  scope,
+  privateCommands,
   enabled,
   text,
   change,
@@ -55,21 +63,31 @@ export function useComposerCommands({
   const [dismissed, setDismissed] = useState<string | null>(null),
     [active, setActive] = useState('')
   const typed = /^\/([^\s/]*)$/u.exec(text)
-  const mention = mentionEmployees && /(?:^|\s)@([^\s@]{0,80})$/u.exec(text)
-  const listEmployees = !launcher && !!mention
-  const query = launcher ? '' : (mention?.[1] ?? typed?.[1] ?? '')
-  const candidates = [
+  const at = useActiveMention(lexical)
+  const mention =
+    enabled && focused && !launcher && (scope || mentionEmployees) && text !== dismissed
+      ? at
+      : undefined
+  const references = useReferenceRows(lexical, mention, scope, mentionEmployees)
+  const query = launcher ? '' : (typed?.[1] ?? '')
+  const add = t('composerCommands.add'),
+    commands = t('composerCommands.commands')
+  const candidates: MenuRow[] = [
     {
       name: 'file',
-      label: t('market.forms.upload'),
+      label: t('trigger.file'),
+      alias: 'file',
+      group: add,
       icon: IconPaperclipOutlineRegular,
       run: openFile,
-      description: '',
     },
+    ...(privateCommands ?? []).filter((row) => row.group === add),
     ...(openFeedback && editor
       ? [
           {
             name: 'feedback',
+            alias: 'feedback',
+            group: add,
             label: t('feedback.menu'),
             icon: IconPaperPlaneOutlineRegular,
             run: () => openFeedback(editor),
@@ -81,7 +99,7 @@ export function useComposerCommands({
       ? [
           {
             name: 'side-history',
-            menuOnly: true,
+            group: add,
             label: t('side.history'),
             icon: MessagesSquare,
             run: () => side.openList(editor),
@@ -89,10 +107,15 @@ export function useComposerCommands({
           },
         ]
       : []),
+    ...(privateCommands ?? []).filter(
+      (row) => row.group === commands && row.name !== 'export' && row.name !== 'rewind',
+    ),
     ...(openModel
       ? [
           {
             name: 'model',
+            alias: 'model',
+            group: commands,
             label: t('composer.model'),
             icon: IconDatabaseOutlineRegular,
             run: openModel,
@@ -100,10 +123,13 @@ export function useComposerCommands({
           },
         ]
       : []),
+    ...(privateCommands ?? []).filter((row) => row.name === 'export' || row.name === 'rewind'),
     ...(openContext
       ? [
           {
             name: 'context',
+            alias: 'context',
+            group: commands,
             label: t('composer.context'),
             icon: IconDatabaseOutlineRegular,
             run: openContext,
@@ -115,6 +141,8 @@ export function useComposerCommands({
       ? [
           {
             name: 'save-material',
+            alias: 'save-material',
+            group: commands,
             label: t('material.message.save'),
             icon: IconFolderOpenOutlineRegular,
             run: openMaterialCommand,
@@ -123,30 +151,9 @@ export function useComposerCommands({
         ]
       : []),
   ]
-  const employees = listEmployees
-    ? (mentionEmployees ?? []).map((employee) => ({
-        name: employee.id,
-        label: employee.name + ' · ' + employee.teamName,
-        description: '',
-        icon: IconUserOutlineRegular,
-        run: () => {
-          const at = text.lastIndexOf('@')
-          const matches = mentionEmployees!.filter((person) => person.name === employee.name)
-          const label =
-            matches.length === 1 ? employee.name : employee.name + '（' + employee.teamName + '）'
-          change(text.slice(0, at) + '@' + label + ' ')
-        },
-      }))
-    : []
-  const rows = rankByName(listEmployees ? employees : candidates, query).slice(
-    0,
-    listEmployees ? 12 : undefined,
-  )
+  const rows = mention ? references.rows : rankByName(candidates, query)
   const open =
-    !!editor &&
-    enabled &&
-    rows.length > 0 &&
-    (launcher || (focused && (!!typed || listEmployees) && text !== dismissed))
+    !!editor && enabled && (launcher || (focused && (!!typed || !!mention) && text !== dismissed))
   const index = Math.max(
     0,
     rows.findIndex((row) => row.name === active),
@@ -159,11 +166,15 @@ export function useComposerCommands({
   }
   function choose(position: number) {
     const row = rows[position]
-    if (!row || !open) return
+    if (!row || !open || row.disabled) return
     dismiss()
-    if (typed && !launcher) change('')
+    if (typed) change('')
     row.run()
   }
+  useLayoutEffect(() => {
+    if (open && active)
+      anchor.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [active, open])
   const dismissLauncher = useRef<() => boolean>(() => false)
   dismissLauncher.current = () => {
     if (!open) return false
@@ -219,6 +230,7 @@ export function useComposerCommands({
       switch (event.key) {
         case 'ArrowDown':
         case 'ArrowUp':
+          if (!rows.length) break
           setActive(
             rows[(index + (event.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length]!.name,
           )
@@ -227,8 +239,18 @@ export function useComposerCommands({
           dismiss()
           break
         case 'Tab':
-          if (event.shiftKey) dismiss()
-          else choose(index)
+          if (event.shiftKey) {
+            dismiss()
+            return
+          }
+          if (rows[index]?.drill) {
+            rows[index]!.drill!()
+            setActive('')
+          } else if (rows.length) choose(index)
+          else {
+            dismiss()
+            return
+          }
           break
         case 'Enter':
           if (event.shiftKey) return
@@ -248,7 +270,7 @@ export function useComposerCommands({
     }
   })
   return {
-    list: open ? { id, active: optionId(index) } : undefined,
+    list: open ? { id, active: rows.length ? optionId(index) : undefined } : undefined,
     overlay: (
       <div ref={anchor} className={input.overlayAnchor} data-composer-overlay>
         {open && (
@@ -258,54 +280,89 @@ export function useComposerCommands({
               role="listbox"
               id={id}
               aria-label={t('composerCommands.candidates')}
-              aria-activedescendant={optionId(index)}
+              aria-activedescendant={rows.length ? optionId(index) : undefined}
             >
-              <div className={menu.sectionTitle} role="presentation">
-                {t(
-                  listEmployees
-                    ? 'employeeForward.mention'
-                    : query
-                      ? 'composerCommands.commands'
-                      : 'composerCommands.add',
-                )}
-              </div>
+              {mention && references.dir && (
+                <button
+                  type="button"
+                  className={menu.breadcrumb}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    references.up()
+                    setActive('')
+                  }}
+                  aria-label={t('place.parent')}
+                >
+                  <CornerLeftUp size={13} />
+                  {references.dir}
+                </button>
+              )}
               {rows.map((row, position) => (
                 <Fragment key={row.name}>
-                  {!listEmployees &&
-                    !query &&
-                    (row.name === 'model' || (!openModel && row.name === 'context')) && (
-                      <div className={menu.sectionTitle} role="presentation">
-                        {t('composerCommands.commands')}
-                      </div>
-                    )}
-                  <button
-                    id={optionId(position)}
-                    type="button"
-                    role="option"
-                    tabIndex={-1}
-                    aria-selected={position === index}
-                    className={clsx(menu.item, position === index && menu.active)}
-                    onMouseDown={(event) => {
-                      if (event.button === 0) event.preventDefault()
-                    }}
-                    onClick={() => choose(position)}
-                    onMouseMove={() => setActive(row.name)}
-                  >
-                    <span className={menu.itemIcon} aria-hidden>
-                      <row.icon size={14} />
-                    </span>
-                    <span className={menu.itemName}>{row.label}</span>
-                    {!listEmployees &&
-                      !('menuOnly' in row) &&
-                      row.label.toLowerCase() !== row.name && (
-                        <span className={menu.itemAlias}>{row.name}</span>
+                  {rows[position - 1]?.group !== row.group && (
+                    <div className={menu.sectionTitle} role="presentation">
+                      {row.group}
+                    </div>
+                  )}
+                  <div className={menu.row}>
+                    <button
+                      id={optionId(position)}
+                      type="button"
+                      role="option"
+                      tabIndex={-1}
+                      aria-selected={position === index}
+                      className={clsx(
+                        menu.item,
+                        mention && menu.reference,
+                        position === index && menu.active,
                       )}
-                    {row.description && (
-                      <span className={menu.itemDescription}>{row.description}</span>
+                      disabled={row.disabled}
+                      onMouseDown={(event) => {
+                        if (event.button === 0) event.preventDefault()
+                      }}
+                      onClick={() => choose(position)}
+                      onMouseMove={() => setActive(row.name)}
+                    >
+                      <span className={menu.itemIcon} aria-hidden>
+                        <row.icon size={14} />
+                      </span>
+                      <span className={menu.itemName}>{row.label}</span>
+                      {row.alias && row.label.toLowerCase() !== row.alias && (
+                        <span className={menu.itemAlias}>{row.alias}</span>
+                      )}
+                      {row.description && (
+                        <span className={menu.itemDescription}>{row.description}</span>
+                      )}
+                    </button>
+                    {row.drill && (
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        className={menu.drill}
+                        aria-label={t('trigger.enterFolder', { name: row.label })}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          row.drill?.()
+                          setActive('')
+                        }}
+                      >
+                        <kbd>Tab</kbd>
+                        <ChevronRight size={14} />
+                      </button>
                     )}
-                  </button>
+                  </div>
                 </Fragment>
               ))}
+              {mention && references.error && (
+                <div className={menu.status} role="status">
+                  {references.error}
+                </div>
+              )}
+              {!rows.length && (
+                <div className={menu.status} role="status">
+                  {mention ? references.empty : t('trigger.noResults')}
+                </div>
+              )}
             </div>
           </MenuSurface>
         )}

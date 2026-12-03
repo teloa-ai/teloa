@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 export const contextInspectionVersion = 23
 export const conversationActivityVersion = 24
-export const contextView = z.enum(['summary', 'panel', 'metrics', 'activity'])
+export const contextView = z.enum(['summary', 'panel', 'metrics', 'activity', 'export'])
 export type ContextView = z.infer<typeof contextView>
 export const contextPartBytes = 24 * 1024
 export const contextPayloadLimit = 32 * 1024 * 1024

@@ -1,3 +1,8 @@
+import { conversationMentions } from '@teloa/protocol'
+import { Compass, Download, History, ListChecks, Minimize2, ShieldCheck } from 'lucide-react'
+import type { MenuRow } from './commands/use-reference-rows.ts'
+import { PrivateCommandDialog, type PrivateSheet } from './commands/PrivateCommandDialog.tsx'
+import { ReferenceChip } from './references/ReferenceChip.tsx'
 import { ConversationRail } from './insights/ConversationRail.tsx'
 import insightCss from './insights/insights.module.css'
 import { PrivateConversationMode } from '../models/presets/PrivateConversationMode.tsx'
@@ -79,6 +84,20 @@ const MarkdownText = loadWorkbenchPage(async () => ({
   default: (await import('./primitives/markdown/MarkdownText.tsx')).MarkdownText,
 }))
 
+function renderMentions(text: string) {
+  const nodes: ReactNode[] = []
+  let start = 0
+  for (const item of conversationMentions(text)) {
+    nodes.push(
+      text.slice(start, item.start),
+      <ReferenceChip key={item.start} label={item.title} appearance="session" invalid={false} />,
+    )
+    start = item.start + item.text.length
+  }
+  nodes.push(text.slice(start))
+  return nodes
+}
+
 function Row({
   id,
   role,
@@ -116,7 +135,7 @@ function Row({
                 part.reference ? (
                   <RecordChip key={index} reference={part.reference} open />
                 ) : (
-                  part.text
+                  renderMentions(part.text)
                 ),
               )}
             </div>
@@ -197,6 +216,41 @@ export function ConversationPane({
     chat.turnOutcomeRevision + chat.messages.length,
     ownerScope,
   )
+  const [commandSheet, setCommandSheet] = useState<{ scope: string; kind: PrivateSheet }>()
+  const commandScope = ownerScope + '/' + chat.id + '/' + (chat.place.data?.revision ?? '')
+  const commandsAvailable = chat.place.data?.environments.find(
+    (e) => e.id === chat.place.data?.environmentId,
+  )?.composerCommands
+  const commandRows: MenuRow[] | undefined = assistantConversation
+    ? (
+        [
+          ['goal', Compass, 'composerCommands.add'],
+          ['plan', ListChecks, 'composerCommands.add'],
+          ['compact', Minimize2, 'composerCommands.commands'],
+          ['permission', ShieldCheck, 'composerCommands.commands'],
+          ['export', Download, 'composerCommands.commands'],
+          ['rewind', History, 'composerCommands.commands'],
+        ] as const
+      ).map(([name, icon, group]) => ({
+        name,
+        alias: name,
+        group: t(group),
+        label: t(`trigger.${name}`),
+        icon,
+        description: t(`trigger.${name}Hint`),
+        disabled: (name === 'goal' || name === 'plan' || name === 'compact') && !commandsAvailable,
+        run: () => {
+          if (name === 'compact') {
+            void submit('/compact')
+            return
+          }
+          if (name === 'goal' || name === 'plan') {
+            const draft = chat.draft.startsWith('/') ? '' : chat.draft
+            chat.setDraft('/' + name + ' ' + draft)
+          } else setCommandSheet({ scope: commandScope, kind: name })
+        },
+      }))
+    : undefined
   const showViews = !home && assistantConversation && !!chat.id
   const [selection, setSelection] = useState<{ key: string; view: ConversationView }>()
   const viewKey = ownerScope + '/' + chat.id
@@ -298,6 +352,12 @@ export function ConversationPane({
   }, [home])
   async function submit(text: string, grantId?: string) {
     const id = chat.id
+    const local = /^\/(permission|export|rewind)$/u.exec(text.trim())?.[1]
+    if (!grantId && assistantConversation && local) {
+      chat.setDraft('')
+      setCommandSheet({ scope: commandScope, kind: local as PrivateSheet })
+      return
+    }
     if (
       !grantId &&
       assistantConversation &&
@@ -439,6 +499,10 @@ export function ConversationPane({
     turn_review_context_unavailable: t('place.upgrade'),
     record_conversation_team_changed: t('place.changed'),
     record_version_missing: t('business.records.reference.unavailable'),
+    node_composer_commands_required: t('place.upgrade'),
+    composer_command_attachments: t('trigger.separateFiles'),
+    private_reference_unavailable: t('trigger.sessionsUnavailable'),
+    too_many_conversation_references: t('trigger.sessionLimit'),
     too_many_record_references: t('business.records.reference.limit'),
     invalid_assistant_message: t('place.messageRejected'),
     task_draft_source_changed: t('task.draft.sourceChanged'),
@@ -1072,6 +1136,12 @@ export function ConversationPane({
                       }
                       hero={hero}
                       openFile={() => filePicker.current?.click()}
+                      referenceScope={
+                        assistantConversation && chat.id && chat.place.data
+                          ? { conversation: chat.id, place: chat.place.data }
+                          : undefined
+                      }
+                      privateCommands={commandRows}
                       openFeedback={openFeedback}
                       mentionEmployees={
                         assistantConversation ? employees.data?.employees : undefined
@@ -1213,6 +1283,23 @@ export function ConversationPane({
         </div>
       </div>
       {inspection.dialog}
+      {commandSheet?.scope === commandScope &&
+        assistantConversation &&
+        chat.place.data &&
+        chat.id && (
+          <PrivateCommandDialog
+            key={commandScope + commandSheet.kind}
+            kind={commandSheet.kind}
+            conversation={chat.id}
+            ownerScope={ownerScope}
+            place={chat.place.data}
+            request={chat.placeRequest}
+            busy={chat.updatingPlace}
+            messages={chat.messages}
+            close={() => setCommandSheet(undefined)}
+            openConversation={openConversation}
+          />
+        )}
       {reviewSource && reviewSource.conversation === chat.id && (
         <Suspense>
           <TurnReview

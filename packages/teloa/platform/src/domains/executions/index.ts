@@ -71,6 +71,7 @@ interface PeerCapabilities {
   executionTeam: boolean
   replyWorkingFiles: boolean
   turnReview: boolean
+  composerCommands: boolean
   assistantCreator: boolean
   operations: boolean
   teamWork: boolean
@@ -92,6 +93,7 @@ function missingCapability(
   peer: PeerCapabilities,
   modelAccount: string | null,
 ) {
+  if (command.composerCommand && !peer.composerCommands) return 'node_composer_commands_required'
   if (command.continueFrom && !peer.continuation) return 'node_continuation_capability_required'
   if (command.reviewFiles && !peer.turnReview) return 'node_turn_review_capability_required'
   const action = command.action
@@ -216,6 +218,8 @@ export class Executions {
     ) => Promise<{
       target: Binding
       place: ExecutionPlace | undefined
+      composerCommand?: true
+      referenceContext?: string
       reportWorkingFiles?: boolean
     }>,
     modelCapabilities: (
@@ -295,16 +299,22 @@ export class Executions {
       if (policy?.kind === 'employee' && !modelId)
         throw new HttpError(409, 'employee_binding_missing')
       const basics = policy ? null : await this.profiles.forWork(client, scope)
+      const { target, place, reportWorkingFiles, composerCommand, referenceContext } =
+        await resolve(client, modelId, mode)
+      const userPrompt = referenceContext ? referenceContext + '\n\nUser message:\n' + text : text
       const prompt =
         policy?.kind === 'question'
           ? await policy.prompt(client)
-          : basics
-            ? 'Current owner settings (quoted metadata): ' +
-              JSON.stringify(basics) +
-              '\n\nUser message:\n' +
-              text
-            : text
-      const { target, place, reportWorkingFiles } = await resolve(client, modelId, mode)
+          : composerCommand
+            ? referenceContext
+              ? JSON.stringify({ line: text, referenceContext })
+              : text
+            : basics
+              ? 'Current owner settings (quoted metadata): ' +
+                JSON.stringify(basics) +
+                '\n\nUser message:\n' +
+                userPrompt
+              : userPrompt
       if (reviewFiles && (!place || target.teamId || policy || mode !== 'standard' || continuation))
         throw new HttpError(409, 'turn_review_context_unavailable')
       if (mode === 'creator' && (!place || target.teamId))
@@ -339,6 +349,7 @@ export class Executions {
         executionId: id,
         commandId: randomUUID(),
         binding: target,
+        ...(composerCommand && { composerCommand }),
         ...(continuation && {
           continueFrom: {
             executionId: continuation.executionId,

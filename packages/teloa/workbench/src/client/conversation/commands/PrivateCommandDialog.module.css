@@ -1,0 +1,58 @@
+.body {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  padding: 4px 0 12px;
+}
+.body p {
+  margin: 0;
+}
+.intro,
+.path,
+.check,
+.turn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.intro,
+.path {
+  color: var(--dsw-alias-label-secondary);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.intro svg,
+.path svg {
+  flex: none;
+}
+.field {
+  display: grid;
+  gap: 6px;
+}
+.field select {
+  width: 100%;
+  padding: 8px;
+  color: inherit;
+  background: var(--dsw-alias-bg-layer-2);
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 6px;
+}
+.turns {
+  max-height: 42vh;
+  overflow: auto;
+}
+.turn {
+  padding: 8px 4px;
+  cursor: pointer;
+}
+.turn span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.turn time {
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}

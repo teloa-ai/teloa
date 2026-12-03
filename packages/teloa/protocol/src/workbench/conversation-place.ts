@@ -7,6 +7,7 @@ const environmentChoice = z.object({
   id: z.uuid(),
   nodeId: z.uuid(),
   online: z.boolean(),
+  composerCommands: z.literal(true).optional(),
   supportsCreator: z.literal(true).optional(),
   available: z.boolean(),
   profile: environmentProfile.nullable(),

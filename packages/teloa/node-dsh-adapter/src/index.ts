@@ -1,4 +1,5 @@
 import { readEnvironmentPlugins, streamEntry, titlePatch } from './plugin-inventory.ts'
+import { workspaceReferenceSearch } from './file-references.ts'
 import { spawn } from 'node:child_process'
 import { modelInvocation } from './model-provider.ts'
 import { once } from 'node:events'
@@ -84,6 +85,8 @@ export function createDshDriver(options: DshOptions): ChatDriver {
     // Ordinary sessions and component reports are independent of the optional shipped composition.
   }
   const run: ChatDriver = (turn) => runDshTurn(options, turn, false, creatorPatch)
+  run.searchWorkspaceReferences = workspaceReferenceSearch()
+  run.supportsComposerCommands = true
   run.reportsWorkingFiles = true
   run.reviewsTurnFiles = true
   run.reportsExecutionTeam = true
@@ -109,6 +112,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
   run.components = { adapter, engine }
   run.answerQuestion = async (turn) => {
     if (
+      'composerCommand' in turn ||
       'recordChanges' in turn ||
       'recordEntry' in turn ||
       'employeeScripts' in turn ||
@@ -155,6 +159,11 @@ async function runDshTurn(
   const creator = turn.assistantMode === 'creator'
   const checked = turn.continuation
   if (
+    turn.composerCommand &&
+    (question || checked || !turn.workspace || !turn.inspectPrivateCapabilities)
+  )
+    throw Error('invalid_composer_command')
+  if (
     checked &&
     (creator ||
       question ||
@@ -162,7 +171,9 @@ async function runDshTurn(
       turn.nativeSessionId !== checked.anchor.sessionId)
   )
     throw Error('continuation_source_changed')
-  const sumAttempts = Boolean(turn.onUsage && (creator || checked || turn.onExecutionTeam))
+  const sumAttempts = Boolean(
+    turn.onUsage && (creator || checked || turn.composerCommand || turn.onExecutionTeam),
+  )
   if (creator && (!creatorPatch || question)) throw Error('creator_mode_unavailable')
   const workspace = await realpath(turn.workspace ?? options.workspace).catch(() => null)
   if (!workspace || (turn.workspace && workspace !== turn.workspace))
@@ -208,26 +219,45 @@ async function runDshTurn(
               },
             ]
           : []),
-        ...(creator
+        ...(creator || turn.composerCommand
           ? [
               { id: 'headless-runner', disabled: true },
               {
                 insert: [
-                  {
-                    id: 'agent-preset-registry',
-                    name: '@deepseek-ai/dsh-agent-preset-registry',
-                    config: { default: 'cordis' },
-                  },
-                  {
-                    id: 'subagent-model-selection-settings',
-                    name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings',
-                  },
-                  { id: 'cordis-host-runner', name: '@deepseek-ai/dsh-cordis-host-runner' },
-                  { id: 'cordis-inspect-providers', name: '@deepseek-ai/dsh-tool-cordis/host' },
+                  ...(creator
+                    ? [
+                        {
+                          id: 'agent-preset-registry',
+                          name: '@deepseek-ai/dsh-agent-preset-registry',
+                          config: { default: 'cordis' },
+                        },
+                        {
+                          id: 'subagent-model-selection-settings',
+                          name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings',
+                        },
+                        { id: 'cordis-host-runner', name: '@deepseek-ai/dsh-cordis-host-runner' },
+                        {
+                          id: 'cordis-inspect-providers',
+                          name: '@deepseek-ai/dsh-tool-cordis/host',
+                        },
+                      ]
+                    : []),
                   {
                     id: 'teloa-creator-runner',
                     name: fileURLToPath(new URL('./creator-runner.js', import.meta.url)),
-                    config: { resumeSessionId: turn.nativeSessionId },
+                    config: {
+                      resumeSessionId: turn.nativeSessionId,
+                      standard: !creator,
+                      command: !!turn.composerCommand,
+                      ...(turn.composerCommand &&
+                        turn.sharedFiles && {
+                          files: turn.sharedFiles.map(({ id, title, path }) => ({
+                            id,
+                            title,
+                            path,
+                          })),
+                        }),
+                    },
                   },
                 ],
               },
@@ -279,7 +309,9 @@ async function runDshTurn(
                     ? [...checklistTools, helperTool]
                     : []),
                   ...nativeTools,
-                  ...(turn.inspectPrivateCapabilities && !question ? [capabilityToolName] : []),
+                  ...(turn.inspectPrivateCapabilities && !question
+                    ? [capabilityToolName, 'get_goal', 'update_goal', 'exit_plan_mode']
+                    : []),
                   ...(creator ? ['cordis_inspect_list', 'cordis_inspect_query', 'skill'] : []),
                   ...(scopedFileReads ? ['read', 'read_image'] : []),
                   ...(turn.recordChanges ? recordChangeToolNames : []),

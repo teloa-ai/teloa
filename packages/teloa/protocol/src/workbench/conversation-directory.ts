@@ -94,7 +94,10 @@ export const conversationManagementChange = z.strictObject({
   ]),
 })
 export type ConversationManagementChange = z.infer<typeof conversationManagementChange>
-export const copyConversationInput = z.strictObject({ requestId: z.uuid() })
+export const copyConversationInput = z.strictObject({
+  requestId: z.uuid(),
+  beforeMessageId: z.uuid().optional(),
+})
 export interface ConversationCopyReceipt {
   requestId: string
   sourceConversationId: string

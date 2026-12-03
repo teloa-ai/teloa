@@ -1,4 +1,4 @@
-import { recordReferenceParts, type GroupParticipant } from '@teloa/protocol'
+import { conversationMentions, recordReferenceParts, type GroupParticipant } from '@teloa/protocol'
 import { $createReferenceChipNode, ReferenceChipNode } from './references/chip-node.tsx'
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
@@ -9,7 +9,6 @@ import {
   createEditor,
   $getRoot,
   $createParagraphNode,
-  $createTextNode,
   $createLineBreakNode,
   COMMAND_PRIORITY_HIGH,
   KEY_ENTER_COMMAND,
@@ -19,6 +18,8 @@ import { createEmptyHistoryState, registerHistory } from '@lexical/history'
 import clsx from 'clsx'
 import { ComposerSuggestionGhost } from './ComposerSuggestionGhost.tsx'
 import { useComposerCommands } from './commands/use-composer-commands.tsx'
+import { restoreMentionParts } from './commands/editor-reference.ts'
+import type { MenuRow, ReferenceScope } from './commands/use-reference-rows.ts'
 import { DraftEditor } from './DraftEditor.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { shortcutLabels } from '../shortcuts/labels.ts'
@@ -26,6 +27,8 @@ import { useMousePress } from '../use-mouse-press.ts'
 import css from './InputBar.module.css'
 
 interface Props {
+  referenceScope?: ReferenceScope | undefined
+  privateCommands?: MenuRow[] | undefined
   text: string
   enabled: boolean
   hero: boolean
@@ -64,6 +67,9 @@ export function Composer(props: Props) {
   useEffect(() => editor.registerRootListener((root) => setTarget(root)), [editor])
   const commands = useComposerCommands({
     editor: target,
+    lexical: editor,
+    scope: props.referenceScope,
+    privateCommands: props.privateCommands,
     enabled: props.enabled,
     text: props.text,
     change: props.change,
@@ -129,17 +135,18 @@ export function Composer(props: Props) {
         for (const [index, line] of props.text.split('\n').entries()) {
           if (index) paragraph.append($createLineBreakNode())
           for (const part of recordReferenceParts(line)) {
-            paragraph.append(
-              part.reference
-                ? $createReferenceChipNode({
-                    source: 'teloa-records',
-                    ref: part.text,
-                    label: '',
-                    appearance: 'file',
-                    clipboardText: part.text,
-                  })
-                : $createTextNode(part.text),
-            )
+            if (part.reference)
+              paragraph.append(
+                $createReferenceChipNode({
+                  source: 'teloa-records',
+                  ref: part.text,
+                  label: '',
+                  appearance: 'file',
+                  clipboardText: part.text,
+                }),
+              )
+            else
+              paragraph.append(...restoreMentionParts(part.text, conversationMentions(part.text)))
           }
         }
         $getRoot().clear().append(paragraph)

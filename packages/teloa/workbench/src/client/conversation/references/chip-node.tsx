@@ -16,7 +16,7 @@ interface ReferenceInsert {
   source: string
   ref: string
   label: string
-  appearance?: 'file' | undefined
+  appearance?: import('../primitives/ReferenceIcon.tsx').ReferenceIconKind | undefined
   clipboardText: string
 }
 import { ReferenceChip } from './ReferenceChip.tsx'

@@ -153,6 +153,7 @@ export const conversationAttachmentsCapability = 'conversation-attachments-v1'
 export const chatCapability = 'assistant-chat'
 export const questionCapability = 'private-question-v1'
 export const questionModelCapability = 'private-question-model-v1'
+export const composerCommandCapability = 'private-composer-commands-v1'
 export const assistantCreatorCapability = 'assistant-creator-v1'
 export const modelAttemptsCapability = 'model-attempts-v1'
 export const executionTeamCapability = 'execution-team-v1'
@@ -193,6 +194,7 @@ export type Challenge = z.infer<typeof challenge>
 const commandAttachment = fileRefSchema.extend({ name: z.string().min(1).max(200) })
 export type CommandAttachment = z.infer<typeof commandAttachment>
 const command = z.strictObject({
+  composerCommand: z.literal(true).optional(),
   type: z.literal('command'),
   commandId: id,
   executionId: id,

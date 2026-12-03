@@ -1,7 +1,7 @@
 import { constants } from 'node:fs'
 import { access, opendir, realpath, stat } from 'node:fs/promises'
 import { homedir, hostname, userInfo } from 'node:os'
-import { dirname, resolve } from 'node:path'
+import { basename, dirname, resolve } from 'node:path'
 import { WebSocket } from 'ws'
 import { availableShells } from './terminals/shells.ts'
 import {
@@ -95,13 +95,38 @@ export class NodeWorkspace {
     }
     return result
   }
-  async respond(socket: WebSocket, request: DirectoryRequest) {
+  async respond(
+    socket: WebSocket,
+    request: DirectoryRequest,
+    search?: import('@teloa/protocol/node').ChatDriver['searchWorkspaceReferences'],
+  ) {
     let result: DirectoryResult['result']
     if (this.reading >= 8) result = { error: 'directory_busy' }
     else {
       this.reading++
       try {
-        result = await this.list(request)
+        if (request.referenceQuery === undefined) result = await this.list(request)
+        else {
+          if (!search || !request.entries || !request.path || request.after !== null)
+            throw Error('invalid_reference_query')
+          await this.requireDirectory(request.path)
+          const entries = await search(
+            request.path,
+            request.referenceQuery,
+            AbortSignal.timeout(12000),
+          )
+          result = {
+            path: request.path,
+            parent: null,
+            next: null,
+            entries: entries.map((row) => ({ ...row, name: basename(row.path) })),
+          }
+          while (
+            Buffer.byteLength(JSON.stringify(result)) > controlLimit - 1024 &&
+            result.entries.length
+          )
+            result.entries.pop()
+        }
       } catch {
         result = { error: 'directory_unavailable' }
       } finally {

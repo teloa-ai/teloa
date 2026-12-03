@@ -7,6 +7,7 @@ import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type {} from '@deepseek-ai/dsh-cmdline'
+import { submitNativeCommand, type CommandFile } from './native-command.ts'
 import { submitNativePrompt } from './native-prompt.ts'
 import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-session-query'
@@ -15,17 +16,19 @@ export const name = 'teloa-creator-runner'
 export const inject = [
   'loader',
   'agents',
+  'attachments',
+  'commands',
+  'goals',
   'agentDefaultModel',
-  'agentPresets',
   'sessionPersistence',
   'sessionProjections',
   'sessionQuery',
   'sessions',
 ]
 
-function requireCreatorSession(header: SessionHeader, cwd: string) {
+function requireSession(header: SessionHeader, cwd: string, creator: boolean) {
   if (
-    header.agentPreset !== 'cordis' ||
+    header.agentPreset !== (creator ? 'cordis' : undefined) ||
     header.cwd !== cwd ||
     header.origin ||
     header.parentSession ||
@@ -34,45 +37,61 @@ function requireCreatorSession(header: SessionHeader, cwd: string) {
     throw Error('creator_session_mismatch')
 }
 
-async function run(ctx: Context, resumeSessionId?: string) {
+interface RunnerConfig {
+  resumeSessionId?: string
+  command?: boolean
+  standard?: boolean
+  files?: CommandFile[]
+}
+async function run(ctx: Context, { resumeSessionId, command, standard, files }: RunnerConfig) {
   await ctx.loader.await()
   const prompt = await readText(process.stdin)
   if (!prompt.trim()) throw Error('empty_creator_turn')
   const cwd = await realpath(process.cwd())
   const sessionId = brandString<SessionId>(resumeSessionId ?? 'session-' + randomUUID())
-  const preset = await ctx.agentPresets.resolve('cordis')
+  const presets = standard ? undefined : ctx.get('agentPresets')
+  if (!standard && !presets) throw Error('creator_launcher_unavailable')
+  const preset = await presets?.resolve('cordis')
   const selection = ctx.agentDefaultModel.currentSelection()
   const agentOptions = { provider: selection.provider, model: selection.model }
   const setup = async (agentCtx: Context, agent: Agent) => {
-    await ctx.agentPresets.mount(agentCtx, preset.id)
+    if (preset && presets) await presets.mount(agentCtx, preset.id)
     if (resumeSessionId) agent.model.select(selection)
     installModelSelection(agentCtx)
   }
   if (resumeSessionId) {
     using previous = await ctx.sessionQuery.observeSession(sessionId)
-    requireCreatorSession(previous.header, cwd)
+    requireSession(previous.header, cwd, !standard)
+    if (standard && previous.events.some((event) => event.type === 'agent-preset/selected'))
+      throw Error('command_session_mismatch')
   }
   const { agent } = resumeSessionId
     ? await ctx.agents.resume({ resumeSessionId: sessionId, agentOptions, setup })
     : await ctx.agents.create({
         sessionId,
-        meta: { cwd, agentPreset: preset.id },
+        meta: { cwd, ...(preset && { agentPreset: preset.id }) },
         agentOptions,
         setup,
       })
   await agent.whenIdle()
   // Recheck the attached history after acquiring its write lease. A selection event can supersede the creation header.
-  requireCreatorSession(agent.session.header, cwd)
-  if (ctx.sessionProjections.stateOf(agent.session, 'agentPreset') !== preset.id)
+  requireSession(agent.session.header, cwd, !standard)
+  if (
+    standard &&
+    agent.session.snapshotEvents().some((event) => event.type === 'agent-preset/selected')
+  )
+    throw Error('command_session_mismatch')
+  if (preset && ctx.sessionProjections.stateOf(agent.session, 'agentPreset') !== preset.id)
     throw Error('creator_session_mismatch')
-  await submitNativePrompt(ctx, agent, prompt, false)
+  if (command) await submitNativeCommand(ctx, agent, prompt, files)
+  else await submitNativePrompt(ctx, agent, prompt, false)
 }
 
 /** The CLI owns shutdown and the native session store. The Node owns the control connection. */
-export function apply(ctx: Context, config: { resumeSessionId?: string }) {
+export function apply(ctx: Context, config: RunnerConfig) {
   const exit = ctx.get('appExit')
   if (!exit) throw Error('creator_launcher_unavailable')
-  void run(ctx, config.resumeSessionId).then(
+  void run(ctx, config).then(
     () => exit(0),
     () => {
       process.stdout.write(

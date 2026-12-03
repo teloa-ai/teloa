@@ -1,9 +1,15 @@
+import { referenceContextFor } from './reference-context.ts'
 import { registerContextInspection } from './context-inspection.ts'
 import { registerTurnFileReview } from './turn-file-review.ts'
 import { registerShellDetail } from './shell-detail.ts'
 import { checkConversationRecord } from '../records/index.ts'
 import type { Context } from 'cordis'
-import { assistantMessageInput, recordReferenceParts } from '@teloa/protocol'
+import {
+  assistantMessageInput,
+  recordReferenceParts,
+  nativeComposerCommand,
+  conversationMentions,
+} from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { executionPlaceFor, selection } from '../environments/index.ts'
 import { requireConversation } from '../conversations/index.ts'
@@ -90,7 +96,9 @@ export const conversationMessagingPlugin = {
         part.reference ? [part.reference] : [],
       )
       if (references.length > 32) throw new HttpError(422, 'too_many_record_references')
+      const mentions = conversationMentions(parsed.data.text)
       if (employee.rowCount) {
+        if (mentions.length) throw new HttpError(422, 'private_reference_required')
         if (parsed.data.reviewFiles) throw new HttpError(409, 'turn_review_context_unavailable')
         if (parsed.data.expectedAssistantMode) throw new HttpError(422, 'employee_mode_fixed')
         if (references.length) throw new HttpError(409, 'record_conversation_team_changed')
@@ -140,7 +148,22 @@ export const conversationMessagingPlugin = {
             throw new HttpError(409, 'node_attachment_capability_required')
           if (modelId && !nodes.supportsPersonalModel(target.nodeId))
             throw new HttpError(409, 'node_model_capability_required')
+          const native = nativeComposerCommand(text)
+          if (native && (!nodes.supportsComposerCommands(target.nodeId) || target.teamId))
+            throw new HttpError(409, 'node_composer_commands_required')
+          if (native === 'compact' && (attachments?.length || mentions.length))
+            throw new HttpError(422, 'composer_command_attachments')
+          const referenceContext = mentions.length
+            ? await referenceContextFor(
+                client,
+                scope,
+                params.id!,
+                mentions.map((item) => item.id),
+              )
+            : undefined
           return {
+            ...(native && { composerCommand: true as const }),
+            ...(referenceContext && { referenceContext }),
             target,
             reportWorkingFiles: nodes.supportsReplyWorkingFiles(target.nodeId),
             place: await executionPlaceFor(

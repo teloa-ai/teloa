@@ -20,6 +20,10 @@ export interface AssistantText {
 const stalePayload = new Set([
   'invalid_assistant_message',
   'too_many_record_references',
+  'too_many_conversation_references',
+  'private_reference_unavailable',
+  'private_reference_required',
+  'composer_command_attachments',
   'record_conversation_team_changed',
   'record_version_missing',
   'context_revision_changed',
@@ -34,6 +38,7 @@ const stalePayload = new Set([
 const admissionErrors = new Set([
   ...stalePayload,
   'employee_unavailable',
+  'node_composer_commands_required',
   'node_creator_capability_required',
   'node_attachment_capability_required',
   'node_employee_dialogue_capability_required',

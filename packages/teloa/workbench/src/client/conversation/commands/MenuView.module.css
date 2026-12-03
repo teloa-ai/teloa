@@ -279,3 +279,54 @@
   display: inline-flex;
   color: var(--dsw-alias-menu-icon);
 }
+
+.row {
+  display: flex;
+  align-items: stretch;
+  border-radius: var(--dsw-radius-md);
+}
+.row:has(.active) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.row .item.active {
+  background: transparent;
+}
+.row .item {
+  flex: 1;
+  min-width: 0;
+}
+.reference .itemName {
+  flex: 0 1 auto;
+  max-width: 80%;
+}
+.drill,
+.breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+.drill {
+  padding: 0 9px;
+}
+.drill kbd {
+  visibility: hidden;
+  font: inherit;
+  font-size: 10px;
+}
+.row:has(.active) .drill kbd {
+  visibility: visible;
+}
+.breadcrumb {
+  padding: 6px 8px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.status {
+  color: var(--dsw-alias-label-secondary);
+  padding: 8px;
+  font-size: 12px;
+}

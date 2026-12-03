@@ -17,7 +17,7 @@ export interface DraftEditorProps {
   readonly ariaLabel: string
   readonly workspaceTrigger: boolean
   readonly workspacePickerOpen: boolean
-  readonly commandList?: { id: string; active: string } | undefined
+  readonly commandList?: { id: string; active: string | undefined } | undefined
   readonly onWorkspaceKeyDown: KeyboardEventHandler<HTMLDivElement>
   readonly hint: string | null
   readonly showPlaceholder: boolean

@@ -2,6 +2,7 @@ import type { CheckedContinuation, NativeInputCheckpoint } from './continuation.
 
 /** The runtime adapter receives only the previously bound conversation and the current turn. */
 export interface ChatTurn {
+  composerCommand?: true
   workspace?: string
   /** Product mode established for a private assistant conversation when it opens. */
   assistantMode?: 'creator'
@@ -78,6 +79,7 @@ export interface ChatTurn {
 export type QuestionTurn = Omit<
   ChatTurn,
   | 'onFileReview'
+  | 'composerCommand'
   | 'workspace'
   | 'assistantMode'
   | 'inspectPrivateCapabilities'
@@ -106,6 +108,12 @@ export type ChatDriver = ((turn: ChatTurn) => Promise<string>) & {
   readPluginInventory?: (
     creator: boolean,
   ) => Promise<import('../workbench/plugin-inventory.ts').PluginInventory>
+  searchWorkspaceReferences?: (
+    root: string,
+    query: string,
+    signal: AbortSignal,
+  ) => Promise<{ path: string; kind: 'file' | 'directory' }[]>
+  supportsComposerCommands?: true
   creatorMode?: true
   reportsWorkingFiles?: true
   reportsExecutionTeam?: true
@@ -121,6 +129,7 @@ export type ChatDriver = ((turn: ChatTurn) => Promise<string>) & {
   }) => Promise<
     | import('../workbench/composer-inspection.ts').ContextMetrics
     | import('../workbench/composer-inspection.ts').ConversationActivity
+    | { log: string }
     | import('../workbench/composer-inspection.ts').ContextPanel
     | null
   >

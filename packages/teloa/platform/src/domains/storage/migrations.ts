@@ -1503,6 +1503,7 @@ const migrations = [
    ALTER TABLE platform_credentials ADD COLUMN model_profile uuid, ADD UNIQUE(workspace_id,model_profile);
    CREATE OR REPLACE VIEW bindable_credentials AS SELECT * FROM platform_credentials WHERE purpose='binding';`,
   `ALTER TABLE node_component_reports ADD COLUMN plugin_observation_id uuid, ADD COLUMN plugins_at timestamptz, ADD COLUMN plugins jsonb;`,
+  `ALTER TABLE conversation_copy_requests ADD COLUMN before_message_id uuid REFERENCES conversation_messages(id);`,
 ]
 
 export const businessSchemaVersion = migrations.length

@@ -7,6 +7,7 @@ Harness, copyright (c) 2026 DeepSeek. The UI migration uses the
 [0.2.1-rc.2 source revision](https://github.com/deepseek-ai/deepseek-harness/tree/687f282e8625c6b8d11ff58211a90524be2e4317).
 The community source archive includes the
 [upstream MIT license](packages/teloa/workbench/public/licenses/deepseek-harness.txt).
+The composer adapts the browser-side [file reference grammar](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/context/file-reference/src/grammar.ts) under the same license.
 The built workbench serves the same text at `licenses/deepseek-harness.txt`.
 The component status inventory adapts the search, expandable plugin cards, scope groups and styles from the [0.2.2-rc.5 plugin settings](https://github.com/deepseek-ai/deepseek-harness/tree/9c2670d3bce5275e0d1610272958121af87787bb/packages/client/ui-settings-plugin-inventory). The Node adapter uses the DSH runtime. Its release baseline is recorded in
 [config/dsh-baseline.json](config/dsh-baseline.json) and individual package

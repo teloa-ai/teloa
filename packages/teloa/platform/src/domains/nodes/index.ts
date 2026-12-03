@@ -57,6 +57,7 @@ import {
   personalModelCapability,
   modelProviderCapability,
   modelDetailsCapability,
+  composerCommandCapability,
   assistantCreatorCapability,
   assistantPresetDocumentCapability,
   continuationProtocolVersion,
@@ -199,7 +200,7 @@ export class NodeGateway {
   readonly speech: SpeechRequests
   readonly terminals: TerminalChannels
   private readonly directories = new NodeReadRequests<
-    Pick<DirectoryRequest, 'path' | 'after' | 'entries'>,
+    Pick<DirectoryRequest, 'path' | 'after' | 'entries' | 'referenceQuery'>,
     EnvironmentDirectory
   >((id, query) => ({ type: 'directoryRequest', id, ...query }), {
     unsupported: 'node_workspace_capability_required',
@@ -234,6 +235,7 @@ export class NodeGateway {
   private readonly modelDetails = new WeakSet<WebSocket>()
   private readonly modelProviders = new WeakSet<WebSocket>()
   private readonly personalModels = new WeakSet<WebSocket>()
+  private readonly composerCommandSockets = new WeakSet<WebSocket>()
   private readonly creatorSockets = new WeakSet<WebSocket>()
   private readonly turnReviews = new NodeReadRequests<
     { source: TurnReviewSource; page: TurnReviewPage },
@@ -436,7 +438,10 @@ export class NodeGateway {
   readWorkingFile(nodeId: string, query: import('@teloa/protocol').WorkingFileQuery) {
     return this.workingFiles.read(this.socketFor(nodeId), query)
   }
-  readDirectory(nodeId: string, query: Pick<DirectoryRequest, 'path' | 'after' | 'entries'>) {
+  readDirectory(
+    nodeId: string,
+    query: Pick<DirectoryRequest, 'path' | 'after' | 'entries' | 'referenceQuery'>,
+  ) {
     return this.directories.request(this.socketFor(nodeId), query)
   }
   readLocalModels(nodeId: string, query: Pick<LocalModelQuery, 'address' | 'after'>) {
@@ -445,6 +450,10 @@ export class NodeGateway {
   supportsPersonalModel(id: string) {
     const socket = this.socketFor(id)
     return !!socket && this.personalModels.has(socket)
+  }
+  supportsComposerCommands(id: string) {
+    const socket = this.socketFor(id)
+    return !!socket && this.composerCommandSockets.has(socket)
   }
   supportsAssistantCreator(id: string) {
     const socket = this.socketFor(id)
@@ -483,6 +492,8 @@ export class NodeGateway {
     const socket = this.socketFor(nodeId)
     if (!socket) throw new HttpError(503, 'node_offline')
     const version = this.protocolVersions.get(socket) ?? 0
+    if (source.view === 'export' && !this.composerCommandSockets.has(socket))
+      throw new HttpError(409, 'context_unsupported')
     if (version < conversationActivityVersion && source.view === 'activity')
       throw new HttpError(409, 'context_unsupported')
     const negotiated =
@@ -903,6 +914,11 @@ export class NodeGateway {
             ? [personalModelCapability]
             : []),
           ...(!pairing.binding.teamId &&
+          hello.capabilities.includes(composerCommandCapability) &&
+          hello.capabilities.includes(workspaceCapability)
+            ? [composerCommandCapability]
+            : []),
+          ...(!pairing.binding.teamId &&
           hello.capabilities.includes(assistantCreatorCapability) &&
           hello.capabilities.includes(workspaceCapability)
             ? [assistantCreatorCapability]
@@ -1086,6 +1102,8 @@ export class NodeGateway {
         (listenerModel && !pairing.binding.teamId)
       )
         this.personalModels.add(socket)
+      if (negotiated.capabilities.includes(composerCommandCapability))
+        this.composerCommandSockets.add(socket)
       if (negotiated.capabilities.includes(assistantCreatorCapability))
         this.creatorSockets.add(socket)
       if (negotiated.capabilities.includes(assistantPresetDocumentCapability))
@@ -1200,6 +1218,7 @@ export class NodeGateway {
       teamActions: this.teamActions.has(socket),
       mcpActions: this.mcpActions.has(socket),
       personalModels: this.personalModels.has(socket),
+      composerCommands: this.composerCommandSockets.has(socket),
       assistantCreator: this.creatorSockets.has(socket),
       ...this.modelCapabilities(pairing.binding.nodeId),
       executionTeam: this.executionTeams.has(socket),

@@ -16,6 +16,7 @@ export const directoryRequest = z.strictObject({
   path: environmentPath.nullable(),
   after: z.string().max(1024).nullable(),
   entries: z.boolean(),
+  referenceQuery: z.string().max(1024).optional(),
 })
 export const directoryResult = z.strictObject({
   type: z.literal('directoryResult'),

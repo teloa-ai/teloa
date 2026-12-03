@@ -28,7 +28,7 @@ export function apply(
           .sessionId,
       ),
       {
-        projectionMode: 'context' in config ? 'all' : 'none',
+        projectionMode: 'context' in config && config.context.view !== 'export' ? 'all' : 'none',
       },
     )
     const cwd = await realpath(process.cwd())

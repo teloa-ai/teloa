@@ -1,3 +1,4 @@
+import { FILE_REFERENCE_PROMPT } from '@deepseek-ai/dsh-file-reference'
 import { registerEmployeeLocalMcp } from './employee-local-mcp.ts'
 import { registerRecordChanges } from './record-change-tools.ts'
 import { registerRecordEntry } from './record-entry-tools.ts'
@@ -221,6 +222,7 @@ export function apply(
           ...prompt,
           sections: [
             ...prompt.sections,
+            { name: 'teloa-file-references', text: FILE_REFERENCE_PROMPT, interpolate: false },
             {
               name: 'teloa-project-proposals',
               text: 'When the owner asks to create or draft a project, explain the proposed project and the people to add. Use one fenced block labeled teloa-project containing a JSON object with title and goal, and optionally scope, outOfScope, acceptance, dueDate, employeeIds and leaderId. Include employee IDs only if explicitly known, and describe other suggestions by name outside the block. This presents a review form to the owner, who chooses the members and confirms creation. Do not assume a project already exists.',
