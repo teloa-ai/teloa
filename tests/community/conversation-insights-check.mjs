@@ -113,15 +113,48 @@ export async function checkConversationInsights({ f, page, path, chat, other, pr
   const nav = page.getByRole('navigation', { name: '轮次导航' })
   const first = nav.getByRole('button', { name: '跳到第 1 轮' })
   const scroll = page.locator('[data-conversation-scroll]').first()
-  await scroll.evaluate((el) => {
-    el.scrollTop = el.scrollHeight
-  })
+  const topGap = () =>
+    scroll.evaluate(
+      (el) =>
+        el.querySelector('[data-message-body]').getBoundingClientRect().top -
+        el.getBoundingClientRect().top,
+    )
+  const bottomGap = () =>
+    scroll.evaluate((el) => {
+      const actions = Array.from(el.querySelectorAll('[data-message-id] [data-clock="end"]')).at(-1)
+      return (
+        el.querySelector('[data-composer-card]').getBoundingClientRect().top -
+        actions.getBoundingClientRect().bottom
+      )
+    })
+  const toBottom = () =>
+    scroll.evaluate((el) => {
+      el.scrollTop = el.scrollHeight
+    })
+  await toBottom()
+  assert.ok((await bottomGap()) >= 19, 'the last reply toolbar clears the desktop composer')
+  const inputHeight = await draft.evaluate((el) => el.offsetHeight)
+  await draft.fill('第一行\n第二行\n第三行\n第四行')
+  await until(
+    () => draft.evaluate((el) => el.offsetHeight),
+    (height) => height > inputHeight,
+    'multiline draft expanded',
+  )
+  await until(bottomGap, (gap) => gap >= 19, 'the last reply clears the expanded composer')
   const before = await scroll.evaluate((el) => el.scrollTop)
   await first.hover({ timeout: 3000 })
   await nav.getByRole('tooltip').getByText(prompt, { exact: true }).waitFor()
   await nav.getByRole('tooltip').getByText('读取完成', { exact: true }).waitFor()
   await screenshot('desktop-turn-navigation')
   await first.click()
+  assert.ok((await topGap()) >= 23, 'the first prompt clears the tab strip after a rail jump')
+  await draft.fill('保留这份草稿')
+  await until(
+    () => draft.evaluate((el) => el.offsetHeight),
+    (height) => height === inputHeight,
+    'draft shrank while reading history',
+  )
+  assert.ok((await topGap()) >= 23, 'resizing the composer keeps the reader at the first prompt')
   assert.ok(
     before > (await scroll.evaluate((el) => el.scrollTop)),
     'jump scrolls to the earlier prompt',
@@ -129,8 +162,11 @@ export async function checkConversationInsights({ f, page, path, chat, other, pr
   await nav.getByRole('button', { name: '跳到第 2 轮' }).focus()
   await nav.getByRole('tooltip').getByText('给出分页样例。', { exact: true }).waitFor()
   await page.setViewportSize({ width: 390, height: 844 })
+  await toBottom()
+  assert.ok((await bottomGap()) >= 15, 'the last reply toolbar clears the narrow composer')
   const mobile = page.getByRole('combobox', { name: '轮次导航' })
   await mobile.selectOption('1')
+  assert.ok((await topGap()) >= 15, 'the first prompt clears the tab strip on a narrow screen')
   await tab('统计').click()
   await table.waitFor()
   assert.equal(

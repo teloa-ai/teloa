@@ -494,6 +494,20 @@ export function ConversationPane({
     nearEnd.current = saved.following
     savedScroll.current = undefined
   }, [viewKey, view])
+  useLayoutEffect(() => {
+    const el = scroller.current
+    const messages = el?.querySelector('[role="log"]')
+    const seat = el?.querySelector('[data-composer-seat]')
+    if (!el || !messages || !seat) return
+    // Drafts, wrapped action rows and the viewport can resize without a new message.
+    const observer = new ResizeObserver(() => {
+      if (nearEnd.current) el.scrollTop = el.scrollHeight
+    })
+    observer.observe(el)
+    observer.observe(messages)
+    observer.observe(seat)
+    return () => observer.disconnect()
+  }, [viewKey, view, hero])
   const located = useRef<{ message: string; revision: number }>()
   useLayoutEffect(() => {
     const el = scroller.current

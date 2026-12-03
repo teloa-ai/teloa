@@ -55,17 +55,24 @@
    centered on the same axis as the input box (which caps at chat + 16px); the
    scroller itself stays full-bleed. */
 .column {
+  --transcript-top-inset: var(--teloa-space-6, 24px);
+  box-sizing: border-box;
   max-width: var(--dsh-chat-content-width);
   width: 100%;
   margin: 0 auto;
+  padding-block: var(--transcript-top-inset) var(--teloa-space-5, 20px);
   display: flex;
   flex-direction: column;
 }
 
+.column [data-message-id] {
+  scroll-margin-block-start: var(--transcript-top-inset);
+}
+
 @media (max-width: 650px) {
   .column[role='log'] {
-    box-sizing: border-box;
-    padding-inline: 16px;
+    --transcript-top-inset: var(--teloa-space-4, 16px);
+    padding: var(--transcript-top-inset);
   }
 }
 
