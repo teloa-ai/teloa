@@ -35,7 +35,7 @@ import { OpenExample } from '../TeamExample.tsx'
 import { useComposerInspection } from './inspection/ComposerInspection.tsx'
 import { Composer } from './Composer.tsx'
 import { AssistantVoiceMessage } from '../voice/AssistantVoiceMessage.tsx'
-import { QuoteRegion, SideLauncher } from '../side-chats/selection.tsx'
+import { QuoteRegion } from '../side-chats/selection.tsx'
 import { WorkApproval } from './approval/WorkApproval.tsx'
 import { ApprovalParameters } from './approval/ApprovalParameters.tsx'
 import { OperationOutcome } from './approval/OperationOutcome.tsx'
@@ -1041,7 +1041,6 @@ export function ConversationPane({
                       tools={
                         <>
                           <AttachmentPicker chat={chat} input={filePicker} />
-                          {home && chat.id && <SideLauncher />}
                           {chat.id && chat.place.data && (
                             <HomeComposerContext
                               key={chat.id}

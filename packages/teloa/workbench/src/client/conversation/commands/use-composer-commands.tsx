@@ -1,6 +1,8 @@
-import { Fragment, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useContext, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { GroupParticipant } from '@teloa/protocol'
 import clsx from 'clsx'
+import { MessagesSquare } from 'lucide-react'
+import { SideSelection } from '../../side-chats/selection.tsx'
 import { useI18n } from '../../i18n/provider.tsx'
 import { MenuSurface } from '../primitives/MenuSurface.tsx'
 import { Tooltip } from '../primitives/Tooltip.tsx'
@@ -45,6 +47,7 @@ export function useComposerCommands({
   mentionEmployees,
 }: CommandInput) {
   const { t } = useI18n()
+  const side = useContext(SideSelection)
   const anchor = useRef<HTMLDivElement>(null),
     id = useId()
   const [focused, setFocused] = useState(false),
@@ -71,6 +74,18 @@ export function useComposerCommands({
             icon: IconPaperPlaneOutlineRegular,
             run: () => openFeedback(editor),
             description: t('composerCommands.feedbackDescription'),
+          },
+        ]
+      : []),
+    ...(launcher && side && editor
+      ? [
+          {
+            name: 'side-history',
+            menuOnly: true,
+            label: t('side.history'),
+            icon: MessagesSquare,
+            run: () => side.openList(editor),
+            description: '',
           },
         ]
       : []),
@@ -280,9 +295,11 @@ export function useComposerCommands({
                       <row.icon size={14} />
                     </span>
                     <span className={menu.itemName}>{row.label}</span>
-                    {!listEmployees && row.label.toLowerCase() !== row.name && (
-                      <span className={menu.itemAlias}>{row.name}</span>
-                    )}
+                    {!listEmployees &&
+                      !('menuOnly' in row) &&
+                      row.label.toLowerCase() !== row.name && (
+                        <span className={menu.itemAlias}>{row.name}</span>
+                      )}
                     {row.description && (
                       <span className={menu.itemDescription}>{row.description}</span>
                     )}

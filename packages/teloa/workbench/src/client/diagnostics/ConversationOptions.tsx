@@ -1,5 +1,6 @@
 import { MoreHorizontal } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useContext, useRef, useState } from 'react'
+import { SideSelection } from '../side-chats/selection.tsx'
 import { DetailsMenu } from '../artifacts/DetailsMenu.tsx'
 import { ConversationFiles } from '../artifacts/ConversationFiles.tsx'
 import { conversationHeaderCopy } from '../conversation-header-copy.ts'
@@ -21,6 +22,7 @@ export function ConversationOptions({
 }) {
   const [files, setFiles] = useState(false)
   const opener = useRef<HTMLElement>(null)
+  const side = useContext(SideSelection)
   // Keep the actions under the pointer in place while conversation metadata is arriving.
   const [offerNewConversation, setOfferNewConversation] = useState(false)
   const { locale, t } = useI18n(),
@@ -47,6 +49,16 @@ export function ConversationOptions({
           <button type="button" role="menuitem" onClick={() => setFiles(true)}>
             {t('shell.artifacts')}
           </button>
+          {side && (
+            <button
+              type="button"
+              role="menuitem"
+              aria-haspopup="dialog"
+              onClick={() => side.openList(opener.current ?? undefined)}
+            >
+              {t('side.history')}
+            </button>
+          )}
           <DiagnosticDownloadButton id={id} download={downloadConversation} menu />
           {openFeedback && (
             <button

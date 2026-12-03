@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { recordTeam } from './business-fixture.mjs'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
@@ -70,7 +71,7 @@ test(
       ).status,
       422,
     )
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1280, height: 900 } })
     assert.equal(
@@ -81,7 +82,7 @@ test(
       ).status(),
       200,
     )
-    await page.goto(base + '/#groups?group=' + group.id)
+    await openWorkbenchPage(page, base + '/#groups?group=' + group.id, 'signed-in')
     const side = page.locator('[data-private-side-chat]')
     const button = (loc, name) => loc.getByRole('button', { name, exact: true })
     async function select(text) {
@@ -125,8 +126,8 @@ test(
       )
     assert.equal((await history()).length, 2)
     await side.press('Escape')
-    await page.reload()
-    await button(page, '找回侧聊').click()
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await button(page, '侧聊记录').click()
     await side.getByRole('button', { name: 'selected excerpt' }).click()
     await side
       .getByText('Share this conclusion. This sentence stays private.', { exact: true })

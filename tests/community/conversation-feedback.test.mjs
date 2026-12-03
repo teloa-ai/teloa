@@ -244,7 +244,8 @@ test(
       await editor.fill('还没发送的草稿')
       await launcher.click()
       await list.getByRole('option', { name: /文件/ }).waitFor()
-      assert.equal(await list.getByRole('option').count(), 2)
+      const sideHistory = list.getByRole('option', { name: '侧聊记录', exact: true })
+      await sideHistory.waitFor()
       const geometry = await page.waitForFunction(() => {
         const menu = globalThis.document.querySelector('[data-trigger-menu]')
         if (!menu || !menu.style.getPropertyValue('--native-menu-left')) return false
@@ -276,6 +277,14 @@ test(
           }),
         )
       }
+      await sideHistory.click()
+      const history = page.getByRole('dialog', { name: '侧聊记录' })
+      await history.getByText('这段对话还没有侧聊。').waitFor()
+      await page.keyboard.press('Escape')
+      await history.waitFor({ state: 'hidden' })
+      assert.equal(await editor.innerText(), '还没发送的草稿')
+      await launcher.click()
+      await list.waitFor()
       await launcher.click()
       await list.waitFor({ state: 'hidden' })
       assert.equal(await editor.innerText(), '还没发送的草稿')

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 
@@ -22,7 +23,7 @@ test(
       '',
     ].join('\r\n')
     await writeFile(join(personal.directory, 'sample.ts'), source)
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 900 } })
     await page.addInitScript(() => {
@@ -43,7 +44,7 @@ test(
         })
       ).ok(),
     )
-    await page.goto(base + '/#conversation=' + conversation.id)
+    await openWorkbenchPage(page, base + '/#conversation=' + conversation.id, 'signed-in')
     await page.getByRole('button', { name: '文件浏览器', exact: true }).click()
     const panel = page.getByRole('complementary', { name: '文件浏览器' })
     await panel.getByRole('button', { name: 'sample.ts', exact: true }).click()

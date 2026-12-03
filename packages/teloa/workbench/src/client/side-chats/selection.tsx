@@ -1,4 +1,4 @@
-import { MessageCircleQuestion } from 'lucide-react'
+import { MessageCircleQuestion, MessagesSquare } from 'lucide-react'
 import { createContext, useContext, useRef, type ReactNode, type SyntheticEvent } from 'react'
 import type { SideSource } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
@@ -18,7 +18,7 @@ export interface PickText {
 export const SideSelection = createContext<{
   group: boolean
   pick: (value: PickText) => void
-  openList: () => void
+  openList: (trigger?: HTMLElement) => void
 } | null>(null)
 
 // A highlighted line can contain several DOM spans and a CRLF may be displayed as one LF.
@@ -33,12 +33,19 @@ function afterDisplayedText(source: string, offset: number, displayed: string) {
   return offset
 }
 
-export function SideLauncher() {
+export function SideLauncher({ className }: { className: string | undefined }) {
   const context = useContext(SideSelection),
     { t } = useI18n()
   return context ? (
-    <button className={css.launch} type="button" onClick={context.openList}>
-      {t('side.history')}
+    <button
+      className={className}
+      type="button"
+      aria-haspopup="dialog"
+      aria-label={t('side.history')}
+      title={t('side.history')}
+      onClick={(event) => context.openList(event.currentTarget)}
+    >
+      <MessagesSquare size={16} aria-hidden />
     </button>
   ) : null
 }

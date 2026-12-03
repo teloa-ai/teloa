@@ -201,7 +201,7 @@ test(
     })
     const panel = page.locator('[data-teloa-pane="directory"]')
     await openWorkbenchPage(page, f.base + '/#conversations', 'signed-in')
-    await panel.getByRole('button', { name: '找回侧聊', exact: true }).waitFor()
+    await page.getByLabel('会话选项', { exact: true }).waitFor()
     await panel.getByRole('region', { name: '未分组', exact: true }).waitFor()
     const saved = await f.json('GET', folders)
     const created = await f.json('POST', change, {
@@ -273,7 +273,7 @@ test(
     const pressedMenu = await newFolder.elementHandle()
     assert.equal(await primary.received, 200)
     primary.release()
-    await panel.getByRole('button', { name: '找回侧聊', exact: true }).waitFor()
+    await desktop.getByLabel('会话选项', { exact: true }).waitFor()
     assert.ok(
       await pressedMenu.evaluate((button) => button.isConnected),
       'opening the initial conversation removed the open folder menu',
@@ -446,7 +446,7 @@ test('a folder refresh keeps the loaded conversation pages in both directory sec
   const panel = page.locator('[data-teloa-pane="directory"]')
   const unfiled = panel.getByRole('region', { name: '未分组', exact: true })
   const filed = panel.getByRole('region', { name: '交班讨论', exact: true })
-  await panel.getByRole('button', { name: '找回侧聊', exact: true }).waitFor()
+  await page.getByLabel('会话选项', { exact: true }).waitFor()
   const more = { name: '加载更多', exact: true }
   const fileButton = filed.getByRole('button', more)
   const firstFiledPage = (url) =>

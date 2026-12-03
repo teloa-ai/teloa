@@ -16,6 +16,10 @@
   line-height: var(--teloa-leading-body);
   overflow: hidden;
 }
+.window[data-side-view='history'] {
+  height: auto;
+  max-height: min(460px, calc(100dvh - 24px));
+}
 .window:focus {
   outline: none;
 }

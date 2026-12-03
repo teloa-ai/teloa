@@ -1,5 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronLeft, MessagesSquare, X } from 'lucide-react'
+import {
+  ChevronLeft,
+  ChevronRight,
+  FileText,
+  MessageSquareText,
+  MessagesSquare,
+  Terminal,
+  X,
+} from 'lucide-react'
 import type { SideChatSummary, SideSource } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest } from '../teams-client.ts'
@@ -84,6 +92,12 @@ function Picker({
 }
 type DirectoryPage = { chats: SideChatSummary[]; next: string | null }
 
+const sources = {
+  message: { icon: MessageSquareText, label: 'memory.messageSource' },
+  file: { icon: FileText, label: 'market.forms.upload' },
+  terminal: { icon: Terminal, label: 'pty.title' },
+} as const
+
 function Directory({
   path,
   access,
@@ -93,7 +107,7 @@ function Directory({
   access: string
   open: (id: string) => void
 }) {
-  const { t } = useI18n(),
+  const { t, dateTime } = useI18n(),
     [pages, setPages] = useState<DirectoryPage[]>([]),
     [requested, setRequested] = useState(1),
     [error, setError] = useState(false)
@@ -124,17 +138,41 @@ function Directory({
     ...new Map(
       pages.flatMap((page) => page.chats.map((chat) => [chat.id, chat] as const)),
     ).values(),
-  ]
+  ].filter((s) => s.source.kind === 'message' || access.split(',').includes(s.environmentId))
   return (
-    <div className={css.log}>
-      {items
-        .filter((s) => s.source.kind === 'message' || access.split(',').includes(s.environmentId))
-        .map((s) => (
-          <button className={act.entry} type="button" key={s.id} onClick={() => open(s.id)}>
-            {s.quote}
+    <div className={act.directory}>
+      {items.map((s) => {
+        const { icon: Icon, label } = sources[s.source.kind]
+        return (
+          <button
+            className={act.entry}
+            type="button"
+            key={s.id}
+            onClick={() => open(s.id)}
+            aria-label={s.quote}
+            aria-describedby={'side-source-' + s.id}
+            data-side-history-entry
+          >
+            <Icon size={16} aria-hidden />
+            <span className={act.entryText}>
+              <span className={act.quoteText}>{s.quote}</span>
+              <small id={'side-source-' + s.id}>
+                {t(label)} ·{' '}
+                <time dateTime={s.createdAt}>
+                  {dateTime(new Date(s.createdAt), { dateStyle: 'medium', timeStyle: 'short' })}
+                </time>
+              </small>
+            </span>
+            <ChevronRight size={14} aria-hidden />
           </button>
-        ))}
-      {!!pages.length && !items.length && <p className={css.state}>{t('side.empty')}</p>}
+        )
+      })}
+      {!!pages.length && !items.length && !before && (
+        <div className={act.empty} role="status">
+          <strong>{t('side.empty')}</strong>
+          <p>{t('side.emptyHint')}</p>
+        </div>
+      )}
       {before && (
         <button
           className={css.older}
@@ -176,9 +214,10 @@ export function SideConversations({
     dialog = useRef<HTMLDivElement>(null),
     write = useWorkbenchWrite(session, 'side')
   const path = (group ? '/api/groups/' : '/conversations/') + parent + '/side-chats'
-  function show() {
+  function show(trigger?: HTMLElement) {
     if (!open)
-      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      opener.current =
+        trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
     setOpen(true)
     setReturned(false)
   }
@@ -190,7 +229,7 @@ export function SideConversations({
   }
   useEffect(() => {
     if (open && !pick) dialog.current?.focus({ preventScroll: true })
-  }, [open, !!pick])
+  }, [open, !!pick, thread])
   const pickEnvironment =
     pick?.origin.kind === 'file' || pick?.origin.kind === 'terminal'
       ? pick.origin.environmentId
@@ -229,6 +268,8 @@ export function SideConversations({
     }
   }
   const allowedPick = canReadPick ? pick : null
+  const view = allowedPick ? 'selection' : thread ? 'thread' : 'history'
+  const title = t(view === 'history' ? 'side.history' : 'side.title')
   return (
     <SideSelection.Provider
       value={
@@ -239,8 +280,8 @@ export function SideConversations({
                 show()
                 setPick(value)
               },
-              openList: () => {
-                show()
+              openList: (trigger) => {
+                show(trigger)
                 setThread(null)
                 setPick(null)
               },
@@ -254,7 +295,8 @@ export function SideConversations({
           ref={dialog}
           role="dialog"
           aria-modal="false"
-          aria-label={t('side.title')}
+          aria-label={title}
+          data-side-view={view}
           tabIndex={-1}
           data-private-side-chat
           className={css.window}
@@ -269,13 +311,13 @@ export function SideConversations({
           <header className={css.header}>
             <MessagesSquare size={18} />
             <div>
-              <strong>{t('side.title')}</strong>
+              <strong>{title}</strong>
             </div>
             {(thread || allowedPick) && (
               <button
                 type="button"
                 className={css.icon}
-                aria-label={t('side.history')}
+                aria-label={t(allowedPick && thread ? 'collaboration.action.back' : 'side.history')}
                 onClick={() => {
                   if (allowedPick) setPick(null)
                   else setThread(null)

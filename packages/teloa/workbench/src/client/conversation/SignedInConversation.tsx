@@ -31,7 +31,6 @@ import { useWorkbenchChat } from './chat-client.ts'
 import css from '../WorkbenchFrame.module.css'
 import { ConversationUsage } from '../models/ConversationUsage.tsx'
 import { SideConversations } from '../side-chats/SideConversations.tsx'
-import { SideLauncher } from '../side-chats/selection.tsx'
 import { useTerminalLauncher } from '../terminals/use-terminal-launcher.ts'
 import { useKeyboard, useKeyboardTarget } from '../shortcuts/use-shortcuts.ts'
 
@@ -407,7 +406,6 @@ export default function SignedInConversation({
                     onSessionRefresh={onSessionLost}
                   />
                 )}
-                <SideLauncher />
               </ConversationDirectory>
             </Suspense>
           </aside>

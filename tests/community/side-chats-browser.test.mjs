@@ -4,7 +4,8 @@ import { writeFile } from 'node:fs/promises'
 import { request as httpRequest } from 'node:http'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { parseFileInfo } from '../../packages/teloa/protocol/lib/node/index.js'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
@@ -32,7 +33,7 @@ test(
       join(personal.directory, 'notes.txt'),
       'private line\r\n只选这一段🙂\r\nmore private text',
     )
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1280, height: 850 } })
     const errors = []
@@ -42,9 +43,22 @@ test(
       data: { password: 'synthetic owner' },
     })
     assert.equal(login.status(), 200)
-    await page.goto(base + '/#conversation=' + conversation.id)
-    const dialog = page.getByRole('dialog', { name: '私人侧聊' }),
+    await openWorkbenchPage(page, base + '/#conversation=' + conversation.id, 'signed-in')
+    const dialog = page.locator('[data-private-side-chat]'),
       button = (root, name) => root.getByRole('button', { name, exact: true })
+    const options = page.getByLabel('会话选项', { exact: true })
+    await options.waitFor()
+    assert.equal(
+      await page.locator('[data-teloa-pane="directory"]').getByText('侧聊记录').count(),
+      0,
+    )
+    await options.press('Enter')
+    await page.getByRole('menuitem', { name: '侧聊记录' }).click()
+    const empty = page.getByRole('dialog', { name: '侧聊记录' })
+    await empty.getByText('这段对话还没有侧聊。').waitFor()
+    assert.ok((await empty.boundingBox()).height < 220)
+    await page.keyboard.press('Escape')
+    assert.equal(await options.evaluate((el) => el === globalThis.document.activeElement), true)
     async function pick(region, text) {
       await button(region, '问一下').focus()
       await button(region, '问一下').press('Enter')
@@ -87,8 +101,9 @@ test(
       .waitFor()
     assert.equal(await question.inputValue(), nextDraft)
     await button(dialog, '关闭').click()
-    await page.reload()
-    await button(page, '找回侧聊').first().click()
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await options.click()
+    await page.getByRole('menuitem', { name: '侧聊记录' }).click()
     await button(dialog, 'Selected quotation.').click()
     const answer = dialog.locator('[data-role=assistant]')
     await answer.getByText(/Only this conclusion/).waitFor()
@@ -194,16 +209,17 @@ test(
       },
       quote: fileQuote,
     })
-    const browser = await firefox.launch({ firefoxUserPrefs: { 'network.proxy.type': 0 } })
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN' })
     const login = await page.request.post(base + '/api/session/login', {
       data: { password: 'synthetic owner' },
     })
     assert.equal(login.status(), 200)
-    await page.goto(base + '/#conversation=' + conversation.id)
-    await page.getByRole('button', { name: '找回侧聊', exact: true }).first().click()
-    const dialog = page.getByRole('dialog', { name: '私人侧聊' })
+    await openWorkbenchPage(page, base + '/#conversation=' + conversation.id, 'signed-in')
+    await page.getByLabel('会话选项', { exact: true }).click()
+    await page.getByRole('menuitem', { name: '侧聊记录' }).click()
+    const dialog = page.locator('[data-private-side-chat]')
     const rows = dialog.getByRole('button', { name: /^Selected passage / })
     const older = dialog.getByRole('button', { name: '更早的记录' })
     await older.waitFor()
@@ -222,13 +238,23 @@ test(
     await page.unroute(tail)
     await dialog.getByRole('button', { name: '重试' }).click()
     await dialog.getByRole('button', { name: quotes[0], exact: true }).waitFor()
-    assert.deepEqual(await rows.allTextContents(), [...quotes].reverse())
+    assert.deepEqual(
+      await rows.evaluateAll((buttons) =>
+        buttons.map((button) => button.getAttribute('aria-label')),
+      ),
+      [...quotes].reverse(),
+    )
     await fileRow.waitFor()
     await json('DELETE', '/api/nodes/' + personal.nodeId)
     await fileRow.waitFor({ state: 'hidden' })
     await older.click()
     await dialog.getByRole('button', { name: quotes[0], exact: true }).waitFor()
-    assert.deepEqual(await rows.allTextContents(), [...quotes].reverse())
+    assert.deepEqual(
+      await rows.evaluateAll((buttons) =>
+        buttons.map((button) => button.getAttribute('aria-label')),
+      ),
+      [...quotes].reverse(),
+    )
     assert.equal(await fileRow.count(), 0)
     await dialog.getByRole('button', { name: quotes[0], exact: true }).click()
     await dialog.getByRole('blockquote').getByText(quotes[0], { exact: true }).waitFor()

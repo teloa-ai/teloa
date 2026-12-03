@@ -215,7 +215,7 @@ export function GroupDiscussion({
             </div>
           </div>
           <div className={css.actions}>
-            {!employee && <SideLauncher />}
+            {!employee && <SideLauncher className={css.iconButton} />}
             {!employee && (
               <button
                 type="button"

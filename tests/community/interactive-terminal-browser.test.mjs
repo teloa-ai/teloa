@@ -214,7 +214,7 @@ test(
         .first()
         .waitFor()
       await button(terminal, '问一下').click()
-      const side = page.getByRole('dialog', { name: '私人侧聊' }),
+      const side = page.locator('[data-private-side-chat]'),
         field = side.getByLabel('选中要使用的原文')
       await field.evaluate((el) => {
         const start = el.value.indexOf('chosen-quote')
@@ -406,7 +406,8 @@ test(
         await readFile(join(f.personal.directory, 'uncertain-input'), 'utf8'),
         'single\n',
       )
-      await page.getByRole('button', { name: '找回侧聊', exact: true }).click()
+      await page.getByLabel('会话选项', { exact: true }).click()
+      await page.getByRole('menuitem', { name: '侧聊记录' }).click()
       await button(side, 'chosen-quote').click()
       await side.getByText('A private explanation.', { exact: true }).waitFor()
       assert.ok(
