@@ -263,8 +263,26 @@ test(
     const models = page.getByRole('region', { name: '模型提供商', exact: true })
     await models.getByRole('button', { name: '编辑 DeepSeek' }).click()
     await models.getByLabel('API 密钥', { exact: true }).fill('synthetic-test-key')
-    const catalogFold = models.getByRole('button', { name: '模型', exact: true })
-    if ((await catalogFold.getAttribute('aria-expanded')) === 'false') await catalogFold.click()
+    const customSettings = models.getByRole('button', { name: '自定义设置', exact: true })
+    assert.equal(await customSettings.getAttribute('aria-expanded'), 'false')
+    await customSettings.click()
+    const catalog = models.getByRole('region', { name: '模型目录', exact: true })
+    const firstRow = catalog.locator('[data-row-key]').first()
+    const handle = firstRow.getByRole('button', { name: '调整模型顺序 1' })
+    const firstId = firstRow.getByRole('textbox', { name: '模型 ID 1', exact: true })
+    await firstRow.hover()
+    const gripBox = await handle.boundingBox(),
+      inputBox = await firstId.boundingBox()
+    assert.ok(gripBox.x + gripBox.width <= inputBox.x, 'the drag handle has its own column')
+    assert.equal(
+      await firstRow.getByRole('textbox', { name: '显示名称 1', exact: true }).isVisible(),
+      true,
+    )
+    const secondHandle = catalog.getByRole('button', { name: '调整模型顺序 2' })
+    await secondHandle.dragTo(firstRow, { targetPosition: { x: 30, y: 4 } })
+    await t.waitFor(async () => assert.equal(await firstId.inputValue(), 'deepseek-v4-pro'))
+    await handle.press('ArrowDown')
+    assert.equal(await firstId.inputValue(), 'deepseek-flash')
     const flash = models.getByRole('button', { name: '模型选项 1' })
     if ((await flash.getAttribute('aria-expanded')) === 'false') await flash.click()
     assert.equal(
@@ -279,7 +297,8 @@ test(
       .getByRole('group', { name: '输入类型 1' })
       .getByRole('checkbox', { name: '图片' })
       .uncheck()
-    await models.getByRole('button', { name: '高级设置', exact: true }).click()
+    await handle.press('ArrowDown')
+    assert.equal(await firstId.inputValue(), 'deepseek-v4-pro')
     await models.getByRole('combobox', { name: '重试策略', exact: true }).selectOption('normal')
     await models.getByLabel('API 地址', { exact: true }).fill('https://endpoint.invalid/anthropic')
     const saving = page.waitForResponse(
@@ -289,18 +308,29 @@ test(
     const deep = await (await saving).json()
     assert.deepEqual(
       deep.models.map((m) => m.id),
-      ['deepseek-flash', 'deepseek-v4-pro'],
+      ['deepseek-v4-pro', 'deepseek-flash'],
     )
-    assert.equal(deep.models[0].contextWindow, 128000)
-    assert.equal(deep.models[0].maxTokens, 16000)
-    assert.deepEqual(deep.models[0].input, ['text'])
+    assert.equal(deep.models[1].contextWindow, 128000)
+    assert.equal(deep.models[1].maxTokens, 16000)
+    assert.deepEqual(deep.models[1].input, ['text'])
     assert.equal(deep.route.retryPolicy.mode, 'normal')
     await models.getByRole('button', { name: '编辑 DeepSeek' }).click()
     await models.getByRole('button', { name: '清除 API 密钥' }).waitFor()
+    await customSettings.click()
+    await page.setViewportSize({ width: 390, height: 844 })
+    assert.equal(await firstId.inputValue(), 'deepseek-v4-pro')
+    assert.equal(
+      await firstRow.getByRole('textbox', { name: '显示名称 1', exact: true }).isVisible(),
+      false,
+    )
+    await flash.click()
+    const narrowName = firstRow.getByRole('textbox', { name: '显示名称 1', exact: true })
+    await narrowName.waitFor()
+    const narrowBox = await narrowName.boundingBox()
+    assert.ok(narrowBox.width > 0 && narrowBox.x >= 0 && narrowBox.x + narrowBox.width <= 391)
+    await page.setViewportSize({ width: 1100, height: 1040 })
     if (process.env.TELOA_UI_EVIDENCE) {
-      if ((await catalogFold.getAttribute('aria-expanded')) === 'false') await catalogFold.click()
       if ((await flash.getAttribute('aria-expanded')) === 'false') await flash.click()
-      await models.getByRole('button', { name: '高级设置', exact: true }).click()
       await models
         .getByRole('listitem')
         .filter({ has: page.getByRole('button', { name: '编辑 DeepSeek' }) })
@@ -309,46 +339,93 @@ test(
           animations: 'disabled',
         })
     }
+    await catalog.getByRole('button', { name: '恢复默认模型' }).click()
+    assert.equal(await firstId.inputValue(), 'deepseek-flash')
     await models.getByRole('button', { name: '清除 API 密钥' }).click()
     await models.getByRole('button', { name: '取消', exact: true }).click()
-    assert.ok(
-      (await f.json('GET', '/api/settings/model-profiles')).profiles.find((p) => p.id === deep.id)
-        .auth.saved,
+    const unchanged = (await f.json('GET', '/api/settings/model-profiles')).profiles.find(
+      (p) => p.id === deep.id,
     )
+    assert.ok(unchanged.auth.saved)
+    assert.equal(unchanged.models[0].id, 'deepseek-v4-pro')
     for (const [provider, title] of [
       ['amazon-bedrock', 'AWS 模型'],
       ['openai-compatible', '网关模型'],
     ]) {
       await models.getByRole('button', { name: /添加模型提供商/ }).click()
-      await models.getByLabel('提供商', { exact: true }).selectOption(provider)
-      await models.getByLabel('显示名称', { exact: true }).fill(title)
+      const catalogTab = models.getByRole('tab', { name: '第三方模型提供商' })
+      const customTab = models.getByRole('tab', { name: '自定义模型 API' })
+      const builtin = models.getByRole('tabpanel', { name: '第三方模型提供商' })
+      const custom = models.getByRole('tabpanel', { name: '自定义模型 API' })
+      const editor = provider === 'amazon-bedrock' ? builtin : custom
       if (provider === 'amazon-bedrock') {
-        await models.getByLabel('AWS 区域').fill('eu-west-1')
-        for (const field of ['Access Key ID', 'Secret Access Key', 'Session Token'])
-          await models.getByLabel(field, { exact: false }).fill(randomUUID())
+        await builtin.getByLabel('提供商', { exact: true }).selectOption(provider)
+        await builtin.getByRole('button', { name: '自定义设置', exact: true }).click()
       } else {
-        await models.getByLabel('Provider ID').fill('private-gateway')
-        await models.getByLabel('API 地址', { exact: true }).fill('https://example.invalid/v1')
-        await models.getByLabel('鉴权方式').selectOption('headers')
-        await models.getByRole('button', { name: '添加字段' }).click()
-        for (const [i, header] of ['Authorization', 'X-Tenant'].entries()) {
-          await models.getByLabel('请求头名称').nth(i).fill(header)
-          await models.getByLabel('凭据值', { exact: true }).nth(i).fill(randomUUID())
+        const draftKey = builtin.getByLabel('API 密钥', { exact: true })
+        await draftKey.fill('draft-for-catalog-only')
+        await customTab.click()
+        await custom.getByLabel('Provider ID').fill('private-gateway')
+        await customTab.press('ArrowLeft')
+        assert.equal(await draftKey.inputValue(), 'draft-for-catalog-only')
+        await catalogTab.press('ArrowRight')
+        assert.equal(await custom.getByLabel('Provider ID').inputValue(), 'private-gateway')
+        assert.equal(await custom.getByLabel('API 密钥', { exact: true }).inputValue(), '')
+      }
+      await editor.getByLabel('显示名称', { exact: true }).fill(title)
+      if (provider === 'amazon-bedrock') {
+        await editor.getByLabel('AWS 区域').fill('eu-west-1')
+        for (const field of ['Access Key ID', 'Secret Access Key', 'Session Token'])
+          await editor.getByLabel(field, { exact: false }).fill(randomUUID())
+      } else {
+        await editor.getByLabel('API 地址', { exact: true }).fill('https://example.invalid/v1')
+        const discovery = Promise.withResolvers()
+        const arrived = Promise.withResolvers()
+        const customPanel = page.locator(
+          '[id="' + (await customTab.getAttribute('aria-controls')) + '"]',
+        )
+        await page.route(
+          '**/api/settings/model-profiles/discover',
+          async (route) => {
+            arrived.resolve()
+            await discovery.promise
+            await route.fulfill({ json: [{ id: 'candidate-from-custom' }] })
+          },
+          { times: 1 },
+        )
+        try {
+          await editor.getByRole('button', { name: '获取可用模型' }).click()
+          await arrived.promise
+          await catalogTab.click()
+        } finally {
+          discovery.resolve()
         }
-        await models
+        await customPanel.getByText('获取可用模型', { exact: true }).waitFor({ state: 'attached' })
+        const candidates = page.getByRole('dialog', { name: '选择模型' })
+        assert.equal(await candidates.count(), 0)
+        await customTab.click()
+        await candidates.getByText('candidate-from-custom').waitFor()
+        await candidates.getByRole('button', { name: '取消', exact: true }).click()
+        await editor.getByLabel('鉴权方式').selectOption('headers')
+        await editor.getByRole('button', { name: '添加字段' }).click()
+        for (const [i, header] of ['Authorization', 'X-Tenant'].entries()) {
+          await editor.getByLabel('请求头名称').nth(i).fill(header)
+          await editor.getByLabel('凭据值', { exact: true }).nth(i).fill(randomUUID())
+        }
+        await editor
           .getByLabel(/鉴权前缀/)
           .first()
           .fill('Bearer')
       }
-      const fold = models.getByRole('button', { name: '模型', exact: true })
-      if ((await fold.getAttribute('aria-expanded')) === 'false') await fold.click()
-      await models.getByRole('button', { name: '添加模型', exact: true }).click()
-      await models.getByLabel('模型 ID 1', { exact: true }).fill('synthetic-model')
-      await models.getByLabel('显示名称 1', { exact: true }).fill('Synthetic')
+      await editor.getByRole('button', { name: '添加模型', exact: true }).click()
+      await editor.getByLabel('模型 ID 1', { exact: true }).fill('synthetic-model')
+      await editor.getByLabel('显示名称 1', { exact: true }).fill('Synthetic')
+      if (provider === 'openai-compatible')
+        assert.equal(await editor.getByRole('button', { name: '恢复默认模型' }).count(), 0)
       const result = page.waitForResponse(
         (r) => r.url().includes('/api/settings/model-profiles/') && r.request().method() === 'PUT',
       )
-      await models.getByRole('button', { name: '保存', exact: true }).click()
+      await editor.getByRole('button', { name: '保存', exact: true }).click()
       const res = await result
       assert.equal(res.status(), 200)
       const profile = await res.json()

@@ -37,14 +37,13 @@ export interface ModelRowOrder {
   onEnd: () => void
   onOver: (half: 'before' | 'after') => void
   onLeave: () => void
+  onMove: (offset: -1 | 1) => void
   onDrop: (half: 'before' | 'after') => void
 }
 
 interface ModelRows {
   rows: (RowState & { model: DeepSeekModelDraft; order: ModelRowOrder })[]
-  /** Whether the list's section is unfolded. */
-  listOpen: boolean
-  setListOpen: (open: boolean) => void
+  /** Toggle the additional fields for one row. */
   toggle: (index: number) => void
   edit: (index: number, field: CapacityField, text: string | undefined) => void
   forget: (removed: ReadonlySet<number>) => void
@@ -69,7 +68,7 @@ function createRow(key: number, expanded = false): RowState {
   return { key, expanded, editing: new Map(), marked: UNMARKED }
 }
 
-/** Whether a draft row has no model ID yet, which only its unfolded fields can supply. */
+/** Whether a new row should start with all its fields visible. */
 function unnamed(model: DeepSeekModelDraft): boolean {
   const id = model['id']
   return typeof id !== 'string' || id.length === 0
@@ -79,7 +78,7 @@ function unnamed(model: DeepSeekModelDraft): boolean {
  * Keep row state with its model through draft moves and removals. A row that
  * joins the draft without a model ID starts unfolded; every other row starts folded.
  * Each refused save marks the parts that fail on their rows, unfolds those rows
- * and the list, and clears the marks of the rows that pass; a mark stays with
+ * and clears the marks of the rows that pass; a mark stays with
  * its row until the next refused save.
  * @param models - current draft array, owned by the provider card.
  * @param onChange - replaces only that card's draft array.
@@ -102,7 +101,6 @@ export function useModelRows(
     state: stored[index] ?? createRow(nextKey.current++, unnamed(model)),
   }))
   const rows = entries.map((entry) => entry.state)
-  const [listOpen, setListOpen] = useState(true)
   const [attempt, setAttempt] = useState(check.attempt)
   if (attempt !== check.attempt) {
     setAttempt(check.attempt)
@@ -112,7 +110,6 @@ export function useModelRows(
         return marked.size === 0 ? { ...row, marked: UNMARKED } : { ...row, marked, expanded: true }
       }),
     )
-    if (check.failing.some((marked) => marked.size > 0)) setListOpen(true)
   } else if (stored.length !== models.length) setRows(rows)
 
   const endDrag = (): void => {
@@ -120,7 +117,7 @@ export function useModelRows(
     setTarget(undefined)
   }
   const move = (from: number, to: number): void => {
-    if (disabled || from === to || from < 0) return
+    if (disabled || from === to || from < 0 || to < 0 || to >= entries.length) return
     const order = [...entries]
     const moved = order.splice(from, 1)
     order.splice(to, 0, ...moved)
@@ -150,6 +147,7 @@ export function useModelRows(
         onLeave: (): void => {
           setTarget((current) => (current?.key === state.key ? undefined : current))
         },
+        onMove: (offset): void => move(index, index + offset),
         onDrop: (half): void => {
           const from = rows.findIndex((row) => row.key === dragged)
           const insertion = index + (half === 'after' ? 1 : 0)
@@ -158,8 +156,6 @@ export function useModelRows(
         },
       },
     })),
-    listOpen,
-    setListOpen,
     toggle: (index: number): void => {
       setRows(rows.map((row, at) => (at === index ? { ...row, expanded: !row.expanded } : row)))
     },

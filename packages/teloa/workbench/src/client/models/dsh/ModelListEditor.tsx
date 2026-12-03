@@ -27,7 +27,7 @@ import { rankByName } from '../../conversation/primitives/rank-by-name.ts'
 import { formatCapacity, modelRowFailures, parseCapacity } from './DeepSeekModelsEditor.tsx'
 import type { ModelsOperations } from './operations.ts'
 import type { DeepSeekModelDraft, ModelRowFailures } from './DeepSeekModelsEditor.tsx'
-import { FoldSection } from './FoldSection.tsx'
+import { ModelCatalogSection } from './ProviderSections.tsx'
 import type { en } from './locales.ts'
 import { ModelRow } from './ModelRow.tsx'
 import { validateReasoningEfforts } from './ModelReasoningEfforts.tsx'
@@ -73,6 +73,8 @@ export interface ProbeTarget {
 
 /** Props of {@link ModelListEditor}. */
 export interface ModelListEditorProps {
+  /** A late discovery dialog belongs to its visible provider and catalog. */
+  active: boolean
   /** The rows as currently drafted. */
   models: readonly ModelDraft[]
   /** Installed provider whose catalog supplies defaults without endpoint I/O. */
@@ -88,8 +90,6 @@ export interface ModelListEditorProps {
   defaultInput?: readonly string[] | undefined
   /** Whether the user layer currently owns the whole array; absent on a create. */
   overridden?: boolean
-  /** Whether the heading folds the list; a card that requires a model passes `false`. */
-  collapsible?: boolean
   /** Count of the card's refused saves; each one marks the fields that fail on their rows. */
   attempt: number
   /** What the card's last save refused about the list as a whole, shown under the heading. */
@@ -363,33 +363,21 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   const askable =
     probe.provider !== undefined || (probe.baseURL !== undefined && probe.baseURL.length > 0)
   return (
-    <FoldSection
-      title={t('models')}
-      open={rowState.listOpen}
-      onToggle={rowState.setListOpen}
-      {...(props.collapsible === false ? { collapsible: false } : {})}
-      status={
-        props.overridden === true && props.onReset !== undefined ? (
-          <>
-            <span className={styles['foldMeta']}>{t('modelsCustomized')}</span>
-            <button
-              type="button"
-              className={styles['textAction']}
-              disabled={disabled}
-              onClick={() => {
-                rowState.reset()
-                props.onReset?.()
-              }}
-            >
-              {t('resetModels')}
-            </button>
-          </>
-        ) : undefined
+    <ModelCatalogSection
+      t={t}
+      overridden={props.overridden}
+      disabled={disabled}
+      onReset={
+        props.onReset &&
+        (() => {
+          rowState.reset()
+          props.onReset?.()
+        })
       }
       actions={
-        <Button
-          variant="outline"
-          size="sm"
+        <button
+          type="button"
+          className={styles['textAction']}
           disabled={disabled || busy || !askable || props.probeBlocked !== undefined}
           title={
             props.probeBlocked !== undefined
@@ -403,23 +391,18 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
           }}
         >
           {busy ? t('fetching') : t('fetchModels')}
-        </Button>
-      }
-      notice={
-        <>
-          {props.listFailure === undefined ? null : (
-            <p className={styles['error']}>{props.listFailure}</p>
-          )}
-          {failure === undefined ? null : <p className={styles['error']}>{failure}</p>}
-        </>
+        </button>
       }
     >
-      {/* An installed catalog route with no list of its own serves the whole
-          catalog; a route the adapter does not ship has nothing to inherit,
-          and its card names the missing model beside its actions. */}
-      {models.length === 0 && catalogProvider !== undefined ? (
-        <p className={styles['modelEmpty']}>{t('modelsInherited')}</p>
-      ) : null}
+      {props.listFailure && <p className={styles['error']}>{props.listFailure}</p>}
+      {failure && <p className={styles['error']}>{failure}</p>}
+      {models.length === 0 && (
+        <p className={styles['modelEmpty']}>
+          {t(
+            catalogProvider && !props.overridden && catalog?.length ? 'catalogAll' : 'modelsEmpty',
+          )}
+        </p>
+      )}
       <AnimatedRows
         className={styles['modelList'] as string}
         rowKeys={rowState.rows.map((row) => String(row.key))}
@@ -484,7 +467,7 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
         {t('addModel')}
       </button>
       <Modal
-        open={candidates !== undefined}
+        open={props.active && candidates !== undefined}
         onClose={closePicker}
         title={t('fetchTitle')}
         closeLabel={t('close')}
@@ -551,6 +534,6 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
           </ul>
         )}
       </Modal>
-    </FoldSection>
+    </ModelCatalogSection>
   )
 }

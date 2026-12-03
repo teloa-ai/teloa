@@ -1,17 +1,11 @@
-/**
- * One model of either adapter catalog editor. A folded row is a line of text
- * that names the model and is the drag source for reordering, marked by six
- * dots at its start while the pointer is on it; unfolding it replaces the
- * text with the fields, and an unfolded row is not dragged. A field the card's
- * last save refused is marked invalid with the reason under it.
- */
-
+/** Shared, directly editable catalog fields with a dedicated reorder handle. */
 import { useId } from 'react'
 import type { DragEvent, ReactNode } from 'react'
 import {
   IconChevronDownOutlineRegular,
   IconChevronRightOutlineRegular,
-  IconDragDotsFillRegular,
+  IconDragHandleOutlineRegular,
+  Tooltip,
   IconTrashOutlineRegular,
   useRowDragPreview,
 } from './primitives.tsx'
@@ -93,8 +87,6 @@ export function ModelRow(props: ModelRowProps): ReactNode {
       ),
     }
   }
-  // Only a folded row moves: its text carries no caret or selection for a drag to interrupt.
-  const draggable = !props.expanded && !disabled
   const modelField = (field: 'id' | 'name') => (
     <label className={`${styles['modelField']} ${field === 'name' ? styles['modelName'] : ''}`}>
       {field === 'name' ? (
@@ -119,8 +111,6 @@ export function ModelRow(props: ModelRowProps): ReactNode {
       {refusal(field).reason}
     </label>
   )
-  const id = textOf(model, 'id')
-  const name = textOf(model, 'name')
   return (
     <div
       className={styles['modelEntry']}
@@ -128,20 +118,6 @@ export function ModelRow(props: ModelRowProps): ReactNode {
       data-invalid={failures.size > 0 || undefined}
       data-dragging={props.order.dragging || undefined}
       data-drop-target={props.order.dragging ? undefined : props.order.target}
-      draggable={draggable || undefined}
-      onDragStart={
-        draggable
-          ? (event) => {
-              event.dataTransfer.effectAllowed = 'move'
-              event.dataTransfer.setData('application/x-dsh-model-order', String(position))
-              props.order.onStart()
-              preview.start(event)
-            }
-          : undefined
-      }
-      onDragEnd={() => {
-        if (preview.clear()) props.order.onEnd()
-      }}
       onDragOver={(event) => {
         if (!props.order.canDrop) return
         event.preventDefault()
@@ -149,7 +125,11 @@ export function ModelRow(props: ModelRowProps): ReactNode {
         props.order.onOver(rowHalf(event))
       }}
       onDragLeave={(event) => {
-        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+        if (
+          event.relatedTarget instanceof Node &&
+          event.currentTarget.contains(event.relatedTarget)
+        )
+          return
         props.order.onLeave()
       }}
       onDrop={(event) => {
@@ -158,40 +138,44 @@ export function ModelRow(props: ModelRowProps): ReactNode {
         props.order.onDrop(rowHalf(event))
       }}
     >
-      {/* A mark, not a control: the row is the drag source, and the mark lets pointer events through to it. */}
-      {draggable ? (
-        <span className={styles['modelGrip']} aria-hidden="true">
-          <IconDragDotsFillRegular />
-        </span>
-      ) : null}
       <div className={styles['modelRow']} data-expanded={props.expanded || undefined}>
-        {props.expanded ? (
-          <>
-            {modelField('id')}
-            {modelField('name')}
-          </>
-        ) : (
-          // A pointer shortcut for the button beside it, which is the control
-          // keyboards and assistive technology unfold the row through.
-          <div className={styles['modelSummary']} onClick={props.onToggle}>
-            <span className={styles['modelSummaryId']} data-unnamed={id.length === 0 || undefined}>
-              {id.length === 0 ? t('modelId') : id}
-            </span>
-            {/* The space separates the two values as text; the flex gap alone spaces them on screen. */}
-            {name.length === 0 ? null : (
-              <>
-                {' '}
-                <span className={styles['modelSummaryName']}>{name}</span>
-              </>
-            )}
-          </div>
-        )}
+        <Tooltip label={t('reorderModelHelp')} portal>
+          <button
+            type="button"
+            className={`${styles['iconButton']} ${styles['modelDragHandle']}`}
+            aria-label={`${t('reorderModel')} ${String(position)}`}
+            aria-keyshortcuts="ArrowUp ArrowDown"
+            aria-description={t('reorderModelHelp')}
+            disabled={disabled}
+            draggable={!disabled}
+            onDragStart={(event) => {
+              event.dataTransfer.effectAllowed = 'move'
+              event.dataTransfer.setData('application/x-dsh-model-order', String(position))
+              props.order.onStart()
+              preview.start(event, event.currentTarget.closest('[data-row-key]') as HTMLElement)
+            }}
+            onDragEnd={() => {
+              if (preview.clear()) props.order.onEnd()
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+              event.preventDefault()
+              event.stopPropagation()
+              props.order.onMove(event.key === 'ArrowUp' ? -1 : 1)
+            }}
+          >
+            <IconDragHandleOutlineRegular size={14} />
+          </button>
+        </Tooltip>
+        {modelField('id')}
+        {modelField('name')}
         <button
           type="button"
           className={styles['iconButton']}
           aria-label={`${t('modelAdvanced')} ${String(position)}`}
           aria-expanded={props.expanded}
           title={t('modelAdvanced')}
+          disabled={disabled}
           onClick={(event) => {
             event.currentTarget.focus()
             props.onToggle()

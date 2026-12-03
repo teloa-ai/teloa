@@ -46,7 +46,7 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
 /* Provider cards share the settings material; editors use the inset module fill. */
@@ -58,15 +58,6 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
-}
-
-/* A row whose editor is open is the editing surface: the module fill of the
-   add and setup cards, under the row's own name. The hairline stays, cleared,
-   so opening a row does not move its content. */
-.rowCardOpen {
-  border-color: transparent;
-  background: var(--dsw-alias-bg-module-platform);
-  padding: 14px 16px;
 }
 
 .rowHead {
@@ -260,8 +251,9 @@
 /* Editing surface: a filled module on the panel, matching the settings
    selector fill rather than adding another outline inside the row. */
 .editor {
-  --editor-inset: 16px;
-  --editor-end: 14px;
+  min-inline-size: 0;
+  margin: 0;
+  border: 0;
   border-radius: var(--dsw-radius-lg);
   background: var(--dsw-alias-bg-module-platform);
   padding: 14px 16px;
@@ -271,6 +263,15 @@
 }
 
 /* Two fields that describe one thing sit side by side while the card has room. */
+.headerFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+  align-items: end;
+  gap: 8px;
+}
+.headerFields .dangerButton {
+  justify-self: start;
+}
 .fieldPair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -290,6 +291,8 @@
 
 .editorHeader {
   display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   align-items: baseline;
   gap: 8px;
 }
@@ -380,8 +383,7 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-/* Notes, then the actions. In an onboarding step the two stack; in a card they
-   share one row that stays at the page's scroll edge. */
+/* Keep validation feedback and actions inside the edited card. */
 .editorFooter {
   display: flex;
   flex-direction: column;
@@ -407,47 +409,6 @@
 
 .addBlock > .editorFooter {
   margin-top: 12px;
-}
-
-/* The row spans the card's width and ends at the card's own edge, whatever
-   padding the card has. */
-.editorFooterSticky {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  flex-flow: row wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin: 0 calc(-1 * var(--editor-inset)) calc(-1 * var(--editor-end));
-  padding: 12px var(--editor-inset);
-  border-top: 0.5px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-module-platform);
-}
-
-/* The page's scroll area ends with padding, which leaves the stuck row short
-   of the edge; the same fill covers what would scroll past below it. The card
-   clips it once the row rests at the card's end. */
-.editorFooterSticky::after {
-  content: '';
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  height: 100vh;
-  background: inherit;
-}
-
-.editorFooterSticky > .editorNotes {
-  flex: 1 1 200px;
-}
-
-.editorFooterSticky > .editorActions {
-  margin-left: auto;
-}
-
-/* A field focused from the keyboard scrolls clear of the stuck row. */
-.editor :is(input, select, button) {
-  scroll-margin-bottom: 84px;
 }
 
 .addBlock {
@@ -507,18 +468,6 @@
   list-style: none;
 }
 
-/* The three editing surfaces. Each tells the editor's action row how far its
-   edges are, and clips what that row paints past the card's end. */
-.rowCardOpen,
-.addCard,
-.setupCard {
-  --editor-inset: 16px;
-  --editor-end: 14px;
-  overflow: clip;
-}
-
-/* Nested in a card that already carries the module chrome. */
-.rowCardOpen .editor,
 .addCard .editor,
 .setupCard .editor {
   background: none;
@@ -527,70 +476,67 @@
 
 /* A titled part of an editor: the model catalog and the advanced settings. */
 .fold {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-top: 12px;
   border-top: 0.5px solid var(--dsw-alias-border-l2);
+  padding-top: 12px;
 }
-
-.foldHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  min-height: 28px;
-}
-
-/* One step above a field label: the heading of a group of fields. */
-.foldToggle,
-.foldTitle {
-  font: inherit;
-  font-size: 13px;
-  line-height: 20px;
-  font-weight: 500;
-  color: var(--dsw-alias-label-primary);
-}
-
 .foldToggle {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  margin-left: -4px;
-  padding: 2px 2px 2px 4px;
-  border: none;
-  border-radius: var(--dsw-radius-sm);
+  gap: 4px;
+  padding: 0;
+  border: 0;
   background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
   cursor: pointer;
 }
-
-@media (hover: hover) {
-  .foldToggle:hover {
-    background: var(--dsw-alias-interactive-bg-hover);
-  }
-}
-
-.foldMeta {
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
-}
-
-.foldActions {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-}
-
 .foldBody {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  min-width: 0;
+  gap: 14px;
+  padding-top: 14px;
 }
-
 .foldBody[hidden] {
   display: none;
+}
+.modelCatalog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.modelCatalogHeading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.modelCatalogTitle {
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.modelCatalogMeta,
+.modelEmpty {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.modelListHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 /* Native disclosure marker replaced by a rotating chevron: the built-in
@@ -652,7 +598,7 @@
 }
 
 .modelList {
-  --model-row-gap: 12px;
+  --model-row-gap: 8px;
   container-type: inline-size;
   display: flex;
   flex-direction: column;
@@ -664,25 +610,15 @@
   display: none;
 }
 
-/* The start padding is wider than the rest: the row's fields begin at the
-   card's edge, while its end holds icon buttons whose glyphs sit inside their
-   own boxes. */
 .modelEntry {
   container: model-row / inline-size;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 28px 28px;
+  grid-template-columns: 28px minmax(0, 1.4fr) minmax(0, 1fr) 28px 28px;
   column-gap: 6px;
   position: relative;
   border: 0.5px solid var(--dsw-alias-border-l4);
   border-radius: var(--dsw-radius-lg);
-  padding: 6px 6px 6px 12px;
-}
-
-/* A row with a field the last save refused: its head aligns to the top, so the
-   reason under one field does not move the other controls of the head. Folded,
-   the row hides the marked field, so its own outline carries the mark. */
-.modelEntry[data-invalid]:not(:has(> .modelRow[data-expanded])) {
-  border-color: var(--dsw-alias-state-error-primary);
+  padding: 6px;
 }
 
 .modelEntry[data-invalid] > .modelRow {
@@ -693,41 +629,6 @@
   margin-top: 2px;
 }
 
-/* A folded row is the drag source for reordering, as the Session panel's
-   section titles are; its two buttons keep the pointer. */
-.modelEntry[draggable='true'] {
-  cursor: grab;
-}
-
-.modelEntry[draggable='true'] .iconButton {
-  cursor: pointer;
-}
-
-/* The drag mark sits in the row's start inset, between its edge and its text,
-   and takes no room of its own. It shows while the pointer is on the row,
-   during the drag, and in the drag preview. */
-.modelGrip {
-  position: absolute;
-  top: 50%;
-  left: 7px;
-  display: inline-flex;
-  color: var(--dsw-alias-label-tertiary);
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(-50%);
-}
-
-.modelEntry[data-dragging] > .modelGrip,
-.modelDragPreview .modelGrip {
-  opacity: 1;
-}
-
-@media (hover: hover) {
-  .modelEntry:hover > .modelGrip {
-    opacity: 1;
-  }
-}
-
 .modelRow {
   display: grid;
   grid-column: 1 / -1;
@@ -736,51 +637,9 @@
   gap: 6px;
 }
 
-/* The folded row's text: the model ID, then the display name. It starts where
-   the ID field's text starts, so unfolding does not move the ID. */
-.modelSummary {
-  grid-column: 1 / 3;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  min-height: 32px;
-  padding-left: 10px;
-}
-
-.modelEntry:not([draggable='true']) .modelSummary {
-  cursor: pointer;
-}
-
-.modelSummaryId,
-.modelSummaryName {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.modelSummaryId {
-  font-size: 14px;
-  line-height: 22px;
-  color: var(--dsw-alias-label-primary);
-}
-
-.modelSummaryId[data-unnamed] {
-  color: var(--dsw-alias-label-tertiary);
-}
-
-.modelSummaryName {
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--dsw-alias-label-secondary);
-}
-
-@media (hover: hover) {
-  .modelEntry:has(.modelSummary:hover) {
-    background: var(--dsw-alias-interactive-bg-hover);
-  }
+.modelName {
+  grid-column: 3;
+  grid-row: 1;
 }
 
 .modelNameLabel {
@@ -788,33 +647,33 @@
 }
 
 @container model-row (max-width: 440px) {
+  .modelRow > .modelAdvanced {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .modelRow {
-    grid-template-columns: minmax(0, 1fr) 28px 28px;
-  }
-
-  .modelSummary {
-    grid-column: 1;
-  }
-
-  .modelSummaryName {
-    display: none;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
   }
 
   .modelRow .modelName {
+    display: none;
     grid-column: 1 / -1;
     grid-row: 2;
-    padding-top: 6px;
+    padding: 2px 4px 0;
+  }
+
+  .modelRow[data-expanded] .modelName {
+    display: flex;
   }
 
   .modelNameLabel {
     display: block;
   }
+}
 
-  .modelRow > .modelAdvanced {
-    grid-column: 1 / -1;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 8px;
-  }
+.modelDragHandle:not(:disabled) {
+  cursor: grab;
 }
 
 .modelEntry[data-dragging] {
@@ -916,7 +775,7 @@
 
 .modelAdvanced {
   display: grid;
-  grid-column: 1 / 3;
+  grid-column: 2 / 4;
   grid-template-columns: subgrid;
   row-gap: 16px;
   padding: 16px 0 6px;
@@ -1055,6 +914,10 @@
   }
 }
 
+.section .input {
+  min-height: 32px;
+}
+
 .input {
   box-sizing: border-box;
   width: 100%;
@@ -1102,6 +965,11 @@ select.input {
 /* Read-only saved key: as tall as the input it alternates with, so entering
    and leaving the input moves nothing below the field. */
 .keyDisplay {
+  box-sizing: border-box;
+  padding: 1px 4px 1px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -1113,6 +981,7 @@ select.input {
 }
 
 .keyDisplayValue {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1283,7 +1152,8 @@ select.input {
 }
 
 @media (pointer: coarse) {
-  .input {
+  .section .input {
+    min-height: 44px;
     font-size: 16px;
   }
 }

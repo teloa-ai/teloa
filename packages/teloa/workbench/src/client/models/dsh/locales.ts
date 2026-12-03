@@ -58,7 +58,7 @@ export const en = {
   keyHelp:
     'Saved credentials are used first. Environment fallbacks shown here, in order: {env}. Sources are launch environment, $cwd/.env, then $DSH_HOME/.env.',
   authHelp: 'Authentication details',
-  customized: 'Advanced settings',
+  customized: 'Customized settings',
   baseUrl: 'Base URL',
   baseUrlDefault: 'No default endpoint',
   baseUrlEnvironment: 'Provider endpoint configuration: {env}',
@@ -97,9 +97,10 @@ export const en = {
   retryCodesDuplicate: 'Each error code may appear once.',
   retryDelayOrder: 'Initial delay cannot exceed max delay.',
   models: 'Models',
-  modelsInherited:
+  catalogAll:
     'Using every model in the built-in catalog. After you pick or add models, only the listed ones are offered.',
-  modelsCustomized: 'Customized',
+  modelsInherited: 'Using the adapter defaults',
+  modelsCustomized: 'Customized model catalog',
   resetModels: 'Restore defaults',
   model: 'Model',
   modelId: 'Model ID',
@@ -127,9 +128,12 @@ export const en = {
   modelReasoningAdd: 'Add level',
   modelReasoningRemove: 'Delete level',
   modelReasoningOffValuePlaceholder: 'Turns reasoning off',
+  reorderModelHelp: 'Drag to reorder, or use the up and down arrow keys.',
+  reorderModel: 'Reorder model',
+  keySaved: 'Use the existing saved API key.',
   addModel: 'Add model',
   removeModel: 'Delete model',
-  modelsEmpty: 'No models will be shown in the selector. Unlisted IDs can still be sent directly.',
+  modelsEmpty: 'Add at least one model to make this provider available in the model picker.',
   keyBlank: 'Enter the API key, or leave the field empty to keep the stored one.',
   keyBlankNew:
     'Enter the API key, or leave the field empty if this provider authenticates another way.',
@@ -247,7 +251,7 @@ export const zh: { [Key in keyof typeof en]: string } = {
   keyHelp:
     '优先使用已保存的凭据。此处显示的环境后备按以下顺序排列：{env}。来源依次为启动环境、$cwd/.env、$DSH_HOME/.env。',
   authHelp: '认证说明',
-  customized: '高级设置',
+  customized: '自定义设置',
   baseUrl: 'API 地址',
   baseUrlDefault: '没有默认地址',
   baseUrlEnvironment: '提供方地址配置：{env}',
@@ -285,10 +289,11 @@ export const zh: { [Key in keyof typeof en]: string } = {
   retryCodesInvalid: '错误码必须是非空文本。',
   retryCodesDuplicate: '每个错误码只能出现一次。',
   retryDelayOrder: '初始延迟不能大于最大延迟。',
-  models: '模型',
-  modelsInherited: '正在使用内置目录的全部模型；挑选或添加模型后，只提供列表中的模型',
-  modelsCustomized: '已自定义',
-  resetModels: '恢复默认',
+  models: '模型目录',
+  catalogAll: '正在使用内置目录的全部模型；挑选或添加模型后，只提供列表中的模型',
+  modelsInherited: '正在使用适配器默认模型',
+  modelsCustomized: '已自定义模型目录',
+  resetModels: '恢复默认模型',
   model: '模型',
   modelId: '模型 ID',
   modelName: '显示名称',
@@ -314,9 +319,12 @@ export const zh: { [Key in keyof typeof en]: string } = {
   modelReasoningAdd: '添加档位',
   modelReasoningRemove: '删除档位',
   modelReasoningOffValuePlaceholder: '关闭思考',
+  reorderModelHelp: '拖动排序，或使用上下方向键调整顺序。',
+  reorderModel: '调整模型顺序',
+  keySaved: '使用已保存的 API key。',
   addModel: '添加模型',
   removeModel: '删除模型',
-  modelsEmpty: '模型选择器中将不显示任何模型；目录外 ID 仍可直接发送。',
+  modelsEmpty: '至少添加一个模型，保存后即可在模型选择器中使用。',
   keyBlank: '请输入 API 密钥；留空则保持已存储的密钥。',
   keyBlankNew: '请输入 API 密钥；若该提供商以其他方式鉴权，可以留空。',
   keyIllegalCharacters: '该 API 密钥格式错误，请检查。',
@@ -434,7 +442,7 @@ export const ja = {
   keyHelp:
     '保存済みの認証情報が優先されます。以下に示す環境変数のフォールバック（この順）: {env}。参照元は起動環境、$cwd/.env、$DSH_HOME/.envの順です。',
   authHelp: '認証の詳細',
-  customized: '詳細設定',
+  customized: 'カスタマイズされた設定',
   baseUrl: 'ベースURL',
   baseUrlDefault: 'デフォルトエンドポイントなし',
   baseUrlEnvironment: 'プロバイダーのエンドポイント設定: {env}',
@@ -473,9 +481,10 @@ export const ja = {
   retryCodesDuplicate: '各エラーコードは1回のみ指定できます。',
   retryDelayOrder: '初期遅延は最大遅延以下にしてください。',
   models: 'モデル',
-  modelsInherited:
+  catalogAll:
     '内蔵カタログのすべてのモデルを使用しています。モデルを選択または追加すると、一覧のモデルだけが提供されます。',
-  modelsCustomized: 'カスタマイズ済み',
+  modelsInherited: 'アダプターのデフォルトを使用',
+  modelsCustomized: 'カスタマイズされたモデルカタログ',
   resetModels: 'デフォルトに戻す',
   model: 'モデル',
   modelId: 'モデルID',
@@ -503,9 +512,12 @@ export const ja = {
   modelReasoningAdd: 'レベルを追加',
   modelReasoningRemove: 'レベルを削除',
   modelReasoningOffValuePlaceholder: '推論を無効にします',
+  reorderModelHelp: 'ドラッグ、または上下の矢印キーで順序を変更できます。',
+  reorderModel: 'モデルの順序を変更',
+  keySaved: '保存済みのAPIキーを使用します。',
   addModel: 'モデルを追加',
   removeModel: 'モデルを削除',
-  modelsEmpty: 'セレクターにモデルが表示されません。一覧にないIDも直接送信できます。',
+  modelsEmpty: 'モデルを選択できるようにするには、少なくとも1つ追加してください。',
   keyBlank: 'APIキーを入力してください。空欄のままにすると保存済みのキーが保持されます。',
   keyBlankNew:
     'APIキーを入力してください。このプロバイダーが別の方法で認証する場合は空欄のままにしてください。',
@@ -628,7 +640,7 @@ export const es = {
   keyHelp:
     'Las credenciales guardadas se utilizan primero. Las alternativas de entorno se muestran aquí, en orden: {env}. Las fuentes son el entorno de inicio, $cwd/.env, luego $DSH_HOME/.env.',
   authHelp: 'Detalles de autenticación',
-  customized: 'Configuración avanzada',
+  customized: 'Configuraciones personalizadas',
   baseUrl: 'URL base',
   baseUrlDefault: 'Sin punto final predeterminado',
   baseUrlEnvironment: 'Configuración del punto final del proveedor: {env}',
@@ -668,9 +680,10 @@ export const es = {
   retryCodesDuplicate: 'Cada código de error solo puede aparecer una vez.',
   retryDelayOrder: 'El retraso inicial no puede superar el retraso máximo.',
   models: 'Modelos',
-  modelsInherited:
+  catalogAll:
     'Se usan todos los modelos del catálogo integrado. Al elegir o añadir modelos, solo se ofrecen los de la lista.',
-  modelsCustomized: 'Personalizado',
+  modelsInherited: 'Usando los valores predeterminados del adaptador',
+  modelsCustomized: 'Catálogo de modelos personalizado',
   resetModels: 'Restaurar valores predeterminados',
   model: 'modelo',
   modelId: 'ID del modelo',
@@ -699,10 +712,13 @@ export const es = {
   modelReasoningAdd: 'Agregar nivel',
   modelReasoningRemove: 'Eliminar nivel',
   modelReasoningOffValuePlaceholder: 'Desactiva el razonamiento',
+  reorderModelHelp:
+    'Arrastre para reordenar o use las teclas de flecha hacia arriba y hacia abajo.',
+  reorderModel: 'Reordenar modelo',
+  keySaved: 'Se usará la clave API guardada.',
   addModel: 'Agregar modelo',
   removeModel: 'Eliminar modelo',
-  modelsEmpty:
-    'No se mostrará ningún modelo en el selector. Las identificaciones que no figuran en la lista aún se pueden enviar directamente.',
+  modelsEmpty: 'Añade al menos un modelo para que el proveedor aparezca en el selector.',
   keyBlank: 'Ingrese la clave API, o deje el campo vacío para conservar la almacenada.',
   keyBlankNew:
     'Ingrese la clave API o deje el campo vacío si este proveedor se autentica de otra manera.',
@@ -827,7 +843,7 @@ export const fr = {
   keyHelp:
     "Les informations d'identification enregistrées sont utilisées en premier. Solutions de secours d’environnement affichées ici, dans l’ordre : {env}. Les sources sont l'environnement de lancement, $cwd/.env, puis $DSH_HOME/.env.",
   authHelp: "Détails d'authentification",
-  customized: 'Paramètres avancés',
+  customized: 'Paramètres personnalisés',
   baseUrl: 'URL de base',
   baseUrlDefault: 'Aucun point de terminaison par défaut',
   baseUrlEnvironment: 'Configuration du point de terminaison du fournisseur : {env}',
@@ -867,9 +883,10 @@ export const fr = {
   retryCodesDuplicate: "Chaque code d'erreur ne peut apparaître qu'une fois.",
   retryDelayOrder: 'Le délai initial ne peut pas dépasser le délai maximum.',
   models: 'Modèles',
-  modelsInherited:
+  catalogAll:
     'Tous les modèles du catalogue intégré sont utilisés. Après un choix ou un ajout, seuls les modèles de la liste sont proposés.',
-  modelsCustomized: 'Personnalisé',
+  modelsInherited: "Utilisation des valeurs par défaut de l'adaptateur",
+  modelsCustomized: 'Catalogue de modèles personnalisés',
   resetModels: 'Restaurer les valeurs par défaut',
   model: 'Modèle',
   modelId: 'ID du modèle',
@@ -898,10 +915,12 @@ export const fr = {
   modelReasoningAdd: 'Ajouter un niveau',
   modelReasoningRemove: 'Supprimer le niveau',
   modelReasoningOffValuePlaceholder: 'Désactive le raisonnement',
+  reorderModelHelp: 'Faites glisser pour réorganiser ou utilisez les touches fléchées haut et bas.',
+  reorderModel: 'Réorganiser le modèle',
+  keySaved: 'La clé API enregistrée sera utilisée.',
   addModel: 'Ajouter un modèle',
   removeModel: 'Supprimer le modèle',
-  modelsEmpty:
-    'Aucun modèle ne sera affiché dans le sélecteur. Les identifiants non répertoriés peuvent toujours être envoyés directement.',
+  modelsEmpty: 'Ajoutez au moins un modèle pour utiliser ce fournisseur dans le sélecteur.',
   keyBlank: 'Saisissez la clé API, ou laissez le champ vide pour conserver celle stockée.',
   keyBlankNew:
     "Saisissez la clé API ou laissez le champ vide si ce fournisseur s'authentifie d'une autre manière.",
@@ -1029,7 +1048,7 @@ export const de = {
   keyHelp:
     'Gespeicherte Anmeldeinformationen werden zuerst verwendet. Hier werden Umgebungs-Fallbacks in der Reihenfolge angezeigt: {env}. Quellen sind die Startumgebung, $cwd/.env und dann $DSH_HOME/.env.',
   authHelp: 'Authentifizierungsdetails',
-  customized: 'Erweiterte Einstellungen',
+  customized: 'Benutzerdefinierte Einstellungen',
   baseUrl: 'Basis-URL',
   baseUrlDefault: 'Kein Standardendpunkt',
   baseUrlEnvironment: 'Konfiguration des Anbieterendpunkts: {env}',
@@ -1071,9 +1090,10 @@ export const de = {
   retryCodesDuplicate: 'Jeder Fehlercode darf nur einmal vorkommen.',
   retryDelayOrder: 'Die anfängliche Verzögerung darf die maximale Verzögerung nicht überschreiten.',
   models: 'Modelle',
-  modelsInherited:
+  catalogAll:
     'Alle Modelle des integrierten Katalogs werden verwendet. Nach dem Auswählen oder Hinzufügen werden nur die Modelle der Liste angeboten.',
-  modelsCustomized: 'Angepasst',
+  modelsInherited: 'Verwendung der Adapterstandards',
+  modelsCustomized: 'Maßgeschneiderter Modellkatalog',
   resetModels: 'Standardeinstellungen wiederherstellen',
   model: 'Modell',
   modelId: 'Modell-ID',
@@ -1102,10 +1122,14 @@ export const de = {
   modelReasoningAdd: 'Ebene hinzufügen',
   modelReasoningRemove: 'Ebene löschen',
   modelReasoningOffValuePlaceholder: 'Schaltet das Denken aus',
+  reorderModelHelp:
+    'Ziehen Sie, um die Reihenfolge neu anzuordnen, oder verwenden Sie die Aufwärts- und Abwärtspfeiltasten.',
+  reorderModel: 'Modell neu anordnen',
+  keySaved: 'Der gespeicherte API-Schlüssel wird verwendet.',
   addModel: 'Modell hinzufügen',
   removeModel: 'Modell löschen',
   modelsEmpty:
-    'Im Selektor werden keine Modelle angezeigt. Nicht gelistete Ausweise können weiterhin direkt versendet werden.',
+    'Füge mindestens ein Modell hinzu, damit der Anbieter in der Modellauswahl erscheint.',
   keyBlank:
     'Geben Sie den API-Schlüssel ein oder lassen Sie das Feld leer, um den gespeicherten Schlüssel beizubehalten.',
   keyBlankNew:
@@ -1234,7 +1258,7 @@ export const ru = {
   keyHelp:
     'Сохраненные учетные данные используются в первую очередь. Здесь показаны резервные варианты среды в порядке: {env}. Источниками являются среда запуска, $cwd/.env, затем $DSH_HOME/.env.',
   authHelp: 'Детали аутентификации',
-  customized: 'Дополнительные настройки',
+  customized: 'Индивидуальные настройки',
   baseUrl: 'Базовый URL',
   baseUrlDefault: 'Нет конечной точки по умолчанию',
   baseUrlEnvironment: 'Конфигурация конечной точки поставщика: {env}.',
@@ -1274,9 +1298,10 @@ export const ru = {
   retryCodesDuplicate: 'Каждый код ошибки может встречаться только один раз.',
   retryDelayOrder: 'Начальная задержка не может превышать максимальную.',
   models: 'Модели',
-  modelsInherited:
+  catalogAll:
     'Используются все модели встроенного каталога. После выбора или добавления моделей предлагаются только модели из списка.',
-  modelsCustomized: 'Настроено',
+  modelsInherited: 'Использование настроек адаптера по умолчанию',
+  modelsCustomized: 'Индивидуальный каталог моделей',
   resetModels: 'Восстановить настройки по умолчанию',
   model: 'Модель',
   modelId: 'Идентификатор модели',
@@ -1305,10 +1330,13 @@ export const ru = {
   modelReasoningAdd: 'Добавить уровень',
   modelReasoningRemove: 'Удалить уровень',
   modelReasoningOffValuePlaceholder: 'Отключает рассуждения',
+  reorderModelHelp:
+    'Перетащите, чтобы изменить порядок, или используйте клавиши со стрелками вверх и вниз.',
+  reorderModel: 'Изменить порядок модели',
+  keySaved: 'Используется сохранённый API-ключ.',
   addModel: 'Добавить модель',
   removeModel: 'Удалить модель',
-  modelsEmpty:
-    'В селекторе не будут показаны модели. Неуказанные идентификаторы по-прежнему можно отправлять напрямую.',
+  modelsEmpty: 'Добавьте хотя бы одну модель, чтобы использовать провайдера в списке моделей.',
   keyBlank: 'Введите ключ API или оставьте поле пустым, чтобы сохранить сохраненный.',
   keyBlankNew:
     'Введите ключ API или оставьте поле пустым, если этот провайдер выполняет аутентификацию другим способом.',
@@ -1432,7 +1460,7 @@ export const pt = {
   keyHelp:
     'As credenciais salvas são usadas primeiro. Fallbacks de ambiente mostrados aqui, em ordem: {env}. As fontes são o ambiente de inicialização, $cwd/.env e, em seguida, $DSH_HOME/.env.',
   authHelp: 'Detalhes de autenticação',
-  customized: 'Configurações avançadas',
+  customized: 'Configurações personalizadas',
   baseUrl: 'URL base',
   baseUrlDefault: 'Nenhum endpoint padrão',
   baseUrlEnvironment: 'Configuração do endpoint do provedor: {env}',
@@ -1472,9 +1500,10 @@ export const pt = {
   retryCodesDuplicate: 'Cada código de erro só pode aparecer uma vez.',
   retryDelayOrder: 'O atraso inicial não pode exceder o atraso máximo.',
   models: 'Modelos',
-  modelsInherited:
+  catalogAll:
     'Todos os modelos do catálogo integrado estão em uso. Depois de escolher ou adicionar modelos, só os da lista são oferecidos.',
-  modelsCustomized: 'Personalizado',
+  modelsInherited: 'Usando os padrões do adaptador',
+  modelsCustomized: 'Catálogo de modelos personalizados',
   resetModels: 'Restaurar padrões',
   model: 'Modelo',
   modelId: 'ID do modelo',
@@ -1503,10 +1532,12 @@ export const pt = {
   modelReasoningAdd: 'Adicionar nível',
   modelReasoningRemove: 'Excluir nível',
   modelReasoningOffValuePlaceholder: 'Desativa o raciocínio',
+  reorderModelHelp: 'Arraste para reordenar ou use as teclas de seta para cima e para baixo.',
+  reorderModel: 'Reordenar modelo',
+  keySaved: 'A chave API salva será usada.',
   addModel: 'Adicionar modelo',
   removeModel: 'Excluir modelo',
-  modelsEmpty:
-    'Nenhum modelo será mostrado no seletor. IDs não listados ainda podem ser enviados diretamente.',
+  modelsEmpty: 'Adicione pelo menos um modelo para usar este provedor no seletor.',
   keyBlank: 'Insira a chave API ou deixe o campo vazio para manter a chave armazenada.',
   keyBlankNew:
     'Insira a chave API ou deixe o campo vazio se este provedor autenticar de outra forma.',

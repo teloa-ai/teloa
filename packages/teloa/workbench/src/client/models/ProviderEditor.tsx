@@ -16,7 +16,8 @@ import { teamRequest } from '../teams-client.ts'
 import { ModelPriceFields } from '../ModelPriceFields.tsx'
 import { ApiKeyInput } from './dsh/ApiKeyInput.tsx'
 import { apiKeyFailure } from './dsh/apiKey.ts'
-import { FoldSection } from './dsh/FoldSection.tsx'
+import { CustomSettings } from './dsh/ProviderSections.tsx'
+import { Tooltip } from './dsh/primitives.tsx'
 import { EditorFooter } from './dsh/EditorFooter.tsx'
 import { DeepSeekModelsEditor, validateDeepSeekModels } from './dsh/DeepSeekModelsEditor.tsx'
 import { ModelListEditor, type ModelDraft } from './dsh/ModelListEditor.tsx'
@@ -52,6 +53,9 @@ export function ProviderEditor({
   teams,
   catalog,
   backoff: defaultModelBackoff,
+  adding = false,
+  active = true,
+  onSaving,
   onCancel,
   onSaved,
 }: {
@@ -60,6 +64,9 @@ export function ProviderEditor({
   teams: ProviderTeam[]
   catalog: DetailedModelCatalog
   backoff: ModelBackoff
+  adding?: boolean
+  active?: boolean
+  onSaving: (value: boolean) => void
   onCancel: () => void
   onSaved: (name: string) => void
 }) {
@@ -217,7 +224,7 @@ export function ProviderEditor({
         ? validateReasoningEfforts(models, levels.levelsOnly ? levels.levels : undefined)
         : undefined)
     if (keyError || modelError || retryError) {
-      if (retryError) setAdvanced(true)
+      if (modelError || retryError) setAdvanced(true)
       setError(keyError ? copy(keyError) : modelError ? copy(modelError.key) : retryError!.message)
       return
     }
@@ -238,7 +245,8 @@ export function ProviderEditor({
       return
     }
     if (!entries.length) {
-      setError(copy('customNeedsModels'))
+      setAdvanced(true)
+      setError(copy('modelsEmpty'))
       return
     }
     const parsed = providerEdit.safeParse({
@@ -256,6 +264,7 @@ export function ProviderEditor({
       return
     }
     setBusy(true)
+    onSaving(true)
     try {
       await teamRequest('/api/settings/model-profiles/' + id, 'PUT', parsed.data)
       onSaved(parsed.data.name)
@@ -269,6 +278,7 @@ export function ProviderEditor({
             : t('modelProvider.invalid'),
       )
     } finally {
+      onSaving(false)
       setBusy(false)
     }
   }
@@ -302,57 +312,59 @@ export function ProviderEditor({
       />
     </label>
   )
+  const authModeField = (
+    <label className={s.field}>
+      <span className={s.fieldLabel}>{t('modelProvider.auth')}</span>
+      <select
+        className={s.input + ' ' + s.selectInput}
+        aria-label={t('modelProvider.auth')}
+        value={headerAuth ? 'headers' : 'key'}
+        onChange={(e) => {
+          setHeaderAuth(e.target.value === 'headers')
+          setEditingGroup(false)
+          setSource('platform')
+          setKey('')
+          setCleared(false)
+        }}
+      >
+        <option value="key">{copy('keyInput')}</option>
+        <option value="headers">{t('modelProvider.headers')}</option>
+      </select>
+    </label>
+  )
   return (
-    <div className={s.editor} aria-busy={busy}>
-      {(!profile || custom) && (
-        <>
-          {publicField(copy('customDisplayName'), name, setName)}
-          {custom &&
-            publicField(copy('customRoute'), routeId, setRouteId, 'my-gateway', !!seed?.routeId)}
-        </>
+    <fieldset className={s.editor} aria-busy={busy} disabled={busy}>
+      {!adding && (
+        <div className={s.editorHeader}>
+          <span className={s.editorTitle}>{profile?.name ?? 'DeepSeek'}</span>
+          <span className={s.editorRoute}>
+            {custom ? routeId : deep ? 'deepseek-official' : provider}
+          </span>
+        </div>
       )}
-      <label className={s.field}>
-        <span className={s.fieldLabel}>{t('credentialStore.form.scope')}</span>
-        <select
-          className={s.input}
-          aria-label={t('credentialStore.form.scope')}
-          value={team}
-          disabled={!!profile}
-          onChange={(e) => setTeam(e.target.value)}
-        >
-          <option value="">{t('credentialUsage.shared')}</option>
-          {teams.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {aws && publicField(t('modelProvider.region'), region, setRegion, 'us-west-2')}
-      {custom && (
-        <label className={s.field}>
-          <span className={s.fieldLabel}>{t('modelProvider.auth')}</span>
-          <select
-            className={s.input}
-            aria-label={t('modelProvider.auth')}
-            value={headerAuth ? 'headers' : 'key'}
-            onChange={(e) => {
-              setHeaderAuth(e.target.value === 'headers')
-              setEditingGroup(false)
-              setSource('platform')
-              setKey('')
-              setCleared(false)
-            }}
-          >
-            <option value="key">{copy('keyInput')}</option>
-            <option value="headers">{t('modelProvider.headers')}</option>
-          </select>
-        </label>
+      {custom && adding && authModeField}
+      {source !== 'platform' && (
+        <div className={s.field}>
+          <span className={s.fieldLabel}>{t('credentialStore.form.source')}</span>
+          <span>
+            {source === 'environment'
+              ? variable || t('credentialStore.form.environment')
+              : t('market.catalog.none')}
+          </span>
+        </div>
       )}
       {source === 'platform' && !displayGroups && (
-        <label className={s.field}>
-          <span className={s.fieldLabel}>{copy('keyInput')}</span>
+        <div className={s.field}>
+          <div className={s.fieldLabel}>
+            <label htmlFor={unique + '-key'}>{copy('keyInput')}</label>
+            <Tooltip label={t('modelProvider.secretHelp')} side="top" portal openOnClick>
+              <button type="button" className={s.helpButton} aria-label={copy('authHelp')}>
+                ?
+              </button>
+            </Tooltip>
+          </div>
           <ApiKeyInput
+            id={unique + '-key'}
             value={key}
             aria-label={copy('keyInput')}
             placeholder={copy('keyPlaceholder')}
@@ -370,13 +382,15 @@ export function ProviderEditor({
                 }
               : {})}
           />
-        </label>
+        </div>
       )}
       {displayGroups && (
         <div className={s.field}>
           {retained ? (
             <div className={s.keyDisplay}>
-              <span className={s.keyDisplayValue}>••••••••</span>
+              <span className={s.keyDisplayValue}>
+                {aws ? 'AWS AK/SK' : headers.map((h) => h.name).join(', ')} · ••••••••
+              </span>
               <button
                 type="button"
                 className={s.secondaryButton}
@@ -404,7 +418,7 @@ export function ProviderEditor({
           ) : (
             <>
               {headers.map((h, i) => (
-                <div className={s.modelRow} key={h.field}>
+                <div className={s.headerFields} key={h.field}>
                   {publicField(
                     t('modelProvider.header'),
                     h.name,
@@ -442,59 +456,42 @@ export function ProviderEditor({
           )}
         </div>
       )}
-      {saved && !cleared && !key && !editingGroup && source === 'platform' && (
-        <span className={s.savedNotice}>{copy('credentialConfigured')}</span>
+      {retained && !key && source === 'platform' && (
+        <span className={s.savedNotice}>
+          {displayGroups ? t('modelProvider.savedCredentials') : copy('keySaved')}
+        </span>
       )}
       {cleared && <span className={s.notice}>{t('modelProvider.clearPending')}</span>}
-      {deep ? (
-        <DeepSeekModelsEditor
-          models={models}
-          attempt={attempt}
-          overridden={overridden}
-          defaultContextWindow={1048576}
-          defaultMaxTokens={256000}
-          disabled={busy}
-          t={copy}
-          onChange={updateModels}
-          onReset={reset}
-        />
-      ) : (
-        <ModelListEditor
-          models={models}
-          attempt={attempt}
-          overridden={overridden}
-          catalogProvider={custom ? undefined : provider}
-          reasoningLevels={levels.levels}
-          reasoningLevelsOnly={levels.levelsOnly}
-          defaultInput={['text']}
-          probe={{
-            settingsNs: 'llm-pi-ai',
-            ...(!custom && { provider }),
-            ...(url && { baseURL: url }),
-            api,
-          }}
-          operations={operations}
-          disabled={busy}
-          t={copy}
-          onBusyChange={setProbing}
-          onChange={updateModels}
-          {...(!custom && { onReset: reset })}
-        />
-      )}
-      <FoldSection title={copy('customized')} open={advanced} onToggle={setAdvanced}>
-        {!aws &&
-          publicField(
-            copy('baseUrl'),
-            url,
-            setUrl,
-            deep ? 'https://api.deepseek.com/anthropic' : custom ? 'https://example.com/v1' : '',
-          )}
+      <CustomSettings title={copy('customized')} open={advanced} onToggle={setAdvanced}>
+        {(!profile || custom) && (
+          <>
+            {publicField(copy('customDisplayName'), name, setName)}
+            {custom &&
+              !seed?.routeId &&
+              publicField(copy('customRoute'), routeId, setRouteId, 'my-gateway')}
+          </>
+        )}
+        {aws && publicField(t('modelProvider.region'), region, setRegion, 'us-west-2')}
+
+        {publicField(
+          copy('baseUrl'),
+          url,
+          setUrl,
+          aws
+            ? copy('baseUrlConfigured')
+            : deep
+              ? 'https://api.deepseek.com/anthropic'
+              : custom
+                ? 'https://example.com/v1'
+                : copy('baseUrlDefault'),
+          aws,
+        )}
         {deep && <p className={s.advancedHint}>{copy('deepSeekEndpointHint')}</p>}
         {custom && (
           <label className={s.field}>
             <span className={s.fieldLabel}>{copy('customApi')}</span>
             <select
-              className={s.input}
+              className={s.input + ' ' + s.selectInput}
               aria-label={copy('customApi')}
               value={api}
               onChange={(e) => setApi(e.target.value as typeof api)}
@@ -507,25 +504,6 @@ export function ProviderEditor({
             </select>
           </label>
         )}
-        {!aws && !headerAuth && (
-          <label className={s.field}>
-            <span className={s.fieldLabel}>{t('credentialStore.form.source')}</span>
-            <select
-              className={s.input}
-              aria-label={t('credentialStore.form.source')}
-              value={source}
-              onChange={(e) => setSource(e.target.value as typeof source)}
-            >
-              <option value="platform">{copy('keyInput')}</option>
-              <option value="environment">{t('credentialStore.form.environment')}</option>
-              {(custom || source === 'none') && (
-                <option value="none">{t('market.catalog.none')}</option>
-              )}
-            </select>
-          </label>
-        )}
-        {source === 'environment' &&
-          publicField(t('credentialStore.form.variable'), variable, setVariable)}
         <RetryPolicyEditor
           policy={retry}
           defaults={policyDefaults}
@@ -535,11 +513,87 @@ export function ProviderEditor({
           disabled={busy}
           onChange={setRetry}
         />
+        {deep ? (
+          <DeepSeekModelsEditor
+            models={models}
+            attempt={attempt}
+            overridden={overridden}
+            defaultContextWindow={1048576}
+            defaultMaxTokens={256000}
+            disabled={busy}
+            t={copy}
+            onChange={updateModels}
+            onReset={reset}
+          />
+        ) : (
+          <ModelListEditor
+            active={active && advanced}
+            models={models}
+            attempt={attempt}
+            {...(!custom || overridden ? { overridden } : {})}
+            catalogProvider={custom ? undefined : provider}
+            reasoningLevels={levels.levels}
+            reasoningLevelsOnly={levels.levelsOnly}
+            defaultInput={['text']}
+            probe={{
+              settingsNs: 'llm-pi-ai',
+              ...(!custom && { provider }),
+              ...(url && { baseURL: url }),
+              api,
+            }}
+            operations={operations}
+            disabled={busy}
+            t={copy}
+            onBusyChange={setProbing}
+            onChange={updateModels}
+            {...(!custom && defaults.length > 0 && { onReset: reset })}
+          />
+        )}
+        <div className={s.fieldPair}>
+          {custom && !adding && authModeField}
+          <label className={s.field}>
+            <span className={s.fieldLabel}>{t('credentialStore.form.scope')}</span>
+            <select
+              className={s.input + ' ' + s.selectInput}
+              aria-label={t('credentialStore.form.scope')}
+              value={team}
+              disabled={!!profile}
+              onChange={(e) => setTeam(e.target.value)}
+            >
+              <option value="">{t('credentialUsage.shared')}</option>
+              {teams.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {!aws && !headerAuth && (
+            <label className={s.field}>
+              <span className={s.fieldLabel}>{t('credentialStore.form.source')}</span>
+              <select
+                className={s.input + ' ' + s.selectInput}
+                aria-label={t('credentialStore.form.source')}
+                value={source}
+                onChange={(e) => setSource(e.target.value as typeof source)}
+              >
+                <option value="platform">{copy('keyInput')}</option>
+                <option value="environment">{t('credentialStore.form.environment')}</option>
+                {(custom || source === 'none') && (
+                  <option value="none">{t('market.catalog.none')}</option>
+                )}
+              </select>
+            </label>
+          )}
+          {source === 'environment' &&
+            publicField(t('credentialStore.form.variable'), variable, setVariable)}
+        </div>
         {models.length > 0 && (
           <details>
             <summary>{t('quota.tariff')}</summary>
             {models.length > 1 && (
               <select
+                className={s.input + ' ' + s.selectInput}
                 aria-label={copy('model')}
                 value={priceIndex}
                 onChange={(e) => setPriceIndex(Number(e.target.value))}
@@ -567,7 +621,7 @@ export function ProviderEditor({
             />
           </details>
         )}
-      </FoldSection>
+      </CustomSettings>
       <EditorFooter
         t={copy}
         busy={busy}
@@ -576,7 +630,6 @@ export function ProviderEditor({
         submitBusyLabelKey="applying"
         onCancel={onCancel}
         onSubmit={() => void save()}
-        sticky
       >
         {error && (
           <p className={s.error} role="alert">
@@ -584,6 +637,6 @@ export function ProviderEditor({
           </p>
         )}
       </EditorFooter>
-    </div>
+    </fieldset>
   )
 }

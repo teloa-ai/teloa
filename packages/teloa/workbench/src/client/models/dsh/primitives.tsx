@@ -9,7 +9,7 @@ export {
   IconChevronDownOutlineRegular,
   IconChevronRightOutlineRegular,
 } from '../../conversation/primitives/icons/index.tsx'
-export { GripVertical as IconDragDotsFillRegular } from 'lucide-react'
+export { Menu as IconDragHandleOutlineRegular } from 'lucide-react'
 export { Checkbox } from './Checkbox.tsx'
 export { AnimatedRows } from './AnimatedRows.tsx'
 export { useRowDragPreview } from './useRowDragPreview.ts'

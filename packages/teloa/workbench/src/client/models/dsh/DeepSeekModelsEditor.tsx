@@ -7,7 +7,7 @@
 
 import type { ReactNode } from 'react'
 import { AnimatedRows, IconPlusOutlineRegular } from './primitives.tsx'
-import { FoldSection } from './FoldSection.tsx'
+import { ModelCatalogSection } from './ProviderSections.tsx'
 import type { en } from './locales.ts'
 import { ModelRow } from './ModelRow.tsx'
 import { shownFailures, useModelRows } from './useModelRows.ts'
@@ -242,25 +242,11 @@ export function DeepSeekModelsEditor(props: DeepSeekModelsEditorProps): ReactNod
   })
 
   return (
-    <FoldSection
-      title={props.t('models')}
-      open={rowState.listOpen}
-      onToggle={rowState.setListOpen}
-      status={
-        props.overridden ? (
-          <>
-            <span className={styles['foldMeta']}>{props.t('modelsCustomized')}</span>
-            <button
-              type="button"
-              className={styles['textAction']}
-              disabled={props.disabled}
-              onClick={reset}
-            >
-              {props.t('resetModels')}
-            </button>
-          </>
-        ) : undefined
-      }
+    <ModelCatalogSection
+      t={props.t}
+      overridden={props.overridden}
+      onReset={reset}
+      disabled={props.disabled}
     >
       <AnimatedRows
         className={styles['modelList'] as string}
@@ -315,6 +301,6 @@ export function DeepSeekModelsEditor(props: DeepSeekModelsEditorProps): ReactNod
         <IconPlusOutlineRegular size={14} />
         {props.t('addModel')}
       </button>
-    </FoldSection>
+    </ModelCatalogSection>
   )
 }
