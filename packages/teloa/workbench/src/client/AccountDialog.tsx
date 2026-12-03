@@ -104,10 +104,10 @@ export function AccountDialog({ state, onClose, onChange, language }: Props) {
           </p>
         )}
         <footer className={actions.footer}>
-          <button type="button" disabled={working} onClick={onClose}>
+          <button data-teloa-action="secondary" type="button" disabled={working} onClick={onClose}>
             {copy.form.cancel}
           </button>
-          <button type="submit" className={actions.primary} disabled={working}>
+          <button type="submit" data-teloa-action="primary" disabled={working}>
             {state.status === 'signed-in' ? copy.form.logout : title}
           </button>
         </footer>

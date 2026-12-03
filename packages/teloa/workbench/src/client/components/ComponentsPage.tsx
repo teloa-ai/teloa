@@ -5,10 +5,7 @@ import { useState } from 'react'
 import type { ComponentTarget, ModuleState } from '@teloa/protocol'
 import { RequestStatus } from '../business/read.tsx'
 import { Menu } from '../conversation/primitives/Menu.tsx'
-import {
-  IconChevronDownOutlineRegular,
-  IconSearchOutlineRegular,
-} from '../conversation/primitives/icons/index.tsx'
+import { IconSearchOutlineRegular } from '../conversation/primitives/icons/index.tsx'
 import { useDeploymentComponents } from './use-deployment-components.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import type { MessageKey } from '../i18n/messages.ts'
@@ -207,6 +204,7 @@ export function ComponentsPage({ owner }: { owner: DirectoryOwner }) {
                         anchor={
                           <button
                             type="button"
+                            data-teloa-select="field"
                             className={css.switcher}
                             aria-label={t('components.choose')}
                             aria-haspopup="menu"
@@ -216,7 +214,6 @@ export function ComponentsPage({ owner }: { owner: DirectoryOwner }) {
                             <span className={css.switcherLabel}>
                               {target ? name(target) : t('components.choose')}
                             </span>
-                            <IconChevronDownOutlineRegular aria-hidden="true" />
                           </button>
                         }
                       />

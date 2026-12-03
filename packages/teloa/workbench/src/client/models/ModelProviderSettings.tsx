@@ -58,7 +58,7 @@ function AddProviderCard({
         <label className={s.field}>
           <span className={s.fieldLabel}>{copy('provider')}</span>
           <select
-            className={s.input + ' ' + s.selectInput}
+            className={s.input}
             aria-label={copy('provider')}
             value={provider}
             disabled={saving}

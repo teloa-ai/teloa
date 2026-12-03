@@ -1,0 +1,305 @@
+/* The frame owns the palette in both guest and authenticated views. */
+[data-guest-workbench] {
+  --teloa-select-height: 40px;
+  --teloa-option-height: 34px;
+  --teloa-menu-radius: 10px;
+  --teloa-option-radius: 6px;
+  --teloa-button-height: var(--teloa-control-height);
+  --teloa-button-icon-size: var(--teloa-action-height);
+}
+
+:where([data-guest-workbench]) :where(button, select, input, textarea) {
+  font-family: inherit;
+}
+
+:where([data-guest-workbench] button) {
+  appearance: none;
+  box-sizing: border-box;
+  border: 1px solid var(--teloa-border-strong);
+  border-radius: var(--teloa-design-r1, 8px);
+  padding: 0;
+  background-color: var(--teloa-surface);
+  color: var(--teloa-text);
+  font-size: var(--teloa-font-control);
+  line-height: var(--teloa-leading-label);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* Page-specific rows, chips and icon tools own their geometry. Plain actions also
+   receive the shared text inset when a page supplies no button style. */
+:where([data-guest-workbench] button:not(:has(> svg:only-child))) {
+  padding: 6px 12px;
+}
+:where([data-guest-workbench] button:not([class], [role], [aria-label], [title])) {
+  min-height: var(--teloa-button-height);
+}
+:where([data-guest-workbench] button:has(> svg:only-child)) {
+  display: inline-grid;
+  place-items: center;
+}
+:where([data-guest-workbench] button:not([class], [role]):has(> svg:only-child)) {
+  min-width: var(--teloa-button-icon-size);
+  min-height: var(--teloa-button-icon-size);
+}
+:where([data-guest-workbench] button:enabled:hover) {
+  background-color: var(--teloa-hover);
+}
+:where([data-guest-workbench] button:enabled:active) {
+  background-color: var(--teloa-active);
+}
+:where([data-guest-workbench] button:disabled) {
+  opacity: 0.55;
+  cursor: default;
+}
+:where([data-guest-workbench]) :is(button, summary):focus-visible {
+  outline: 2px solid var(--teloa-focus);
+  outline-offset: 2px;
+}
+
+/* Explicit actions are also used by headers and confirmation footers. */
+[data-guest-workbench] [data-teloa-action] {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--teloa-button-height);
+  padding: 6px 12px;
+  border: 1px solid var(--teloa-border-strong);
+  border-radius: var(--teloa-design-r1, 8px);
+  background-color: var(--teloa-surface);
+  color: var(--teloa-text);
+  font: inherit;
+  font-size: var(--teloa-font-control);
+  font-weight: var(--teloa-weight-medium);
+  line-height: var(--teloa-leading-label);
+}
+[data-guest-workbench] [data-teloa-action='primary'] {
+  --action-fill: var(--teloa-primary);
+  --action-ink: var(--teloa-on-primary);
+}
+[data-guest-workbench] [data-teloa-action='danger'] {
+  --action-fill: var(--teloa-danger);
+  --action-ink: var(--teloa-on-danger);
+}
+[data-guest-workbench] :is([data-teloa-action='primary'], [data-teloa-action='danger']) {
+  color: var(--action-ink);
+  border-color: transparent;
+  background-color: var(--action-fill);
+}
+[data-guest-workbench] [data-teloa-action='secondary']:enabled:hover {
+  background-color: var(--teloa-hover);
+}
+[data-guest-workbench]
+  :is([data-teloa-action='primary'], [data-teloa-action='danger']):enabled:hover {
+  background-color: color-mix(in srgb, var(--action-fill) 90%, var(--action-ink));
+}
+[data-guest-workbench] [data-teloa-action]:enabled:active {
+  background-color: color-mix(
+    in srgb,
+    var(--action-fill, var(--teloa-surface)) 83%,
+    var(--action-ink, var(--teloa-text))
+  );
+}
+[data-guest-workbench] [data-teloa-action]:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* Single-value fields keep the native form control. The same geometry and
+   indicator also apply to value pickers with a searchable or grouped menu. */
+[data-guest-workbench]
+  :is(select:not([multiple]):is(:not([size]), [size='0'], [size='1']), button[data-teloa-select]) {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: var(--teloa-select-height);
+  padding-block: var(--select-block-inset, 6px);
+  padding-inline: var(--select-inset, 12px)
+    var(--select-end-padding, calc(var(--select-arrow-inset, 10px) + 22px));
+  appearance: none;
+  border: 1px solid var(--select-border, var(--teloa-control-border));
+  border-radius: var(--teloa-design-r1, 8px);
+  background-color: var(--select-surface, var(--teloa-surface));
+  background-image: var(--select-indicator, var(--teloa-select-chevron));
+  background-repeat: no-repeat;
+  background-size: 14px 14px;
+  background-position: right var(--select-arrow-inset, 10px) center;
+  color: var(--select-ink, var(--teloa-text));
+  font: inherit;
+  font-size: var(--select-font-size, var(--teloa-font-control));
+  font-weight: var(--teloa-weight-regular);
+  line-height: var(--teloa-leading-label);
+  text-align: start;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+[data-guest-workbench] :where(select, button)[data-teloa-select='inline'] {
+  --teloa-select-height: var(--teloa-action-compact);
+  --select-border: transparent;
+  --select-surface: transparent;
+  --select-ink: var(--teloa-secondary);
+  --select-inset: 6px;
+  --select-arrow-inset: 4px;
+  --select-block-inset: 2px;
+}
+[data-guest-workbench]
+  :is(
+    select:not([multiple]):is(:not([size]), [size='0'], [size='1']),
+    button[data-teloa-select]
+  ):dir(rtl) {
+  background-position: left var(--select-arrow-inset, 10px) center;
+}
+[data-guest-workbench]
+  :is(select, button[data-teloa-select]):enabled:is(:hover, [aria-expanded='true']) {
+  border-color: var(--teloa-border-strong);
+  background-color: var(--teloa-hover);
+}
+[data-guest-workbench] :is(select, button[data-teloa-select]):focus-visible {
+  outline: 2px solid var(--teloa-focus);
+  outline-offset: 2px;
+}
+[data-guest-workbench] :is(select, button[data-teloa-select]):disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+[data-guest-workbench] select[aria-invalid='true'] {
+  border-color: var(--teloa-danger);
+}
+:where([data-guest-workbench] select) {
+  max-width: 100%;
+}
+[data-guest-workbench] select option {
+  color: var(--teloa-text);
+  background-color: var(--teloa-surface);
+}
+[data-guest-workbench] select option:disabled {
+  color: var(--teloa-muted);
+}
+
+/* Menus retain their anchor and placement; disclosures may also contain links. */
+[data-guest-workbench]
+  :is(details > [role='menu'], [data-dockkit-tab-menu], [data-teloa-menu-surface]) {
+  box-sizing: border-box;
+  max-inline-size: calc(100vw - 24px);
+  padding: 4px;
+  gap: 0;
+  border: 1px solid var(--teloa-border);
+  border-radius: var(--teloa-menu-radius);
+  background-color: var(--teloa-surface);
+  box-shadow: var(--teloa-shadow-menu);
+}
+[data-guest-workbench]
+  :is(details > [role='menu'], [data-dockkit-tab-menu], [data-teloa-menu-surface])
+  > :is(button, a[href]) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-height: var(--teloa-option-height);
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--teloa-option-radius);
+  background-color: transparent;
+  font-size: var(--teloa-font-control);
+  text-align: start;
+  text-decoration: none;
+  &:not(:disabled, [aria-disabled='true']):is(:hover, :focus-visible) {
+    background-color: var(--teloa-hover);
+    outline-offset: -2px;
+  }
+}
+
+@supports (appearance: base-select) {
+  @media (hover: hover) and (pointer: fine) and (forced-colors: none) {
+    [data-guest-workbench] select:not([multiple]):is(:not([size]), [size='0'], [size='1']) {
+      appearance: base-select;
+      &::picker-icon {
+        display: none;
+      }
+      &::picker(select) {
+        appearance: base-select;
+        box-sizing: border-box;
+        max-block-size: min(320px, 50dvh);
+        max-inline-size: calc(100vw - 24px);
+        margin-block: 4px;
+        padding: 4px;
+        overflow: auto;
+        overscroll-behavior: contain;
+        border: 1px solid var(--teloa-border);
+        border-radius: var(--teloa-menu-radius);
+        background: var(--teloa-surface);
+        color: var(--teloa-text);
+        box-shadow: var(--teloa-shadow-menu);
+      }
+      & option {
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        min-height: var(--teloa-option-height);
+        padding: 6px 10px;
+        gap: 6px;
+        border-radius: var(--teloa-option-radius);
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+      & option::checkmark {
+        order: 1;
+        margin-inline-start: auto;
+      }
+      & option:focus-visible {
+        outline: 2px solid var(--teloa-focus);
+        outline-offset: -2px;
+      }
+      & option:enabled:is(:checked, :focus-visible, :hover) {
+        background: var(--teloa-hover);
+      }
+    }
+  }
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  [data-guest-workbench] {
+    --teloa-select-height: 44px;
+    --teloa-button-height: 44px;
+    --teloa-button-icon-size: 44px;
+    --teloa-option-height: 44px;
+  }
+}
+@media (pointer: coarse) {
+  [data-guest-workbench] select:not([data-teloa-select='inline']) {
+    --select-font-size: var(--teloa-font-touch-input);
+  }
+  [data-guest-workbench] :where(select, button)[data-teloa-select='inline'] {
+    --teloa-select-height: 44px;
+  }
+}
+@media (forced-colors: active) {
+  [data-guest-workbench] :is(button, summary, [role^='menuitem'], [role='option']):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  [data-guest-workbench] :is(select, button):disabled {
+    color: GrayText;
+    border-color: GrayText;
+    opacity: 1;
+  }
+  [data-guest-workbench] select:not([multiple]):is(:not([size]), [size='0'], [size='1']) {
+    appearance: auto;
+    background-image: none;
+    padding-inline-end: 12px;
+  }
+  [data-guest-workbench] button[data-teloa-select] {
+    background-image: none;
+    padding-inline-end: 8px;
+  }
+  [data-guest-workbench] button[data-teloa-select]::after {
+    content: '';
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-right: 2px solid ButtonText;
+    border-bottom: 2px solid ButtonText;
+    transform: rotate(45deg);
+  }
+}

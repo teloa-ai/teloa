@@ -334,12 +334,17 @@ function RenameDialog({
           {current.data?.archived && <p role="status">{t('workDirectory.management.archived')}</p>}
           {write.error && !changed && <p role="alert">{t(message(write.error))}</p>}
           <footer className={css.footer}>
-            <button type="button" disabled={write.busy} onClick={manage.close}>
+            <button
+              data-teloa-action="secondary"
+              type="button"
+              disabled={write.busy}
+              onClick={manage.close}
+            >
               {t('task.form.cancel')}
             </button>
             <button
               type="submit"
-              className={css.primary}
+              data-teloa-action="primary"
               disabled={
                 write.busy ||
                 !value.trim() ||

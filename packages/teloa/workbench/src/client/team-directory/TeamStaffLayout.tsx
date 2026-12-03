@@ -20,11 +20,7 @@ export function TeamStaffLayout({
       root.querySelector('h1')?.focus({ preventScroll: true })
   }, [entry])
   return (
-    <section
-      ref={page}
-      className={[base.page, css.workspace, css.controls].join(' ')}
-      data-team-staff
-    >
+    <section ref={page} className={[base.page, css.workspace].join(' ')} data-team-staff>
       <div className={home.container + ' ' + css.content}>{children}</div>
     </section>
   )

@@ -254,11 +254,6 @@
   top: calc(100% + 4px);
   z-index: var(--teloa-z-menu, 24);
   min-width: 140px;
-  padding: 4px;
-  border: 1px solid var(--teloa-border);
-  border-radius: 8px;
-  background: var(--teloa-surface);
-  box-shadow: var(--teloa-shadow);
 }
 .panel .menuItem {
   display: block;
@@ -371,42 +366,12 @@
   font-weight: var(--teloa-weight-medium);
 }
 .modelPicker {
-  position: relative;
   display: inline-flex;
   min-width: 0;
+  max-width: 100%;
 }
 .modelPicker select {
-  appearance: none;
-  max-width: 100%;
-  min-height: 36px;
-  padding: 6px 30px 6px 10px;
-  font: inherit;
-  font-size: var(--teloa-font-body);
-  font-weight: var(--teloa-weight-medium);
-  color: var(--teloa-text);
-  background: var(--teloa-subtle);
-  border: 1px solid var(--teloa-border);
-  border-radius: 8px;
-  cursor: pointer;
-}
-.modelPicker select:hover:not(:disabled) {
-  background: var(--teloa-hover);
-}
-.modelPicker select:focus-visible {
-  outline: 2px solid var(--teloa-focus);
-  outline-offset: 3px;
-}
-.modelPicker select:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.modelPicker > svg {
-  position: absolute;
-  right: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-  pointer-events: none;
-  color: var(--teloa-muted);
+  width: 100%;
 }
 .modelState,
 .selected {
@@ -515,7 +480,6 @@
   .modelPicker {
     max-width: calc(100vw - 100px);
   }
-  .modelPicker select,
   .panel .close {
     min-height: 44px;
   }
@@ -586,25 +550,6 @@
   .trialForm input,
   .trialForm button {
     min-height: 44px;
-  }
-}
-
-/* 自带箭头的原生选择器不叠加全局装饰；系统高对比度交还给原生箭头。 */
-.modelPicker {
-  max-width: 100%;
-}
-.modelPicker select {
-  min-width: 0;
-  width: 100%;
-  text-overflow: ellipsis;
-}
-@media (forced-colors: active) {
-  .modelPicker select {
-    appearance: auto;
-    background-image: none;
-  }
-  .modelPicker > svg {
-    display: none;
   }
 }
 

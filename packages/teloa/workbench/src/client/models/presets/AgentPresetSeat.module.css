@@ -21,27 +21,7 @@
   gap: 4px;
   min-width: 0;
   max-width: min(100%, 240px);
-  min-height: 28px;
-  padding: 0 8px;
-  border: none;
-  border-radius: var(--dsw-radius-sm);
-  background: transparent;
-  color: var(--dsw-alias-label-primary);
-  font-size: 13px;
-  line-height: 20px;
-  font-weight: 500;
   white-space: nowrap;
-  cursor: pointer;
-}
-
-.seat:not(:disabled):hover,
-.seat[aria-expanded='true'] {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.seat:disabled {
-  cursor: default;
-  color: var(--dsw-alias-label-quaternary);
 }
 
 .seatIcon {
@@ -109,11 +89,6 @@
     animation: none;
     opacity: 1;
   }
-}
-
-.chevron {
-  flex: none;
-  color: var(--dsw-alias-label-caption);
 }
 
 /* Menu rows carry the name over its description: the id alone never said what

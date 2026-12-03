@@ -135,7 +135,11 @@ export function WorkspaceModels({
           </button>
         )}
         {error && <p role="alert">{error}</p>}
-        <button type="submit" disabled={!edit || busy || base !== current}>
+        <button
+          data-teloa-action="primary"
+          type="submit"
+          disabled={!edit || busy || base !== current}
+        >
           {t('roleMemory.edit.save')}
         </button>
       </form>

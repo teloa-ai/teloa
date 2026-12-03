@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { IconChevronDownOutlineRegular } from '../conversation/primitives/icons/index.tsx'
 import { Menu } from '../conversation/primitives/Menu.tsx'
 import css from './LanguageRow.module.css'
 type LanguageProps = {
@@ -39,7 +38,7 @@ export function LanguageRow({ title, setLocale, active, options }: LanguageProps
         anchor={
           <button
             type="button"
-            className={css.selector}
+            data-teloa-select="field"
             aria-label={title}
             aria-haspopup="menu"
             aria-expanded={open}
@@ -48,7 +47,6 @@ export function LanguageRow({ title, setLocale, active, options }: LanguageProps
             }}
           >
             {activeLabel}
-            <IconChevronDownOutlineRegular className={css.chevron} />
           </button>
         }
       />

@@ -402,7 +402,7 @@ function OwnerMaterialLibrary({
               <summary ref={addToggle} aria-label={t('library.add')}>
                 <Plus size={16} />
               </summary>
-              <div>
+              <div data-teloa-menu-surface>
                 <button
                   type="button"
                   onClick={() => {
@@ -435,7 +435,7 @@ function OwnerMaterialLibrary({
               <summary aria-label={t('retrieval.keyword.moreDetails')}>
                 <MoreHorizontal size={16} />
               </summary>
-              <div>
+              <div data-teloa-menu-surface>
                 <button type="button" onClick={() => setInspectSearch(true)}>
                   {t('retrieval.keyword.manager')}
                 </button>

@@ -316,7 +316,7 @@ export function ProviderEditor({
     <label className={s.field}>
       <span className={s.fieldLabel}>{t('modelProvider.auth')}</span>
       <select
-        className={s.input + ' ' + s.selectInput}
+        className={s.input}
         aria-label={t('modelProvider.auth')}
         value={headerAuth ? 'headers' : 'key'}
         onChange={(e) => {
@@ -491,7 +491,7 @@ export function ProviderEditor({
           <label className={s.field}>
             <span className={s.fieldLabel}>{copy('customApi')}</span>
             <select
-              className={s.input + ' ' + s.selectInput}
+              className={s.input}
               aria-label={copy('customApi')}
               value={api}
               onChange={(e) => setApi(e.target.value as typeof api)}
@@ -554,7 +554,7 @@ export function ProviderEditor({
           <label className={s.field}>
             <span className={s.fieldLabel}>{t('credentialStore.form.scope')}</span>
             <select
-              className={s.input + ' ' + s.selectInput}
+              className={s.input}
               aria-label={t('credentialStore.form.scope')}
               value={team}
               disabled={!!profile}
@@ -572,7 +572,7 @@ export function ProviderEditor({
             <label className={s.field}>
               <span className={s.fieldLabel}>{t('credentialStore.form.source')}</span>
               <select
-                className={s.input + ' ' + s.selectInput}
+                className={s.input}
                 aria-label={t('credentialStore.form.source')}
                 value={source}
                 onChange={(e) => setSource(e.target.value as typeof source)}
@@ -593,7 +593,7 @@ export function ProviderEditor({
             <summary>{t('quota.tariff')}</summary>
             {models.length > 1 && (
               <select
-                className={s.input + ' ' + s.selectInput}
+                className={s.input}
                 aria-label={copy('model')}
                 value={priceIndex}
                 onChange={(e) => setPriceIndex(Number(e.target.value))}

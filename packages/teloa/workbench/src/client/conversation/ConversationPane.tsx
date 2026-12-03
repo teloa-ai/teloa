@@ -1284,6 +1284,7 @@ export function ConversationPane({
                             <>
                               {grants.length > 1 && (
                                 <select
+                                  data-teloa-select="inline"
                                   aria-label={t('conversationStatus.taskTarget')}
                                   value={grant.id}
                                   onChange={(event) => setPreferredGrant(event.target.value)}

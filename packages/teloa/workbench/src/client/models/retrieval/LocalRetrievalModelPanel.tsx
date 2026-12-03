@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, ChevronDown, Search, X } from 'lucide-react'
+import { Check, Search, X } from 'lucide-react'
 import {
   captureRetrievalPreparation,
   sameRetrievalPreparation,
@@ -334,7 +334,6 @@ export function LocalRetrievalModelPresentation(p: RetrievalModelPresentationPro
               {p.onProviderChange && providerId ? (
                 <span className={css.modelPicker}>
                   <select
-                    data-teloa-custom-select
                     title={modelName}
                     aria-label={t('retrieval.resources.model')}
                     value={providerId}
@@ -349,7 +348,6 @@ export function LocalRetrievalModelPresentation(p: RetrievalModelPresentationPro
                       </option>
                     ))}
                   </select>
-                  <ChevronDown size={14} aria-hidden="true" />
                 </span>
               ) : (
                 <strong>{modelName}</strong>

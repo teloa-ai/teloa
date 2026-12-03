@@ -17,7 +17,6 @@ import { Menu } from '../../conversation/primitives/Menu.tsx'
 import { Toast } from '../../conversation/primitives/Toast.tsx'
 import {
   IconAgentPresetOutlineRegular,
-  IconChevronDownOutlineRegular,
   IconWarningOutlineRegular,
 } from '../../conversation/primitives/icons/index.tsx'
 import {
@@ -202,6 +201,7 @@ export function AgentPresetSeat({
           anchor={
             <button
               type="button"
+              data-teloa-select="inline"
               className={css.seat}
               aria-haspopup="menu"
               aria-expanded={open && options.length > 0}
@@ -218,7 +218,6 @@ export function AgentPresetSeat({
                 className={introducing ? `${css.seatIcon} ${css.introIcon}` : css.seatIcon}
               />
               <span className={css.seatLabel}>{shownLabel}</span>
-              <IconChevronDownOutlineRegular className={css.chevron} />
             </button>
           }
         />

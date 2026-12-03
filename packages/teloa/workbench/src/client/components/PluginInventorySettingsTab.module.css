@@ -318,45 +318,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The preset switcher trigger mirrors the General-settings selector pill. */
 .switcher {
   display: inline-flex;
-  flex: none;
   align-items: center;
-  gap: 12px;
-  height: 36px;
+  max-width: 100%;
   white-space: nowrap;
-  border: none;
-  border-radius: var(--dsw-radius-md);
-  padding: 0 14px;
-  background: var(--dsw-alias-bg-module-platform);
-  color: var(--dsw-alias-label-primary);
-  font: inherit;
-  font-size: 14px;
-  line-height: 22px;
-  cursor: pointer;
 }
-
-.switcher:active {
-  background: var(--dsw-alias-interactive-bg-active);
-}
-
-@media (hover: hover) {
-  .switcher:hover {
-    background: var(--dsw-alias-interactive-bg-hover);
-  }
-}
-
-.switcher:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid
-    var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: 2px;
-}
-
-.switcher > .chevron {
-  flex: none;
-}
-
 .switcherLabel {
   max-width: 240px;
   overflow: hidden;

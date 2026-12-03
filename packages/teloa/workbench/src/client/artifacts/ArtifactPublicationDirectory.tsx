@@ -50,7 +50,7 @@ export function ArtifactPublicationDirectory({
           <h1>{t('library.publications')}</h1>
           <p>{t('artifact.directory.description')}</p>
         </div>
-        <button type="button" onClick={refresh}>
+        <button type="button" data-teloa-action="secondary" onClick={refresh}>
           <RefreshCw size={15} aria-hidden="true" />
           {t('artifact.publication.refresh')}
         </button>

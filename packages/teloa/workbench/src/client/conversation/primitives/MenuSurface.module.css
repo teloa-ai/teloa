@@ -1,10 +1,10 @@
 .surface,
 .backing {
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(--teloa-menu-radius, 10px);
 }
 
 .compact {
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(--teloa-design-r1, 8px);
 }
 
 :where(.surface) {
@@ -23,8 +23,7 @@
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  background: var(--dsw-menu-surface-fill);
-  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  background: var(--teloa-surface, var(--dsw-menu-surface-fill));
   pointer-events: none;
 }
 

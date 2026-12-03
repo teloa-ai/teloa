@@ -83,7 +83,9 @@ export function ComposerPopover({
         '[aria-selected="true"], [role="menuitemradio"][aria-checked="true"]',
       ) ??
       node?.querySelector<HTMLElement>('button:not(:disabled)')
-    target?.focus({ preventScroll: true })
+    // While the choices are loading, the panel itself must receive Escape and arrow keys.
+    const focusTarget = target ?? node
+    focusTarget?.focus({ preventScroll: true })
   }, [focusKey, placed])
   return createPortal(
     <div
@@ -91,6 +93,7 @@ export function ComposerPopover({
       id={id}
       className={`${css.panel}${cascade ? ' ' + css.cascade : ''}`}
       role={role}
+      tabIndex={-1}
       aria-label={label}
       style={
         position

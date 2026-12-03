@@ -78,6 +78,7 @@
   color: var(--teloa-text);
 }
 .guestVoice {
+  padding: 0;
   width: 32px;
   height: 32px;
   display: grid;

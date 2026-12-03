@@ -176,7 +176,7 @@ export default function TeamHub({
   }
   return (
     <section
-      className={clsx(base.page, css.page, staff.controls)}
+      className={clsx(base.page, css.page)}
       data-team-directory
       aria-label={t('teamDirectory.title')}
     >

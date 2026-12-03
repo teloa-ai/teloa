@@ -40,8 +40,6 @@
   flex: none;
   width: auto !important;
   max-width: 45%;
-  padding: 4px 7px !important;
-  font-size: var(--teloa-font-caption) !important;
 }
 .value {
   min-width: 0;
@@ -81,8 +79,7 @@
   .fields {
     grid-template-columns: minmax(0, 1fr);
   }
-  .field input,
-  .heading > select {
+  .field input {
     font-size: var(--teloa-font-section) !important;
   }
 }

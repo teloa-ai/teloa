@@ -11,7 +11,7 @@
   padding: 0;
   gap: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--teloa-design-r1, 8px);
   background: transparent;
   color: var(--teloa-muted);
   font: inherit;
@@ -30,7 +30,7 @@
   color: var(--teloa-text);
 }
 .button[data-teloa-toolbar-icon]:focus-visible {
-  outline: 2px solid var(--teloa-text);
+  outline: 2px solid var(--teloa-focus);
   outline-offset: 2px;
 }
 .button[data-teloa-toolbar-icon]:disabled {

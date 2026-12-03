@@ -14,7 +14,6 @@
   align-items: center;
   min-width: 0;
 }
-.context select,
 .fixed {
   box-sizing: border-box;
   max-width: 180px;
@@ -27,16 +26,7 @@
   font: inherit;
 }
 .context select {
-  cursor: pointer;
-  min-width: 0;
-  text-overflow: ellipsis;
-}
-.context select:hover:not(:disabled) {
-  background: var(--teloa-hover);
-}
-.context select:disabled {
-  cursor: default;
-  opacity: 0.6;
+  max-width: 180px;
 }
 .fixed {
   display: inline-flex;
@@ -218,7 +208,7 @@
 .picker input {
   font-family: var(--teloa-design-mono);
 }
-.picker button:not([data-directory-entry-row]) {
+.picker button:where(:not([data-directory-entry-row], [data-teloa-action])) {
   display: inline-flex;
   gap: 8px;
   align-items: center;
@@ -236,7 +226,7 @@
 .picker button:not(:disabled) {
   cursor: pointer;
 }
-.picker button:hover:not(:disabled) {
+.picker button:where(:not([data-teloa-action])):hover:not(:disabled) {
   background: var(--teloa-hover);
 }
 .picker :is(button, input, select):focus-visible {
@@ -258,7 +248,7 @@
   background: var(--teloa-subtle);
   border-bottom: 1px solid var(--teloa-border);
 }
-.listHeader button:not([data-directory-entry-row]) {
+.listHeader button:where(:not([data-directory-entry-row])) {
   min-height: 30px;
   padding: 5px;
   border: 0;
@@ -284,12 +274,6 @@ footer.pickerActions {
   justify-content: flex-end;
   border-top: 1px solid var(--teloa-border);
   padding-top: 14px;
-}
-.picker .pickerActions button.choose,
-.picker .pickerActions button.choose:hover:not(:disabled) {
-  background: var(--teloa-primary);
-  color: var(--teloa-on-primary);
-  border-color: var(--teloa-primary);
 }
 @media (max-width: 600px) {
   .picker button,

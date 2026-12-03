@@ -118,7 +118,7 @@ export function ScopedMaterialLibrary({
               <summary aria-label={t('retrieval.keyword.moreDetails')}>
                 <MoreHorizontal size={16} />
               </summary>
-              <div>
+              <div data-teloa-menu-surface>
                 <button type="button" onClick={() => setInspectSearch(true)}>
                   {t('retrieval.keyword.manager')}
                 </button>

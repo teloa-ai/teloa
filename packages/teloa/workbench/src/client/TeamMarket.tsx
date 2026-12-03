@@ -79,7 +79,6 @@ import { IndustryUpdatePreview } from './market-preparation/IndustryUpdatePrevie
 import css from './MarketPage.module.css'
 import rows from './MarketUnifiedList.module.css'
 import detail from './market-preparation/TeamPackageDetail.module.css'
-import staff from './team-directory/TeamStaff.module.css'
 
 type Source = PreparationInput['source']
 type Target = PreparationInput['target']
@@ -565,7 +564,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
         <Plus size={15} aria-hidden="true" />
         {t('market.create.action')}
       </summary>
-      <div>
+      <div data-teloa-menu-surface>
         <button
           type="button"
           onClick={() =>
@@ -716,7 +715,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
               teamDirectory.data && <p role="alert">{t('material.chooseTeam')}</p>
             ))}
           {source ? (
-            <div className={clsx(detail.page, staff.controls)}>
+            <div className={detail.page}>
               <button className={detail.back} type="button" data-market-detail-back onClick={reset}>
                 <ArrowLeft size={16} aria-hidden="true" />
                 {t('market.back')}

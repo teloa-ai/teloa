@@ -7,7 +7,7 @@
   container-type: inline-size;
   min-width: 0;
 }
-.page button:where(:not([data-teloa-toolbar-icon])) {
+:where(.page button:not([data-teloa-toolbar-icon])) {
   font-size: var(--teloa-font-control);
   min-height: 36px;
   padding: 7px 12px;
@@ -760,14 +760,7 @@
   left: 0;
   top: calc(100% + 7px);
   display: grid;
-  gap: 5px;
-  box-sizing: border-box;
   width: 230px;
-  padding: 8px;
-  border: 1px solid var(--teloa-border);
-  border-radius: 9px;
-  background: var(--teloa-surface);
-  box-shadow: var(--teloa-shadow);
 }
 .page .toolMenu button {
   justify-content: flex-start;
@@ -1317,7 +1310,7 @@
   }
 }
 @media (max-width: 740px) {
-  .page button:where(:not([data-teloa-toolbar-icon])) {
+  :where(.page button:not([data-teloa-toolbar-icon])) {
     min-height: 44px;
     min-width: 44px;
   }

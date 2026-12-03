@@ -120,12 +120,18 @@ export function DangerConfirm({
         )}
       </div>
       <footer className={css.footer}>
-        <button ref={cancel} type="button" className={css.cancel} disabled={busy} onClick={close}>
+        <button
+          ref={cancel}
+          type="button"
+          data-teloa-action="secondary"
+          disabled={busy}
+          onClick={close}
+        >
           {t('dangerConfirm.cancel')}
         </button>
         <button
           type="button"
-          className={css.danger}
+          data-teloa-action="danger"
           disabled={disabled}
           onClick={() => {
             if (!disabled) confirm()

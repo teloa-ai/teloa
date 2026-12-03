@@ -226,7 +226,7 @@ function KeywordIndex({
               !employee && (
                 <details className={css.more} hidden={!enrolled?.length}>
                   <summary onPointerDown={pressSummary}>{t('retrieval.resources.more')}</summary>
-                  <div className={css.moreMenu}>
+                  <div className={css.moreMenu} data-teloa-menu-surface>
                     <button
                       type="button"
                       className={css.menuItem}

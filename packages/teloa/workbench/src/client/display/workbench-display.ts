@@ -4,6 +4,7 @@ import { prototypeThemes } from '../../brand/prototype-theme.ts'
 import type { DirectoryOwner } from '../work/directory-data.ts'
 import { useOwnerSetting } from '../profile/use-owner-profile.ts'
 import './base.css'
+import './controls.css'
 import './gradient-shadow-text.css'
 import './shiki.css'
 

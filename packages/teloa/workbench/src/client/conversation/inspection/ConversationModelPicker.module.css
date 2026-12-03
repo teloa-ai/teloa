@@ -1,10 +1,8 @@
-.trigger,
 .body button,
 .body input {
   font: inherit;
   color: inherit;
 }
-.trigger,
 .body button:not([role='switch']) {
   border: 0;
   background: transparent;
@@ -14,12 +12,9 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 32px;
+  --teloa-select-height: var(--teloa-action-height);
   min-width: 0;
   max-width: clamp(110px, 21vw, 280px);
-  padding: 0 6px;
-  color: var(--teloa-secondary);
-  border-radius: 7px;
 }
 .trigger span,
 .row span,
@@ -37,7 +32,6 @@
 .row svg {
   flex: none;
 }
-.trigger:hover,
 .row:hover,
 .back:hover,
 .team:hover,
@@ -60,10 +54,10 @@
   gap: 6px;
   box-sizing: border-box;
   width: 100%;
-  min-height: 34px;
+  min-height: var(--teloa-option-height);
   padding: 6px 8px;
   text-align: start;
-  border-radius: 7px;
+  border-radius: var(--teloa-option-radius);
 }
 .row span:first-child,
 .team span:first-child {
@@ -113,9 +107,6 @@
   border-top: 1px solid var(--teloa-border);
   border-radius: 0;
 }
-.trigger[aria-expanded='true'] > svg:last-child {
-  transform: rotate(180deg);
-}
 @container (max-width:400px) {
   .trigger {
     max-width: 122px;
@@ -125,12 +116,15 @@
   }
 }
 @container (max-width:325px) {
+  .trigger {
+    --select-indicator: none;
+    --select-end-padding: 6px;
+  }
   .trigger .icon {
     display: block;
   }
   .trigger span,
-  .trigger small,
-  .trigger svg:last-child {
+  .trigger small {
     display: none;
   }
 }

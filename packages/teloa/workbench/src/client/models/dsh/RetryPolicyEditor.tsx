@@ -438,7 +438,7 @@ export function RetryPolicyEditor(props: RetryPolicyEditorProps): ReactNode {
         {t('retryPolicy')}
       </span>
       <select
-        className={`${styles['input']} ${styles['selectInput']}`}
+        className={styles['input']}
         value={mode ?? ''}
         aria-labelledby={labelId}
         aria-describedby={

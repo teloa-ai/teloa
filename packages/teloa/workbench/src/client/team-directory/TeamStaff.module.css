@@ -1,86 +1,4 @@
-/* Team lists and staff configuration retain native select semantics and keyboard handling. */
-.controls select:not([multiple]):not([size]):not([data-teloa-custom-select]) {
-  box-sizing: border-box;
-  min-width: 0;
-  max-width: 100%;
-  min-height: 40px;
-  padding: 7px 36px 7px 12px;
-  border: 1px solid var(--teloa-control-border);
-  border-radius: 8px;
-  appearance: none;
-  color: var(--teloa-text);
-  background-color: var(--teloa-surface);
-  background-image: var(--teloa-select-chevron);
-  background-size: 14px;
-  background-repeat: no-repeat;
-  background-position: right 10px center;
-  font: inherit;
-  font-size: var(--teloa-font-control);
-  line-height: var(--teloa-leading-label);
-  cursor: pointer;
-}
-.controls select:enabled:hover {
-  border-color: var(--teloa-border-strong);
-}
-.controls select:focus-visible {
-  outline: 2px solid var(--teloa-focus);
-  outline-offset: 2px;
-}
-.controls select:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-.controls select option {
-  background-color: var(--teloa-surface);
-  color: var(--teloa-text);
-}
-.controls option:disabled {
-  color: var(--teloa-muted);
-}
-/* On supporting desktop browsers the native popup can also use the workbench surface. */
-@supports (appearance: base-select) {
-  @media (hover: hover) and (pointer: fine) and (forced-colors: none) {
-    :global(:root) .controls select:not([multiple]):not([size]):not([data-teloa-custom-select]),
-    :global(:root)
-      .controls
-      select:not([multiple]):not([size]):not([data-teloa-custom-select])::picker(select) {
-      appearance: base-select;
-    }
-    .controls select::picker-icon {
-      display: none;
-    }
-    .controls select::picker(select) {
-      padding: 4px;
-      margin-block: 4px;
-      border: 1px solid var(--teloa-border);
-      border-radius: 10px;
-      background: var(--teloa-surface);
-      color: var(--teloa-text);
-      box-shadow: var(--teloa-composer-shadow);
-      max-height: min(320px, 50dvh);
-      overflow: auto;
-    }
-    .controls option {
-      min-height: 34px;
-      padding: 6px 10px;
-      gap: 6px;
-      border-radius: 6px;
-      white-space: normal;
-      overflow-wrap: anywhere;
-    }
-    .controls option:is(:checked, :focus-visible, :hover) {
-      background: var(--teloa-hover);
-    }
-  }
-}
-@media (forced-colors: active) {
-  .controls select:not([multiple]):not([size]):not([data-teloa-custom-select]) {
-    appearance: auto;
-    background-image: none;
-    padding-inline-end: 12px;
-  }
-}
-.workspace.controls {
+.workspace {
   display: block;
   height: 100%;
   min-width: 0;
@@ -272,7 +190,7 @@
   border: 1px solid var(--teloa-border);
   border-radius: 9px;
 }
-.controls .viewSwitch button {
+.viewSwitch button {
   border: 0;
   background: transparent;
   color: var(--teloa-muted);
@@ -280,7 +198,7 @@
   padding: 4px 10px;
   border-radius: 6px;
 }
-.controls .viewSwitch button[aria-pressed='true'] {
+.viewSwitch button[aria-pressed='true'] {
   background: var(--teloa-surface);
   color: var(--teloa-text);
   box-shadow: 0 1px 3px var(--teloa-border);
@@ -288,9 +206,6 @@
 @media (max-width: 760px) {
   .teamPicker {
     margin-inline-start: 0;
-  }
-  .controls select:not([multiple]):not([size]):not([data-teloa-custom-select]) {
-    min-height: 44px;
   }
   .content {
     gap: 16px;

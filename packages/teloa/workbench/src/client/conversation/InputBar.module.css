@@ -401,6 +401,7 @@
    #679EFE dark — the info-fill pair (500→400), NOT button-primary (ink);
    white glyph; empty text = 0.4 opacity. */
 .primary {
+  padding: 0;
   display: grid;
   place-items: center;
   flex: none;

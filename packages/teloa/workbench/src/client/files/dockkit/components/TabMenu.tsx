@@ -143,6 +143,6 @@ export function TabMenu({ labels, anchor, onClose, onDismiss, extras }: TabMenuP
           a reader looks for it in the same place every time. */}
       {extras}
     </MenuSurface>,
-    document.body,
+    anchor.closest('dialog[open], [data-guest-workbench]') ?? document.body,
   )
 }

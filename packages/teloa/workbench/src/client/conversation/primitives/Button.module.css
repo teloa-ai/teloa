@@ -6,9 +6,9 @@
   justify-content: center;
   gap: 4px;
   border: none;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(--teloa-design-r1, 8px);
   cursor: pointer;
-  font-size: 14px;
+  font-size: var(--teloa-font-control);
   line-height: 22px;
   color: var(--dsw-alias-label-primary);
   background: transparent;
@@ -21,7 +21,7 @@
 }
 
 .md {
-  height: 36px;
+  min-height: var(--teloa-button-height, 36px);
 }
 
 /* Compact controls retain their dimensions across filled and outlined variants. */
@@ -34,12 +34,12 @@
 }
 
 .primary {
-  background: var(--dsw-alias-button-primary-fill);
-  color: var(--dsw-alias-label-primary-foreground);
+  background: var(--teloa-primary);
+  color: var(--teloa-on-primary);
 }
 
 .primary:hover:not(:disabled) {
-  background: var(--dsw-alias-button-primary-hover);
+  background: color-mix(in srgb, var(--teloa-primary) 90%, var(--teloa-on-primary));
 }
 
 .ghost:hover:not(:disabled) {
@@ -52,7 +52,7 @@
 
 /* Outlined actions use the same neutral stroke as settings links. */
 .outline {
-  border: 0.5px solid var(--dsw-alias-border-l3);
+  border: 1px solid var(--teloa-border-strong);
   background: transparent;
 }
 

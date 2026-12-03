@@ -55,6 +55,7 @@ export function ArtifactPublicationRules(props: Props) {
     <section className={css.rulesSection}>
       <button
         className={css.rulesTrigger}
+        data-teloa-action="secondary"
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}

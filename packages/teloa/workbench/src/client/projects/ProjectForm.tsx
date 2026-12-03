@@ -286,10 +286,10 @@ export function ProjectForm({
           )}
         </div>
         <footer>
-          <button type="button" disabled={busy} onClick={close}>
+          <button type="button" data-teloa-action="secondary" disabled={busy} onClick={close}>
             {t('task.form.cancel')}
           </button>
-          <button type="submit" className={css.primary} disabled={blocked}>
+          <button type="submit" data-teloa-action="primary" disabled={blocked}>
             {t(busy ? 'task.form.saving' : initial ? 'project.save' : 'project.create')}
           </button>
         </footer>

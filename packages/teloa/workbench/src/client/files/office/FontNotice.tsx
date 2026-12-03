@@ -111,7 +111,7 @@ export function FontNotice({ fonts }: { fonts: readonly string[] }): ReactNode {
               ))}
             </ul>
           </div>,
-          document.body,
+          anchor.current?.closest('dialog[open], [data-guest-workbench]') ?? document.body,
         )}
     </>
   )

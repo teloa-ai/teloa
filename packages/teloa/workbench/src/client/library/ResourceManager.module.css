@@ -1061,29 +1061,6 @@
   z-index: 8;
   display: grid;
   min-width: 200px;
-  padding: 6px;
-  border: 1px solid var(--teloa-border);
-  border-radius: 9px;
-  box-shadow: var(--teloa-shadow);
-  background: var(--teloa-surface);
-}
-.addMenu button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--teloa-text);
-  font: inherit;
-  font-size: var(--teloa-font-control);
-  text-align: left;
-  cursor: pointer;
-}
-.addMenu button:hover {
-  background: var(--teloa-subtle);
 }
 .addMenu summary:focus-visible,
 .addMenu button:focus-visible {

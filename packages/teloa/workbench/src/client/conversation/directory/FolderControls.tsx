@@ -336,12 +336,17 @@ function FolderEditor({
             </p>
           )}
           <footer className={actions.footer}>
-            <button type="button" disabled={org.busy} onClick={org.close}>
+            <button
+              data-teloa-action="secondary"
+              type="button"
+              disabled={org.busy}
+              onClick={org.close}
+            >
               {t('task.form.cancel')}
             </button>
             <button
               type="submit"
-              className={actions.primary}
+              data-teloa-action="primary"
               disabled={org.busy || (!org.outcomeUnknown && (missing || changed))}
             >
               {t(target.kind === 'remove' ? 'folders.remove' : 'folders.save')}

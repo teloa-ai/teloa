@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Cpu } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Cpu } from 'lucide-react'
 import type { ConversationModels, ReasoningLevel } from '@teloa/protocol'
 import { useI18n } from '../../i18n/provider.tsx'
 import { teamRequest } from '../../teams-client.ts'
@@ -96,6 +96,7 @@ export function ConversationModelPicker({
       <button
         type="button"
         ref={anchor}
+        data-teloa-select="inline"
         className={css.trigger}
         aria-label={t('composer.model')}
         title={
@@ -116,7 +117,6 @@ export function ConversationModelPicker({
         <Cpu className={css.icon} size={14} />
         <span>{choice?.name || copy('model')}</span>
         {!!choice?.efforts.length && <small>{effortLabel}</small>}
-        <ChevronDown size={12} />
       </button>
       {opened && (
         <ComposerPopover
@@ -126,7 +126,7 @@ export function ConversationModelPicker({
           label={t('composer.model')}
           width={pane === 'models' ? 326 : 244}
           role="menu"
-          focusKey={pane}
+          focusKey={data ? pane : error ? 'error' : 'loading'}
           close={close}
         >
           <div

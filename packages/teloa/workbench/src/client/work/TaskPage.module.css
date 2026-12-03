@@ -9,9 +9,9 @@
   color: var(--teloa-text);
   background: var(--teloa-background);
 }
-.page button:where(:not([data-teloa-toolbar-icon])),
+:where(.page button:not([data-teloa-toolbar-icon])),
 .page .actionLink,
-.dialog button:where(:not([data-teloa-toolbar-icon])) {
+:where(.dialog button:not([data-teloa-toolbar-icon])) {
   font: inherit;
   color: var(--teloa-text);
   background: var(--teloa-surface);
@@ -27,9 +27,9 @@
 .page .actionLink {
   text-decoration: none;
 }
-.page button:hover,
+:where(.page button:enabled:hover),
 .page .actionLink:hover,
-.dialog button:hover {
+:where(.dialog button:enabled:hover) {
   background: var(--teloa-hover);
 }
 .page button:disabled,
@@ -963,8 +963,10 @@
   font-size: var(--teloa-font-body);
   line-height: var(--teloa-leading-body);
 }
-.alignedPage button,
-.alignedDialog button {
+:where(
+  .alignedPage button:not([data-teloa-toolbar-icon]),
+  .alignedDialog button:not([data-teloa-toolbar-icon])
+) {
   gap: 7px;
   min-height: 36px;
   border-radius: 8px;

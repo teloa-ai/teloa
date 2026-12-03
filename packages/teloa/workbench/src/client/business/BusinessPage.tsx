@@ -1,4 +1,3 @@
-import staffControls from '../team-directory/TeamStaff.module.css'
 import { lazy, Suspense, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { TeamPinButton } from '../team-directory/PinnedTeamPages.tsx'
@@ -113,7 +112,7 @@ export default function BusinessPage({
   const refresh = () => setRevision((v) => v + 1)
   if (newTeamDraft)
     return (
-      <section className={css.workspace + ' ' + staffControls.controls} data-business-workspace>
+      <section className={css.workspace} data-business-workspace>
         <div className={css.scroll}>
           <div className={css.container}>
             <Suspense fallback={<RequestStatus />}>
@@ -131,7 +130,7 @@ export default function BusinessPage({
       </section>
     )
   return (
-    <section className={css.workspace + ' ' + staffControls.controls} data-business-workspace>
+    <section className={css.workspace} data-business-workspace>
       <div className={css.scroll}>
         <div className={css.container}>
           <header className={css.header}>

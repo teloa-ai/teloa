@@ -67,6 +67,7 @@ export function HomeComposerContext({
       <label>
         <span className={css.visuallyHidden}>{t('business.more.team')}</span>
         <select
+          data-teloa-select="inline"
           aria-label={t('business.more.team')}
           disabled={changing || request.pending || place.fixed}
           value={place.teamId ?? ''}
@@ -84,6 +85,7 @@ export function HomeComposerContext({
         <label>
           <span className={css.visuallyHidden}>{t('place.environment')}</span>
           <select
+            data-teloa-select="inline"
             aria-label={t('place.environment')}
             disabled={changing || request.pending}
             value={place.environmentId ?? ''}
@@ -365,13 +367,18 @@ function DirectoryPicker({
         </div>
       )}
       <footer className={css.pickerActions}>
-        <button type="button" disabled={busy} onClick={() => void select(null)}>
+        <button
+          data-teloa-action="secondary"
+          type="button"
+          disabled={busy}
+          onClick={() => void select(null)}
+        >
           {t('place.reset')}
         </button>
         {environment.online && listing.data && (
           <button
             type="button"
-            className={css.choose}
+            data-teloa-action="primary"
             disabled={busy}
             onClick={() => void select(listing.data!.path)}
           >

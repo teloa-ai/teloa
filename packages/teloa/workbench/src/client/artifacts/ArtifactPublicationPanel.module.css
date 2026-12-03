@@ -169,16 +169,6 @@
 .emptyDirectory {
   color: var(--teloa-muted);
 }
-.publications .directoryHeading button,
-.rulesTrigger.rulesTrigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  min-height: 34px;
-  background: var(--teloa-surface);
-  white-space: nowrap;
-}
 .publications .directoryFilters {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
@@ -226,8 +216,5 @@
   }
   .publications .directoryHeading {
     align-items: start;
-  }
-  .publications .directoryHeading button {
-    font-size: var(--teloa-font-caption);
   }
 }

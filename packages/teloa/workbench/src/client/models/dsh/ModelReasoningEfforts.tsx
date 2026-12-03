@@ -250,7 +250,7 @@ export function ModelReasoningEfforts(props: ModelReasoningEffortsProps): ReactN
             // the select on every change and drop keyboard focus.
             <div key={index} className={styles['modelReasoningRow']}>
               <select
-                className={`${styles['input']} ${styles['selectInput']}`}
+                className={styles['input']}
                 value={level}
                 aria-label={`${t('modelReasoningLevel')} ${String(index + 1)}`}
                 disabled={disabled}

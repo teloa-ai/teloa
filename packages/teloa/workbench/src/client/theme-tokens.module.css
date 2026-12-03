@@ -157,40 +157,6 @@
   line-height: var(--teloa-design-lh);
 }
 
-/* 普通控件与 portal 沿用所在上下文的字体，覆盖浏览器及原生控件的独立默认值；
-   代码、终端的父级字体和更具体的编辑器规则仍保留。主题卸载后不再覆盖其他界面。 */
-:global(body[data-teloa-ui-font]) :global(button),
-:global(body[data-teloa-ui-font]) :global(input),
-:global(body[data-teloa-ui-font]) :global(select),
-:global(body[data-teloa-ui-font]) :global(textarea) {
-  font-family: inherit;
-}
-
-/* 低优先级兜底：没有专门规则的原生按钮也使用工作台的控件外观。
-   页面和组件已有的 class / 容器按钮规则优先，文字链接及图标按钮保持原样。 */
-:global(:where(body[data-teloa-ui-font] button)) {
-  box-sizing: border-box;
-  padding: 6px 10px;
-  border: 1px solid var(--teloa-border-strong);
-  border-radius: 8px;
-  background: var(--teloa-surface);
-  color: var(--teloa-text);
-  font: inherit;
-  font-size: var(--teloa-font-control);
-  cursor: pointer;
-}
-:global(:where(body[data-teloa-ui-font] button:hover:not(:disabled))) {
-  background: var(--teloa-hover);
-}
-:global(:where(body[data-teloa-ui-font] button:focus-visible)) {
-  outline: 2px solid var(--teloa-focus);
-  outline-offset: 2px;
-}
-:global(:where(body[data-teloa-ui-font] button:disabled)) {
-  opacity: 0.5;
-  cursor: default;
-}
-
 /* 工作界面按用途统一字号与密度；随用户字号缩放，阅读和会话正文保留独立设置。 */
 :global(:root),
 :global(body),
@@ -326,53 +292,4 @@
 :global(body[data-teloa-ui-font]) :global([data-teloa-field-shell] input:focus-visible) {
   outline: 0;
   box-shadow: none;
-}
-/* 保留原生选择和键盘操作，只统一单选框箭头及其留白。列表框继续使用系统外观。 */
-:global(body[data-teloa-ui-font])
-  :global(select:not([multiple]):not([size]):not([data-teloa-custom-select])),
-:global(body[data-teloa-ui-font])
-  :global(select:not([multiple])[size='1']:not([data-teloa-custom-select])) {
-  appearance: none;
-  padding-inline-end: 42px;
-  background-image: var(--teloa-select-chevron);
-  background-repeat: no-repeat;
-  background-position: right 14px center;
-  background-size: 14px;
-}
-:global(body[data-teloa-ui-font])
-  :global(select:dir(rtl):not([multiple]):not([size]):not([data-teloa-custom-select])) {
-  padding-inline-end: 42px;
-  background-position: left 14px center;
-}
-@media (forced-colors: active) {
-  :global(body[data-teloa-ui-font])
-    :global(select:not([multiple]):not([size]):not([data-teloa-custom-select])),
-  :global(body[data-teloa-ui-font])
-    :global(select:not([multiple])[size='1']:not([data-teloa-custom-select])) {
-    appearance: auto;
-    background-image: none;
-    padding-inline-end: 12px;
-  }
-}
-:global(:where(body[data-teloa-ui-font] select)) {
-  box-sizing: border-box;
-  min-height: 40px;
-  max-width: 100%;
-  padding: 8px 12px;
-  border: 1px solid var(--teloa-control-border);
-  border-radius: 8px;
-  background: var(--teloa-surface);
-  color: var(--teloa-text);
-  font-family: inherit;
-  font-size: var(--teloa-font-control);
-  line-height: var(--teloa-leading-label);
-}
-:global(:where(body[data-teloa-ui-font] select:disabled)) {
-  opacity: 0.55;
-  cursor: default;
-}
-@media (max-width: 600px) {
-  :global(:where(body[data-teloa-ui-font] select)) {
-    min-height: 44px;
-  }
 }

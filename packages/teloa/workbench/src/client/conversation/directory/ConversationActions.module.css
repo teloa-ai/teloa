@@ -35,7 +35,7 @@
   background: var(--teloa-border);
   margin: 5px 4px;
 }
-/* 外框来自 dialog-base.module.css（1.0 设计 71a）；这里只管宽度、18px 内边距、区块间 12 与 32px 按钮。 */
+/* 外框来自 dialog-base.module.css（1.0 设计 71a）；这里只管宽度、18px 内边距、区块间距与局部工具。 */
 .dialog {
   width: 460px;
   max-width: calc(100vw - 32px);
@@ -61,7 +61,7 @@
   font-weight: var(--teloa-weight-heading);
   line-height: var(--teloa-leading-heading);
 }
-.dialog button {
+.dialog button:where(:not([data-teloa-action])) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -78,15 +78,12 @@
   line-height: var(--teloa-leading-label);
   cursor: pointer;
 }
-.dialog button:hover:not(:disabled) {
+.dialog button:where(:not([data-teloa-action])):hover:not(:disabled) {
   background: var(--teloa-hover);
 }
 .dialog button:disabled {
   opacity: 0.45;
   cursor: default;
-}
-.dialog .primary:disabled {
-  opacity: 0.35;
 }
 .dialog .close {
   flex: none;
@@ -97,23 +94,6 @@
   background: transparent;
   color: var(--teloa-muted);
   margin-right: -8px;
-}
-/* 弹窗挂在会话目录内时 .directory button{border:0} 与本规则同特异性且更晚加载，页脚次要按钮单独提高一级，保持描边。 */
-.dialog .footer button:not(.primary) {
-  border: 1px solid var(--teloa-border-strong);
-  background: var(--teloa-surface);
-}
-.dialog .footer button:not(.primary):hover:not(:disabled) {
-  background: var(--teloa-hover);
-}
-.dialog .primary {
-  background: var(--teloa-primary);
-  color: var(--teloa-on-primary);
-  border-color: var(--teloa-primary);
-}
-.dialog .primary:hover:not(:disabled) {
-  background: var(--teloa-primary);
-  filter: brightness(0.94);
 }
 .subject {
   display: -webkit-box;

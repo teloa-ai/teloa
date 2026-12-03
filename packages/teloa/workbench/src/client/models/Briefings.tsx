@@ -105,7 +105,11 @@ export function BriefingSettings({
           </button>
         )}
         {error && <p role="alert">{error}</p>}
-        <button type="submit" disabled={busy || !draft || draft.base !== live.revision}>
+        <button
+          data-teloa-action="primary"
+          type="submit"
+          disabled={busy || !draft || draft.base !== live.revision}
+        >
           {t('roleMemory.edit.save')}
         </button>
       </form>
