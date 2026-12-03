@@ -69,7 +69,6 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const [stopping, setStopping] = useState<string>()
   const [suggestion, setSuggestion] = useState<{ anchor: string; text: string }>()
   const scope = owner.sessionId + ':' + owner.workspace.id
-  const [reviewFiles, setReviewFiles] = useState(false)
   const [applicationConnections, setApplicationConnections] = useState<
     ApplicationConnectionChoice[]
   >([])
@@ -179,7 +178,6 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     row.current = undefined
     primaryId.current = undefined
     pending.current = undefined
-    setReviewFiles(false)
     setApplicationConnections([])
     setPromptRejection(undefined)
     setStopTarget(undefined)
@@ -223,7 +221,6 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     }
     if (row.current?.id === conversation) {
       pending.current = undefined
-      setReviewFiles(false)
       setApplicationConnections([])
       setFileReview(null)
       setTextReceipt(undefined)
@@ -499,7 +496,6 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       /* Private browsing can disable storage. */
     }
     pending.current = carry
-    setReviewFiles(carry?.reviewFiles === true)
     setApplicationConnections(carry?.applicationConnections ?? [])
     if (carry && !readDraft(scope, next, 'full')) saveDraft(scope, next, 'full', carry.text)
     if (carry && !carry.grantId && !carry.fileRequestIds?.length) {
@@ -723,8 +719,6 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       return false
     const taskDraftIds = draftTaskIds(scope, current.id)
     if (grantId && (fileRequestIds.length || taskDraftIds.length)) return false
-    const requestedReview =
-      !grantId && !place.data.fixed && modeState?.mode !== 'creator' && reviewFiles
     const connections =
       !grantId && place.data.fixed
         ? [...applicationConnections].sort((a, b) => a.applicationId.localeCompare(b.applicationId))
@@ -734,7 +728,6 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       original &&
       original.text === text &&
       original.grantId === grantId &&
-      Boolean(original.reviewFiles) === requestedReview &&
       JSON.stringify(original.applicationConnections ?? []) === JSON.stringify(connections) &&
       JSON.stringify(original.taskDraftIds ?? []) === JSON.stringify(taskDraftIds) &&
       JSON.stringify(original.fileRequestIds ?? []) === JSON.stringify(fileRequestIds)
@@ -759,7 +752,6 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
           requestId: crypto.randomUUID(),
           text,
           ...(taskDraftIds.length && { taskDraftIds }),
-          ...(requestedReview && { reviewFiles: true as const }),
           ...(connections.length && { applicationConnections: connections }),
           ...(fileRequestIds.length
             ? {
@@ -854,8 +846,6 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     id,
     ...messageFiles,
     fileReview,
-    reviewFiles,
-    setReviewFiles,
     applicationConnections,
     setApplicationConnections,
     checkFileReceipt,

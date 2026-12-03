@@ -1,8 +1,9 @@
-import type {
-  TurnReviewPage,
-  TurnReviewResult,
-  TurnReviewCapture,
-  TurnReviewSource,
+import {
+  turnReviewRetentionMs,
+  type TurnReviewPage,
+  type TurnReviewResult,
+  type TurnReviewCapture,
+  type TurnReviewSource,
 } from '@teloa/protocol'
 
 export class TurnFileReviews {
@@ -18,8 +19,9 @@ export class TurnFileReviews {
   }
   remember(source: TurnReviewSource, files: TurnReviewCapture[], total: number) {
     this.remove(source.executionId)
+    if (!files.length) return
     if (this.turns.size >= 16) this.remove(this.turns.keys().next().value!)
-    const expires = setTimeout(() => this.remove(source.executionId), 30 * 60 * 1000).unref()
+    const expires = setTimeout(() => this.remove(source.executionId), turnReviewRetentionMs).unref()
     this.turns.set(source.executionId, { source, files, total, expires })
   }
   read(source: TurnReviewSource, page: TurnReviewPage): TurnReviewResult | null {

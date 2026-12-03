@@ -150,14 +150,7 @@
     "packageDirectory": "packages/client/ui-deliverables",
     "files": [
       ["src/client/ChangedFiles.tsx", "files/change-review/ChangedFiles.tsx"],
-      ["src/client/ChangedFiles.module.css", "files/change-review/ChangedFiles.module.css"]
-    ],
-    "sourceOnly": true
-  },
-  {
-    "pages": ["C05", "S10"],
-    "packageDirectory": "packages/client/ui-deliverables",
-    "files": [
+      ["src/client/ChangedFiles.module.css", "files/change-review/ChangedFiles.module.css"],
       ["src/client/FileDiff.tsx", "files/change-review/FileDiff.tsx"],
       ["src/client/FileDiff.module.css", "files/change-review/FileDiff.module.css"],
       ["src/client/ReviewTab.tsx", "files/change-review/ReviewTab.tsx"],

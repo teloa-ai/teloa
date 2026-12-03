@@ -7,6 +7,7 @@ export const zh = {
   'changes.added': '+{count}',
   'changes.deleted': '-{count}',
   'changes.binary': '二进制',
+  'changes.shown': '已列出 {count} 个文件',
   'changes.openReview': '在侧边栏查看本轮改动',
   'changes.all': '全部 {count} 个文件',
   'changes.expandAria': '展开全部 {count} 个改动文件',
@@ -45,6 +46,7 @@ export const en: Record<ReviewKey, string> = {
   'changes.added': '+{count}',
   'changes.deleted': '-{count}',
   'changes.binary': 'binary',
+  'changes.shown': '{count} files listed',
   'changes.openReview': 'Review this turn’s changes in the sidebar',
   'changes.all': 'All {count} files',
   'changes.expandAria': 'Show all {count} changed files',
@@ -81,21 +83,14 @@ export function turnReviewLabels(locale: string) {
   const chinese = locale.startsWith('zh')
   return chinese
     ? {
-        enable: '留存本轮文件差异',
         title: '本轮文件差异',
-        unavailable: '本轮文件差异已不可用',
-        offline: '原执行环境离线。请重连后重试。',
-        empty: '本轮没有可查看的文件差异。',
         scope: 'Git 工作树对照包含本轮期间发生的改动。其他目录记录本轮文件工具的改动。',
         limit: '仅显示部分文件。',
       }
     : {
-        enable: 'Keep file changes for this turn',
         title: 'File changes for this turn',
-        unavailable: 'This comparison is no longer available',
-        offline: 'The original environment is offline. Reconnect and retry.',
-        empty: 'No file changes are available for this turn.',
         scope:
-          'Shows up to 8 small text files changed by the write or edit tool in the project directory.',
+          'In a Git project, this includes working tree changes made during the turn. Other directories show changes made by file tools.',
+        limit: 'Only some of the changed files are listed.',
       }
 }

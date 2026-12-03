@@ -18,11 +18,11 @@ export function registerTurnFileReview(ctx: Context) {
       const page = turnReviewPage.safeParse(await jsonBody(request))
       if (!page.success) throw new HttpError(400, 'invalid_turn_review_page')
       const readNode = async () => {
-        const { rows } = await ctx.database.pool.query<{ node: string }>(
-          `SELECT e.node_id AS node FROM conversations c
+        const { rows } = await ctx.database.pool.query<{ node: string; state: string }>(
+          `SELECT e.node_id AS node,e.state FROM conversations c
            JOIN conversation_messages m ON m.conversation_id=c.id AND m.id=$4 AND m.role='assistant' AND m.copied_from IS NULL
            JOIN executions e ON e.id=$5 AND e.id=m.execution_id AND e.reply_id=m.id AND e.conversation_id=c.id
-             AND e.task_id IS NULL AND e.state='completed'
+             AND e.task_id IS NULL
            JOIN node_bindings n ON n.node_id=e.node_id AND n.workspace_id=c.workspace_id AND n.owner_id=c.owner_id
              AND n.team_id IS NULL AND n.revoked_at IS NULL
            WHERE c.id=$1 AND c.owner_id=$2 AND c.workspace_id=$3 AND NOT c.is_side
@@ -36,8 +36,11 @@ export function registerTurnFileReview(ctx: Context) {
             source.data.executionId,
           ],
         )
-        if (!rows[0]) throw new HttpError(404, 'turn_review_unavailable')
-        return rows[0].node
+        const run = rows[0]
+        if (run && ['queued', 'accepted', 'running'].includes(run.state))
+          throw new HttpError(409, 'turn_review_pending')
+        if (run?.state !== 'completed') throw new HttpError(404, 'turn_review_unavailable')
+        return run.node
       }
       const original = await readNode()
       const review = await ctx.nodes.readTurnReview(original, source.data, page.data)

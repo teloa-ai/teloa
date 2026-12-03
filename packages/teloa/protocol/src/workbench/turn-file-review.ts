@@ -6,6 +6,7 @@ export const turnReviewSource = z.strictObject({
   executionId: z.uuid(),
 })
 export const turnReviewMaxFiles = 8
+export const turnReviewRetentionMs = 30 * 60 * 1000
 export const turnReviewPage = z.strictObject({
   index: z
     .int()

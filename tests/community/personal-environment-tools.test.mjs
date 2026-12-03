@@ -12,12 +12,59 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { appendWorkbenchChange } from '../../packages/teloa/platform/lib/domains/events/index.js'
 import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { TeloaNode } from '../../packages/teloa/node/lib/index.js'
+import { TurnFileReviews } from '../../packages/teloa/node/lib/turn-file-reviews.js'
+import { turnReviewRetentionMs } from '../../packages/teloa/protocol/lib/index.js'
 import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { openPeer } from './scripted-node.mjs'
 import { until } from './compose-project.mjs'
 
 import { answer } from './model-response.mjs'
+
+test('empty file reviews do not evict changed turns and expired comparisons disappear', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const reviews = new TurnFileReviews()
+  const source = {
+    conversationId: randomUUID(),
+    messageId: randomUUID(),
+    executionId: randomUUID(),
+  }
+  const file = { path: '/sample.txt', display: 'sample.txt', added: 0, deleted: 0, oversized: true }
+  const comparison = { path: file.path, display: file.display, kind: 'oversized' }
+  reviews.remember(source, [{ file, comparison }], 1)
+  for (let i = 0; i < 20; i++) reviews.remember({ ...source, executionId: randomUUID() }, [], 0)
+  assert.deepEqual(reviews.read(source, {}), { kind: 'list', files: [file], total: 1 })
+  t.mock.timers.tick(turnReviewRetentionMs)
+  assert.equal(reviews.read(source, {}), null)
+  reviews.close()
+})
+
+test('an older Node can finish a normal chat without turn file review', async (t) => {
+  const f = await protocolFixture(t)
+  const peer = await openPeer(f.endpoint, f.pairing, f.journal.key)
+  f.closePeers(() => peer.stop())
+  const { id } = await f.json('POST', '/conversations', { assistantMode: 'standard' })
+  const path = '/conversations/' + id + '/messages'
+  const input = { requestId: randomUUID(), text: 'Hello' }
+  const run = await f.json('POST', path, input)
+  const command = await peer.receive('command')
+  assert.equal(command.reviewFiles, undefined)
+  assert.equal(f.journal.admit(f.pairing.binding, command), 'accepted')
+  for (const data of [
+    { kind: 'started' },
+    { kind: 'messageCommitted', messageId: run.replyMessageId, text: 'Hello back' },
+    { kind: 'completed' },
+  ]) {
+    const event = f.journal.append(f.pairing.binding, run.executionId, data)
+    peer.send(event)
+    assert.equal((await peer.receive('received')).through, event.seq)
+  }
+  const history = await f.json('GET', path)
+  assert.equal(history.latestExecution.state, 'completed')
+  const reply = history.messages.find((message) => message.id === run.replyMessageId)
+  assert.equal(reply.body, 'Hello back')
+  assert.equal(reply.hasTurnReview, undefined)
+})
 
 test(
   'a private conversation edits disposable files in the selected environment; its side question has no tools',
@@ -592,7 +639,7 @@ test(
 )
 
 test(
-  'file comparison is opt-in for one turn and is read from its original Node',
+  'private replies automatically show only actual turn changes from their original Node',
   { timeout: 100000 },
   async (t) => {
     const f = await protocolFixture(t),
@@ -605,6 +652,7 @@ test(
     const before = 'fixture-before-697a\n',
       after = 'fixture-after-697a\n'
     await writeFile(file, before)
+    await writeFile(join(workspace, 'unreviewed.txt'), 'pre-existing work')
     const provider = createServer(async (req, res) => {
       const bytes = []
       for await (const part of req) bytes.push(part)
@@ -636,12 +684,7 @@ test(
               },
             },
           ]
-        : [
-            {
-              tool: 'write',
-              args: { file_path: 'unreviewed.txt', content: 'fixture-unreviewed-697a\n' },
-            },
-          ]
+        : []
       answer(
         res,
         body.model,
@@ -697,17 +740,13 @@ test(
     )
     const unreviewed = await json('POST', path + '/messages', {
       requestId: randomUUID(),
-      text: 'Skip review for this fixture.',
+      text: 'Answer without changing a file.',
     })
     const readyRun = (data) => data.latestExecution?.state === 'completed'
     await until(() => json('GET', path + '/messages'), readyRun, 'default turn completed')
     const endpoint = (run) =>
       `${path}/messages/${run.replyMessageId}/executions/${run.executionId}/turn-review`
     assert.equal((await f.api('POST', endpoint(unreviewed), {})).status, 404)
-    assert.equal(
-      await readFile(join(workspace, 'unreviewed.txt'), 'utf8'),
-      'fixture-unreviewed-697a\n',
-    )
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
     const browser = await firefox.launch({ firefoxUserPrefs: { 'network.proxy.type': 0 } })
@@ -723,11 +762,16 @@ test(
       200,
     )
     await openWorkbenchPage(page, f.base + '/#conversation=' + id, 'signed-in')
-    const toggle = page.getByRole('button', { name: '留存本轮文件差异' })
-    await toggle.waitFor()
-    assert.equal(await toggle.getAttribute('aria-pressed'), 'false')
-    await toggle.click()
     const editor = page.locator('[data-composer-input]')
+    await editor.waitFor()
+    await page.locator('[data-message-id="' + unreviewed.replyMessageId + '"]').waitFor()
+    assert.equal(await page.getByRole('button', { name: '留存本轮文件差异' }).count(), 0)
+    assert.equal(await page.locator('[data-changed-files]').count(), 0)
+    const detailReads = []
+    page.on('request', (request) => {
+      if (request.url().endsWith('/turn-review') && request.postDataJSON()?.index !== undefined)
+        detailReads.push(request.postDataJSON().index)
+    })
     await editor.fill('Review this fixture edit.')
     const [sent] = await Promise.all([
       page.waitForResponse(
@@ -739,20 +783,21 @@ test(
     assert.equal(sent.status(), 200, await sent.text())
     const run = await sent.json(),
       payload = sent.request().postDataJSON()
-    assert.equal(payload.reviewFiles, true)
-    let requests = 0
-    page.on('request', (request) => {
-      if (request.url().endsWith('/turn-review')) requests++
-    })
+    assert.equal(payload.reviewFiles, undefined)
     await until(
       () => json('GET', path + '/messages'),
       (data) => data.latestExecution?.id === run.executionId && readyRun(data),
       'reviewed turn completed',
     )
-    const open = page.getByRole('button', { name: '本轮文件差异', exact: true })
-    await open.waitFor()
-    assert.equal(await toggle.getAttribute('aria-pressed'), 'false')
-    assert.equal(requests, 0)
+    const originalRow = page.locator('[data-message-id="' + run.replyMessageId + '"]')
+    const card = originalRow.locator('[data-changed-files]')
+    await card.waitFor()
+    assert.equal(await page.locator('[data-changed-files]').count(), 1)
+    const box = await card.boundingBox()
+    assert.ok(box.width > 0 && box.x >= 0 && box.x + box.width <= 391)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await card.waitFor()
+    assert.deepEqual(detailReads, [])
     assert.equal(await readFile(outside, 'utf8'), 'fixture-outside-697a\n')
     assert.equal(await readFile(file, 'utf8'), after)
     const review = await json('POST', endpoint(run), {})
@@ -780,21 +825,29 @@ test(
       ).status,
       404,
     )
-    const replay = { ...payload }
-    delete replay.reviewFiles
-    assert.equal((await f.api('POST', path + '/messages', replay)).status, 409)
+    assert.equal((await json('POST', path + '/messages', payload)).executionId, run.executionId)
     assert.equal(
       (await json('GET', path + '/message-requests/' + payload.requestId)).reviewFiles,
-      true,
+      undefined,
     )
+    assert.equal(
+      (await f.api('POST', path + '/messages', { ...payload, reviewFiles: true })).status,
+      409,
+    )
+    // Opening a row uses its original capture, even after the underlying file changes.
     await writeFile(file, 'changed after the original turn')
-    await open.click()
+    const second = review.files[1]
+    await card
+      .getByRole('button', { name: '查看 ' + second.display + ' 的改动', exact: true })
+      .press('Enter')
     const drawer = page.getByRole('dialog', { name: '本轮文件差异', exact: true })
     const selector = drawer.getByRole('button', { name: '选择要查看的文件' })
-    await selector.waitFor()
-    if (!(await selector.getAttribute('data-review-file'))?.endsWith('/review.txt')) {
-      await selector.click()
-      await page.getByRole('menu').getByText('review.txt', { exact: true }).click()
+    assert.equal(await selector.getAttribute('data-review-file'), second.path)
+    await drawer.locator('[data-review-view]').waitFor()
+    assert.deepEqual(detailReads, [1])
+    if (second.path !== file) {
+      await selector.press('Enter')
+      await page.getByRole('menu').getByText('review.txt', { exact: true }).press('Enter')
     }
     await drawer.getByText(before.trim(), { exact: true }).waitFor()
     await drawer.getByText(after.trim(), { exact: true }).waitFor()
@@ -802,16 +855,40 @@ test(
       await drawer.innerText(),
       /fixture-middle-697a|changed after the original turn/,
     )
-    assert.ok(requests >= 2 && requests <= 3)
+    assert.equal(
+      detailReads.at(-1),
+      review.files.findIndex((entry) => entry.path === file),
+    )
     const saved = await f.ctx.database.pool.query(
       'SELECT payload FROM execution_events WHERE execution_id=$1 UNION ALL SELECT payload FROM execution_commands WHERE execution_id=$1 UNION ALL SELECT to_jsonb(m) FROM conversation_messages m WHERE execution_id=$1',
       [run.executionId],
     )
     assert.doesNotMatch(JSON.stringify(saved.rows), /fixture-before-697a|fixture-after-697a/)
     await drawer.getByRole('button', { name: '关闭', exact: true }).click()
+    const legacyInput = {
+      requestId: randomUUID(),
+      text: 'Answer without changing a file.',
+      reviewFiles: true,
+    }
+    const legacy = await json('POST', path + '/messages', legacyInput)
+    await until(
+      () => json('GET', path + '/messages'),
+      (data) => data.latestExecution?.id === legacy.executionId && readyRun(data),
+      'legacy opt-in completed',
+    )
+    assert.equal(
+      (await json('GET', path + '/message-requests/' + legacyInput.requestId)).reviewFiles,
+      true,
+    )
+    assert.equal(
+      (await json('POST', path + '/messages', legacyInput)).executionId,
+      legacy.executionId,
+    )
+    assert.equal(await page.locator('[data-changed-files]').count(), 1)
     await node.stop()
     await running
-    await open.click()
-    await drawer.getByText(/原执行环境离线/).waitFor()
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await originalRow.waitFor()
+    assert.equal(await originalRow.locator('[data-changed-files]').count(), 0)
   },
 )

@@ -259,6 +259,17 @@ const command = z.strictObject({
 })
 export type ExecutionCommand = z.infer<typeof command>
 
+export function canReviewTurnFiles(command: ExecutionCommand) {
+  return (
+    !!command.place &&
+    command.binding.teamId === null &&
+    !command.questionOnly &&
+    !command.continueFrom &&
+    (command.action.kind === 'start' || command.action.kind === 'startWithFile') &&
+    !command.action.assistantMode
+  )
+}
+
 export function canReportSavedMaterial(command: ExecutionCommand) {
   return (
     !!command.reportToolActivity &&

@@ -65,7 +65,7 @@ export const conversationMessagingPlugin = {
         const { rows } = await ctx.database.pool.query(
           `SELECT m.id AS "messageId", e.id AS "executionId", e.conversation_id AS "conversationId",
            e.request_id AS "requestId", m.body AS text,e.task_draft_ids AS "taskDraftIds",
-           EXISTS(SELECT 1 FROM execution_commands cmd WHERE cmd.execution_id=e.id AND cmd.payload @> '{"reviewFiles":true}') AS "reviewFiles",
+           e.requested_file_review AS "reviewFiles",
            COALESCE((SELECT jsonb_agg(jsonb_build_object('applicationId', sel.application_id, 'connectionId', sel.connection_id) ORDER BY sel.application_id)
              FROM dialogue_application_connections sel WHERE sel.execution_id=e.id AND sel.explicit), '[]'::jsonb) AS "applicationConnections",
            ARRAY(SELECT u.request_id FROM conversation_attachment_uploads u WHERE u.message_id=m.id ORDER BY u.position) AS "fileRequestIds"

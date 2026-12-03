@@ -21,6 +21,7 @@ import {
   modelAttemptsCapability,
   executionTeamCapability,
   canReportChatTools,
+  canReviewTurnFiles,
   toolActivityProtocolVersion,
   privateCapabilitiesProtocolVersion,
   savedMaterialProtocolVersion,
@@ -1010,14 +1011,7 @@ export class TeloaNode {
         throw new ControlError('question_not_negotiated')
       if (
         frame.reviewFiles &&
-        (!frame.place ||
-          frame.questionOnly ||
-          frame.continueFrom ||
-          binding.teamId ||
-          !['start', 'startWithFile'].includes(frame.action.kind) ||
-          ('assistantMode' in frame.action && frame.action.assistantMode) ||
-          !this.active ||
-          !this.turnReviewSockets.has(this.active))
+        (!canReviewTurnFiles(frame) || !this.active || !this.turnReviewSockets.has(this.active))
       )
         throw new ControlError('turn_review_not_negotiated')
       if (

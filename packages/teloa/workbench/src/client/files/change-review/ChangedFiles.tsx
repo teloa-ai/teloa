@@ -81,7 +81,9 @@ export function ChangedFiles({
         </span>
         <span className={css.stat}>
           <span className={css.statCounts}>
-            {singleFile?.binary === true ? (
+            {changes.total > changes.files.length ? (
+              t('changes.shown', { count: String(changes.files.length) })
+            ) : singleFile?.binary === true ? (
               t('changes.binary')
             ) : singleFile?.oversized === true ? (
               t('changes.oversized')

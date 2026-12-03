@@ -23,6 +23,7 @@ import {
   isCanonicalWorkingFile,
   canReportExecutionTeam,
   canReportChatTools,
+  canReviewTurnFiles,
   encodeControl,
   type Binding,
   type ControlFrame,
@@ -263,7 +264,7 @@ export class Executions {
           }
         >(
           `SELECT e.*,m.body,c.assistant_mode AS mode,
-           EXISTS(SELECT 1 FROM execution_commands cmd WHERE cmd.execution_id=e.id AND cmd.payload @> '{"reviewFiles":true}') AS "reviewFiles",
+           e.requested_file_review AS "reviewFiles",
            COALESCE((SELECT jsonb_agg(jsonb_build_object('applicationId', sel.application_id, 'connectionId', sel.connection_id) ORDER BY sel.application_id)
              FROM dialogue_application_connections sel WHERE sel.execution_id=e.id AND sel.explicit), '[]'::jsonb) AS connections
            FROM executions e JOIN conversation_messages m ON m.id=e.input_id
@@ -395,8 +396,8 @@ export class Executions {
           text,
         })
       const row = await client.query<RunRow>(
-        `INSERT INTO executions(id,conversation_id,request_id,node_id,requested_environment,input_id,reply_id,model_account_id,model_price,requested_context_revision,place,continuation_of,task_draft_ids,composer_effort,composer_team_enabled)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,(SELECT settings->'price' FROM team_accounts WHERE id=$8),$9,$10,$11,$12,$13,coalesce((SELECT composer_team_enabled FROM conversations WHERE id=$2),true)) RETURNING *`,
+        `INSERT INTO executions(id,conversation_id,request_id,node_id,requested_environment,input_id,reply_id,model_account_id,model_price,requested_context_revision,place,continuation_of,task_draft_ids,composer_effort,composer_team_enabled,requested_file_review)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,(SELECT settings->'price' FROM team_accounts WHERE id=$8),$9,$10,$11,$12,$13,coalesce((SELECT composer_team_enabled FROM conversations WHERE id=$2),true),$14) RETURNING *`,
         [
           id,
           conversationId,
@@ -411,6 +412,7 @@ export class Executions {
           continuation?.executionId ?? null,
           taskDraftIds,
           primary?.effort ?? null,
+          Boolean(reviewFiles),
         ],
       )
       if (attachments.length) {
@@ -646,6 +648,8 @@ export class Executions {
           row.payload.reportExecutionTeam = true
         if (peer.toolActivity && canReportChatTools(row.payload))
           row.payload.reportToolActivity = true
+        if (!run.task_id && peer.turnReview && canReviewTurnFiles(row.payload))
+          row.payload.reviewFiles = true
         if (peer.savedMaterial && canReportSavedMaterial(row.payload))
           row.payload.reportSavedMaterial = true
         if (peer.projectReceipts && canReportProjectReceipts(row.payload))

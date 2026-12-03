@@ -48,7 +48,7 @@ import { ApprovalParameters } from './approval/ApprovalParameters.tsx'
 import { OperationOutcome } from './approval/OperationOutcome.tsx'
 import { ConversationFiles } from '../artifacts/ConversationFiles.tsx'
 import { ReplyFiles, useReplyFiles } from '../artifacts/ReplyFiles.tsx'
-import { turnReviewLabels } from '../files/change-review/locales.ts'
+import { useTurnReviews } from '../files/change-review/use-turn-reviews.ts'
 import { ReplyWorkingFiles, type WorkingFileLocation } from '../artifacts/ReplyWorkingFiles.tsx'
 import { ExecutionTeamEntry } from './agent-team/ExecutionTeamEntry.tsx'
 import { ReplyDraft } from '../resource-drafts/ReplyDraft.tsx'
@@ -106,6 +106,7 @@ function Row({
   time,
   latest,
   actions,
+  children,
   attachments,
 }: {
   id: string
@@ -115,6 +116,7 @@ function Row({
   time?: string
   latest?: boolean
   actions?: ReactNode
+  children?: ReactNode
   attachments?: VisibleMessage['attachments']
 }) {
   const { locale } = useI18n()
@@ -155,6 +157,7 @@ function Row({
               />
             </Suspense>
           </div>
+          {children}
           {time !== undefined && (
             <MessageIconActions
               extraActions={actions}
@@ -257,11 +260,19 @@ export function ConversationPane({
   const view = showViews && selection?.key === viewKey ? selection.view : 'chat'
   const [mobileRailHost, setMobileRailHost] = useState<HTMLDivElement | null>(null)
   const savedScroll = useRef<{ key: string; top: number; following: boolean }>()
-  const reviewLabels = turnReviewLabels(locale)
-  const [reviewSource, setReviewSource] = useState<{
-    conversation: string
-    message: VisibleMessage
-  }>()
+  const turnReviews = useTurnReviews(
+    assistantConversation ? chat.id : undefined,
+    ownerScope,
+    chat.place.data?.environments
+      .filter((env) => env.online)
+      .map((env) => env.nodeId)
+      .sort()
+      .join('/') ?? '',
+    chat.messages,
+    chat.latestExecution,
+    chat.state === 'completed',
+    chat.workRevision + chat.turnOutcomeRevision,
+  )
   const employees = useBusinessRead<{ employees: ProjectMember[] }>(
     assistantConversation ? '/api/projects/participants' : null,
     chat.workRevision,
@@ -650,6 +661,7 @@ export function ConversationPane({
                   <div className={flow.root}>
                     <div className={flow.column} role="log" aria-live="off">
                       {chat.messages.map((item) => {
+                        const turnReview = turnReviews.get(item.id)
                         const outcome = turnOutcomes.byMessage.get(item.id)
                         const continued = outcome?.continuation
                         const toolRange = toolCalls.forMessage(item)
@@ -723,7 +735,17 @@ export function ConversationPane({
                                       ? item.id === latestUser
                                       : item.id === latestMessage && previews.length === 0
                                   }
-                                />
+                                >
+                                  {turnReview && (
+                                    <Suspense>
+                                      <TurnReview
+                                        source={turnReview}
+                                        environment={item.workingFiles?.environmentId}
+                                        openWorkingFile={openWorkingFile}
+                                      />
+                                    </Suspense>
+                                  )}
+                                </Row>
                               )}
                             </QuoteRegion>
                             {savedMaterials.byMessage?.get(item.id)?.map((edition) => (
@@ -828,16 +850,6 @@ export function ConversationPane({
                                   }
                                 />
                               )}
-                            {chat.id && item.hasTurnReview && assistantConversation && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setReviewSource({ conversation: chat.id!, message: item })
-                                }
-                              >
-                                {reviewLabels.title}
-                              </button>
-                            )}
                             {item.workingFiles && (
                               <ReplyWorkingFiles message={item} open={openWorkingFile} />
                             )}
@@ -1082,22 +1094,6 @@ export function ConversationPane({
                   {chat.id && !chat.place.data && !chat.archived && (home || !approval) && (
                     <BindingStatus failure={chat.bindingFailure} retry={chat.retryBinding} />
                   )}
-                  {!home &&
-                    assistantConversation &&
-                    !chat.archived &&
-                    !approval &&
-                    chat.modeState?.mode !== 'creator' && (
-                      <Button
-                        size="sm"
-                        variant={chat.reviewFiles ? 'outline' : 'ghost'}
-                        className={css.turnReviewOption}
-                        aria-pressed={chat.reviewFiles}
-                        disabled={chat.sending || chat.hasPendingMessage()}
-                        onClick={() => chat.setReviewFiles(!chat.reviewFiles)}
-                      >
-                        {reviewLabels.enable}
-                      </Button>
-                    )}
                   {!home && chat.id && chat.place.data?.employee && !chat.archived && !approval && (
                     <DialogueConnections
                       key={'connections:' + chat.id}
@@ -1300,17 +1296,6 @@ export function ConversationPane({
             openConversation={openConversation}
           />
         )}
-      {reviewSource && reviewSource.conversation === chat.id && (
-        <Suspense>
-          <TurnReview
-            key={reviewSource.message.id}
-            conversation={reviewSource.conversation}
-            message={reviewSource.message}
-            close={() => setReviewSource(undefined)}
-            openWorkingFile={openWorkingFile}
-          />
-        </Suspense>
-      )}
       {messageMaterial.drawer}
       {projectCreation.drawer}
       {assistantConversation && forwarding && forwarding.conversation === chat.id && (

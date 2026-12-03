@@ -4,6 +4,7 @@ import type { PoolClient } from 'pg'
 import {
   conversationFailureReasons,
   newConversationInput,
+  turnReviewRetentionMs,
   type AssistantMode,
 } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
@@ -188,13 +189,14 @@ export const conversationsPlugin = {
           ) END AS "workingFiles"
          ,EXISTS(SELECT 1 FROM executions e WHERE e.id=m.execution_id AND e.reply_id=m.id
            AND (jsonb_array_length(e.team_snapshot->'members')>1 OR jsonb_array_length(e.team_snapshot->'tasks')>0)) AS "hasExecutionTeam"
-         ,EXISTS(SELECT 1 FROM executions e JOIN execution_commands cmd ON cmd.execution_id=e.id
+         ,(m.created_at > now() - $5::double precision * interval '1 millisecond' AND EXISTS(
+           SELECT 1 FROM executions e JOIN execution_commands cmd ON cmd.execution_id=e.id
            WHERE e.id=m.execution_id AND e.reply_id=m.id AND e.conversation_id=m.conversation_id
-             AND cmd.payload @> '{"reviewFiles":true}') AS "hasTurnReview"
+             AND cmd.payload @> '{"reviewFiles":true}')) AS "hasTurnReview"
          FROM conversation_messages m WHERE conversation_id=$1 AND ` +
           direction +
           ' LIMIT 101',
-        [params.id, tail ? null : cursor, scope.workspace.id, scope.userId],
+        [params.id, tail ? null : cursor, scope.workspace.id, scope.userId, turnReviewRetentionMs],
       )
       const messages = rows
         .slice(0, 100)

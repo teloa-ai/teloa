@@ -1504,6 +1504,9 @@ const migrations = [
    CREATE OR REPLACE VIEW bindable_credentials AS SELECT * FROM platform_credentials WHERE purpose='binding';`,
   `ALTER TABLE node_component_reports ADD COLUMN plugin_observation_id uuid, ADD COLUMN plugins_at timestamptz, ADD COLUMN plugins jsonb;`,
   `ALTER TABLE conversation_copy_requests ADD COLUMN before_message_id uuid REFERENCES conversation_messages(id);`,
+  `ALTER TABLE executions ADD COLUMN requested_file_review boolean NOT NULL DEFAULT false;
+   UPDATE executions e SET requested_file_review=true WHERE EXISTS(
+     SELECT 1 FROM execution_commands cmd WHERE cmd.execution_id=e.id AND cmd.payload @> '{"reviewFiles":true}');`,
 ]
 
 export const businessSchemaVersion = migrations.length
