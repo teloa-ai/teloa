@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { resolveModelHeaders, type ModelBackoff } from '@teloa/protocol'
+import { effectiveProviderRetry, resolveModelHeaders, type ModelBackoff } from '@teloa/protocol'
 import type { RuntimeModel } from '@teloa/protocol/node'
 
 export function modelInvocation(
@@ -7,18 +7,13 @@ export function modelInvocation(
   fallbackKey: string | undefined,
   policy: ModelBackoff,
 ) {
-  const retryPolicy = {
-    mode: 'normal',
-    maxRetries: policy.maxRetries,
-    retryableCodes: ['RATE_LIMIT', 'SERVER'],
-    backoff: {
-      initialDelayMs: policy.initialDelayMs,
-      maxDelayMs: policy.maxDelayMs,
-      jitterRatio: 0,
-    },
-  }
+  const retryPolicy = effectiveProviderRetry(model?.retryPolicy, policy)
+  const effort = model?.reasoningEffort ? { reasoningEffort: model.reasoningEffort } : {}
   const value = model ? (model.secret.mode === 'value' ? model.secret.value : null) : fallbackKey
   const env: Record<string, string> = {}
+  const { input, ...descriptor } = model?.detail ?? {}
+  const profileModel = { id: model?.name, ...descriptor, ...(input && { input }) }
+
   if (!model || model.provider === 'dsh-default') {
     if (typeof value !== 'string' || !value.trim()) throw Error('Model configuration incomplete')
     env.DEEPSEEK_API_KEY = value
@@ -26,12 +21,25 @@ export function modelInvocation(
       env,
       preload: false,
       patches: [
-        { id: 'llm-deepseek', config: { retryPolicy } },
-        ...(model && model.name !== 'default'
+        {
+          id: 'llm-deepseek',
+          config: {
+            retryPolicy,
+            ...(model?.url && { baseURL: model.url }),
+            ...(model?.detail && {
+              models: [{ id: model.name, ...descriptor, ...(input && { inputModalities: input }) }],
+            }),
+          },
+        },
+        ...(model && (model.name !== 'default' || model.reasoningEffort)
           ? [
               {
                 id: 'agent-default-model',
-                config: { provider: 'deepseek-official', model: model.name },
+                config: {
+                  provider: 'deepseek-official',
+                  ...(model.name !== 'default' && { model: model.name }),
+                  ...effort,
+                },
               },
             ]
           : []),
@@ -39,7 +47,11 @@ export function modelInvocation(
     }
   }
   const custom = model.provider === 'openai-compatible'
-  const provider = custom ? 'teloa-configured' : model.provider
+  const provider = custom
+    ? model.routeId
+      ? 'teloa-' + model.routeId
+      : 'teloa-configured'
+    : model.provider
   let profile: Record<string, unknown>
   if (model.provider === 'amazon-bedrock') {
     if (!model.region || !value || typeof value === 'string' || value.kind !== 'aws')
@@ -64,12 +76,13 @@ export function modelInvocation(
     if ((!custom && !value) || (custom && !model.url)) throw Error('Model configuration incomplete')
     profile = {
       apiKeyEnv: 'TELOA_TEAM_MODEL_KEY',
-      ...(custom && { api: model.api ?? 'openai-completions', baseURL: model.url }),
+      ...(custom && { api: model.api ?? 'openai-completions' }),
+      ...(model.url && { baseURL: model.url }),
     }
     // The SDK needs a constructor key even when the route explicitly replaces its authentication.
     env.TELOA_TEAM_MODEL_KEY =
       typeof value === 'string' && value ? value : 'unused-by-keyless-provider'
-    if (custom && value) {
+    if (model.url && value) {
       const marker = randomUUID()
       env.TELOA_MODEL_HEADER_BINDING = JSON.stringify({
         marker,
@@ -88,10 +101,10 @@ export function modelInvocation(
       {
         id: 'llm-pi-ai',
         config: {
-          providers: { [provider]: { ...profile, retryPolicy, models: [{ id: model.name }] } },
+          providers: { [provider]: { ...profile, retryPolicy, models: [profileModel] } },
         },
       },
-      { id: 'agent-default-model', config: { provider, model: model.name } },
+      { id: 'agent-default-model', config: { provider, model: model.name, ...effort } },
     ],
   }
 }

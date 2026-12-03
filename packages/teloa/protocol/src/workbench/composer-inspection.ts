@@ -1,15 +1,28 @@
+import { reasoningLevels, type ReasoningLevel } from '../models/details.ts'
 import { z } from 'zod'
 
 export const editConversationModel = z.strictObject({
   expectedRevision: z.int().nonnegative(),
   accountId: z.uuid().nullable(),
+  reasoningEffort: z.enum(reasoningLevels).nullable().optional(),
+  teamEnabled: z.boolean().optional(),
 })
 export type ConversationModels = {
   accountId: string | null
   defaultId: string | null
   revision: number
   archived: boolean
-  choices: { id: string; name: string; model: string; active: boolean }[]
+  reasoningEffort: ReasoningLevel | null
+  teamEnabled: boolean
+  choices: {
+    id: string
+    name: string
+    model: string
+    active: boolean
+    provider: string
+    efforts: ReasoningLevel[]
+    defaultEffort: ReasoningLevel | null
+  }[]
 }
 const count = z.int().nonnegative()
 export const contextSummary = z.strictObject({

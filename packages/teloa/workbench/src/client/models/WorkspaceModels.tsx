@@ -9,14 +9,16 @@ import css from '../work/TaskPage.module.css'
 export function WorkspaceModels({
   owner,
   onSessionRefresh,
+  modelRevision = 0,
 }: {
+  modelRevision?: number
   owner: DirectoryOwner
   onSessionRefresh: () => void
 }) {
   const { t } = useI18n(),
     { revision, refresh } = useWorkChanges(owner, null, onSessionRefresh),
     path = '/api/settings/models'
-  const state = useBusinessRead<ModelState>(path, revision, true)
+  const state = useBusinessRead<ModelState>(path, revision + modelRevision, true)
   const [edit, setEdit] = useState<{ base: number; draft: ModelPreferences }>(),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false)
@@ -36,10 +38,7 @@ export function WorkspaceModels({
   ))
   return (
     <section>
-      <h2>{t('workspaceModel.title')}</h2>
-      <p>
-        <a href="#settings?section=model-providers">{t('firstWork.addModel')}</a>
-      </p>
+      <h2>{t('modelProvider.defaults')}</h2>
       <form
         className={css.form}
         onSubmit={async (e) => {

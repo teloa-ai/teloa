@@ -352,3 +352,97 @@ test('platform Bedrock signs the actual Converse HTTP request using the selected
     assert.equal(last.token, value.sessionToken)
   }
 })
+
+test(
+  'native DeepSeek sends the saved endpoint, effort and model output limit; the platform honors Gemini limits and headers',
+  { timeout: 45000 },
+  async (t) => {
+    const requests = [],
+      token = randomUUID()
+    const url = await server(t, async (req, res) => {
+      const body = []
+      for await (const chunk of req) body.push(chunk)
+      const parsed = JSON.parse(Buffer.concat(body))
+      requests.push({
+        path: req.url,
+        body: parsed,
+        auth: req.headers['x-api-key'] ?? req.headers.authorization,
+        google: req.headers['x-goog-api-key'],
+      })
+      if (req.url.includes('generateContent')) {
+        res.writeHead(200, { 'content-type': 'application/json' }).end(
+          JSON.stringify({
+            modelVersion: 'gemini-test',
+            candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'hello' }] } }],
+            usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 2, totalTokenCount: 7 },
+          }),
+        )
+        return
+      }
+      res.writeHead(400, { 'content-type': 'application/json' }).end(
+        JSON.stringify({
+          type: 'error',
+          error: { type: 'invalid_request_error', message: 'fixture' },
+        }),
+      )
+    })
+    const directory = await mkdtemp(join(tmpdir(), 'teloa-provider-detail-'))
+    t.after(() => rm(directory, { recursive: true, force: true }))
+    const backoff = { maxRetries: 0, initialDelayMs: 100, maxDelayMs: 100 }
+    const deep = {
+      provider: 'dsh-default',
+      url: url + '/v1',
+      name: 'deepseek-flash',
+      detail: { input: ['text', 'image'], contextWindow: 262144, maxTokens: 512 },
+      reasoningEffort: 'low',
+      retryPolicy: { mode: 'normal' },
+      secret: { mode: 'value', value: token },
+    }
+    const invocation = modelInvocation(deep, undefined, backoff)
+    assert.equal(invocation.patches[0].config.retryPolicy.maxRetries, 0)
+    assert.equal(invocation.patches[0].config.models[0].contextWindow, 262144)
+    const run = createDshDriver({
+      home: directory,
+      workspace: directory,
+      modelKey: () => {
+        throw Error('unexpected fallback')
+      },
+    })
+    await assert.rejects(
+      run({
+        text: 'hello',
+        onSession: () => {},
+        onText: () => {},
+        model: deep,
+        backoff,
+        signal: AbortSignal.timeout(15000),
+      }),
+    )
+    assert.ok(
+      requests.some(
+        (r) =>
+          r.path === '/v1/messages' &&
+          r.body.model === 'deepseek-flash' &&
+          r.body.output_config?.effort === 'low' &&
+          r.body.max_tokens === 512 &&
+          (r.auth === token || r.auth === 'Bearer ' + token),
+      ),
+    )
+    const gemini = await textCall(
+      {
+        provider: 'openai-compatible',
+        api: 'google-generative-ai',
+        model: 'gemini-test',
+        url: url + '/v1beta',
+        detail: { maxTokens: 64 },
+        secret: { mode: 'none' },
+      },
+      token,
+    )
+    assert.equal(gemini.outcome, 'ok')
+    assert.equal(gemini.text, 'hello')
+    assert.equal(requests.at(-1).google, token)
+    assert.equal(requests.at(-1).path, '/v1beta/models/gemini-test:generateContent')
+    assert.equal(requests.at(-1).body.generationConfig.maxOutputTokens, 64)
+  },
+)

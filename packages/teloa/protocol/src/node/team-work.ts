@@ -1,10 +1,12 @@
 import { z } from 'zod'
+import { reasoningLevels } from '../models/details.ts'
 import { modelRoute, validModelRoute, credentialMaterial } from '../models/providers.ts'
 import { moneyAmount } from '../records/metering.ts'
 import { employeeHandoffRequest, handoffFileReference } from '../records/handoffs.ts'
 import { workReport } from '../records/delivery.ts'
 import { proposedAction } from '../records/actions.ts'
 import { secretSource } from '../teams/bindings.ts'
+export const modelDetailsCapability = 'model-provider-details-v1'
 export const modelProviderCapability = 'model-provider-auth-v1'
 export const teamWorkCapability = 'team-work'
 export const assistantReportCapability = 'assistant-report-v1'
@@ -21,6 +23,7 @@ export type DeliveredHandoffFile = z.infer<typeof deliveredHandoffFile>
 export const runtimeModel = modelRoute
   .extend({
     name: z.string().trim().min(1).max(240),
+    reasoningEffort: z.enum(reasoningLevels).optional(),
     secret: z.discriminatedUnion('mode', [
       secretSource.options[0],
       secretSource.options[2],

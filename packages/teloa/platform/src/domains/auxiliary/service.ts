@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import {
+  effectiveProviderRetry,
   type CredentialMaterial,
   type AuxiliaryPurpose,
   type AuxiliaryReceipt,
@@ -144,8 +145,8 @@ export class AuxiliaryModels {
       const attempt = randomUUID(),
         ordinal = job.attempts + 1
       await c.query(
-        `INSERT INTO auxiliary_attempts(id,job_id,ordinal,workspace_id,conversation_id,team_id,task_id,plan_id,source_digest,requested_model,price,reservation,model_id)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+        `INSERT INTO auxiliary_attempts(id,job_id,ordinal,workspace_id,conversation_id,team_id,task_id,plan_id,source_digest,requested_model,price,reservation,model_id,retry_policy)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
         [
           attempt,
           job.id,
@@ -160,6 +161,7 @@ export class AuxiliaryModels {
           model.price ?? null,
           reservation,
           job.model_id,
+          model.retryPolicy ?? null,
         ],
       )
       await c.query(
@@ -204,12 +206,13 @@ export class AuxiliaryModels {
     const attempt = (
       await c.query<{
         receipt: string | null
+        retry_policy: ModelConfiguration['retryPolicy'] | null
         source_digest: string
         ordinal: number
         task_id: string | null
         plan_id: string | null
       }>(
-        'SELECT receipt,source_digest,ordinal,task_id,plan_id FROM auxiliary_attempts WHERE id=$1 AND job_id=$2 FOR UPDATE',
+        'SELECT receipt,retry_policy,source_digest,ordinal,task_id,plan_id FROM auxiliary_attempts WHERE id=$1 AND job_id=$2 FOR UPDATE',
         [attemptId, jobId],
       )
     ).rows[0]
@@ -243,13 +246,42 @@ export class AuxiliaryModels {
     } else {
       status = answer.outcome === 'uncertain' ? 'needs-review' : 'failed'
       reason = answer.reason
-      if (answer.outcome === 'retry') {
+      if (answer.outcome !== 'uncertain') {
         const {
           preferences: { backoff },
         } = await this.ctx.workspaceModels.current(c, owner)
-        if (attempt.ordinal <= backoff.maxRetries) {
+        const policy = attempt.retry_policy
+          ? effectiveProviderRetry(attempt.retry_policy, backoff)
+          : null
+        const code: Record<string, string> = {
+          model_rate_limited: 'RATE_LIMIT',
+          model_service_unavailable: 'SERVER',
+          model_unreachable: 'TRANSPORT',
+          model_credentials_rejected: 'AUTH',
+          model_response_invalid: 'MALFORMED_RESPONSE',
+          model_response_incomplete: 'EMPTY_RESPONSE',
+        }
+        const retry =
+          policy?.mode === 'always' ||
+          (policy?.mode === 'normal'
+            ? policy.retryableCodes.includes(code[answer.reason] ?? answer.reason)
+            : answer.outcome === 'retry')
+        if (
+          retry &&
+          (policy?.mode === 'always' ||
+            attempt.ordinal <= (policy?.maxRetries ?? backoff.maxRetries))
+        ) {
           status = 'waiting'
-          delay = Math.min(backoff.maxDelayMs, backoff.initialDelayMs * 2 ** (attempt.ordinal - 1))
+          const initial = policy?.backoff?.initialDelayMs ?? backoff.initialDelayMs,
+            max = policy?.backoff?.maxDelayMs ?? backoff.maxDelayMs
+          const jitter = policy?.backoff?.jitterRatio ?? 0
+          delay = Math.round(
+            Math.min(
+              max,
+              Math.min(max, initial * 2 ** (attempt.ordinal - 1)) *
+                (1 + jitter * (2 * Math.random() - 1)),
+            ),
+          )
         }
       }
     }

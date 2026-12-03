@@ -87,6 +87,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
   run.reviewsTurnFiles = true
   run.reportsExecutionTeam = true
   run.supportsModelProviders = true
+  run.supportsModelDetails = true
   run.inspectContext = (request) => readContext(options.home, options.workspace, request)
   run.readShellDetail = (request) => readShellDetail(options.home, request)
   run.inspectContinuation = (request) => readContinuation(options.home, request)

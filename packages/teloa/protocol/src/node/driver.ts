@@ -107,6 +107,7 @@ export type ChatDriver = ((turn: ChatTurn) => Promise<string>) & {
   reportsWorkingFiles?: true
   reportsExecutionTeam?: true
   supportsModelProviders?: true
+  supportsModelDetails?: true
   /** The adapter rechecks a supplied continuation under an exclusive native write lease. */
   supportsCheckedContinuation?: true
   inspectContext?: (request: {

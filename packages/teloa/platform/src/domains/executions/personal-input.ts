@@ -15,6 +15,7 @@ import type { Database } from '../storage/index.ts'
 import { HttpError, jsonBody } from '../http/index.ts'
 
 type PersonalExecution = {
+  effort: import('@teloa/protocol').ReasoningLevel | null
   token: string
   public_key: string
   environment: string
@@ -78,7 +79,7 @@ export class PersonalInputs {
     return this.db.transaction(async (c) => {
       const row = (
         await c.query<PersonalExecution>(
-          `SELECT cmd.id AS token,n.public_key,n.environment_id AS environment,v.owner_id AS owner,v.workspace_id AS workspace,v.id AS conversation,n.node_id AS node,e.model_account_id AS model,
+          `SELECT cmd.id AS token,n.public_key,n.environment_id AS environment,v.owner_id AS owner,v.workspace_id AS workspace,v.id AS conversation,n.node_id AS node,e.model_account_id AS model,e.composer_effort AS effort,
         n.team_id AS team,side.employee_id AS employee,NOT v.is_side AND NOT EXISTS(SELECT 1 FROM employee_conversation_targets t WHERE t.conversation_id=v.id) AS personal
         FROM executions e JOIN execution_commands cmd ON cmd.execution_id=e.id AND cmd.first_dispatch IS NOT NULL
         JOIN conversations v ON v.id=e.conversation_id LEFT JOIN side_chats side ON side.id=v.id JOIN node_bindings n ON n.node_id=e.node_id AND n.owner_id=v.owner_id AND n.workspace_id=v.workspace_id

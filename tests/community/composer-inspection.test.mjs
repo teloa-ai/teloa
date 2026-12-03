@@ -93,12 +93,18 @@ test(
     const workspace = await realpath(f.dir)
     const marker = 'synthetic context tool result'
     await writeFile(join(workspace, 'inspection.txt'), marker)
-    const calls = []
+    const calls = [],
+      efforts = [],
+      teamTools = []
     const provider = createServer(async (req, res) => {
       const body = []
       for await (const chunk of req) body.push(chunk)
       const request = JSON.parse(Buffer.concat(body))
-      if (request.tools?.some((tool) => tool.function.name === 'read')) calls.push(request.model)
+      if (request.tools?.some((tool) => tool.function.name === 'read')) {
+        calls.push(request.model)
+        efforts.push(request.reasoning_effort)
+        teamTools.push(request.tools.map((v) => v.function.name))
+      }
       const next = request.messages.some((m) => m.role === 'tool')
         ? '读取完成'
         : { tool: 'read', args: { file_path: 'inspection.txt' } }
@@ -123,7 +129,15 @@ test(
         name,
         kind: 'model',
         teamId: null,
-        settings: { provider: 'openai-compatible', model: name, url, secret: { mode: 'none' } },
+        settings: {
+          provider: 'openai-compatible',
+          model: name,
+          ...(name === 'fixture-detailed' && {
+            detail: { name: 'Detailed model', reasoningEfforts: { low: 'low', high: 'high' } },
+          }),
+          url,
+          secret: { mode: 'none' },
+        },
       })
     const standard = await model('fixture-standard'),
       alternate = await model('fixture-detailed')
@@ -185,7 +199,9 @@ test(
     await page.goto(f.base + '/#conversation=' + chat.id)
     const composer = page.locator('[data-composer-card]')
     await composer.getByRole('button', { name: '选择模型' }).click()
-    await page.getByRole('dialog').getByRole('button', { name: 'fixture-detailed' }).click()
+    const menu = page.getByRole('menu', { name: '选择模型' })
+    await menu.getByRole('menuitem', { name: /模型/ }).click()
+    await menu.getByRole('menuitemradio', { name: 'Detailed model' }).click()
     const state = await until(
       () => f.json('GET', path + '/model'),
       (v) => v.accountId === alternate.id,
@@ -202,6 +218,37 @@ test(
       (await f.api('PUT', path + '/model', { accountId: null, expectedRevision: 0 })).status,
       409,
     )
+    await composer.getByRole('button', { name: '选择模型' }).click()
+    await menu.getByRole('menuitem', { name: /推理等级/ }).click()
+    await menu.getByRole('menuitemradio', { name: 'High' }).click()
+    await until(
+      () => f.json('GET', path + '/model'),
+      (v) => v.reasoningEffort === 'high',
+      'reasoning effort',
+    )
+    await composer.getByRole('button', { name: '选择模型' }).click()
+    if (process.env.TELOA_UI_EVIDENCE)
+      await menu.screenshot({
+        path: join(process.env.TELOA_UI_EVIDENCE, 'conversation-model-menu.png'),
+        animations: 'disabled',
+      })
+    await menu.getByRole('switch', { name: '启用智能体团队协作' }).click()
+    await until(
+      () => f.json('GET', path + '/model'),
+      (v) => !v.teamEnabled,
+      'team preference',
+    )
+    await page.keyboard.press('Escape')
+    assert.equal(
+      (
+        await f.api('PUT', path + '/model', {
+          accountId: alternate.id,
+          expectedRevision: 3,
+          reasoningEffort: 'max',
+        })
+      ).status,
+      422,
+    )
     const prompt = '读取 inspection.txt，核对本轮内容。'
     const run = await f.json('POST', path + '/messages', { requestId: randomUUID(), text: prompt })
     await until(
@@ -211,6 +258,12 @@ test(
     ).then((v) => assert.equal(v.state, 'completed', v.reviewReason))
     assert.equal(run.modelAccountId, alternate.id)
     assert.deepEqual(calls, ['fixture-detailed', 'fixture-detailed'])
+    assert.deepEqual(efforts, ['high', 'high'])
+    assert.ok(
+      teamTools.every(
+        (tools) => !tools.includes('spawn_teammate') && !tools.includes('team_task_create'),
+      ),
+    )
     const summary = await f.json('GET', context + 'summary')
     assert.equal(summary.data.turns, 1)
     assert.equal(summary.data.steps, 2)

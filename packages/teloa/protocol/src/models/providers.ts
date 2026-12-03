@@ -1,8 +1,35 @@
 import { z } from 'zod'
+import { customRouteId, modelDetails, providerRetry } from './details.ts'
 
 export const modelProvider = z.enum([
   'dsh-default',
   'openai',
+  'google',
+  'groq',
+  'cerebras',
+  'baseten',
+  'fireworks',
+  'openrouter',
+  'huggingface',
+  'together',
+  'kimi-coding',
+  'moonshotai-cn',
+  'xai',
+  'zai',
+  'zai-coding-cn',
+  'nvidia',
+  'ant-ling',
+  'meta',
+  'xiaomi',
+  'qwen-token-plan',
+  'qwen-token-plan-cn',
+  'qwen-token-plan-individual',
+  'xiaomi-token-plan-ams',
+  'xiaomi-token-plan-cn',
+  'xiaomi-token-plan-sgp',
+  'opencode',
+  'opencode-go',
+  'vercel-ai-gateway',
   'anthropic',
   'minimax',
   'minimax-cn',
@@ -15,6 +42,7 @@ export const modelProtocols = [
   'openai-completions',
   'openai-responses',
   'anthropic-messages',
+  'google-generative-ai',
 ] as const
 export const modelEndpoint = z.url().refine((raw) => {
   if (!URL.canParse(raw)) return false
@@ -48,6 +76,9 @@ const headerBinding = z.strictObject({
 })
 export const modelRoute = z.strictObject({
   provider: modelProvider,
+  detail: modelDetails.optional(),
+  retryPolicy: providerRetry.optional(),
+  routeId: customRouteId.optional(),
   url: modelEndpoint.optional(),
   region: z
     .string()
@@ -104,7 +135,19 @@ export function validModelRoute(
   },
 ) {
   const custom = route.provider === 'openai-compatible'
-  if (custom !== !!route.url || (!custom && (route.headers || route.api))) return false
+  if ((custom && !route.url) || (!custom && (route.headers || route.api || route.routeId)))
+    return false
+  if (route.provider === 'amazon-bedrock' && route.url) return false
+  if (route.provider === 'dsh-default' && route.detail?.reasoningEfforts !== undefined) return false
+  if (route.api === 'google-generative-ai' && route.secret.mode === 'none') return false
+  if (
+    route.api === 'google-generative-ai' &&
+    route.detail?.reasoningEfforts &&
+    Object.entries(route.detail.reasoningEfforts).some(
+      ([k, v]) => !['minimal', 'low', 'medium', 'high'].includes(k) || v !== k,
+    )
+  )
+    return false
   if ((route.provider === 'amazon-bedrock') !== !!route.region) return false
   if (route.region) {
     const arnRegion = /^arn:aws(?:-[a-z0-9-]+)?:bedrock:([^:]+):/.exec(

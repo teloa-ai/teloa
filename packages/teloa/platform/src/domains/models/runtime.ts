@@ -8,7 +8,28 @@ import type { TeamScope } from '../teams/index.ts'
 import { HttpError } from '../http/index.ts'
 
 /** These routes cannot be represented by the original two-provider Node contract. */
-export function needsModelProvider(route: ModelRoute) {
+type Support = { modelProviders: boolean; modelDetails: boolean }
+const originalProviders = new Set([
+  'openai',
+  'anthropic',
+  'minimax',
+  'minimax-cn',
+  'moonshotai',
+  'amazon-bedrock',
+  'dsh-default',
+  'openai-compatible',
+])
+export function needsModelProvider(route: ModelRoute, support: Support) {
+  if (
+    route.detail ||
+    route.retryPolicy ||
+    route.routeId ||
+    route.api === 'google-generative-ai' ||
+    !originalProviders.has(route.provider) ||
+    (route.url && route.provider !== 'openai-compatible')
+  )
+    return !support.modelDetails
+  if (support.modelProviders) return false
   return (
     (route.provider !== 'dsh-default' && route.provider !== 'openai-compatible') ||
     !!route.headers ||
@@ -23,10 +44,10 @@ export function withRuntimeModel<T>(
   owner: TeamScope,
   team: string | null,
   settings: ModelConfiguration,
-  supportsProviders: boolean,
+  support: Support,
   consume: (model: RuntimeModel) => Promise<T>,
 ) {
-  if (!supportsProviders && needsModelProvider(settings))
+  if (needsModelProvider(settings, support))
     throw new HttpError(409, 'node_model_capability_required')
   const use = (secret: RuntimeModel['secret']) =>
     consume({
@@ -36,6 +57,9 @@ export function withRuntimeModel<T>(
       ...(settings.api && settings.api !== 'openai-completions' ? { api: settings.api } : {}),
       ...(settings.region ? { region: settings.region } : {}),
       ...(settings.headers ? { headers: settings.headers } : {}),
+      ...(settings.detail && { detail: settings.detail }),
+      ...(settings.retryPolicy && { retryPolicy: settings.retryPolicy }),
+      ...(settings.routeId && { routeId: settings.routeId }),
       secret,
     })
   return settings.secret.mode === 'platform'
@@ -61,13 +85,16 @@ export const personalModelPlugin = {
             ? (await ctx.teamAccess.employeeAccounts(c, owner, row.team, row.employee, accountId))
                 .model
             : await ctx.workspaceModels.resolve(c, owner, accountId)
+        const capabilities = ctx.nodes.modelCapabilities(row.node)
+        if (row.effort && !capabilities.modelDetails)
+          throw new HttpError(409, 'node_model_capability_required')
         return withRuntimeModel(
           ctx.credentials,
           c,
           owner,
           row.team,
           settings,
-          ctx.nodes.modelCapabilities(row.node).modelProviders,
+          capabilities,
           (model) =>
             sealScopedInput(recipient, personalModelInput, {
               executionId,
@@ -75,7 +102,7 @@ export const personalModelPlugin = {
               nodeId: row.node,
               accountId,
               expiresAt: new Date(Date.now() + 60000).toISOString(),
-              model,
+              model: row.effort ? { ...model, reasoningEffort: row.effort } : model,
             }),
         )
       },

@@ -25,6 +25,7 @@ if (binding) {
     if (credentials) {
       headers.delete('authorization')
       headers.delete('x-api-key')
+      headers.delete('x-goog-api-key')
       for (const [name, value] of Object.entries(credentials)) headers.set(name, value)
     }
     return send(input, { ...init, headers, redirect: 'error' })

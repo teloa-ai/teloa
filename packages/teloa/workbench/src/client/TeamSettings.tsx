@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { HardDrive } from 'lucide-react'
 import {
-  materialKinds,
   type AccountDescriptor,
   type CredentialSummary,
   type MaterialKind,
@@ -31,7 +30,7 @@ import { MemoryPanel } from './memory/MemoryPanel.tsx'
 import { ApprovalDelegationSettings } from './conversation/approval/DelegatedApproval.tsx'
 import type { DirectoryOwner } from './work/directory-data.ts'
 import { CredentialConnections } from './credentials/CredentialConnections.tsx'
-import { ModelProviderSettings, newModelDraft } from './models/ModelProviderSettings.tsx'
+import { ModelProviderSettings } from './models/ModelProviderSettings.tsx'
 import { CredentialMaterialFields, readMaterial } from './credentials/CredentialMaterialFields.tsx'
 import { SettingsLayout } from './SettingsLayout.tsx'
 const ComponentsPage = lazy(() =>
@@ -99,9 +98,8 @@ export default function TeamSettings({
   const [team, setTeam] = useState(''),
     [list, setList] = useState<CredentialSummary[]>([]),
     [name, setName] = useState('')
-  const [material, setMaterial] = useState<MaterialKind>('key'),
-    [returnToModel, setReturnToModel] = useState(false)
-  const [modelDraft, setModelDraft] = useState(newModelDraft)
+  const [material, setMaterial] = useState<MaterialKind>('key')
+  const [modelRevision, setModelRevision] = useState(0)
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [edit, setEdit] = useState<CredentialSummary | null>(null),
@@ -128,19 +126,22 @@ export default function TeamSettings({
     setError('')
     setName('')
     setEdit(null)
+    setMaterial('key')
     setNotice('')
   }, [tab])
   useEffect(() => {
-    if (!['credentials', 'accounts', 'model-providers'].includes(tab)) return
+    if (!['credentials', 'accounts', 'models'].includes(tab)) return
     const controller = new AbortController()
     void Promise.all([
       teamApi.list(controller.signal),
-      teamRequest<{ credentials: CredentialSummary[] }>(
-        '/api/credentials',
-        'GET',
-        undefined,
-        controller.signal,
-      ),
+      tab === 'models'
+        ? Promise.resolve({ credentials: [] as CredentialSummary[] })
+        : teamRequest<{ credentials: CredentialSummary[] }>(
+            '/api/credentials',
+            'GET',
+            undefined,
+            controller.signal,
+          ),
     ])
       .then(([rows, meta]) => {
         if (!controller.signal.aborted) {
@@ -161,6 +162,7 @@ export default function TeamSettings({
       await action()
       setRefresh((n) => n + 1)
       setEdit(null)
+      setMaterial('key')
       setName('')
       setNotice(t('market.skillSecrets.saved'))
     } catch (e) {
@@ -186,17 +188,7 @@ export default function TeamSettings({
             value,
           })
         } else {
-          const credential = await teamRequest<CredentialSummary>('/api/credentials', 'POST', {
-            name,
-            teamId: team || null,
-            value,
-          })
-          if (returnToModel && settingsSection(location.hash) === 'credentials') {
-            setModelDraft((draft) => ({ ...draft, credentialId: credential.id }))
-            setList((items) => [...items, credential])
-            setReturnToModel(false)
-            go('model-providers')
-          }
+          await teamRequest('/api/credentials', 'POST', { name, teamId: team || null, value })
         }
       })
     } else {
@@ -249,7 +241,6 @@ export default function TeamSettings({
           label: t('workspaceModel.title'),
           group: directoryChoiceCopy(locale, 'models'),
         },
-        { id: 'model-providers', label: t('modelProvider.title') },
         { id: 'teloa-local-models', label: t('localModels.title') },
         { id: 'agent-presets', label: presetCopy(locale)('nav') },
         { id: 'credentials', label: t('credentialStore.title') },
@@ -290,7 +281,6 @@ export default function TeamSettings({
         { id: 'teloa-about', label: t('settings.about') },
       ]}
       onSelect={(section) => {
-        setReturnToModel(false)
         go(section)
       }}
     >
@@ -350,23 +340,14 @@ export default function TeamSettings({
             creating={creatingPrivateDraft}
           />
         </Suspense>
-      ) : tab === 'model-providers' ? (
-        <ModelProviderSettings
-          draft={modelDraft}
-          change={setModelDraft}
-          teams={teams}
-          credentials={list}
-          loadError={error}
-          configure={(kind) => {
-            setTeam(modelDraft.team)
-            setMaterial(kind)
-            setReturnToModel(true)
-            go('credentials')
-          }}
-        />
       ) : tab === 'models' ? (
         <>
-          <WorkspaceModels owner={owner} onSessionRefresh={onSessionRefresh} />
+          <ModelProviderSettings teams={teams} onSaved={() => setModelRevision((v) => v + 1)} />
+          <WorkspaceModels
+            owner={owner}
+            onSessionRefresh={onSessionRefresh}
+            modelRevision={modelRevision}
+          />
           <Suspense fallback={null}>
             <LocalRetrievalSettings />
           </Suspense>
@@ -398,23 +379,12 @@ export default function TeamSettings({
           )}
           {error && <p role="alert">{error}</p>}
           {notice && <p role="status">{notice}</p>}
-          {tab === 'credentials' && returnToModel && (
-            <button
-              type="button"
-              onClick={() => {
-                setReturnToModel(false)
-                go('model-providers')
-              }}
-            >
-              {t('modelProvider.return')}
-            </button>
-          )}
           <form onSubmit={save} className={css.card}>
             <label className={css.row + ' ' + css.rowControl}>
               {t('credentialStore.form.scope')}{' '}
               <select
                 aria-label={t('credentialStore.form.scope')}
-                disabled={!!edit || (tab === 'credentials' && returnToModel)}
+                disabled={!!edit}
                 value={team}
                 onChange={(e) => {
                   setTeam(e.target.value)
@@ -445,10 +415,10 @@ export default function TeamSettings({
                   <select
                     aria-label={t('credentialStore.form.kind')}
                     value={material}
-                    disabled={!!edit || returnToModel}
+                    disabled={!!edit}
                     onChange={(e) => setMaterial(e.target.value as MaterialKind)}
                   >
-                    {materialKinds.map((kind) => (
+                    {[edit?.materialKind ?? 'key'].map((kind) => (
                       <option key={kind} value={kind}>
                         {materialLabels[kind]}
                       </option>
@@ -469,8 +439,7 @@ export default function TeamSettings({
                     value={accountKind}
                     onChange={(e) => {
                       if (e.target.value === 'model') {
-                        setModelDraft({ ...newModelDraft(), team, name })
-                        go('model-providers')
+                        go('models')
                         return
                       }
                       setAccountKind(e.target.value as AccountDescriptor['kind'])
@@ -578,7 +547,6 @@ export default function TeamSettings({
                         <button
                           type="button"
                           onClick={() => {
-                            setReturnToModel(false)
                             setMaterial(v.materialKind ?? 'key')
                             setEdit(v)
                             setTeam(v.teamId ?? '')

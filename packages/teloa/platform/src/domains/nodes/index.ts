@@ -55,6 +55,7 @@ import {
   conversationContextCapability,
   personalModelCapability,
   modelProviderCapability,
+  modelDetailsCapability,
   assistantCreatorCapability,
   assistantPresetDocumentCapability,
   continuationProtocolVersion,
@@ -228,6 +229,7 @@ export class NodeGateway {
   private readonly toolsEnabled = new WeakSet<WebSocket>()
   private readonly desktopSessions = new WeakMap<WebSocket, DesktopHostOnline | null>()
   private readonly componentReports = new WeakMap<WebSocket, string | null>()
+  private readonly modelDetails = new WeakSet<WebSocket>()
   private readonly modelProviders = new WeakSet<WebSocket>()
   private readonly personalModels = new WeakSet<WebSocket>()
   private readonly creatorSockets = new WeakSet<WebSocket>()
@@ -529,6 +531,7 @@ export class NodeGateway {
     return {
       modelAttempts: !!socket && this.modelAttempts.has(socket),
       modelProviders: !!socket && this.modelProviders.has(socket),
+      modelDetails: !!socket && this.modelDetails.has(socket),
     }
   }
   supportsReplyWorkingFiles(id: string) {
@@ -869,6 +872,10 @@ export class NodeGateway {
           hello.capabilities.includes(workspaceCapability)
             ? [terminalCapability]
             : []),
+          ...(hello.capabilities.includes(modelDetailsCapability) &&
+          hello.capabilities.includes(modelProviderCapability)
+            ? [modelDetailsCapability]
+            : []),
           ...(hello.capabilities.includes(modelProviderCapability)
             ? [modelProviderCapability]
             : []),
@@ -1049,6 +1056,7 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(workspaceCapability)) this.directories.enable(socket)
       if (negotiated.capabilities.includes(terminalCapability))
         this.terminals.enable(socket, pairing, expected?.origin)
+      if (negotiated.capabilities.includes(modelDetailsCapability)) this.modelDetails.add(socket)
       if (negotiated.capabilities.includes(modelProviderCapability)) this.modelProviders.add(socket)
       if (negotiated.capabilities.includes(modelAttemptsCapability)) this.modelAttempts.add(socket)
       if (negotiated.capabilities.includes(executionTeamCapability)) this.executionTeams.add(socket)

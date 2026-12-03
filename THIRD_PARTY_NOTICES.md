@@ -539,6 +539,8 @@ above.
 |---|---|
 | `robust-predicates` | 3.0.3 |
 
+The model-provider settings controls also use MIT-licensed sources from DeepSeek Harness `dsh-v0.2.3-alpha.3`. The workbench ships their license and source attribution with the [model settings components](packages/teloa/workbench/src/client/models/dsh/SOURCE.md).
+
 ## DeepSeek Harness (`@deepseek-ai/*`)
 
 The 2026-10-08 workspace scan used DSH `0.2.1-alpha.1`. The 301 entries

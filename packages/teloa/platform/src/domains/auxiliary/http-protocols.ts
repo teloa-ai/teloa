@@ -20,6 +20,56 @@ const response = z.object({
     })
     .nullish(),
 })
+const geminiResponse = z.object({
+  modelVersion: z.string().optional(),
+  candidates: z.array(
+    z.object({
+      finishReason: z.string().optional(),
+      content: z
+        .object({
+          parts: z.array(
+            z.object({ text: z.string().optional(), thought: z.boolean().optional() }),
+          ),
+        })
+        .optional(),
+    }),
+  ),
+  usageMetadata: z
+    .object({
+      promptTokenCount: z.number(),
+      candidatesTokenCount: z.number().optional(),
+      thoughtsTokenCount: z.number().optional(),
+      cachedContentTokenCount: z.number().optional(),
+    })
+    .optional(),
+})
+export function geminiAnswer(raw: unknown): ModelAnswer {
+  const result = geminiResponse.parse(raw),
+    candidate = result.candidates[0],
+    text = candidate?.content?.parts
+      .filter((p) => !p.thought)
+      .map((p) => p.text ?? '')
+      .join('')
+      .trim(),
+    tokens = result.usageMetadata
+  const usage =
+    tokens &&
+    turnUsage.safeParse({
+      input: tokens.promptTokenCount,
+      output: (tokens.candidatesTokenCount ?? 0) + (tokens.thoughtsTokenCount ?? 0),
+      ...(tokens.cachedContentTokenCount !== undefined && {
+        cacheRead: tokens.cachedContentTokenCount,
+      }),
+    })
+  const meta = {
+    actualModel: result.modelVersion ?? null,
+    billed: null,
+    usage: usage?.success ? usage.data : null,
+  }
+  return candidate?.finishReason === 'STOP' && text && text.length <= 65536
+    ? { ...meta, outcome: 'ok', text }
+    : { ...meta, outcome: 'failed', reason: 'model_response_incomplete' }
+}
 export function textAnswer(api: string, raw: unknown): ModelAnswer {
   const value = response.parse(raw)
   const tokens = value.usage

@@ -7,6 +7,7 @@ import { registerCredentialConnections } from './credential-connections.ts'
 import { mountEmployeeRetirement } from './employee-retirement.ts'
 import { mountEmployeeLifecycle } from './employee-lifecycle.ts'
 import { mountTeamResumePreview } from './resume-preview.ts'
+import { registerModelProfiles } from '../models/index.ts'
 import { accountDescriptor, enabledInput, employeeGrant, readinessBinding } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { TeamAccess } from './store.ts'
@@ -30,6 +31,7 @@ declare module 'cordis' {
 }
 export const teamAccessPlugin = {
   inject: {
+    credentials: { required: true },
     database: { required: true },
     identity: { required: true },
     http: { required: true },
@@ -39,6 +41,7 @@ export const teamAccessPlugin = {
   },
   apply(ctx: Context, options: { nativeStateDirectory?: string } = {}) {
     registerCredentialConnections(ctx)
+    registerModelProfiles(ctx)
     const access = new TeamAccess(
       ctx.database,
       ctx.teamResources,

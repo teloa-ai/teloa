@@ -176,15 +176,27 @@ test(
       assert.ok(!meta.includes(token))
     assert.deepEqual(headers.fields, ['tenant', 'token'])
     const scopedHeaders = await f.ctx.database.transaction((c) =>
-      withRuntimeModel(f.ctx.credentials, c, owner, null, gateway, true, async (model) =>
-        runtimeModel.parse(model),
+      withRuntimeModel(
+        f.ctx.credentials,
+        c,
+        owner,
+        null,
+        gateway,
+        { modelProviders: true, modelDetails: true },
+        async (model) => runtimeModel.parse(model),
       ),
     )
     assert.deepEqual(Object.keys(scopedHeaders.secret.value.fields), ['token'])
     const issue = () =>
       f.ctx.database.transaction((c) =>
-        withRuntimeModel(f.ctx.credentials, c, owner, null, bedrock, true, async (model) =>
-          runtimeModel.parse(model),
+        withRuntimeModel(
+          f.ctx.credentials,
+          c,
+          owner,
+          null,
+          bedrock,
+          { modelProviders: true, modelDetails: true },
+          async (model) => runtimeModel.parse(model),
         ),
       )
     assert.deepEqual((await issue()).secret.value, aws)
@@ -224,7 +236,7 @@ test(
   },
 )
 test(
-  'Firefox configures Bedrock and multiple custom headers by visiting the vault and returning to the model draft',
+  'Firefox configures Bedrock and multiple custom headers inside provider cards without a vault round trip',
   { timeout: 90000 },
   async (t) => {
     const f = await protocolFixture(t, { pairAssistant: false })
@@ -232,7 +244,11 @@ test(
     await f.ctx.lifecycle.flush()
     const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
-    const page = await browser.newPage({ locale: 'zh-CN' })
+    const page = await browser.newPage({
+      locale: 'zh-CN',
+      colorScheme: 'dark',
+      viewport: { width: 1100, height: 1040 },
+    })
     page.setDefaultTimeout(8000)
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
@@ -244,73 +260,238 @@ test(
       ).ok(),
     )
     await page.goto(f.base + '/#settings?section=models')
-    await page.locator('a[href="#settings?section=model-providers"]').click()
-    const models = page.locator('[data-teloa-settings-page="model-providers"]'),
-      vault = page.locator('[data-teloa-settings-page="credentials"]')
+    const models = page.getByRole('region', { name: '模型提供商', exact: true })
+    await models.getByRole('button', { name: '编辑 DeepSeek' }).click()
+    await models.getByLabel('API 密钥', { exact: true }).fill('synthetic-test-key')
+    const catalogFold = models.getByRole('button', { name: '模型', exact: true })
+    if ((await catalogFold.getAttribute('aria-expanded')) === 'false') await catalogFold.click()
+    const flash = models.getByRole('button', { name: '模型选项 1' })
+    if ((await flash.getAttribute('aria-expanded')) === 'false') await flash.click()
+    assert.equal(
+      await models.getByLabel('模型 ID 1', { exact: true }).inputValue(),
+      'deepseek-flash',
+    )
+    const capacity = models.getByLabel('上下文窗口 1', { exact: true })
+    await capacity.fill('128K')
+    await capacity.blur()
+    await models.getByLabel('最大输出 token 数 1').fill('16K')
+    await models
+      .getByRole('group', { name: '输入类型 1' })
+      .getByRole('checkbox', { name: '图片' })
+      .uncheck()
+    await models.getByRole('button', { name: '高级设置', exact: true }).click()
+    await models.getByRole('combobox', { name: '重试策略', exact: true }).selectOption('normal')
+    await models.getByLabel('API 地址', { exact: true }).fill('https://endpoint.invalid/anthropic')
+    const saving = page.waitForResponse(
+      (r) => r.url().includes('/api/settings/model-profiles/') && r.request().method() === 'PUT',
+    )
+    await models.getByRole('button', { name: '保存', exact: true }).click()
+    const deep = await (await saving).json()
+    assert.deepEqual(
+      deep.models.map((m) => m.id),
+      ['deepseek-flash', 'deepseek-v4-pro'],
+    )
+    assert.equal(deep.models[0].contextWindow, 128000)
+    assert.equal(deep.models[0].maxTokens, 16000)
+    assert.deepEqual(deep.models[0].input, ['text'])
+    assert.equal(deep.route.retryPolicy.mode, 'normal')
+    await models.getByRole('button', { name: '编辑 DeepSeek' }).click()
+    await models.getByRole('button', { name: '清除 API 密钥' }).waitFor()
+    if (process.env.TELOA_UI_EVIDENCE) {
+      if ((await catalogFold.getAttribute('aria-expanded')) === 'false') await catalogFold.click()
+      if ((await flash.getAttribute('aria-expanded')) === 'false') await flash.click()
+      await models.getByRole('button', { name: '高级设置', exact: true }).click()
+      await models
+        .getByRole('listitem')
+        .filter({ has: page.getByRole('button', { name: '编辑 DeepSeek' }) })
+        .screenshot({
+          path: resolve(process.env.TELOA_UI_EVIDENCE, 'model-settings.png'),
+          animations: 'disabled',
+        })
+    }
+    await models.getByRole('button', { name: '清除 API 密钥' }).click()
+    await models.getByRole('button', { name: '取消', exact: true }).click()
+    assert.ok(
+      (await f.json('GET', '/api/settings/model-profiles')).profiles.find((p) => p.id === deep.id)
+        .auth.saved,
+    )
     for (const [provider, title] of [
       ['amazon-bedrock', 'AWS 模型'],
       ['openai-compatible', '网关模型'],
     ]) {
+      await models.getByRole('button', { name: /添加模型提供商/ }).click()
       await models.getByLabel('提供商', { exact: true }).selectOption(provider)
-      await models.getByLabel('名称', { exact: true }).fill(title)
-      await models.locator('input[list]').fill('synthetic-model')
-      if (provider === 'amazon-bedrock') await models.getByLabel('AWS 区域').fill('eu-west-1')
-      else {
-        await models.locator('input[type="url"]').fill('https://example.invalid/v1')
-        await models.getByLabel('鉴权方式').selectOption('headers')
-      }
-      await models.getByRole('button', { name: '去密钥库配置凭据' }).click()
-      await vault.getByLabel('名称', { exact: true }).fill(title + '凭据')
-      assert.equal(
-        await vault.getByLabel('类型', { exact: true }).inputValue(),
-        provider === 'amazon-bedrock' ? 'aws' : 'headers',
-      )
+      await models.getByLabel('显示名称', { exact: true }).fill(title)
       if (provider === 'amazon-bedrock') {
-        for (const name of ['accessKeyId', 'secretAccessKey', 'sessionToken'])
-          await vault.locator('input[name="' + name + '"]').fill(randomUUID())
+        await models.getByLabel('AWS 区域').fill('eu-west-1')
+        for (const field of ['Access Key ID', 'Secret Access Key', 'Session Token'])
+          await models.getByLabel(field, { exact: false }).fill(randomUUID())
       } else {
-        await vault.getByRole('button', { name: '添加字段' }).click()
-        for (const [i, name] of ['token', 'tenant'].entries()) {
-          await vault.getByLabel('密钥字段名').nth(i).fill(name)
-          await vault.getByLabel('凭据值').nth(i).fill(randomUUID())
-        }
-      }
-      await vault.locator('button[type=submit]').click()
-      await models.waitFor()
-      assert.equal(await models.getByLabel('名称', { exact: true }).inputValue(), title)
-      const selected = await models.getByLabel('选择凭据').inputValue()
-      assert.ok(selected)
-      if (provider === 'openai-compatible') {
+        await models.getByLabel('Provider ID').fill('private-gateway')
+        await models.getByLabel('API 地址', { exact: true }).fill('https://example.invalid/v1')
+        await models.getByLabel('鉴权方式').selectOption('headers')
         await models.getByRole('button', { name: '添加字段' }).click()
-        for (const [i, [header, field]] of [
-          ['Authorization', 'token'],
-          ['X-Tenant', 'tenant'],
-        ].entries()) {
+        for (const [i, header] of ['Authorization', 'X-Tenant'].entries()) {
           await models.getByLabel('请求头名称').nth(i).fill(header)
-          await models.getByLabel('密钥字段名').nth(i).selectOption(field)
+          await models.getByLabel('凭据值', { exact: true }).nth(i).fill(randomUUID())
         }
         await models
           .getByLabel(/鉴权前缀/)
           .first()
           .fill('Bearer')
       }
+      const fold = models.getByRole('button', { name: '模型', exact: true })
+      if ((await fold.getAttribute('aria-expanded')) === 'false') await fold.click()
+      await models.getByRole('button', { name: '添加模型', exact: true }).click()
+      await models.getByLabel('模型 ID 1', { exact: true }).fill('synthetic-model')
+      await models.getByLabel('显示名称 1', { exact: true }).fill('Synthetic')
       const result = page.waitForResponse(
-        (r) => r.url() === f.base + '/api/accounts' && r.request().method() === 'POST',
+        (r) => r.url().includes('/api/settings/model-profiles/') && r.request().method() === 'PUT',
       )
-      await models.locator('button[type=submit]').click()
-      const response = await result
-      assert.ok(response.ok())
-      const { settings } = await response.json()
-      assert.equal(settings.provider, provider)
-      assert.equal(settings.secret.credentialId, selected)
+      await models.getByRole('button', { name: '保存', exact: true }).click()
+      const res = await result
+      assert.equal(res.status(), 200)
+      const profile = await res.json()
+      assert.ok(profile.auth.saved)
+      assert.equal(profile.models[0].name, 'Synthetic')
       if (provider === 'openai-compatible')
-        assert.deepEqual(settings.headers, [
-          { name: 'Authorization', field: 'token', scheme: 'Bearer' },
-          { name: 'X-Tenant', field: 'tenant' },
-        ])
+        assert.deepEqual(
+          profile.route.headers.map((h) => h.name),
+          ['Authorization', 'X-Tenant'],
+        )
+      await models.getByRole('button', { name: '编辑 ' + title, exact: true }).click()
+      await models.getByRole('button', { name: '更换 API 密钥' }).waitFor()
+      await models.getByRole('button', { name: '取消', exact: true }).click()
     }
-    const list = await f.json('GET', '/api/credentials')
-    assert.equal(list.credentials.length, 2)
+    assert.equal((await f.json('GET', '/api/credentials')).credentials.length, 0)
     assert.deepEqual(errors, [])
+  },
+)
+
+test(
+  'provider edits retain model bindings, isolate encrypted material and reject stale or partial changes atomically',
+  { timeout: 90000 },
+  async (t) => {
+    const f = await protocolFixture(t, { pairAssistant: false }),
+      path = '/api/settings/model-profiles/' + randomUUID()
+    const oldKey = randomUUID(),
+      newKey = randomUUID()
+    const body = {
+      teamId: null,
+      name: 'Shared gateway',
+      expectedRevision: 0,
+      route: {
+        provider: 'openai-compatible',
+        api: 'openai-completions',
+        url: 'https://example.invalid/v1',
+        routeId: 'shared-gateway',
+        headers: [{ name: 'X-Key', field: 'token' }],
+        retryPolicy: { mode: 'normal', maxRetries: 4 },
+      },
+      auth: { action: 'replace', value: { kind: 'headers', fields: { token: oldKey } } },
+      models: [
+        {
+          id: 'fast',
+          name: 'Fast',
+          input: ['text', 'image'],
+          contextWindow: 131072,
+          maxTokens: 4096,
+          reasoningEfforts: { off: null, high: 'high' },
+        },
+        { id: 'slow' },
+      ],
+    }
+    const first = await f.json('PUT', path, body)
+    assert.equal(first.revision, 1)
+    assert.ok(first.auth.saved)
+    assert.deepEqual(
+      first.models.map((v) => v.id),
+      ['fast', 'slow'],
+    )
+    const prefs = await f.json('GET', '/api/settings/models')
+    await f.json('PUT', '/api/settings/models', {
+      expectedRevision: prefs.revision,
+      preferences: { ...prefs.preferences, primaryId: first.models[0].accountId },
+    })
+    const rotate = {
+      ...body,
+      models: first.models.toReversed(),
+      auth: { action: 'replace', value: { kind: 'headers', fields: { token: newKey } } },
+      expectedRevision: 1,
+    }
+    const rotated = await f.json('PUT', path, rotate)
+    assert.deepEqual(
+      rotated.models.map((v) => v.accountId),
+      first.models.map((v) => v.accountId).reverse(),
+    )
+    assert.equal((await f.api('PUT', path, rotate)).status, 409)
+    const cred = async () =>
+      (
+        await f.ctx.database.pool.query(
+          'SELECT id,encrypted,version FROM platform_credentials WHERE model_profile=$1',
+          [first.id],
+        )
+      ).rows[0]
+    const before = await cred()
+    assert.ok(!JSON.stringify(before).includes(newKey))
+    assert.equal((await f.json('GET', '/api/credentials')).credentials.length, 0)
+    assert.equal(
+      (await f.api('PUT', path, { ...rotate, expectedRevision: 2, models: [rotated.models[0]] }))
+        .status,
+      409,
+    )
+    assert.deepEqual(await cred(), before)
+    const clear = await f.json('PUT', path, {
+      ...rotate,
+      expectedRevision: 2,
+      auth: { action: 'clear' },
+    })
+    assert.equal(clear.auth.saved, false)
+    assert.ok(
+      !(await f.json('GET', '/api/settings/models')).choices.find(
+        (m) => m.id === first.models[0].accountId,
+      ).active,
+    )
+    assert.equal(
+      (await f.json('PUT', path, { ...rotate, expectedRevision: 3, auth: { action: 'retain' } }))
+        .revision,
+      4,
+    )
+    const shared = await f.json('POST', '/api/credentials', { name: 'original', value: oldKey })
+    const legacy = await f.json('POST', '/api/accounts', {
+      kind: 'model',
+      teamId: null,
+      name: 'Legacy',
+      settings: {
+        provider: 'openai',
+        model: 'legacy',
+        secret: { mode: 'platform', credentialId: shared.id },
+      },
+    })
+    const profiles = (await f.json('GET', '/api/settings/model-profiles')).profiles
+    const existing = profiles.find((p) => p.id === legacy.id)
+    const saved = await f.json('PUT', '/api/settings/model-profiles/' + legacy.id, {
+      expectedRevision: existing.revision,
+      teamId: null,
+      name: existing.name,
+      route: existing.route,
+      models: existing.models,
+      auth: { action: 'replace', value: newKey },
+    })
+    assert.equal(saved.models[0].accountId, legacy.id)
+    assert.deepEqual(
+      (await f.json('GET', '/api/credentials')).credentials.map((c) => c.id),
+      [shared.id],
+    )
+    assert.equal(
+      (
+        await f.api('POST', '/api/settings/model-profiles/discover', {
+          profileId: legacy.id,
+          useSaved: true,
+          route: { provider: 'openai', url: 'https://example.invalid/v1' },
+        })
+      ).status,
+      409,
+    )
   },
 )

@@ -80,6 +80,7 @@ interface PeerCapabilities {
   personalModels: boolean
   modelAttempts: boolean
   modelProviders: boolean
+  modelDetails: boolean
   workspace: boolean
   questions: boolean
   questionModels: boolean
@@ -128,6 +129,8 @@ type Snapshot = Extract<ControlFrame, { type: 'snapshot' }>
 interface RunRow {
   stop_command_id: string | null
   stop_receipt: Ack['status'] | null
+  composer_effort: string | null
+  composer_team_enabled: boolean
   model_account_id: string | null
   task_id: string | null
   continuation_of: string | null
@@ -217,7 +220,7 @@ export class Executions {
     }>,
     modelCapabilities: (
       nodeId: string,
-    ) => Pick<PeerCapabilities, 'modelAttempts' | 'modelProviders'>,
+    ) => Pick<PeerCapabilities, 'modelAttempts' | 'modelProviders' | 'modelDetails'>,
     policy?: ConversationPolicy,
     attachments: string[] = [],
     expectedMode?: AssistantMode,
@@ -309,8 +312,9 @@ export class Executions {
       const capabilities = modelCapabilities(target.nodeId)
       if (
         modelId &&
-        !capabilities.modelProviders &&
-        (await this.requiresProvider(client, scope.workspace.id, modelId))
+        !capabilities.modelDetails &&
+        (primary?.effort ||
+          (await this.requiresProvider(client, scope.workspace.id, capabilities, modelId)))
       )
         throw new HttpError(409, 'node_model_capability_required')
       const backoff = await this.models.policyForNode(client, scope, capabilities.modelAttempts)
@@ -380,8 +384,8 @@ export class Executions {
           text,
         })
       const row = await client.query<RunRow>(
-        `INSERT INTO executions(id,conversation_id,request_id,node_id,requested_environment,input_id,reply_id,model_account_id,model_price,requested_context_revision,place,continuation_of,task_draft_ids)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,(SELECT settings->'price' FROM team_accounts WHERE id=$8),$9,$10,$11,$12) RETURNING *`,
+        `INSERT INTO executions(id,conversation_id,request_id,node_id,requested_environment,input_id,reply_id,model_account_id,model_price,requested_context_revision,place,continuation_of,task_draft_ids,composer_effort,composer_team_enabled)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,(SELECT settings->'price' FROM team_accounts WHERE id=$8),$9,$10,$11,$12,$13,coalesce((SELECT composer_team_enabled FROM conversations WHERE id=$2),true)) RETURNING *`,
         [
           id,
           conversationId,
@@ -395,6 +399,7 @@ export class Executions {
           place ?? null,
           continuation?.executionId ?? null,
           taskDraftIds,
+          primary?.effort ?? null,
         ],
       )
       if (attachments.length) {
@@ -489,6 +494,7 @@ export class Executions {
   private async requiresProvider(
     c: PoolClient,
     workspace: string,
+    support: Pick<PeerCapabilities, 'modelProviders' | 'modelDetails'>,
     account: string | null,
     workExecution: string | null = null,
   ) {
@@ -497,7 +503,7 @@ export class Executions {
        AND a.id=COALESCE($2::uuid,(SELECT model_id FROM work_turns WHERE execution_id=$3 AND workspace_id=$1))`,
       [workspace, account, workExecution],
     )
-    return !!rows[0] && needsModelProvider(rows[0].settings)
+    return !!rows[0] && needsModelProvider(rows[0].settings, support)
   }
   private async locked(client: PoolClient, b: Binding, id: string) {
     const row = (
@@ -578,14 +584,16 @@ export class Executions {
       }
       const capabilityProblem =
         missingCapability(row.payload, peer, run.model_account_id) ??
-        (!peer.modelProviders &&
-        (run.model_account_id || run.task_id) &&
-        (await this.requiresProvider(
-          client,
-          b.workspaceId,
-          run.model_account_id,
-          run.task_id ? run.id : null,
-        ))
+        (!peer.modelDetails &&
+        (run.composer_effort ||
+          ((run.model_account_id || run.task_id) &&
+            (await this.requiresProvider(
+              client,
+              b.workspaceId,
+              peer,
+              run.model_account_id,
+              run.task_id ? run.id : null,
+            ))))
           ? 'node_model_capability_required'
           : null)
       if (capabilityProblem) {
@@ -623,7 +631,7 @@ export class Executions {
           run.review_reason === 'node_assistant_report_capability_required'
         )
           await client.query('UPDATE executions SET review_reason=NULL WHERE id=$1', [id])
-        if (peer.executionTeam && canReportExecutionTeam(row.payload))
+        if (run.composer_team_enabled && peer.executionTeam && canReportExecutionTeam(row.payload))
           row.payload.reportExecutionTeam = true
         if (peer.toolActivity && canReportChatTools(row.payload))
           row.payload.reportToolActivity = true

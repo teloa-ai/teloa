@@ -232,7 +232,7 @@ export function issueEmployeeInput(
       owner,
       run.team,
       accounts.model,
-      ctx.nodes.modelCapabilities(run.node).modelProviders,
+      ctx.nodes.modelCapabilities(run.node),
       (model) =>
         sealScopedInput(recipient, employeeDialogueInput, {
           executionId: id,

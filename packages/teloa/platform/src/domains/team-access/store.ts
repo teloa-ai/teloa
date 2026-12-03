@@ -85,7 +85,7 @@ export class TeamAccess {
     const secret = input.settings.secret
     if (secret.mode === 'platform') {
       const allowed = await client.query<{ material_kind: MaterialKind; field_names: string[] }>(
-        'SELECT material_kind,field_names FROM bindable_credentials WHERE id=$1 AND workspace_id=$2 AND (team_id IS NULL OR team_id=$3) AND revoked_at IS NULL FOR SHARE',
+        'SELECT material_kind,field_names FROM bindable_credentials WHERE id=$1 AND workspace_id=$2 AND (team_id IS NULL OR team_id=$3) AND revoked_at IS NULL AND model_profile IS NULL FOR SHARE',
         [secret.credentialId, owner.workspace.id, input.teamId],
       )
       const credential = allowed.rows[0]

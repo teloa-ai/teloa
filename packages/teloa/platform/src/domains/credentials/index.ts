@@ -133,12 +133,52 @@ export class PlatformCredentials {
       )
     ).rows[0]
   }
+  /** Each provider owns its ciphertext, including when it replaces a formerly shared credential. */
+  async setModelSecret(
+    c: PoolClient,
+    owner: TeamScope,
+    team: string | null,
+    profile: string,
+    name: string,
+    kind: MaterialKind,
+    value: CredentialMaterial | null,
+  ) {
+    if (team) await requireFormalTeam(c, owner, team)
+    const existing = (
+      await c.query<{ id: string }>(
+        'SELECT id FROM platform_credentials WHERE workspace_id=$1 AND model_profile=$2 FOR UPDATE',
+        [owner.workspace.id, profile],
+      )
+    ).rows[0]
+    const id = existing?.id ?? randomUUID(),
+      master = await this.master(c)
+    const encrypted =
+      value === null ? Buffer.alloc(0) : Buffer.from(seal(master, id, encodeMaterial(value)))
+    await c.query(
+      `INSERT INTO platform_credentials(id,workspace_id,team_id,name,encrypted,purpose,material_kind,field_names,model_profile,revoked_at)
+      VALUES($1,$2,$3,$4,$5,'binding',$6,$7,$8,CASE WHEN $9 THEN now() END)
+      ON CONFLICT(id) DO UPDATE SET encrypted=excluded.encrypted,material_kind=excluded.material_kind,field_names=excluded.field_names,
+      name=excluded.name,revoked_at=excluded.revoked_at,version=platform_credentials.version+1,updated_at=now()`,
+      [
+        id,
+        owner.workspace.id,
+        team,
+        name,
+        encrypted,
+        kind,
+        value === null ? [] : fieldsOf(value),
+        profile,
+        value === null,
+      ],
+    )
+    return id
+  }
   async list(scope: TeamScope) {
     return (
       await this.db.pool.query(
         'SELECT ' +
           columns +
-          " FROM platform_credentials WHERE workspace_id=$1 AND purpose='binding' ORDER BY name,id",
+          " FROM platform_credentials WHERE workspace_id=$1 AND purpose='binding' AND model_profile IS NULL ORDER BY name,id",
         [scope.workspace.id],
       )
     ).rows
@@ -152,7 +192,7 @@ export class PlatformCredentials {
           material_kind: MaterialKind
           field_names: string[]
         }>(
-          "SELECT version,revoked_at,material_kind,field_names FROM platform_credentials WHERE id::text=$1 AND workspace_id=$2 AND purpose='binding' FOR UPDATE",
+          "SELECT version,revoked_at,material_kind,field_names FROM platform_credentials WHERE id::text=$1 AND workspace_id=$2 AND purpose='binding' AND model_profile IS NULL FOR UPDATE",
           [id, scope.workspace.id],
         )
       ).rows[0]
@@ -221,6 +261,7 @@ export class PlatformCredentials {
         return perform({ kind: 'headers', fields: Object.fromEntries(selected) })
       },
       expected,
+      true,
     )
   }
   async useWebhookKey<T>(
@@ -239,12 +280,13 @@ export class PlatformCredentials {
     purpose: string,
     perform: (value: string) => Promise<T>,
     expected: MaterialKind = 'key',
+    modelUse = false,
   ) {
     if (teamId) await requireTeam(client, scope, teamId)
     const row = (
       await client.query<{ id: string; encrypted: Buffer }>(
-        'SELECT id,encrypted FROM platform_credentials WHERE id::text=$1 AND workspace_id=$2 AND (team_id IS NULL OR team_id=$3) AND revoked_at IS NULL AND purpose=$5 AND material_kind=$6 AND EXISTS(SELECT 1 FROM workspaces w WHERE w.id=$2 AND w.owner_id=$4) FOR SHARE',
-        [id, scope.workspace.id, teamId, scope.userId, purpose, expected],
+        'SELECT id,encrypted FROM platform_credentials WHERE id::text=$1 AND workspace_id=$2 AND (team_id IS NULL OR team_id=$3) AND revoked_at IS NULL AND purpose=$5 AND material_kind=$6 AND ($7 OR model_profile IS NULL) AND EXISTS(SELECT 1 FROM workspaces w WHERE w.id=$2 AND w.owner_id=$4) FOR SHARE',
+        [id, scope.workspace.id, teamId, scope.userId, purpose, expected, modelUse],
       )
     ).rows[0]
     if (!row) throw new HttpError(403, 'credential_unavailable')

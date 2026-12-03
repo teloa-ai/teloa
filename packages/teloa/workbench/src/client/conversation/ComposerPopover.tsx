@@ -18,6 +18,7 @@ export function ComposerPopover({
   close,
   width = 360,
   role = 'dialog',
+  portalRoot,
   focusKey = 'root',
   cascade = false,
 }: {
@@ -28,6 +29,7 @@ export function ComposerPopover({
   close: () => void
   width?: number
   role?: 'dialog' | 'listbox' | 'menu'
+  portalRoot?: Element | null
   focusKey?: string
   cascade?: boolean
 }) {
@@ -77,7 +79,9 @@ export function ComposerPopover({
     const node = panel.current
     const target =
       node?.querySelector<HTMLElement>('input:not(:disabled)') ??
-      node?.querySelector<HTMLElement>('[aria-selected="true"]') ??
+      node?.querySelector<HTMLElement>(
+        '[aria-selected="true"], [role="menuitemradio"][aria-checked="true"]',
+      ) ??
       node?.querySelector<HTMLElement>('button:not(:disabled)')
     target?.focus({ preventScroll: true })
   }, [focusKey, placed])
@@ -119,7 +123,9 @@ export function ComposerPopover({
           return
         const options = Array.from(
           event.currentTarget.querySelectorAll<HTMLButtonElement>(
-            role === 'menu' ? '[role="menuitem"]:not(:disabled)' : '[role="option"]:not(:disabled)',
+            role === 'menu'
+              ? '[role="menuitem"]:not(:disabled),[role="menuitemradio"]:not(:disabled),[role="switch"]:not(:disabled)'
+              : '[role="option"]:not(:disabled)',
           ),
         )
         if (!options.length) return
@@ -136,6 +142,6 @@ export function ComposerPopover({
     >
       {children}
     </div>,
-    document.body,
+    portalRoot ?? document.body,
   )
 }

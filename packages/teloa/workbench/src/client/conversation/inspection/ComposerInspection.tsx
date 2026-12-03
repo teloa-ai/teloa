@@ -1,10 +1,9 @@
 import { useNativeSessionRead } from './use-native-session-read.ts'
 import { ComposerMetrics } from './ComposerMetrics.tsx'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { Check, ChevronDown, Cpu } from 'lucide-react'
 import type { ConversationModels } from '@teloa/protocol'
 import { useI18n } from '../../i18n/provider.tsx'
-import { teamRequest } from '../../teams-client.ts'
+import { ConversationModelPicker } from './ConversationModelPicker.tsx'
 import { useBusinessRead } from '../../business/read.tsx'
 import { Modal } from '../primitives/Modal.tsx'
 import css from './ComposerInspection.module.css'
@@ -57,77 +56,6 @@ function ContextBody({
   )
 }
 
-function ModelOptions({ conversation, changed }: { conversation: string; changed: () => void }) {
-  const { t } = useI18n(),
-    [revision, refresh] = useState(0),
-    [busy, setBusy] = useState(false),
-    [failed, setFailed] = useState(false)
-  const path = '/conversations/' + conversation + '/model'
-  const { data, error } = useBusinessRead<ConversationModels>(path, revision)
-  async function select(id: string | null) {
-    if (!data || busy) return
-    setBusy(true)
-    setFailed(false)
-    try {
-      await teamRequest(path, 'PUT', { accountId: id, expectedRevision: data.revision })
-      changed()
-    } catch {
-      setFailed(true)
-      refresh((n) => n + 1)
-    } finally {
-      setBusy(false)
-    }
-  }
-  const defaultModel = data?.choices.find((row) => row.id === data.defaultId)
-  return (
-    <div className={css.options}>
-      {(error || failed) && <p role="alert">{t('composer.modelUnavailable')}</p>}
-      {data ? (
-        <>
-          <button
-            type="button"
-            disabled={busy || data.archived}
-            aria-pressed={data.accountId === null}
-            onClick={() => void select(null)}
-          >
-            <span>
-              {t('composer.default')}
-              {defaultModel && <small>{defaultModel.model}</small>}
-            </span>
-            {data.accountId === null && <Check size={16} />}
-          </button>
-          {data.choices
-            .filter((option) => option.active || option.id === data.accountId)
-            .map((option) => (
-              <button
-                type="button"
-                key={option.id}
-                disabled={busy || data.archived || !option.active}
-                aria-pressed={option.id === data.accountId}
-                onClick={() => void select(option.id)}
-              >
-                <span>
-                  {option.name}
-                  {option.name !== option.model && <small>{option.model}</small>}
-                </span>
-                {option.id === data.accountId && <Check size={16} />}
-              </button>
-            ))}
-          <a href="#settings?section=model-providers" onClick={changed}>
-            {t('firstWork.addModel')}
-          </a>
-        </>
-      ) : error ? (
-        <button type="button" onClick={() => refresh((n) => n + 1)}>
-          {t('common.retry')}
-        </button>
-      ) : (
-        <p role="status">{t('navigation.reading')}</p>
-      )}
-    </div>
-  )
-}
-
 /** The full snapshot exists only inside the opened, conversation-keyed panel. */
 export function useComposerInspection(
   conversation: string | undefined,
@@ -162,23 +90,17 @@ export function useComposerInspection(
   }, [key, turnRevision])
   const metrics = useNativeSessionRead(conversation, 'metrics', cut)
   const data = metrics.data?.data
-  const choice = model.data?.choices.find(
-    (v) => v.id === (model.data?.accountId ?? model.data?.defaultId),
-  )
   const close = () => setSheet(null)
   const modelControl = conversation && (
-    <button
-      type="button"
-      className={css.modelTrigger}
-      aria-label={t('composer.model')}
-      title={choice?.model ? t('composer.model') + ' · ' + choice.model : t('composer.model')}
-      aria-haspopup="dialog"
-      onClick={() => open('model')}
-    >
-      <Cpu size={14} />
-      <span>{choice?.model || t('composer.model')}</span>
-      <ChevronDown size={12} />
-    </button>
+    <ConversationModelPicker
+      key={key}
+      conversation={conversation}
+      directory={model}
+      opened={active === 'model'}
+      open={() => open('model')}
+      close={close}
+      refresh={() => refresh((n) => n + 1)}
+    />
   )
   const footer = conversation && (
     <ComposerMetrics
@@ -198,30 +120,18 @@ export function useComposerInspection(
       )}
     />
   )
-  const dialog = active && conversation && (
+  const dialog = active === 'context' && conversation && (
     <Modal
       key={key + active}
       open
-      title={active === 'context' ? t('insights.contextBrowser') : t('composer.model')}
+      title={t('insights.contextBrowser')}
       closeLabel={t('market.common.close')}
-      headerAction={
-        active === 'context' ? <div className={css.headerActions} ref={setActionHost} /> : null
-      }
-      className={active === 'context' ? css.panel! : css.modelPanel!}
+      headerAction={<div className={css.headerActions} ref={setActionHost} />}
+      className={css.panel!}
       contentClassName={css.content!}
       onClose={close}
     >
-      {active === 'context' ? (
-        <ContextBody conversation={conversation} cut={cut} actionHost={actionHost} />
-      ) : (
-        <ModelOptions
-          conversation={conversation}
-          changed={() => {
-            refresh((n) => n + 1)
-            close()
-          }}
-        />
-      )}
+      <ContextBody conversation={conversation} cut={cut} actionHost={actionHost} />
     </Modal>
   )
   return {

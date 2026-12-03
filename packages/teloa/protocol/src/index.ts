@@ -1,4 +1,6 @@
 export * from './models/providers.ts'
+export * from './models/details.ts'
+export * from './models/profiles.ts'
 export * from './workbench/shell-detail.ts'
 export * from './workbench/composer-inspection.ts'
 export { canonicalJson } from './canonical-json.ts'

@@ -1,0 +1,136 @@
+.trigger,
+.body button,
+.body input {
+  font: inherit;
+  color: inherit;
+}
+.trigger,
+.body button:not([role='switch']) {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  min-width: 0;
+  max-width: clamp(110px, 21vw, 280px);
+  padding: 0 6px;
+  color: var(--teloa-secondary);
+  border-radius: 7px;
+}
+.trigger span,
+.row span,
+.row small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trigger small,
+.row small,
+.group {
+  color: var(--teloa-muted);
+}
+.trigger svg,
+.row svg {
+  flex: none;
+}
+.trigger:hover,
+.row:hover,
+.back:hover,
+.team:hover,
+.manage:hover {
+  background: var(--teloa-hover);
+}
+.icon {
+  display: none;
+}
+.body {
+  font-size: 13px;
+  line-height: 18px;
+}
+.row,
+.back,
+.team,
+.manage {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 8px;
+  text-align: start;
+  border-radius: 7px;
+}
+.row span:first-child,
+.team span:first-child {
+  margin-inline-end: auto;
+}
+.row:disabled,
+.team:has(:disabled) {
+  opacity: 0.55;
+}
+.body button:focus-visible,
+.manage:focus-visible {
+  outline: 2px solid var(--teloa-focus);
+  outline-offset: -2px;
+}
+.row small {
+  font-size: 12px;
+}
+.group {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 8px 8px 2px;
+}
+.back,
+.manage {
+  color: var(--teloa-secondary);
+  font-size: 12px;
+}
+.body input {
+  width: calc(100% - 12px);
+  margin: 4px 6px;
+  padding: 5px 8px;
+  box-sizing: border-box;
+  background: var(--teloa-surface);
+  border: 1px solid var(--teloa-border);
+  border-radius: 6px;
+}
+.body p {
+  margin: 6px 8px;
+}
+.team {
+  border-top: 1px solid var(--teloa-border);
+  border-radius: 0;
+  justify-content: space-between;
+}
+.manage {
+  text-decoration: none;
+  border-top: 1px solid var(--teloa-border);
+  border-radius: 0;
+}
+.trigger[aria-expanded='true'] > svg:last-child {
+  transform: rotate(180deg);
+}
+@container (max-width:400px) {
+  .trigger {
+    max-width: 122px;
+  }
+  .trigger small {
+    display: none;
+  }
+}
+@container (max-width:325px) {
+  .trigger .icon {
+    display: block;
+  }
+  .trigger span,
+  .trigger small,
+  .trigger svg:last-child {
+    display: none;
+  }
+}

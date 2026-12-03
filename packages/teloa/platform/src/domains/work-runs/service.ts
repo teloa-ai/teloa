@@ -70,8 +70,12 @@ export class TeamWorkRuns {
       let admitted
       try {
         const scope = await turnScope(this.ctx, client, owner, pick)
-        const capabilities = this.ctx.nodes?.modelCapabilities(pick.nodeId)
-        if (scope.model && !capabilities?.modelProviders && needsModelProvider(scope.model))
+        const capabilities = this.ctx.nodes?.modelCapabilities(pick.nodeId) ?? {
+          modelProviders: false,
+          modelDetails: false,
+          modelAttempts: false,
+        }
+        if (scope.model && needsModelProvider(scope.model, capabilities))
           throw new HttpError(409, 'node_model_capability_required')
         pick.owner_basics = await this.ctx.profiles.forWork(client, owner)
         const { prompt, handoffFiles } = await turnPrompt(
@@ -386,7 +390,10 @@ export class TeamWorkRuns {
             owner,
             row.employee_id ? row.team_id : null,
             model,
-            this.ctx.nodes?.modelCapabilities(row.node_id!).modelProviders ?? false,
+            this.ctx.nodes?.modelCapabilities(row.node_id!) ?? {
+              modelProviders: false,
+              modelDetails: false,
+            },
             seal,
           )
         : await seal()

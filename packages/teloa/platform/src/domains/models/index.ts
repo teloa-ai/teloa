@@ -1,6 +1,6 @@
 import type { Context } from 'cordis'
 import { registerConversationModels } from './conversation.ts'
-import { modelCatalog } from './catalog.ts'
+import { reasoningChoices, modelCatalog } from './catalog.ts'
 import type { PoolClient } from 'pg'
 import {
   editModels,
@@ -8,10 +8,13 @@ import {
   type WorkspaceModels,
   type ModelPreferences,
   type ModelConfiguration,
+  type ConversationModels,
+  type ReasoningLevel,
 } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import type { TeamScope } from '../teams/index.ts'
+export { registerModelProfiles } from './profiles.ts'
 export { httpModelRoute } from './catalog.ts'
 export { withRuntimeModel, personalModelPlugin, needsModelProvider } from './runtime.ts'
 export { recordModelAttempt } from './attempts.ts'
@@ -38,8 +41,13 @@ export class WorkspaceModelSettings {
     return null
   }
   async primary(c: PoolClient, owner: TeamScope, conversationId?: string) {
-    const { rows } = await c.query<{ id: string; available: boolean }>(
-      `SELECT chosen.id,
+    const { rows } = await c.query<{
+      id: string
+      available: boolean
+      effort: ReasoningLevel | null
+      settings: ModelConfiguration
+    }>(
+      `SELECT chosen.id,CASE WHEN c.composer_effort_model=chosen.id THEN c.composer_effort END AS effort,a.settings,
       a.id IS NOT NULL AND (a.settings->'secret'->>'mode'<>'platform' OR v.id IS NOT NULL) AS available
       FROM workspaces w LEFT JOIN workspace_model_settings s ON s.workspace_id=w.id
       LEFT JOIN conversations c ON c.id=$3 AND c.workspace_id=w.id AND c.owner_id=w.owner_id
@@ -49,7 +57,23 @@ export class WorkspaceModelSettings {
       WHERE w.id=$1 AND w.owner_id=$2 AND chosen.id IS NOT NULL`,
       [owner.workspace.id, owner.userId, conversationId ?? null],
     )
-    return rows[0] ?? null
+    const row = rows[0]
+    return row
+      ? {
+          id: row.id,
+          available: row.available,
+          effort:
+            row.effort &&
+            row.settings &&
+            reasoningChoices(
+              row.settings.provider,
+              row.settings.model,
+              row.settings.detail?.reasoningEfforts,
+            ).efforts.includes(row.effort)
+              ? row.effort
+              : null,
+        }
+      : null
   }
   async current(
     c: PoolClient,
@@ -72,6 +96,29 @@ export class WorkspaceModelSettings {
       [owner.workspace.id, owner.userId],
     )
     return { ...(await this.current(c, owner)), choices: rows }
+  }
+  async composerChoices(c: PoolClient, owner: TeamScope): Promise<ConversationModels['choices']> {
+    const { rows } = await c.query<{
+      id: string
+      name: string
+      model: string
+      active: boolean
+      provider: string
+      adapter: ModelConfiguration['provider']
+      detail: ModelConfiguration['detail']
+    }>(
+      `SELECT a.id,coalesce(a.settings#>>'{detail,name}',CASE WHEN a.model_profile IS NULL THEN a.name ELSE a.settings->>'model' END) AS name,
+       a.settings->>'model' AS model,coalesce(a.profile_name,a.settings->>'provider') AS provider,a.settings->>'provider' AS adapter,a.settings->'detail' AS detail,
+       (a.settings#>>'{secret,mode}'<>'platform' OR v.id IS NOT NULL) AS active
+       FROM team_accounts a JOIN workspaces w ON w.id=a.workspace_id AND w.owner_id=$2
+       LEFT JOIN bindable_credentials v ON v.id::text=a.settings#>>'{secret,credentialId}' AND v.workspace_id=w.id AND v.team_id IS NULL AND v.revoked_at IS NULL
+       WHERE a.workspace_id=$1 AND a.team_id IS NULL AND a.kind='model' ORDER BY provider,coalesce(a.model_profile,a.id),a.model_position,a.name,a.id`,
+      [owner.workspace.id, owner.userId],
+    )
+    return rows.map(({ adapter, detail, ...row }) => ({
+      ...row,
+      ...reasoningChoices(adapter, row.model, detail?.reasoningEfforts),
+    }))
   }
   async configure(c: PoolClient, owner: TeamScope, version: number, preferences: ModelPreferences) {
     const lock = await c.query(

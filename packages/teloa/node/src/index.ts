@@ -129,6 +129,7 @@ import {
   conversationContextCapability,
   personalModelCapability,
   modelProviderCapability,
+  modelDetailsCapability,
   assistantCreatorCapability,
   assistantPresetDocumentCapability,
   continuationProtocolVersion,
@@ -380,7 +381,10 @@ export class TeloaNode {
           : []),
         modelAttemptsCapability,
         ...(this.runChat.supportsModelProviders && (fileOrigin || acceptsHttp)
-          ? [modelProviderCapability]
+          ? [
+              modelProviderCapability,
+              ...(this.runChat.supportsModelDetails ? [modelDetailsCapability] : []),
+            ]
           : []),
         ...(this.runChat.reportsExecutionTeam && (fileOrigin || acceptsHttp)
           ? [executionTeamCapability]

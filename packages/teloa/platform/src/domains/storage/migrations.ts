@@ -1494,6 +1494,14 @@ const migrations = [
    CREATE OR REPLACE VIEW bindable_credentials AS SELECT * FROM platform_credentials WHERE purpose='binding';`,
   `ALTER TABLE conversations ADD COLUMN composer_model_id uuid REFERENCES team_accounts(id),
     ADD COLUMN composer_model_revision integer NOT NULL DEFAULT 0;`,
+  `ALTER TABLE team_accounts ADD COLUMN model_profile uuid, ADD COLUMN model_position integer NOT NULL DEFAULT 0,
+     ADD COLUMN profile_name text, ADD COLUMN profile_revision integer NOT NULL DEFAULT 1, ADD COLUMN inherits_catalog boolean NOT NULL DEFAULT false;
+   CREATE INDEX team_model_profile ON team_accounts(workspace_id,coalesce(model_profile,id)) WHERE kind='model';
+   ALTER TABLE conversations ADD COLUMN composer_effort text, ADD COLUMN composer_effort_model uuid, ADD COLUMN composer_team_enabled boolean NOT NULL DEFAULT true;
+   ALTER TABLE executions ADD COLUMN composer_effort text, ADD COLUMN composer_team_enabled boolean NOT NULL DEFAULT true;
+   ALTER TABLE auxiliary_attempts ADD COLUMN retry_policy jsonb;
+   ALTER TABLE platform_credentials ADD COLUMN model_profile uuid, ADD UNIQUE(workspace_id,model_profile);
+   CREATE OR REPLACE VIEW bindable_credentials AS SELECT * FROM platform_credentials WHERE purpose='binding';`,
 ]
 
 export const businessSchemaVersion = migrations.length

@@ -39,6 +39,8 @@ test(
     let questions = 0
     const releaseAnswer = Promise.withResolvers()
     const driver = async () => quote
+    driver.supportsModelProviders = true
+    driver.supportsModelDetails = true
     driver.answerQuestion = async (turn) => {
       assert.ok(turn.text.includes('货架盘点'))
       assert.ok(turn.text.includes('库房登记簿'))
@@ -85,17 +87,18 @@ test(
     assert.equal((await models.json()).preferences.primaryId, null)
     const mainModel = page.getByRole('combobox', { name: '工作空间默认模型', exact: true })
     await mainModel.waitFor()
-    await page.getByRole('link', { name: '添加模型账号', exact: true }).click()
-    await page
-      .getByRole('combobox', { name: '提供商', exact: true })
-      .selectOption('openai-compatible')
-    await page.getByRole('combobox', { name: '凭据来源', exact: true }).selectOption('none')
-    assert.equal(await page.getByRole('combobox', { name: /^所属范围/ }).inputValue(), '')
-    await page.getByLabel('名称', { exact: true }).fill('开箱模型')
-    await page.getByLabel('模型标识', { exact: true }).fill('synthetic-first')
-    await page.getByLabel('服务地址', { exact: true }).fill('http://127.0.0.1:9/v1')
-    await page.getByRole('button', { name: '保存', exact: true }).click()
-    await page.getByRole('link', { name: '工作空间默认模型', exact: true }).click()
+    const providers = page.getByRole('region', { name: '模型提供商', exact: true })
+    await providers.getByRole('button', { name: /添加模型提供商/ }).click()
+    await providers.getByLabel('提供商', { exact: true }).selectOption('openai-compatible')
+    await providers.getByLabel('凭据来源', { exact: true }).selectOption('none')
+    await providers.getByLabel('显示名称', { exact: true }).fill('开箱模型')
+    await providers.getByLabel('Provider ID').fill('first-work')
+    await providers.getByLabel('API 地址', { exact: true }).fill('http://127.0.0.1:9/v1')
+    const fold = providers.getByRole('button', { name: '模型', exact: true })
+    if ((await fold.getAttribute('aria-expanded')) === 'false') await fold.click()
+    await providers.getByRole('button', { name: '添加模型', exact: true }).click()
+    await providers.getByLabel('模型 ID 1', { exact: true }).fill('synthetic-first')
+    await providers.getByRole('button', { name: '保存', exact: true }).click()
     await mainModel.selectOption({ label: '开箱模型 · synthetic-first' })
     await page.getByRole('button', { name: '保存修改', exact: true }).click()
     await until(

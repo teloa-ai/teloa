@@ -15,6 +15,7 @@ export function isOptionalConnectionSection(id: string): id is OptionalConnectio
 }
 export const isSettingsRoute = (hash: string) => /^#settings(?:\?|$)/u.test(hash)
 const originalSections = new Map([
+  ['model-providers', 'models'],
   ['teloa-workspaces', 'locations'],
   ['teloa-credential-store', 'credentials'],
   ['teloa-employee-integrations', 'employee-integrations'],
@@ -25,7 +26,6 @@ const sections = new Set([
   'general',
   'profile',
   'models',
-  'model-providers',
   'agent-presets',
   'teloa-local-models',
   'locations',
