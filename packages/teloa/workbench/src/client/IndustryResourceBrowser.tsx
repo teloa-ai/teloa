@@ -1,8 +1,11 @@
-import { useState, type ReactNode } from 'react'
-import { Boxes, ChevronRight } from 'lucide-react'
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Boxes, ChevronRight, Search, X } from 'lucide-react'
 import type { ResourceRef } from '@teloa/protocol'
 type IndustryResourceKind = ResourceRef['kind']
 import css from './IndustryResourceBrowser.module.css'
+import cards from './market-preparation/PackageResources.module.css'
+import { MarketEntryArt } from './MarketEntryArt.tsx'
+import { resourceKinds } from './market-categories/catalog-view.ts'
 import { useI18n } from './i18n/provider.js'
 
 export const localeKind = {
@@ -19,7 +22,13 @@ export const localeKind = {
   plan: 'plan',
   extension: 'plugin',
 } as const
-type Resource = { id: string; title: string; kind: IndustryResourceKind; version: string }
+type Resource = {
+  id: string
+  title: string
+  kind: IndustryResourceKind
+  version: string
+  source?: string
+}
 /**
  * 目录分组必须覆盖 `industryResourceKinds` 全集：漏掉的类型在左侧一格都点不出来，
  * 资源明明在包里却像不存在。导出出去只为让测试能钉住这条穷尽性，界面之外没有别的调用方。
@@ -44,6 +53,7 @@ export function IndustryResourceBrowser<T extends Resource>({
   render,
   status,
   showCategories = true,
+  asCards = false,
   title,
   kindLabel: customKindLabel,
   initialSelectedId,
@@ -52,6 +62,7 @@ export function IndustryResourceBrowser<T extends Resource>({
   render: (resource: T) => ReactNode
   status?: (resource: T) => string
   showCategories?: boolean
+  asCards?: boolean
   title?: string | undefined
   kindLabel?: ((kind: IndustryResourceKind) => string) | undefined
   initialSelectedId?: string | undefined
@@ -63,6 +74,8 @@ export function IndustryResourceBrowser<T extends Resource>({
       t(`market.industry.resource.${localeKind[value]}` as Parameters<typeof t>[0]))
   const [kind, setKind] = useState<IndustryResourceKind | 'all'>('all')
   const [query, setQuery] = useState('')
+  const search = useRef<HTMLInputElement>(null)
+  const previewId = useId()
   const [selectedId, setSelectedId] = useState(
     resources.some((row) => row.id === initialSelectedId) ? initialSelectedId : resources[0]?.id,
   )
@@ -73,9 +86,37 @@ export function IndustryResourceBrowser<T extends Resource>({
   )
   const selected = rows.find((row) => row.id === selectedId) ?? rows[0]
   const count = (kind: IndustryResourceKind) => resources.filter((row) => row.kind === kind).length
+  function moveCard(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const list = event.currentTarget.parentElement
+    if (
+      !list ||
+      !['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)
+    )
+      return
+    const columns = getComputedStyle(list).gridTemplateColumns.split(' ').length
+    const rtl = getComputedStyle(list).direction === 'rtl' ? -1 : 1
+    const offsets: Record<string, number> = {
+      ArrowRight: rtl,
+      ArrowLeft: -rtl,
+      ArrowDown: columns,
+      ArrowUp: -columns,
+    }
+    const next =
+      event.key === 'Home'
+        ? 0
+        : event.key === 'End'
+          ? rows.length - 1
+          : Math.max(0, Math.min(rows.length - 1, index + offsets[event.key]!))
+    event.preventDefault()
+    setSelectedId(rows[next]!.id)
+    list.querySelectorAll<HTMLButtonElement>('[role="option"]')[next]?.focus()
+  }
+  const layout = asCards ? cards : css
   return (
-    <div className={showCategories ? css.browser : css.browserWithoutTree}>
-      {showCategories && (
+    <div
+      className={asCards ? cards.browser : showCategories ? css.browser : css.browserWithoutTree}
+    >
+      {showCategories && !asCards && (
         <div className={css.tree} role="group" aria-label={t('market.industry.browser.categories')}>
           <button
             type="button"
@@ -107,11 +148,11 @@ export function IndustryResourceBrowser<T extends Resource>({
           ))}
         </div>
       )}
-      <div className={css.main}>
-        <div className={css.toolbar}>
+      <div className={layout.main}>
+        <div className={layout.toolbar}>
           {showCategories && (
             <select
-              className={css.compactFilter}
+              className={layout.compactFilter}
               aria-label={t('market.industry.browser.categories')}
               value={kind}
               onChange={(event) => setKind(event.target.value as typeof kind)}
@@ -130,29 +171,64 @@ export function IndustryResourceBrowser<T extends Resource>({
               ))}
             </select>
           )}
-          <strong className={showCategories && !query && !title ? css.desktopCount : undefined}>
-            {title ??
-              (kind === 'all' ? t('market.industry.browser.allResources') : kindLabel(kind))}{' '}
-            · {rows.length}
-          </strong>
-          <input
-            aria-label={t('market.industry.browser.searchAria')}
-            placeholder={t('market.industry.browser.search')}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
+          {(!asCards || query) && (
+            <strong
+              aria-live={asCards ? 'polite' : undefined}
+              className={showCategories && !query && !title ? css.desktopCount : undefined}
+            >
+              {title ??
+                (kind === 'all' ? t('market.industry.browser.allResources') : kindLabel(kind))}{' '}
+              · {rows.length}
+            </strong>
+          )}
+          <div className={asCards ? cards.search : css.searchWrapper}>
+            {asCards && <Search size={16} aria-hidden="true" />}
+            <input
+              ref={search}
+              type={asCards ? 'search' : 'text'}
+              aria-label={t('market.industry.browser.searchAria')}
+              placeholder={t('market.industry.browser.search')}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            {asCards && query && (
+              <button
+                type="button"
+                aria-label={t('market.search.clear')}
+                onClick={() => {
+                  setQuery('')
+                  search.current?.focus()
+                }}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
-        <div className={css.workbench}>
-          <div className={css.list} role="listbox" aria-label={t('market.industry.browser.list')}>
-            {rows.map((resource) => (
+        <div className={layout.workbench}>
+          <div
+            className={layout.list}
+            role="listbox"
+            aria-controls={asCards ? previewId : undefined}
+            aria-label={t('market.industry.browser.list')}
+          >
+            {rows.map((resource, index) => (
               <button
                 type="button"
                 role="option"
                 aria-selected={selected?.id === resource.id}
-                className={css.resource}
+                className={layout.resource}
+                tabIndex={asCards ? (selected?.id === resource.id ? 0 : -1) : undefined}
+                onKeyDown={asCards ? (event) => moveCard(event, index) : undefined}
                 key={resource.id}
                 onClick={() => setSelectedId(resource.id)}
               >
+                {asCards && (
+                  <MarketEntryArt
+                    kind={resourceKinds[resource.kind]}
+                    className={cards.resourceArt}
+                  />
+                )}
                 <span>
                   <strong>{resource.title}</strong>
                   <small>
@@ -160,11 +236,11 @@ export function IndustryResourceBrowser<T extends Resource>({
                   </small>
                 </span>
                 {status && <em>{status(resource)}</em>}
-                <ChevronRight size={14} />
+                <ChevronRight size={14} aria-hidden="true" />
               </button>
             ))}
             {!rows.length && (
-              <p className={css.empty}>
+              <p className={layout.empty} role={asCards ? 'status' : undefined}>
                 {query
                   ? t('market.industry.browser.noMatch')
                   : t('market.industry.browser.emptyKind', {
@@ -174,18 +250,37 @@ export function IndustryResourceBrowser<T extends Resource>({
               </p>
             )}
           </div>
-          <section className={css.preview} aria-label={t('market.industry.browser.preview')}>
+          <section
+            hidden={asCards && !selected}
+            id={asCards ? previewId : undefined}
+            tabIndex={asCards && selected ? 0 : undefined}
+            className={layout.preview}
+            aria-label={t('market.industry.browser.preview')}
+          >
             {selected ? (
               <>
                 <header>
-                  <span>{kindLabel(selected.kind)}</span>
-                  <strong>{selected.title}</strong>
-                  <small>
-                    v{selected.version}
-                    {status && ' · ' + status(selected)}
-                  </small>
+                  {asCards ? (
+                    <>
+                      <h2>{selected.title}</h2>
+                      <small>
+                        {[kindLabel(selected.kind), selected.source, 'v' + selected.version]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </small>
+                    </>
+                  ) : (
+                    <>
+                      <span>{kindLabel(selected.kind)}</span>
+                      <strong>{selected.title}</strong>
+                      <small>
+                        v{selected.version}
+                        {status && ' · ' + status(selected)}
+                      </small>
+                    </>
+                  )}
                 </header>
-                <div className={css.body} data-resource-id={selected.id}>
+                <div className={layout.body} data-resource-id={selected.id}>
                   {render(selected)}
                 </div>
               </>

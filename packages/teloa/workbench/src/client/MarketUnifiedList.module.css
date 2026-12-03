@@ -503,6 +503,7 @@
   cursor: pointer;
 }
 .detailTabs button[aria-selected='true'] {
+  border-bottom-color: var(--teloa-text);
   color: var(--teloa-text);
   font-weight: var(--teloa-weight-medium);
 }

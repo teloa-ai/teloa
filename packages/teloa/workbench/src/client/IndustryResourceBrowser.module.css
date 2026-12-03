@@ -290,3 +290,7 @@
 .toolbar > strong {
   font-weight: var(--teloa-weight-medium);
 }
+
+.searchWrapper {
+  display: contents;
+}

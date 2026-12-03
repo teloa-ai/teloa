@@ -1,45 +1,10 @@
 import { useId, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import {
-  Blocks,
-  BookOpen,
-  Boxes,
-  BrainCircuit,
-  CalendarClock,
-  Database,
-  FileCheck2,
-  LayoutDashboard,
-  PanelsTopLeft,
-  Puzzle,
-  Table2,
-  UserRound,
-  WandSparkles,
-  Workflow,
-} from 'lucide-react'
 import { marketKindLabels, type MarketBrowseKind } from './MarketModuleNavigation.tsx'
 import { useI18n } from './i18n/provider.tsx'
 import { followMarketLink } from './market-categories/directory-navigation.ts'
-import art from './MarketPage.module.css'
-import staff from './StaffAvatar.module.css'
-import { staffAvatarSeed } from './staff-avatar-seed.ts'
+import { MarketEntryArt } from './MarketEntryArt.tsx'
 import css from './MarketUnifiedList.module.css'
-const categoryIcons = {
-  employees: UserRound,
-  apps: Blocks,
-  skill: WandSparkles,
-  knowledge: BookOpen,
-  'data-source': Database,
-  'work-template': FileCheck2,
-  plan: CalendarClock,
-  'object-type': Table2,
-  'business-view': PanelsTopLeft,
-  'business-action': Workflow,
-  dashboard: LayoutDashboard,
-  plugin: Puzzle,
-  model: BrainCircuit,
-  all: Boxes,
-} satisfies Record<Exclude<MarketBrowseKind, 'teams'>, typeof Boxes>
-
 export function MarketCardGrid({ children }: { children: ReactNode }) {
   return <ul className={clsx(css.grid, css.cards)}>{children}</ul>
 }
@@ -73,22 +38,10 @@ export function MarketEntryCard({
 }) {
   const { t } = useI18n()
   const label = useId()
-  const Icon = kind === 'teams' ? null : categoryIcons[kind]
-  const tone = staff['tone' + staffAvatarSeed(kind === 'teams' ? (catalogId ?? kind) : kind).tone]
   const card = (
     <>
       <span className={css.cardHead}>
-        <span className={clsx(art.bundleArt, css.cardBundle, tone)} aria-hidden="true">
-          {Icon ? (
-            <Icon size={21} strokeWidth={1.75} />
-          ) : (
-            <>
-              <span />
-              <span />
-              <span />
-            </>
-          )}
-        </span>
+        <MarketEntryArt kind={kind} catalogId={catalogId} />
         <span className={css.cardIdentity}>
           <strong className={css.gridTitle}>{title}</strong>
           <span className={css.cardCredit} id={label}>

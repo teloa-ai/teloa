@@ -56,6 +56,85 @@ async function scrollMarketCards(page, width) {
   assert.equal(await page.evaluate(() => globalThis.document.scrollingElement.scrollTop), 0)
 }
 
+async function inspectPackageResources(page, pack, width) {
+  const pane = page.getByRole('tabpanel', { name: '包含资源' })
+  const list = pane.getByRole('listbox')
+  const options = list.getByRole('option')
+  const preview = pane.getByRole('region', { name: '行业资源预览' })
+  await options.first().waitFor()
+  const listBounds = await list.boundingBox(),
+    previewBounds = await preview.boundingBox()
+  if (width === 390) assert.ok(previewBounds.y >= listBounds.y + listBounds.height - 1)
+  else assert.ok(previewBounds.x >= listBounds.x + listBounds.width - 1)
+  assert.equal(await pane.evaluate((el) => el.scrollWidth - el.clientWidth), 0)
+  assert.equal(((await options.first().innerText()).match(/\d+\.\d+\.\d+/g) ?? []).length, 1)
+  await options.first().press('End')
+  await preview.getByRole('heading', { name: pack.resources.at(-1).title, exact: true }).waitFor()
+  assert.ok(await options.last().evaluate((el) => globalThis.document.activeElement === el))
+  await options.last().press('Home')
+  assert.ok(await options.first().evaluate((el) => globalThis.document.activeElement === el))
+  await options.first().press('Tab')
+  assert.ok(await preview.evaluate((el) => globalThis.document.activeElement === el))
+
+  const categories = pane.getByRole('combobox', { name: '行业资源分类' })
+  await categories.selectOption('skill')
+  const skill = pack.resources.find((r) => r.kind === 'skill')
+  await preview.getByRole('heading', { name: skill.title, exact: true }).waitFor()
+  assert.equal(await options.count(), pack.resources.filter((row) => row.kind === 'skill').length)
+  for (const dependency of skill.dependencies)
+    await preview.getByText(dependency.resource.key, { exact: false }).waitFor()
+
+  const search = pane.getByRole('searchbox', { name: '搜索行业资源' })
+  await search.fill('___missing___')
+  await pane.getByText('没有匹配的资源。').waitFor()
+  assert.equal(await preview.count(), 0)
+  await pane.getByRole('button', { name: '清除', exact: true }).click()
+  assert.equal(await search.inputValue(), '')
+  assert.ok(await search.evaluate((el) => globalThis.document.activeElement === el))
+  await categories.selectOption('all')
+  await search.fill(skill.title)
+  assert.ok((await options.count()) > 0)
+  await search.fill('')
+  assert.equal(await options.count(), pack.resources.length)
+}
+
+async function inspectPackagePreparation(page, pack, team, width) {
+  await page.getByRole('tab', { name: '准备团队' }).press('Enter')
+  const form = page.getByRole('tabpanel', { name: '准备团队' })
+  const target = form.getByRole('combobox', { name: '添加到' })
+  const name = form.getByRole('textbox', { name: '团队名称' })
+  const create = form.getByRole('button', { name: '确认创建团队' })
+  const a = await target.boundingBox(),
+    b = await name.boundingBox()
+  const min = width === 390 ? 44 : 38
+  assert.ok(a.height >= min && b.height >= min)
+  if (width === 390) assert.ok(b.y >= a.y + a.height)
+  else assert.ok(b.x >= a.x + a.width && Math.abs(a.y - b.y) < 2)
+  assert.ok(await create.isEnabled())
+  await name.fill('   ')
+  assert.ok(await create.isDisabled())
+  await name.fill(pack.title)
+  await target.selectOption(team.id)
+  const confirm = form.getByRole('button', { name: '确认添加资源' })
+  assert.ok(await confirm.isDisabled())
+  const employee = pack.resources.find((r) => r.kind === 'employee-template')
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (r) =>
+        r.url().endsWith('/api/team-preparations/preview') &&
+        r.request().postDataJSON()?.target.teamId === team.id,
+    ),
+    form.getByRole('checkbox', { name: employee.title, exact: true }).check(),
+  ])
+  const scoped = await response.json()
+  assert.ok(scoped.resources.length > 1)
+  await form.getByText(scoped.resources.length + ' 项资源（含依赖）', { exact: true }).waitFor()
+  assert.ok(await confirm.isEnabled())
+  await target.selectOption('')
+  assert.equal(await name.inputValue(), pack.title)
+  await page.getByRole('tab', { name: '包含资源' }).click()
+}
+
 test(
   'market rows reopen the same edition and return the keyboard to its filtered directory',
   { timeout: 160000 },
@@ -134,19 +213,7 @@ test(
         [pack.source, pack.key, pack.version, pack.digest],
       )
       await page.getByRole('tab', { name: '包含资源' }).waitFor()
-      const resourceRow = page.getByRole('listbox').getByRole('option').first()
-      await resourceRow.waitFor()
-      assert.equal(((await resourceRow.innerText()).match(/\d+\.\d+\.\d+/g) ?? []).length, 1)
-      if (width === 390) {
-        const categories = page.getByRole('combobox', { name: '行业资源分类' })
-        await categories.selectOption('skill')
-        await resourceRow.filter({ hasText: '技能' }).waitFor()
-        assert.equal(
-          await page.getByRole('listbox').getByRole('option').count(),
-          pack.resources.filter((row) => row.kind === 'skill').length,
-        )
-        await categories.selectOption('all')
-      }
+      await inspectPackageResources(page, opened, width)
       const checksum = page
         .locator('details')
         .filter({ has: page.getByText('校验信息', { exact: true }) })
@@ -165,8 +232,15 @@ test(
         page.waitForResponse(teamDirectory),
         directoryIssue.getByRole('button', { name: '重试', exact: true }).press('Enter'),
       ])
-      assert.equal((await restored.json()).teams.length, before)
+      const restoredTeams = (await restored.json()).teams
+      assert.equal(restoredTeams.length, before)
       await directoryIssue.waitFor({ state: 'hidden' })
+      await inspectPackagePreparation(
+        page,
+        opened,
+        restoredTeams.find((row) => !row.isExample),
+        width,
+      )
       assert.equal(parameters().get('package'), pack.key)
       const [reopened] = await Promise.all([
         page.waitForResponse((reply) => initialPreview(reply.request()), { timeout: 30000 }),
@@ -193,6 +267,10 @@ test(
       await search.fill(pack.title)
       await resource.press('Enter')
       await page.getByRole('tab', { name: '包含资源' }).waitFor()
+      await page
+        .getByRole('region', { name: '行业资源预览' })
+        .getByRole('heading', { name: item.title, exact: true })
+        .waitFor()
       assert.equal(parameters().get('package'), pack.key)
       assert.equal(parameters().get('version'), pack.version)
       assert.equal(parameters().get('source'), pack.source)

@@ -1,9 +1,11 @@
-import { ChecksumDetails } from './display/ChecksumDetails.tsx'
+import { TeamPackageHeader } from './market-preparation/TeamPackageHeader.tsx'
 import { CreateExampleTeam } from './TeamExample.tsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouteQuery } from './route-query.ts'
 import clsx from 'clsx'
 import {
+  ArrowLeft,
+  Boxes,
   Search,
   Blocks,
   Upload,
@@ -76,7 +78,8 @@ import { PreparationRecovery } from './market-preparation/PreparationRecovery.ts
 import { IndustryUpdatePreview } from './market-preparation/IndustryUpdatePreview.tsx'
 import css from './MarketPage.module.css'
 import rows from './MarketUnifiedList.module.css'
-import form from './IndustryLoadForm.module.css'
+import detail from './market-preparation/TeamPackageDetail.module.css'
+import staff from './team-directory/TeamStaff.module.css'
 
 type Source = PreparationInput['source']
 type Target = PreparationInput['target']
@@ -537,6 +540,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     }
   }
   const choose = (ref: ResourceRef) => {
+    setPreview(null)
     const key = versionKey(ref)
     setSelected((s) =>
       s.some((r) => versionKey(r) === key)
@@ -712,36 +716,20 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
               teamDirectory.data && <p role="alert">{t('material.chooseTeam')}</p>
             ))}
           {source ? (
-            <>
-              <button type="button" data-market-detail-back onClick={reset}>
+            <div className={clsx(detail.page, staff.controls)}>
+              <button className={detail.back} type="button" data-market-detail-back onClick={reset}>
+                <ArrowLeft size={16} aria-hidden="true" />
                 {t('market.back')}
               </button>
               {busy && !full && <p role="status">{t('market.preparation.checkingContents')}</p>}
               {full && (
                 <>
-                  <header className={css.solutionHero}>
-                    <h1>{full.title}</h1>
-                    <p>
-                      {full.source} · {full.version}
-                      {!full.unavailablePlugins?.length && (
-                        <> · {t('market.compatibility.adapted')}</>
-                      )}
-                    </p>
-                    <p>
-                      {full.origin === 'file'
-                        ? t('market.preparation.localFile')
-                        : t('market.preparation.officialCatalog')}{' '}
-                      ·{' '}
-                      {full.review === 'bundled'
-                        ? t('market.preparation.matchesBundled')
-                        : full.review === 'reviewed'
-                          ? t('market.preparation.matchesReviewed')
-                          : t('market.preparation.unreviewed')}
-                    </p>
-                    <ChecksumDetails digest={full.digest} />
-                  </header>
+                  <TeamPackageHeader
+                    pack={full}
+                    description={catalog.find((entry) => entry.digest === full.digest)?.description}
+                  />
                   {receipt ? (
-                    <section className={form.panel} role="status">
+                    <section className={detail.receipt} role="status">
                       <h2>{receipt.team.name}</h2>
                       <p>
                         {t('market.preparation.readyCount', {
@@ -762,6 +750,8 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                           title: t('market.preparation.contents'),
                           content: (
                             <IndustryResourceBrowser
+                              asCards
+                              initialSelectedId={resourceKey ?? undefined}
                               resources={visible}
                               render={(r) => (
                                 <>
@@ -769,17 +759,33 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                                   {r.program && (
                                     <ApplicationProgramNotice program={r.program} tools={r.tools} />
                                   )}
-                                  <p>
-                                    {r.source} · {r.version}
-                                  </p>
-                                  {r.dependencies.map((d) => (
-                                    <p key={d.name}>
-                                      {d.required
-                                        ? t('market.template.dependencyRequired')
-                                        : t('market.template.dependencyOptional')}{' '}
-                                      · {d.resource.key} {d.resource.version}
-                                    </p>
-                                  ))}
+                                  {r.dependencies.length > 0 && (
+                                    <section className={detail.dependencies}>
+                                      <h3>{t('market.template.componentsAndDependencies')}</h3>
+                                      <ul>
+                                        {r.dependencies.map((dependency) => (
+                                          <li key={dependency.name}>
+                                            <span>
+                                              {visible.find(
+                                                (item) =>
+                                                  item.id === versionKey(dependency.resource),
+                                              )?.title ?? dependency.resource.key}
+                                            </span>
+                                            <small>
+                                              {t(
+                                                dependency.required
+                                                  ? 'market.template.dependencyRequired'
+                                                  : 'market.template.dependencyOptional',
+                                              )}{' '}
+                                              · {dependency.resource.source} /{' '}
+                                              {dependency.resource.key} · v
+                                              {dependency.resource.version}
+                                            </small>
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    </section>
+                                  )}
                                 </>
                               )}
                             />
@@ -789,56 +795,62 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                           id: 'prepare',
                           title: t('market.preparation.prepareTeam'),
                           content: (
-                            <section className={form.panel}>
-                              <label>
-                                {t('market.preparation.target')}{' '}
-                                <select
-                                  value={teamId}
-                                  onChange={(e) => {
-                                    setPreview(null)
-                                    setTeamId(e.target.value)
-                                    setAnother(false)
-                                  }}
-                                >
-                                  <option value="">{t('teamDirectory.create')}</option>
-                                  {teams.map((team) => (
-                                    <option key={team.id} value={team.id}>
-                                      {team.name}
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-                              {teamId ? (
-                                <fieldset>
-                                  <legend>{t('market.preparation.selectResources')}</legend>
-                                  {visible.map((r) => (
-                                    <label key={r.id}>
-                                      <input
-                                        type="checkbox"
-                                        checked={selected.some((s) => versionKey(s) === r.id)}
-                                        onChange={() => choose(r)}
-                                      />
-                                      {r.title}
-                                    </label>
-                                  ))}
-                                </fieldset>
-                              ) : (
+                            <section
+                              className={detail.preparation}
+                              aria-label={t('market.preparation.prepareTeam')}
+                            >
+                              <div className={detail.fields}>
                                 <label>
-                                  {t('market.preparation.teamName')}{' '}
-                                  <input
-                                    value={name}
-                                    onChange={(e) => setName(e.target.value)}
-                                    required
-                                  />
+                                  <span>{t('market.preparation.target')}</span>
+                                  <select
+                                    aria-label={t('market.preparation.target')}
+                                    value={teamId}
+                                    disabled={busy}
+                                    onChange={(e) => {
+                                      setPreview(null)
+                                      setTeamId(e.target.value)
+                                      setAnother(false)
+                                    }}
+                                  >
+                                    <option value="">{t('teamDirectory.create')}</option>
+                                    {teams.map((team) => (
+                                      <option key={team.id} value={team.id}>
+                                        {team.name}
+                                      </option>
+                                    ))}
+                                  </select>
                                 </label>
+                                {!teamId && (
+                                  <label>
+                                    <span>{t('market.preparation.teamName')}</span>
+                                    <input
+                                      value={name}
+                                      onChange={(e) => setName(e.target.value)}
+                                      disabled={busy}
+                                      required
+                                    />
+                                  </label>
+                                )}
+                              </div>
+                              {teamId && (
+                                <fieldset className={detail.resourceChoices} disabled={busy}>
+                                  <legend>{t('market.preparation.selectResources')}</legend>
+                                  <div>
+                                    {visible.map((r) => (
+                                      <label key={r.id}>
+                                        <input
+                                          type="checkbox"
+                                          checked={selected.some((s) => versionKey(s) === r.id)}
+                                          onChange={() => choose(r)}
+                                        />
+                                        <span>{r.title}</span>
+                                      </label>
+                                    ))}
+                                  </div>
+                                </fieldset>
                               )}
                               {preview && (
                                 <>
-                                  <p>
-                                    {t('market.preparation.dependencyCount', {
-                                      count: formatNumber(preview.resources.length),
-                                    })}
-                                  </p>
                                   {preview.unavailablePlugins?.length ? (
                                     <p role="alert">
                                       {t('market.preparation.unavailableTeamPlugins')} ·{' '}
@@ -868,9 +880,10 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                                         key={preview.digest}
                                         preview={preview}
                                       />
-                                      <label>
+                                      <label className={detail.confirmAnother}>
                                         <input
                                           type="checkbox"
+                                          disabled={busy}
                                           checked={another}
                                           onChange={(e) => setAnother(e.target.checked)}
                                         />
@@ -878,30 +891,43 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                                       </label>
                                     </>
                                   )}
-                                  <div className={form.actions}>
-                                    <button
-                                      type="button"
-                                      disabled={
-                                        busy ||
-                                        !!preview.unavailablePlugins?.length ||
-                                        !!preview.conflicts.length ||
-                                        (!teamId &&
-                                          (!name.trim() ||
-                                            (!!preview.previous.length &&
-                                              !another &&
-                                              !pendingSelection)))
-                                      }
-                                      onClick={() => void submit()}
-                                    >
-                                      {pendingSelection
-                                        ? t('market.preparation.retry')
-                                        : teamId
-                                          ? t('market.preparation.addSelected')
-                                          : t('market.preparation.createTeam')}
-                                    </button>
-                                  </div>
                                 </>
                               )}
+                              <footer className={detail.actions}>
+                                <span role="status">
+                                  {preview ? (
+                                    <>
+                                      <Boxes size={16} aria-hidden="true" />
+                                      {t('market.preparation.dependencyCount', {
+                                        count: formatNumber(preview.resources.length),
+                                      })}
+                                    </>
+                                  ) : teamId && selected.length > 0 && !error ? (
+                                    t('market.preparation.checkingContents')
+                                  ) : null}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={
+                                    !preview ||
+                                    busy ||
+                                    !!preview.unavailablePlugins?.length ||
+                                    !!preview.conflicts.length ||
+                                    (!teamId &&
+                                      (!name.trim() ||
+                                        (!!preview.previous.length &&
+                                          !another &&
+                                          !pendingSelection)))
+                                  }
+                                  onClick={() => void submit()}
+                                >
+                                  {pendingSelection
+                                    ? t('market.preparation.retry')
+                                    : teamId
+                                      ? t('market.preparation.addSelected')
+                                      : t('market.preparation.createTeam')}
+                                </button>
+                              </footer>
                             </section>
                           ),
                         },
@@ -910,7 +936,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                   )}
                 </>
               )}
-            </>
+            </div>
           ) : installed ? (
             <>
               {navigation}
