@@ -1507,6 +1507,10 @@ const migrations = [
   `ALTER TABLE executions ADD COLUMN requested_file_review boolean NOT NULL DEFAULT false;
    UPDATE executions e SET requested_file_review=true WHERE EXISTS(
      SELECT 1 FROM execution_commands cmd WHERE cmd.execution_id=e.id AND cmd.payload @> '{"reviewFiles":true}');`,
+  `ALTER TABLE conversation_copy_requests ADD COLUMN through_message_id uuid REFERENCES conversation_messages(id),
+     ADD CHECK(num_nonnulls(before_message_id,through_message_id)<=1);
+   ALTER TABLE conversations ADD COLUMN directory_pinned boolean NOT NULL DEFAULT false,
+     ADD CHECK(NOT directory_pinned OR archived_at IS NULL);`,
 ]
 
 export const businessSchemaVersion = migrations.length

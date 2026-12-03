@@ -20,6 +20,7 @@ export const conversationPlace = z.object({
   employee: dialogueEmployee.optional(),
   revision: z.int().nonnegative(),
   fixed: z.boolean(),
+  activity: z.string().optional(),
   teamId: z.uuid().nullable(),
   environmentId: z.uuid().nullable(),
   directory: environmentPath.nullable(),

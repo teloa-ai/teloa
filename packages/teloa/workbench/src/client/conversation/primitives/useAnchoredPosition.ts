@@ -21,8 +21,8 @@ export interface AnchoredPositionOptions {
   anchorRef: RefObject<HTMLElement | null>
   /** The floating element, measured so the clamp uses real dimensions. */
   panelRef: RefObject<HTMLElement | null>
-  /** Which anchor edge the panel hangs from: below it (`bottom`, the default) or above it (`top`). */
-  side?: 'top' | 'bottom'
+  /** Anchor edge. A right-side preview flips to the left when it fits better there. */
+  side?: 'top' | 'bottom' | 'right'
   /** Which anchor edge the panel lines up with: its left edge (`start`, the default) or its right edge (`end`). */
   align?: 'start' | 'end'
   /** Distance kept between the anchor edge named by `side` and the panel. */
@@ -55,6 +55,20 @@ export function useAnchoredPosition(options: AnchoredPositionOptions): CSSProper
       const height = panel?.offsetHeight ?? 0
       let left = align === 'end' ? rect.right - width : rect.left
       let top = side === 'top' ? rect.top - gap - height : rect.bottom + gap
+      if (side === 'right') {
+        left = rect.right + gap
+        top = rect.top
+        if (left + width > window.innerWidth - margin) {
+          if (rect.left - gap - width >= margin) left = rect.left - gap - width
+          else {
+            left = rect.left
+            top =
+              rect.bottom + gap + height <= window.innerHeight - margin
+                ? rect.bottom + gap
+                : rect.top - gap - height
+          }
+        }
+      }
       if (width > 0) left = Math.min(Math.max(left, margin), window.innerWidth - width - margin)
       if (height > 0)
         top = Math.min(

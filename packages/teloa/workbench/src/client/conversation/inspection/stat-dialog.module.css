@@ -17,6 +17,8 @@
   width: max-content;
   min-width: min(300px, calc(100vw - 24px));
   max-width: min(440px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
   padding: 16px;
   border: 1px solid var(--teloa-border-strong);
   border-radius: 12px;

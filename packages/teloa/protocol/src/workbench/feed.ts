@@ -6,6 +6,7 @@ export const workbenchSubscriptionInput = z.strictObject({
 
 export interface VisibleMessage {
   hasTurnReview?: true
+  turnUsage?: import('../records/metering.ts').TurnUsage & { models: string[] }
   id: string
   hasExecutionTeam?: true
   role: 'user' | 'assistant'

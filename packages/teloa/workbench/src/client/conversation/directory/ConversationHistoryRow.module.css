@@ -1,0 +1,171 @@
+.row.row {
+  position: relative;
+  display: grid;
+  align-items: center;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 7px !important;
+}
+.row .open {
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: inherit;
+  text-align: start;
+  color: var(--teloa-text);
+}
+.body {
+  flex: 1;
+  min-width: 0;
+}
+.line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.line strong,
+.body small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.line strong {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--teloa-font-list);
+  line-height: var(--teloa-leading-label);
+  font-weight: var(--teloa-weight-regular);
+}
+.line time,
+.mark {
+  flex: none;
+  color: var(--teloa-muted);
+}
+.line time {
+  font-size: var(--teloa-font-caption);
+  font-variant-numeric: tabular-nums;
+}
+.row .body small {
+  margin: 2px 0 0;
+  color: var(--teloa-muted);
+  font-size: var(--teloa-font-caption);
+}
+.actions {
+  grid-area: 1 / 1;
+  justify-self: end;
+  margin-inline-end: 4px;
+  display: flex;
+  align-items: center;
+  opacity: 0;
+}
+.actions > .quick,
+.actions > div > button {
+  display: grid;
+  place-items: center;
+  min-height: 26px;
+  width: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--teloa-muted);
+}
+.row:is(:hover, :focus-within) .actions,
+.row:has([aria-expanded='true']) .actions {
+  opacity: 1;
+}
+.row:is(:hover, :focus-within) .open,
+.row:has([aria-expanded='true']) .open {
+  padding-inline-end: 86px;
+}
+.row:is(:hover, :focus-within) .line time,
+.row:has([aria-expanded='true']) .line time {
+  display: none;
+}
+.row:has([aria-expanded='true']) .quick {
+  visibility: hidden;
+}
+.actions > button:hover,
+.actions > div > button:hover {
+  background: var(--teloa-hover);
+  color: var(--teloa-text);
+}
+.row:focus-within {
+  background: var(--teloa-subtle) !important;
+}
+.row .open:focus-visible {
+  outline-offset: -2px;
+}
+.preview {
+  position: fixed;
+  z-index: 1100;
+  display: grid;
+  gap: 6px;
+  box-sizing: border-box;
+  width: min(244px, calc(100vw - 20px));
+  max-height: calc(100dvh - 20px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 12px 14px;
+  border: 1px solid var(--teloa-border);
+  border-radius: 10px;
+  background: var(--teloa-panel);
+  box-shadow: var(--teloa-shadow);
+  color: var(--teloa-secondary);
+  font-size: var(--teloa-font-control);
+  line-height: var(--teloa-leading-label);
+}
+.preview strong {
+  color: var(--teloa-text);
+  font-weight: var(--teloa-weight-medium);
+}
+.path {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+}
+.state {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--teloa-muted);
+}
+.state::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.state[data-state='running']::before {
+  background: var(--teloa-good);
+}
+@media (max-width: 760px), (hover: none) {
+  .actions {
+    opacity: 1;
+  }
+  .actions > .quick {
+    display: none;
+  }
+  .actions > div > button {
+    width: 42px;
+    min-height: 44px;
+  }
+  .row .open,
+  .row:is(:hover, :focus-within) .open,
+  .row:has([aria-expanded='true']) .open {
+    min-height: 44px;
+    padding-inline-end: 50px;
+  }
+  .row:is(:hover, :focus-within) .line time,
+  .row:has([aria-expanded='true']) .line time {
+    display: inline;
+  }
+}

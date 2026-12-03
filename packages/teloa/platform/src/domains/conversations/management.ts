@@ -11,8 +11,9 @@ import { HttpError, jsonBody } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 
-const fields =
-  'id,title,is_primary_assistant AS "isPrimary",management_revision AS revision,archived_at IS NOT NULL AS archived'
+const presentation = `SELECT d.id,d.title,d.is_primary_assistant AS "isPrimary",d.management_revision AS revision,
+  d.archived_at IS NOT NULL AS archived,v.directory_pinned AS pinned
+  FROM conversation_directory_titles d JOIN conversations v ON v.id=d.id`
 
 /** Hold the conversation row through admission so archiving and a new turn have one order. */
 export async function requireWritableConversation(c: PoolClient, id: string) {
@@ -67,16 +68,13 @@ async function manage(
   await c.query(
     `UPDATE conversations SET owner_title=CASE WHEN $2='rename' THEN $3 ELSE owner_title END,
       archived_at=CASE WHEN $2='archive' THEN clock_timestamp() WHEN $2='restore' THEN NULL ELSE archived_at END,
+      directory_pinned=CASE WHEN $2='pin' THEN true WHEN $2 IN ('archive','unpin') THEN false ELSE directory_pinned END,
       is_primary_assistant=(is_primary_assistant AND $2<>'archive'), management_revision=management_revision+1
       WHERE id=$1`,
     [id, change.kind, change.kind === 'rename' ? change.title : null],
   )
-  const receipt = (
-    await c.query<ConversationPresentation>(
-      'SELECT ' + fields + ' FROM conversation_directory_titles WHERE id=$1',
-      [id],
-    )
-  ).rows[0]!
+  const receipt = (await c.query<ConversationPresentation>(presentation + ' WHERE d.id=$1', [id]))
+    .rows[0]!
   await c.query(
     'INSERT INTO conversation_management_requests(conversation_id,request_id,digest,receipt)VALUES($1,$2,$3,$4)',
     [id, requestId, digest, receipt],
@@ -94,9 +92,7 @@ export function registerConversationManagement(ctx: Context) {
     if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
     const item = (
       await ctx.database.pool.query<ConversationPresentation>(
-        'SELECT ' +
-          fields +
-          ' FROM conversation_directory_titles WHERE id::text=$1 AND workspace_id=$2 AND owner_id=$3',
+        presentation + ' WHERE d.id::text=$1 AND d.workspace_id=$2 AND d.owner_id=$3',
         [params.id!, owner.workspace.id, owner.userId],
       )
     ).rows[0]

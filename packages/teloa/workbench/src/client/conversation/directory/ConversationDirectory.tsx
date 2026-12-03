@@ -1,9 +1,8 @@
 import { DirectoryMoreButton } from '../../work/DirectoryMoreButton.tsx'
-import { FolderDialogs, FolderSection, EntryFolderMenu } from './FolderControls.tsx'
-import { useDialogueFolders, draggableEntry } from './folder-state.ts'
+import { FolderDialogs, FolderSection } from './FolderControls.tsx'
+import { useDialogueFolders } from './folder-state.ts'
 import {
   useConversationManagement,
-  ManagementMenuItems,
   ConversationManagementStatus,
 } from './ConversationManagement.tsx'
 import { useOpenEmployeeDialogue } from '../EmployeeChatButton.tsx'
@@ -22,7 +21,7 @@ import { DirectoryFilterPopover } from '../../DirectoryFilterPopover.tsx'
 import { useKeyboard, useKeyboardTarget } from '../../shortcuts/use-shortcuts.ts'
 import { RequestStatus, useBusinessRead } from '../../business/read.tsx'
 import { conversationHeaderCopy } from '../../conversation-header-copy.ts'
-import { EmployeeAvatar } from '../../EmployeeAvatar.tsx'
+import { ConversationHistoryRow } from './ConversationHistoryRow.tsx'
 import { DirectoryTypeButtons } from './DirectoryTypeButtons.tsx'
 import { directoryVisit, rememberDirectoryType, visitDirectoryType } from './type-navigation.ts'
 import css from './WorkDirectory.module.css'
@@ -63,7 +62,7 @@ export function ConversationDirectory({
   children: ReactNode
 }) {
   const employeeChat = useOpenEmployeeDialogue(session)
-  const { t, locale, dateTime } = useI18n(),
+  const { t, locale } = useI18n(),
     input = useRef<HTMLInputElement>(null)
   const [applied, setApplied] = useState(query.trim()),
     [retry, setRetry] = useState(0),
@@ -137,20 +136,11 @@ export function ConversationDirectory({
       onFocus()
     }
   }, [focus, onFocus, selected])
-  function shortTime(value: string) {
-    const date = new Date(value),
-      today = new Date()
-    return dateTime(
-      value,
-      date.toDateString() === today.toDateString()
-        ? { hour: '2-digit', minute: '2-digit' }
-        : {
-            month: 'numeric',
-            day: 'numeric',
-            ...(date.getFullYear() === today.getFullYear() ? {} : { year: '2-digit' }),
-          },
-    )
-  }
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
   const path =
     '/api/work/conversations?' +
     new URLSearchParams({
@@ -199,63 +189,17 @@ export function ConversationDirectory({
         </div>
       )
     return (
-      <div
+      <ConversationHistoryRow
         key={row.id}
-        {...draggableEntry(org, { kind: 'conversation', id: row.id }, row.folderId)}
-        className={clsx(css.row, directory.row)}
-        data-session-id={row.id}
-        data-active={row.id === selected ? true : undefined}
-      >
-        <button
-          type="button"
-          className={css.open}
-          aria-current={row.id === selected ? 'page' : undefined}
-          onClick={() => open(row.id, row.match?.messageId)}
-        >
-          <span className={css.mailRow}>
-            <EmployeeAvatar
-              assistant={!row.employee}
-              avatarKey={row.employee?.avatarKey ?? undefined}
-              size="sm"
-            />
-            <span className={clsx(css.mailBody, directory.rowBody)}>
-              <span className={css.rowTop}>
-                <strong>{title}</strong>
-                <time
-                  dateTime={row.updatedAt}
-                  title={dateTime(row.updatedAt, {
-                    year: 'numeric',
-                    month: 'long',
-                    day: 'numeric',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                >
-                  {shortTime(row.updatedAt)}
-                </time>
-              </span>
-              {row.employee && (
-                <small>
-                  {[row.employee.name, row.employee.projectTitle].filter(Boolean).join(' · ')}
-                </small>
-              )}
-              {row.match && (
-                <small className={directory.summary}>
-                  {t('workDirectory.contentMatch', { snippet: row.match.snippet })}
-                </small>
-              )}
-            </span>
-          </span>
-        </button>
-        <EntryFolderMenu
-          org={org}
-          entry={{ kind: 'conversation', id: row.id }}
-          title={title}
-          folderId={row.folderId}
-        >
-          <ManagementMenuItems row={row} title={title} manage={manage} />
-        </EntryFolderMenu>
-      </div>
+        row={row}
+        title={title}
+        active={row.id === selected}
+        open={() => open(row.id, row.match?.messageId)}
+        org={org}
+        manage={manage}
+        now={now}
+        revision={revision + retry}
+      />
     )
   }
   return (

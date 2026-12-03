@@ -64,6 +64,7 @@ export const conversationDirectoryQuery = z.strictObject({
 })
 export const conversationDirectoryCursor = z.strictObject({
   key: z.hash('sha256'),
+  pinned: z.boolean().default(false),
   updated: z.iso.datetime(),
   id: z.uuid(),
 })
@@ -74,6 +75,7 @@ export interface ConversationDirectoryItem {
   folderId: string | null
   managementRevision: number
   archived: boolean
+  pinned: boolean
   isPrimary: boolean
   includeProjectMemory?: boolean
   title: string | null
@@ -91,13 +93,18 @@ export const conversationManagementChange = z.strictObject({
     }),
     z.strictObject({ kind: z.literal('archive') }),
     z.strictObject({ kind: z.literal('restore') }),
+    z.strictObject({ kind: z.literal('pin') }),
+    z.strictObject({ kind: z.literal('unpin') }),
   ]),
 })
 export type ConversationManagementChange = z.infer<typeof conversationManagementChange>
-export const copyConversationInput = z.strictObject({
-  requestId: z.uuid(),
-  beforeMessageId: z.uuid().optional(),
-})
+export const copyConversationInput = z
+  .strictObject({
+    requestId: z.uuid(),
+    beforeMessageId: z.uuid().optional(),
+    throughMessageId: z.uuid().optional(),
+  })
+  .refine((input) => !(input.beforeMessageId && input.throughMessageId))
 export interface ConversationCopyReceipt {
   requestId: string
   sourceConversationId: string
@@ -109,4 +116,6 @@ export interface ConversationPresentation {
   title: string | null
   revision: number
   archived: boolean
+  /** Older stored management receipts predate directory pinning. */
+  pinned?: boolean
 }

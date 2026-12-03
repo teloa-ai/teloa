@@ -1,73 +1,12 @@
-import { useId, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
 import { CircleGauge, Database, Gauge, Layers } from 'lucide-react'
 import type { ContextMetrics } from '@teloa/protocol'
 import { useI18n } from '../../i18n/provider.tsx'
-import { MEASURE_STYLE, useStatDialog } from './stat-dialog.ts'
+import { compactTokens } from './token-format.ts'
+import { Metric, Reading } from './MetricPopover.tsx'
 import css from './ComposerInspection.module.css'
 import dialog from './stat-dialog.module.css'
 import meter from './ContextMeter.module.css'
 
-function Metric({
-  label,
-  titleValue,
-  reading,
-  icon,
-  children,
-}: {
-  label: string
-  titleValue?: string
-  reading: string
-  icon: ReactNode
-  children: ReactNode
-}) {
-  const id = useId(),
-    { open, setOpen, rootRef, panelRef, pos } = useStatDialog()
-  return (
-    <span ref={rootRef}>
-      <button
-        type="button"
-        className={css.metric}
-        aria-label={label}
-        title={label}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        onClick={() => setOpen(!open)}
-      >
-        {icon}
-        {reading}
-      </button>
-      {open &&
-        createPortal(
-          <div
-            id={id}
-            role="dialog"
-            aria-label={label}
-            ref={panelRef}
-            className={dialog.panel}
-            style={pos ?? MEASURE_STYLE}
-          >
-            <div className={dialog.title}>
-              <strong>{label}</strong>
-              <span>{titleValue}</span>
-            </div>
-            <div className={dialog.titleRule} />
-            {children}
-          </div>,
-          document.body,
-        )}
-    </span>
-  )
-}
-function Reading({ label, value }: { label: string; value: string }) {
-  return (
-    <>
-      <dt>{label}</dt>
-      <dd>{value}</dd>
-    </>
-  )
-}
 export function ComposerMetrics({
   data,
   status,
@@ -82,12 +21,6 @@ export function ComposerMetrics({
     usage = data?.usage,
     breakdown = data?.breakdown
   const exact = (n: number) => number(n) + ' tok'
-  const compact = (n: number) =>
-    n >= 1e6
-      ? number(n / 1e6, { maximumFractionDigits: 1 }) + 'M'
-      : n >= 1000
-        ? number(n / 1000, { maximumFractionDigits: 1 }) + 'K'
-        : number(n)
   const duration = (ms: number) =>
     ms < 1000
       ? number(ms, { maximumFractionDigits: 0 }) + ' ms'
@@ -98,7 +31,7 @@ export function ComposerMetrics({
       : undefined
   const speed =
     data?.speed != null ? number(data.speed, { maximumFractionDigits: 0 }) + ' tok/s' : undefined
-  const total = data?.tokens != null ? compact(data.tokens) + ' tok' : undefined
+  const total = data?.tokens != null ? compactTokens(data.tokens, number) + ' tok' : undefined
   const hit =
     data?.cacheHit != null
       ? percent(data.cacheHit, {
@@ -181,7 +114,7 @@ export function ComposerMetrics({
         label={t('composer.context')}
         titleValue={
           data?.used != null && data.capacity
-            ? '~' + compact(data.used) + ' / ' + compact(data.capacity)
+            ? '~' + compactTokens(data.used, number) + ' / ' + compactTokens(data.capacity, number)
             : ''
         }
         icon={<CircleGauge />}
@@ -217,7 +150,7 @@ export function ComposerMetrics({
                   <span aria-hidden className={meter.swatch + ' ' + p.color} />
                   {p.label}
                 </dt>
-                <dd>~{compact(p.count)}</dd>
+                <dd>~{compactTokens(p.count, number)}</dd>
               </div>
             ))}
           </dl>

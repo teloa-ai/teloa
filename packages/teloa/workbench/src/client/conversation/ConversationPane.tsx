@@ -1,5 +1,13 @@
 import { conversationMentions } from '@teloa/protocol'
-import { Compass, Download, History, ListChecks, Minimize2, ShieldCheck } from 'lucide-react'
+import {
+  Compass,
+  Download,
+  History,
+  ListChecks,
+  Minimize2,
+  Share2,
+  ShieldCheck,
+} from 'lucide-react'
 import type { MenuRow } from './commands/use-reference-rows.ts'
 import { PrivateCommandDialog, type PrivateSheet } from './commands/PrivateCommandDialog.tsx'
 import { ReferenceChip } from './references/ReferenceChip.tsx'
@@ -67,6 +75,10 @@ import {
 } from './attachments/AttachmentViews.tsx'
 import { MessageIconActions } from './MessageIconActions.tsx'
 import { MessageFeedbackActions } from './MessageFeedbackActions.tsx'
+import { ReplyUsage } from './ReplyUsage.tsx'
+import { useConversationCopy } from './use-conversation-copy.ts'
+import { Tooltip } from './primitives/Tooltip.tsx'
+import actionCss from './MessageIconActions.module.css'
 import { formatMessageClock } from './message-clock.ts'
 import { useCalendarDay } from './use-calendar-day.ts'
 import { useStopShortcut } from './use-stop-shortcut.ts'
@@ -106,6 +118,8 @@ function Row({
   time,
   latest,
   actions,
+  secondaryActions,
+  usage,
   children,
   attachments,
 }: {
@@ -116,6 +130,8 @@ function Row({
   time?: string
   latest?: boolean
   actions?: ReactNode
+  secondaryActions?: ReactNode
+  usage?: VisibleMessage['turnUsage']
   children?: ReactNode
   attachments?: VisibleMessage['attachments']
 }) {
@@ -161,6 +177,8 @@ function Row({
           {time !== undefined && (
             <MessageIconActions
               extraActions={actions}
+              secondaryActions={secondaryActions}
+              info={usage && <ReplyUsage usage={usage} />}
               text={text}
               time={time}
               clock="end"
@@ -213,6 +231,14 @@ export function ConversationPane({
   )
   const assistantConversation = chat.place.data?.fixed === false
   const ownerScope = chat.owner.sessionId + ':' + chat.owner.workspace.id
+  const branch = useConversationCopy(ownerScope)
+  const [branchMessage, setBranchMessage] = useState<string>()
+  async function branchFrom(conversation: string, messageId: string) {
+    const originalRoute = location.hash
+    setBranchMessage(messageId)
+    const copy = await branch.copy(conversation, messageId)
+    if (copy && location.hash === originalRoute) openConversation(copy.conversationId)
+  }
   const inspection = useComposerInspection(
     assistantConversation ? chat.id : undefined,
     chat.workRevision,
@@ -722,9 +748,26 @@ export function ConversationPane({
                                       {item.role === 'assistant' && openFeedback && (
                                         <MessageFeedbackActions open={openFeedback} />
                                       )}
-                                      {actions}
+                                      {item.role === 'assistant' &&
+                                        assistantConversation &&
+                                        chat.id && (
+                                          <Tooltip label={t('reply.branch')} side="bottom" portal>
+                                            <button
+                                              type="button"
+                                              className={actionCss.action}
+                                              aria-label={t('reply.branch')}
+                                              disabled={branch.busy}
+                                              onClick={() => void branchFrom(chat.id!, item.id)}
+                                            >
+                                              <Share2 aria-hidden="true" />
+                                            </button>
+                                          </Tooltip>
+                                        )}
+                                      {item.role === 'user' && actions}
                                     </>
                                   }
+                                  secondaryActions={item.role === 'assistant' ? actions : undefined}
+                                  usage={item.turnUsage}
                                   attachments={item.attachments}
                                   id={item.id}
                                   role={item.role}
@@ -736,6 +779,9 @@ export function ConversationPane({
                                       : item.id === latestMessage && previews.length === 0
                                   }
                                 >
+                                  {branch.error && branchMessage === item.id && (
+                                    <p role="alert">{t('reply.branchFailed')}</p>
+                                  )}
                                   {turnReview && (
                                     <Suspense>
                                       <TurnReview

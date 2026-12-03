@@ -12,11 +12,15 @@ export function MessageIconActions({
   clock,
   className,
   extraActions,
+  info,
+  secondaryActions,
 }: {
   text: string
   time: string
   clock: 'start' | 'end'
   extraActions?: ReactNode
+  info?: ReactNode
+  secondaryActions?: ReactNode
   className?: string | undefined
 }) {
   const { t } = useI18n()
@@ -67,7 +71,13 @@ export function MessageIconActions({
         </Tooltip>
       )}
       {extraActions}
-      {clock === 'end' ? <span className={css.endInfo}>{clockEl}</span> : null}
+      {clock === 'end' ? (
+        <span className={css.endInfo}>
+          {info}
+          {clockEl}
+        </span>
+      ) : null}
+      {secondaryActions}
     </div>
   )
 }

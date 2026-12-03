@@ -187,6 +187,13 @@ export const conversationsPlugin = {
             FROM executions e JOIN node_bindings n ON n.node_id=e.node_id
             WHERE e.id=m.execution_id AND e.reply_id=m.id AND e.conversation_id=m.conversation_id
           ) END AS "workingFiles"
+         ,(SELECT jsonb_strip_nulls(jsonb_build_object(
+             'input',sum((a.usage->>'input')::bigint),'output',sum((a.usage->>'output')::bigint),
+             'cacheRead',sum((a.usage->>'cacheRead')::bigint),'cacheWrite',sum((a.usage->>'cacheWrite')::bigint),
+             'models',array_agg(DISTINCT coalesce(a.actual_model,a.requested_model) ORDER BY coalesce(a.actual_model,a.requested_model))))
+           FROM executions e JOIN agent_model_attempts a ON a.execution_id=e.id
+           WHERE e.id=m.execution_id AND e.reply_id=m.id AND e.conversation_id=m.conversation_id
+           HAVING count(*)>0 AND bool_and(a.finished_at IS NOT NULL AND a.usage IS NOT NULL)) AS "turnUsage"
          ,EXISTS(SELECT 1 FROM executions e WHERE e.id=m.execution_id AND e.reply_id=m.id
            AND (jsonb_array_length(e.team_snapshot->'members')>1 OR jsonb_array_length(e.team_snapshot->'tasks')>0)) AS "hasExecutionTeam"
          ,(m.created_at > now() - $5::double precision * interval '1 millisecond' AND EXISTS(
@@ -200,13 +207,16 @@ export const conversationsPlugin = {
       )
       const messages = rows
         .slice(0, 100)
-        .map(({ attachments, workingFiles, hasExecutionTeam, hasTurnReview, ...row }) => ({
-          ...row,
-          ...(attachments && { attachments }),
-          ...(workingFiles && { workingFiles }),
-          ...(hasExecutionTeam && { hasExecutionTeam: true }),
-          ...(hasTurnReview && { hasTurnReview: true }),
-        }))
+        .map(
+          ({ attachments, workingFiles, turnUsage, hasExecutionTeam, hasTurnReview, ...row }) => ({
+            ...row,
+            ...(attachments && { attachments }),
+            ...(workingFiles && { workingFiles }),
+            ...(turnUsage && { turnUsage }),
+            ...(hasExecutionTeam && { hasExecutionTeam: true }),
+            ...(hasTurnReview && { hasTurnReview: true }),
+          }),
+        )
       if (before !== null) messages.reverse()
       const latest = await ctx.database.pool.query(
         `SELECT e.id,e.state,CASE WHEN e.state<>'failed' OR e.review_reason=ANY($2::text[]) THEN e.review_reason END AS reason

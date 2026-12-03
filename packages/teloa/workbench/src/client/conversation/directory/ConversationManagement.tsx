@@ -1,14 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Archive, Copy, Pencil, X } from 'lucide-react'
+import { Archive, Copy, Info, Pencil, Pin, PinOff, X } from 'lucide-react'
 import type {
-  ConversationCopyReceipt,
   ConversationDirectoryItem,
   ConversationManagementChange,
   ConversationPresentation,
 } from '@teloa/protocol'
 import { useWorkbenchWrite } from '../../use-workbench-write.ts'
 import { useBusinessRead } from '../../business/read.tsx'
-import { teamRequest, TeamRequestError } from '../../teams-client.ts'
+import { useConversationCopy } from '../use-conversation-copy.ts'
 import { useI18n } from '../../i18n/provider.tsx'
 import { useLightDraft } from '../../light-dialog-drafts.ts'
 import { useDialogDismiss } from '../../use-dialog-dismiss.ts'
@@ -25,7 +24,7 @@ export function useConversationManagement(
   openCopy: (id: string) => void,
 ) {
   const write = useWorkbenchWrite(scope, 'conversation-management')
-  const copyWrite = useWorkbenchWrite(scope, 'conversation-copy')
+  const copyWrite = useConversationCopy(scope)
   const [editing, setEditing] = useState<Target>(),
     [failed, setFailed] = useState<{ target: Target; change: Change }>()
   const [notice, setNotice] = useState<{
@@ -56,27 +55,7 @@ export function useConversationManagement(
     return true
   }
   async function copy(id: string) {
-    const endpoint = '/api/work/conversations/' + encodeURIComponent(id) + '/copies'
-    const result = await copyWrite.withRequest(endpoint, { id }, async (requestId, retrying) => {
-      function check(receipt: ConversationCopyReceipt) {
-        if (
-          receipt.requestId !== requestId ||
-          receipt.sourceConversationId !== id ||
-          !receipt.conversationId ||
-          receipt.conversationId === id
-        )
-          throw Error('conversation_copy_receipt_mismatch')
-        return receipt
-      }
-      if (retrying) {
-        try {
-          return check(await teamRequest<ConversationCopyReceipt>(endpoint + '/' + requestId))
-        } catch (error) {
-          if (!(error instanceof TeamRequestError) || error.status !== 404) throw error
-        }
-      }
-      return check(await teamRequest<ConversationCopyReceipt>(endpoint, 'POST', { requestId }))
-    })
+    const result = await copyWrite.copy(id)
     if (result) {
       refresh()
       openCopy(result.conversationId)
@@ -99,12 +78,14 @@ export function useConversationManagement(
     write,
   }
 }
-type Management = ReturnType<typeof useConversationManagement>
+export type Management = ReturnType<typeof useConversationManagement>
 export function ManagementMenuItems({
   row,
   title,
   manage,
+  preview,
 }: {
+  preview: () => void
   row: ConversationDirectoryItem
   title: string
   manage: Management
@@ -113,6 +94,19 @@ export function ManagementMenuItems({
     target = { id: row.id, title, revision: row.managementRevision }
   return (
     <>
+      <button type="button" className={css.menuItem} onClick={preview}>
+        <Info size={16} />
+        {t('history.preview')}
+      </button>
+      <button
+        type="button"
+        className={css.menuItem}
+        disabled={manage.write.busy}
+        onClick={() => void manage.apply(target, { kind: row.pinned ? 'unpin' : 'pin' })}
+      >
+        {row.pinned ? <PinOff size={16} /> : <Pin size={16} />}
+        {t(row.pinned ? 'collaboration.action.unpin' : 'collaboration.action.pin')}
+      </button>
       <button
         type="button"
         className={css.menuItem}
@@ -184,11 +178,15 @@ export function ConversationManagementStatus({
       {!editing && !failed && notice && (
         <div role="status" className={css.notice}>
           {t(
-            notice.action === 'archive'
-              ? 'workDirectory.archive.toast'
-              : notice.action === 'restore'
-                ? 'conversationManagement.restored'
-                : 'workDirectory.rename.saved',
+            (
+              {
+                archive: 'workDirectory.archive.toast',
+                restore: 'conversationManagement.restored',
+                rename: 'workDirectory.rename.saved',
+                pin: 'history.pinned',
+                unpin: 'history.unpinned',
+              } as const
+            )[notice.action],
             { title: notice.target.title },
           )}
           {notice.action === 'archive' && (

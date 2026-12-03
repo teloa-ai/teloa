@@ -16,6 +16,8 @@
 
 原权限预设、浏览器/电脑操作和完整插件面板在[条件入口](settings.md)登记。DSH 的 Agent 对话、工具卡和工作台聊天可见记录使用平台的执行关联。原生会话文件只在 Node 上供执行接续。
 
+私人助手回复可作为独立对话副本的包含边界。回复用量对应原执行的完整模型调用回执。会话列在各分组内先排置顶项，再按最近活动排序。预览按本人当前可读的执行环境显示目录和状态。[回复操作与会话整理](../../../teams/conversation-environments.md#查看轮次轨迹和统计)
+
 C01 的目录、逐条定位、任务来源及员工对话已接入平台。[员工与项目入口联验](../../../../openspec/changes/archive/2026-12-02-integrate-community-backend/verification/employee-dialogues.md) · [目录验收与待迁入口](../../../../openspec/changes/archive/2026-12-02-migrate-workbench-interface/evidence/conversation-directory.md)
 
 C02 输入框按本次消息选应用连接，见[待确认范围](../../../../openspec/changes/archive/2026-12-02-migrate-workbench-interface/design.md#在对话输入框选择应用连接)。
