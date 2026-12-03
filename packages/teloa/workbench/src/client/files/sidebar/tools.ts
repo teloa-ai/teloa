@@ -14,7 +14,6 @@ const builtins: SidebarTool[] = [
     icon: Folder,
     tabs: (source) => workspaceFileTabs(source.files),
     guide: {
-      fixed: true,
       description: 'sidebarTools.filesDescription',
       shortcut: 'workspace.files',
       open: (host) => host.openTree(),
@@ -29,6 +28,7 @@ const builtins: SidebarTool[] = [
       toolbar: true,
       description: 'sidebarTools.terminalDescription',
       shortcut: 'terminal.new',
+      showShortcutHint: false,
       Entry: TerminalGuide,
       disabled: (host) => !host.terminalReady,
       open: (host, shell) => host.openTerminal(shell ?? preferredTerminalShell(host.environment)),

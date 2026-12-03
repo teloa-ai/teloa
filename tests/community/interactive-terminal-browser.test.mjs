@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { access, readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
@@ -207,7 +207,7 @@ test(
         await input.pressSequentially(text, { delay: 20 })
         await input.press('Enter')
       }
-      await command("printf 'one\\n' >> ui-once; printf 'chosen-%s\\n' quote")
+      await command("printf 'one\\n' >> ui-once; printf 'chosen-%s\\nselection%s\\n' quote example")
       await terminal
         .locator('.xterm-rows')
         .getByText('chosen-quote', { exact: true })
@@ -230,6 +230,25 @@ test(
       await button(side, '关闭').click()
       assert.equal(questions.length, 1)
       assert.equal(questions[0].excerpt, 'chosen-quote')
+      const excerpt = 'selectionexample'
+      const excerptCell = terminal
+        .locator('.xterm-rows')
+        .getByText(excerpt, { exact: true })
+        .first()
+      const point = await excerptCell.evaluate((cell) => {
+        const range = cell.ownerDocument.createRange()
+        range.selectNodeContents(cell)
+        const box = range.getBoundingClientRect()
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      })
+      await page.mouse.dblclick(point.x, point.y)
+      await button(terminal, '问一下').click()
+      assert.equal(await field.inputValue(), excerpt)
+      assert.deepEqual(await field.evaluate((el) => [el.selectionStart, el.selectionEnd]), [
+        0,
+        excerpt.length,
+      ])
+      await button(side, '关闭').click()
       await files.getByRole('tab', { name: '终端 1', exact: true }).dblclick()
       await files.getByRole('textbox', { name: '终端名称' }).fill('测试终端')
       await files.getByRole('textbox', { name: '终端名称' }).press('Enter')
@@ -391,7 +410,12 @@ test(
       await button(terminal, '重新连接').click()
       await page.waitForSelector('[data-terminal-state=connected]')
       assert.equal(await terminal.getAttribute('data-sidebar-terminal'), id)
-      assert.ok((await terminal.innerText()).includes(f.personal.directory))
+      await button(terminal, '起始目录 · ' + basename(f.personal.directory)).click()
+      const originalLocation = page.getByRole('tooltip').filter({ hasText: f.personal.directory })
+      await originalLocation.waitFor()
+      assert.ok((await originalLocation.innerText()).includes('执行环境 · personal'))
+      await page.keyboard.press('Escape')
+      await originalLocation.waitFor({ state: 'hidden' })
       await command('echo reconnect-ready > terminal-reconnected')
       await until(
         () => readFile(join(f.personal.directory, 'terminal-reconnected'), 'utf8').catch(() => ''),

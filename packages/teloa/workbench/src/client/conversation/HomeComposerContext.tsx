@@ -8,7 +8,7 @@ import type {
   EnvironmentDirectory,
 } from '@teloa/protocol'
 import { DirectoryEntryRow, sortDirectoryEntries } from '../files/DirectoryEntryRow.tsx'
-import { PathLabel } from '../files/PathLabel.tsx'
+import { folderName, PathLabel } from '../files/PathLabel.tsx'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useBusinessRead } from '../business/read.tsx'
@@ -16,15 +16,6 @@ import type { PlaceRequest } from './use-place-request.ts'
 import css from './HomeComposerContext.module.css'
 import type { DirectoryOwner } from '../work/directory-data.ts'
 import { useRegisteredProjectFolders } from '../environments/project-folder-state.ts'
-
-function folderName(path: string) {
-  return (
-    path
-      .replace(/[/\\]+$/, '')
-      .split(/[/\\]/)
-      .at(-1) || path
-  )
-}
 
 export function HomeComposerContext({
   owner,

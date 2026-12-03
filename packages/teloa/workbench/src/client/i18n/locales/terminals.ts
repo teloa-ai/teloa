@@ -1,5 +1,18 @@
 export const TERMINAL_ROWS = [
   [
+    'pty.startDirectory',
+    '起始目录',
+    '起始目錄',
+    'Starting directory',
+    '開始ディレクトリ',
+    '시작 디렉터리',
+    'Thư mục khởi đầu',
+    'Directorio inicial',
+    'Répertoire de départ',
+    'Startverzeichnis',
+    'Diretório inicial',
+  ],
+  [
     'pty.control',
     '接管输入',
     '接管輸入',

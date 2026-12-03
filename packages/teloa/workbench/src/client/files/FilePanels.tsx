@@ -121,10 +121,6 @@ export default function FilePanels({
     )
   }, [plugins])
   const nextPage = useRef(0)
-  const unpinned = useSyncExternalStore(
-    workbenchSidebarTools.subscribe,
-    workbenchSidebarTools.getUnpinned,
-  )
   const pendingFocus = useRef<string>()
   const updateFileDisplay = useCallback(
     (environment: string, path: string, patch: Partial<FileDisplay>) => {
@@ -657,8 +653,6 @@ export default function FilePanels({
           <GuideBody
             tools={plugins}
             host={host}
-            unpinned={unpinned}
-            pin={workbenchSidebarTools.setPinned}
             choose={(tool, shell) => void chooseTool(tool, guideId, shell)}
           />
         )}

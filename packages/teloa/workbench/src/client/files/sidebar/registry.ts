@@ -33,7 +33,7 @@ export interface SidebarTool {
   guide?: {
     description: MessageKey
     shortcut?: WorkbenchCommand
-    fixed?: boolean
+    showShortcutHint?: boolean
     toolbar?: boolean
     disabled?: (host: SidebarToolAvailability) => boolean
     Entry?: ComponentType<GuideEntryProps>
@@ -57,10 +57,8 @@ export interface SidebarTabSources {
 /** Trusted front-end modules contribute their guide entry and tab body together. */
 export class SidebarToolRegistry {
   private tools: readonly SidebarTool[] = []
-  private unpinned: readonly string[] = []
   private listeners = new Set<() => void>()
   getSnapshot = () => this.tools
-  getUnpinned = () => this.unpinned
   subscribe = (notify: () => void) => {
     this.listeners.add(notify)
     return () => {
@@ -70,13 +68,6 @@ export class SidebarToolRegistry {
   private publish() {
     for (const notify of this.listeners) notify()
   }
-  setPinned = (id: string, pinned: boolean) => {
-    const guide = this.tools.find((tool) => tool.id === id)?.guide
-    const alreadyPinned = !this.unpinned.includes(id)
-    if (!guide || guide.fixed || pinned === alreadyPinned) return
-    this.unpinned = pinned ? this.unpinned.filter((entry) => entry !== id) : [...this.unpinned, id]
-    this.publish()
-  }
   register(tool: SidebarTool) {
     if (this.tools.some((entry) => entry.id === tool.id))
       throw Error('Duplicate sidebar tool: ' + tool.id)
@@ -85,8 +76,6 @@ export class SidebarToolRegistry {
     return () => {
       if (!this.tools.includes(tool)) return
       this.tools = this.tools.filter((entry) => entry !== tool)
-      if (this.unpinned.includes(tool.id))
-        this.unpinned = this.unpinned.filter((id) => id !== tool.id)
       this.publish()
     }
   }

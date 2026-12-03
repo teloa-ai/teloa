@@ -5,7 +5,6 @@
   box-sizing: border-box;
   height: 100%;
   min-height: 0;
-  padding-top: 8px;
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
 }
@@ -24,13 +23,86 @@
 .screen :global(.xterm-viewport) {
   background: var(--dsw-alias-bg-base);
 }
+.toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 6px;
+  border-bottom: 1px solid var(--teloa-border);
+}
+.root .toolbar button,
+.root .status button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 2px 7px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--teloa-secondary);
+  font: inherit;
+  font-size: var(--teloa-font-caption);
+  line-height: var(--teloa-leading-label);
+  cursor: pointer;
+}
+.root .toolbar button:hover:not(:disabled),
+.root .status button:hover,
+.root .location:focus-visible {
+  background: var(--teloa-hover);
+  color: var(--teloa-text);
+}
+.toolbar button:focus-visible,
+.status button:focus-visible {
+  outline: 2px solid var(--teloa-focus);
+  outline-offset: -2px;
+}
+.toolbar svg,
+.ask {
+  flex: none;
+}
+.location {
+  min-width: 0;
+  max-width: 100%;
+}
+.location span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ask {
+  white-space: nowrap;
+}
+.root .ask:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .status {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 5px 12px;
-  background: var(--dsw-alias-bg-l2);
+  gap: 6px;
+  padding: 3px 10px;
+  background: var(--teloa-subtle);
+  color: var(--teloa-secondary);
+  font-size: var(--teloa-font-caption);
+}
+.root .status button {
+  color: var(--teloa-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (pointer: coarse) {
+  .root .toolbar button,
+  .root .status button {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 .error {
   margin: 0;

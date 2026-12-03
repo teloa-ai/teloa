@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { openWorkbenchPage } from './open-workbench-page.mjs'
@@ -461,35 +461,36 @@ test(
   },
 )
 
-test('sidebar registrations publish added and removed tools and release their guide pins', () => {
+test('sidebar registrations publish each added or removed tool once', () => {
   const registry = new SidebarToolRegistry()
   const updates = []
   const unsubscribe = registry.subscribe(() =>
     updates.push(registry.getSnapshot().map((tool) => tool.id)),
   )
-  const fixed = { id: 'files', guide: { fixed: true } },
-    plugin = { id: 'example', guide: {} }
-  registry.register(fixed)
+  registry.register({ id: 'files', guide: {} })
+  const plugin = { id: 'example', guide: {} }
   const remove = registry.register(plugin)
   assert.throws(() => registry.register(plugin), /Duplicate sidebar tool/)
-  registry.setPinned('files', false)
-  registry.setPinned('example', false)
-  registry.setPinned('example', false)
-  assert.deepEqual(registry.getUnpinned(), ['example'])
   remove()
   remove()
-  assert.deepEqual(registry.getUnpinned(), [])
-  assert.deepEqual(updates, [['files'], ['files', 'example'], ['files', 'example'], ['files']])
+  assert.deepEqual(updates, [['files'], ['files', 'example'], ['files']])
   unsubscribe()
   registry.register(plugin)
-  assert.equal(updates.length, 4)
+  assert.equal(updates.length, 3)
 })
 
 test(
   'sidebar tools start from registered entries, keep independent browser tabs and share directory rows with the composer',
   { timeout: 95000 },
   async (t) => {
-    const { ctx, base, conversation, personal, root, json } = await pairedEnvironments(t)
+    const environmentName = '研发电脑'
+    const { ctx, base, conversation, personal, root, json } = await pairedEnvironments(
+      t,
+      undefined,
+      undefined,
+      undefined,
+      { reportedNames: { personal: environmentName } },
+    )
     ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await ctx.lifecycle.flush()
     const browser = await launchLoopbackFirefox()
@@ -497,7 +498,7 @@ test(
     const page = await browser.newPage({
       locale: 'zh-CN',
       viewport: { width: 1500, height: 960 },
-      colorScheme: 'dark',
+      colorScheme: 'light',
     })
     page.setDefaultTimeout(8000)
     const errors = [],
@@ -557,13 +558,11 @@ test(
     )
     if (evidence) await panel.screenshot({ path: join(evidence, 'sidebar-start-mobile.png') })
     await page.setViewportSize({ width: 1500, height: 960 })
-    await button(guide, '更多工具').click()
-    await page.getByRole('menuitem', { name: '浏览器', exact: true }).first().hover()
-    await page.getByRole('menuitem', { name: '从开始页取消固定', exact: true }).click()
-    await button(guide, '浏览器').waitFor({ state: 'hidden' })
-    await button(guide, '更多工具').click()
-    await page.getByRole('menuitem', { name: '浏览器', exact: true }).first().hover()
-    await page.getByRole('menuitem', { name: '固定到开始页', exact: true }).click()
+    assert.equal(await button(guide, '更多工具').count(), 0)
+    const terminalEntry = button(guide, '新建终端')
+    assert.equal(await terminalEntry.locator('kbd').count(), 0)
+    assert.ok(await terminalEntry.getAttribute('aria-keyshortcuts'))
+    assert.ok((await button(guide, '工作区文件').locator('kbd').count()) > 0)
     await button(guide, '浏览器').click()
     await guide.waitFor({ state: 'detached' })
     const visiblePage = panel.getByRole('tabpanel').filter({ visible: true })
@@ -624,6 +623,61 @@ test(
     const opened = terminals.terminals.find((terminal) => terminal.id === terminalId)
     assert.equal(opened.environmentId, personal.id)
     if (shell) assert.equal(opened.shell, shell)
+    const toolbar = pty.locator('[data-terminal-toolbar]')
+    const folder = basename(opened.directory)
+    const location = button(toolbar, '起始目录 · ' + folder)
+    const ask = button(toolbar, '问一下')
+    assert.equal(await location.innerText(), folder)
+    assert.deepEqual(await toolbar.getByRole('button').allInnerTexts(), [folder, '问一下'])
+    assert.ok(!(await toolbar.innerText()).includes(environmentName))
+    async function checkToolbar(width, height, filename) {
+      await page.setViewportSize({ width, height })
+      const container = await panel.boundingBox(),
+        bar = await toolbar.boundingBox()
+      const left = await location.boundingBox(),
+        right = await ask.boundingBox()
+      assert.ok(
+        left.x >= bar.x &&
+          left.x + left.width < right.x &&
+          right.x + right.width <= bar.x + bar.width,
+      )
+      assert.ok(bar.height <= 48 && Math.abs(left.y - right.y) < 1)
+      if (evidence)
+        await page.screenshot({
+          path: join(evidence, filename),
+          clip: {
+            x: container.x,
+            y: container.y,
+            width: container.width,
+            height: bar.y + bar.height - container.y,
+          },
+        })
+    }
+    await checkToolbar(1500, 960, 'terminal-toolbar-desktop.png')
+    await location.click()
+    const details = page.getByRole('tooltip').filter({ hasText: opened.directory })
+    await details.waitFor()
+    assert.ok((await details.innerText()).includes('执行环境 · ' + environmentName))
+    await page.keyboard.press('Escape')
+    await details.waitFor({ state: 'hidden' })
+    await ask.focus()
+    await page.keyboard.press('Shift+Tab')
+    await details.waitFor()
+    await page.keyboard.press('Escape')
+    await details.waitFor({ state: 'hidden' })
+    await checkToolbar(390, 844, 'terminal-toolbar-mobile.png')
+    await location.click()
+    await details.waitFor()
+    const tip = await details.boundingBox()
+    assert.ok(tip.x >= 0 && tip.x + tip.width <= 391)
+    await page.keyboard.press('Escape')
+    const ink = () => ask.evaluate((el) => el.ownerDocument.defaultView.getComputedStyle(el).color)
+    const lightInk = await ink()
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.locator('body[data-ds-dark-theme]').waitFor()
+    assert.notEqual(await ink(), lightInk)
+    await checkToolbar(1500, 960, 'terminal-toolbar-dark.png')
+
     await panel.getByRole('tab', { selected: true }).press('Control+Alt+KeyW')
     await panel.getByRole('tab', { name: '开始', exact: true, selected: true }).waitFor()
     await button(guide, '工作区文件').click()

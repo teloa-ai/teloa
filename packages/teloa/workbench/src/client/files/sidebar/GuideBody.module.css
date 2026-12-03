@@ -117,22 +117,6 @@
   max-width: 100%;
 }
 
-/* The More card keeps the capsule width inside the menu's anchor wrapper. */
-.moreAnchor {
-  display: flex;
-  width: 380px;
-  max-width: 100%;
-}
-
-.moreAnchor .entry[aria-expanded='true'] {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.moreMenu {
-  width: max-content;
-  max-width: min(480px, calc(100vw - 24px));
-}
-
 .scroller {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -199,9 +183,6 @@
 .keys kbd {
   font: inherit;
   font-size: 11px;
-}
-.moreMenu {
-  min-width: min(265px, calc(100vw - 48px));
 }
 @media (max-height: 560px) {
   .guide {

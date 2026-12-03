@@ -5,9 +5,14 @@ import css from './PathLabel.module.css'
 
 function pathPartsOf(path: string): { readonly directory: string; readonly name: string } {
   const trimmed = path.replace(/[/\\]+$/, '')
-  if (trimmed === '') return { directory: '', name: path }
+  if (trimmed === '' || (trimmed !== path && /^[a-z]:$/iu.test(trimmed)))
+    return { directory: '', name: path }
   const cut = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\')) + 1
   return { directory: trimmed.slice(0, cut), name: trimmed.slice(cut) }
+}
+
+export function folderName(path: string): string {
+  return pathPartsOf(path).name
 }
 
 /**

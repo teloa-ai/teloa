@@ -1,8 +1,11 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Folder, MessageCircleQuestion } from 'lucide-react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import type { TerminalView } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
+import { Tooltip } from '../conversation/primitives/Tooltip.tsx'
+import { folderName } from '../files/PathLabel.tsx'
 import { SideSelection } from '../side-chats/selection.tsx'
 import { observeTerminalCursor } from './terminal-cursor.ts'
 import { TerminalTheme } from './terminal-theme.ts'
@@ -96,15 +99,28 @@ export default function TerminalBody({ tab, name }: { tab: TerminalView; name: s
   useEffect(() => {
     screen.current?.textarea?.setAttribute('aria-label', t('pty.input'))
   }, [t, tab.id, attempt])
+  const folder = folderName(tab.directory)
+  const locationDetails = [
+    t('place.environment') + ' · ' + name,
+    t('pty.startDirectory') + ' · ' + tab.directory,
+  ].join('\n')
   return (
     <section className={css.root} data-sidebar-terminal={tab.id} data-terminal-state={status}>
-      <div className={css.status}>
-        <span title={tab.directory}>
-          {name} · {tab.directory}
-        </span>
+      <div className={css.toolbar} data-terminal-toolbar>
+        <Tooltip label={locationDetails} side="bottom" portal openOnClick delayMs={350}>
+          <button
+            type="button"
+            className={css.location}
+            aria-label={t('pty.startDirectory') + ' · ' + folder}
+          >
+            <Folder size={14} aria-hidden="true" />
+            <span dir="auto">{folder}</span>
+          </button>
+        </Tooltip>
         {source && (
           <button
             type="button"
+            className={css.ask}
             disabled={status !== 'connected' && status !== 'readonly'}
             onPointerDown={(e) => e.preventDefault()}
             onClick={() => {
@@ -134,6 +150,7 @@ export default function TerminalBody({ tab, name }: { tab: TerminalView; name: s
                 })
             }}
           >
+            <MessageCircleQuestion size={14} aria-hidden="true" />
             {t('side.ask')}
           </button>
         )}
