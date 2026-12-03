@@ -6,6 +6,12 @@ export async function readFromDeployment(context, base, path) {
   return reply.json()
 }
 
+export async function showExampleTeamAction(page) {
+  await page.getByRole('navigation').getByRole('button', { name: '市场', exact: true }).click()
+  await page.locator('summary[aria-label="创建或导入"]').click()
+  return page.getByRole('button', { name: '示例团队', exact: true })
+}
+
 export async function firstTeamFromBundle({ page, base, setupCode, password, teamName }) {
   const get = (path) => readFromDeployment(page.context(), base, path)
   assert.deepEqual(await get('/api/session'), { status: 'setup-required' })
@@ -15,6 +21,7 @@ export async function firstTeamFromBundle({ page, base, setupCode, password, tea
   await page.getByLabel('密码', { exact: true }).fill(password)
   await page.getByRole('button', { name: '设置登录密码' }).click()
   await page.locator('[data-authenticated-conversation]').waitFor()
+  const createExample = await showExampleTeamAction(page)
   const exampleResponse = (method) =>
     page.waitForResponse(
       (response) =>
@@ -29,14 +36,14 @@ export async function firstTeamFromBundle({ page, base, setupCode, password, tea
         return examples[0].package
       })
       .catch((cause) => {
-        throw new Error('Could not read the bundled example catalog after clicking 看看示例', {
+        throw new Error('Could not read the bundled example catalog after selecting 示例团队', {
           cause,
         })
       }),
     exampleResponse('POST').catch((cause) => {
       throw new Error('Could not obtain the bundled example creation receipt', { cause })
     }),
-    page.getByRole('button', { name: '看看示例', exact: true }).click(),
+    createExample.click(),
   ])
   const opened = await reply.json()
   assert.ok(reply.ok(), 'opening the bundled example returned ' + (opened.error ?? reply.status()))

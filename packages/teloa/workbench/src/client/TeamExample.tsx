@@ -12,7 +12,7 @@ import { useI18n } from './i18n/provider.tsx'
 import { Button } from './conversation/primitives/Button.tsx'
 import { useMousePress } from './use-mouse-press.ts'
 
-export function OpenExample() {
+export function CreateExampleTeam() {
   const { t } = useI18n(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('')
@@ -20,12 +20,13 @@ export function OpenExample() {
   const active = useRef<AbortController>()
   const press = useMousePress()
   useEffect(() => () => active.current?.abort(), [])
-  async function open() {
+  async function open(menu: HTMLDetailsElement | null) {
     if (active.current) return
     const controller = new AbortController()
     active.current = controller
     const origin = location.hash
-    const here = () => !controller.signal.aborted && location.hash === origin
+    const here = () =>
+      !controller.signal.aborted && location.hash === origin && (!menu || menu.open)
     setBusy(true)
     setError('')
     try {
@@ -78,12 +79,17 @@ export function OpenExample() {
     }
   }
   return (
-    <div>
-      <Button variant="ghost" size="sm" {...press} disabled={busy} onClick={() => void open()}>
-        {t('example.open')}
-      </Button>
+    <>
+      <button
+        type="button"
+        {...press}
+        disabled={busy}
+        onClick={(event) => void open(event.currentTarget.closest('details'))}
+      >
+        {t('example.label')}
+      </button>
       {error && <p role="alert">{error}</p>}
-    </div>
+    </>
   )
 }
 export function ExampleTeamActions({ team, onRemoved }: { team: string; onRemoved: () => void }) {

@@ -6,7 +6,7 @@
 
 前置议题：[A1](../foundation/a1-execution-engine.md)、[A6](../foundation/a6-project-structure-and-ai-development.md)。
 
-六个一级导航、「看看示例」及安全填写卡片按产品约定呈现。首页取[原工作台来源](d1-workbench-architecture.md#前端迁移基准)与[开箱约定](../../product/community-edition.md#62-开箱内容已定)。界面跟随浏览器语言，提供十种语言，按产品术语表检查用词。
+六个一级导航、示例团队及安全填写卡片按产品约定呈现。首页取[原工作台来源](d1-workbench-architecture.md#前端迁移基准)与[开箱约定](../../product/community-edition.md#62-开箱内容已定)。界面跟随浏览器语言，提供十种语言，按产品术语表检查用词。
 
 已登录时，主导航左下角的头像菜单提供「账号」和「暂停后台工作」。手机先点「展开导航」即可打开同一菜单。暂停后，各页顶栏显示实际停止进度，有待核对的工作时标出数量。点击「恢复」，平台确认后收起提示。后台工作的范围与恢复条件见 [B3-D06](../core/b3-execution/pause-and-resume.md)。
 

@@ -6,9 +6,10 @@ import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { openWorkbenchPage } from './open-workbench-page.mjs'
+import { showExampleTeamAction } from './example/first-use.mjs'
 
 test(
-  'opening the bundled example retries the same package and respects later navigation',
+  'opening the bundled example retries the same package and respects menu dismissal and later navigation',
   { timeout: 120000 },
   async (t) => {
     const f = await protocolFixture(t, {
@@ -25,7 +26,7 @@ test(
     })
     assert.equal(login.status(), 200)
     await openWorkbenchPage(page, f.base + '/#home', 'signed-in')
-    const button = page.getByRole('button', { name: '看看示例', exact: true })
+    const button = await showExampleTeamAction(page)
     const submitted = []
     let catalogReads = 0,
       created
@@ -48,7 +49,7 @@ test(
     })
     await button.press('Enter')
     await page.getByRole('alert').filter({ hasText: '收到的记录与当前选择不一致' }).waitFor()
-    assert.equal(new URL(page.url()).hash, '#home')
+    assert.equal(await button.isVisible(), true)
     await button.press('Enter')
     await page.locator('[data-dashboard="' + created.dashboardId + '"]').waitFor()
     assert.equal(
@@ -86,8 +87,9 @@ test(
     await page.evaluate(() => {
       globalThis.location.hash = 'home'
     })
-    await button.waitFor()
-    // Delay delivery of an actual server response past navigation within the same document.
+    await page.locator('[data-teloa-home-briefing]').waitFor()
+    await showExampleTeamAction(page)
+    // Deliver an actual server response after its originating action is no longer visible.
     await page.evaluate(() => {
       const fetch = globalThis.fetch.bind(globalThis)
       globalThis.fetch = async (...args) => {
@@ -102,19 +104,31 @@ test(
         return response
       }
     })
-    await button.press('Enter')
-    await page.waitForFunction(() => typeof globalThis.deliverExampleReceipt === 'function')
-    await page.evaluate(() => {
-      globalThis.location.hash = 'market'
-    })
-    await page.locator('[data-catalog-row="security-operations"]').waitFor()
-    await page.evaluate(async () => {
-      globalThis.deliverExampleReceipt()
-      await new Promise((resolve) =>
-        globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(resolve)),
-      )
-    })
-    assert.equal(new URL(page.url()).hash, '#market')
+    async function requestExample() {
+      await button.press('Enter')
+      await page.waitForFunction(() => typeof globalThis.deliverExampleReceipt === 'function')
+    }
+    const deliver = () =>
+      page.evaluate(async () => {
+        globalThis.deliverExampleReceipt()
+        delete globalThis.deliverExampleReceipt
+        await new Promise((resolve) =>
+          globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(resolve)),
+        )
+      })
+    const menu = page.locator('summary[aria-label="创建或导入"]')
+    await requestExample()
+    await menu.click()
+    await deliver()
+    assert.equal(await menu.isVisible(), true)
+    assert.equal(await button.isVisible(), false)
+    await menu.click()
+    await requestExample()
+    await page.getByRole('navigation').getByRole('button', { name: '工作台', exact: true }).click()
+    await page.locator('[data-teloa-home-briefing]').waitFor()
+    await deliver()
+    assert.equal(await page.locator('[data-teloa-home-briefing]').isVisible(), true)
+    assert.equal(new URL(page.url()).hash, '#home')
     assert.equal(
       (await f.json('GET', '/api/team-examples/' + created.teamId)).teamId,
       created.teamId,

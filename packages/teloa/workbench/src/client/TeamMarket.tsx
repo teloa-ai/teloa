@@ -1,4 +1,5 @@
 import { ChecksumDetails } from './display/ChecksumDetails.tsx'
+import { CreateExampleTeam } from './TeamExample.tsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouteQuery } from './route-query.ts'
 import clsx from 'clsx'
@@ -571,6 +572,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
         >
           {t('market.create.team')}
         </button>
+        <CreateExampleTeam />
         <button type="button" onClick={() => fromImportMenu(() => fileInput.current?.click())}>
           {t('market.import.industry')}
         </button>

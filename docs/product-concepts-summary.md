@@ -162,7 +162,7 @@
 
 - 首页沿用旧版工作总览和「继续工作」空态。首次使用从设置、团队和对话的现有入口办理。[产品 6.2](product/community-edition.md#62-开箱内容已定)
 - 手机浏览器首批要能办完对话派活、查进度、看证据、审批和验收。这五项都要能在电脑上只用键盘完成，也能在手机开启读屏后完成。[模型提供商与调用凭据](architecture/core/b6-models/provider-configuration.md)说明模型页的录入和保存规则。首次配模型、搭团队优先在电脑上做，随电脑端验收。首屏性能在工作台可运行后实测。[产品 6.2 网页工作台](product/community-edition.md#网页工作台的首批验收) · [D1 网页工作台](architecture/entrypoints/d1-web-workbench.md)
-- 一开始只有空的通用团队。「看看示例」会另加一个标着「示例」、能一键整体移除的业务团队。正式使用时另建团队。[产品 6.2](product/community-edition.md#从示例团队开始正式工作)
+- 一开始只有空的通用团队。可从市场另建一个标着「示例」、能一键整体移除的业务团队。正式使用时另建团队。[产品 6.2](product/community-edition.md#从示例团队开始正式工作)
 - 安全运营闭环是[首个可用里程碑](architecture/foundation/a7-first-delivery.md)，首个团队采用能回查历史的告警源。一次性推送且无法回查的来源不作为首发要求。正式社区版另按开箱清单验收。市场首页先只推荐安全运营；需求与迭代、客户与交付、选题与发布等产品功能完善后再做，做好了再加进推荐（6.2）。
 - 社区版随发行提供同一版本的正式安全运营包和虚构示例素材，全新部署断网也可看示例、添加正式团队。网页与持续计划共用本轮调查，首次派活相撞由用户本人验收。已验收的初判保留原版，后续补证另有任务。[离线添加](architecture/modules/c10-distribution/official-catalog.md#安全运营团队首次离线添加) · [分诊与建单](teams/security-operations/triage.md) · [补证与看板](teams/security-operations/evidence-and-dashboard.md)
 - 市场默认只放业务团队、员工、应用、技能四类，其余做成筛选（5.4）。首版支持官方目录和本地文件导入，第三方目录订阅在用户有明确需求后才开发。[C10 市场和分发](architecture/modules/c10-marketplace-and-distribution.md)

@@ -47,6 +47,11 @@ test(
           ).ok(),
         )
         const page = await context.newPage()
+        const exampleRequests = []
+        page.on('request', (request) => {
+          if (new URL(request.url()).pathname === '/api/team-examples')
+            exampleRequests.push(request.method())
+        })
         await page.goto(f.base + '/#home')
         const briefing = page.locator('[data-teloa-home-briefing]')
         const empty = briefing.getByRole('heading', { name: heading, exact: true }).locator('..')
@@ -55,6 +60,7 @@ test(
         assert.equal(await empty.locator('ol, details, a, button').count(), 0, locale)
         assert.ok((await description.innerText()).trim(), locale)
         if (locale === 'zh-CN') {
+          assert.equal(await page.getByRole('button', { name: /^(看看示例|示例团队)$/ }).count(), 0)
           assert.equal(await description.innerText(), '新建工作后，会话和资料引用会保留在这里。')
           assert.equal(
             await page.getByRole('link', { name: '搭建业务团队', exact: true }).count(),
@@ -69,6 +75,7 @@ test(
           locale,
         )
         const hint = await composer.locator('[data-composer-placeholder]').innerText()
+        assert.deepEqual(exampleRequests, [], locale)
         assert.equal(await composer.getByRole('textbox').getAttribute('aria-label'), hint)
         if (locale === 'zh-TW') assert.equal(hint, '描述你想建立的內容，/ 呼叫指令，@ 檔案或對話')
         if (locale !== 'en') assert.doesNotMatch(hint, /^Describe what you want to build/)
@@ -165,6 +172,7 @@ test(
     const briefing = page.locator('[data-teloa-home-briefing]')
     await briefing.getByRole('heading', { name: '继续工作' }).waitFor()
     await briefing.getByRole('button', { name: '任务 0 项' }).waitFor()
+    assert.equal(await page.getByRole('button', { name: /^(看看示例|示例团队)$/ }).count(), 0)
     assert.deepEqual(directoryRequests, [])
     const releaseDirectory = Promise.withResolvers()
     await page.route(directoryModule, async (route) => {

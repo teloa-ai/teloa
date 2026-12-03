@@ -13,6 +13,7 @@ import { protocolFixture } from './protocol-fixture.mjs'
 import { collectAlerts } from './collection/alert-source.mjs'
 import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { pressMouseOn } from './pointer-fixture.mjs'
+import { showExampleTeamAction } from './example/first-use.mjs'
 
 test(
   'a fresh offline owner opens removable fictitious records and creates an empty independent team from the identical release',
@@ -79,14 +80,8 @@ test(
     const page = await context.newPage(),
       outbound = []
     page.setDefaultTimeout(10000)
-    const primary = Promise.withResolvers()
-    const binding = Promise.withResolvers()
     await page.route('**/*', async (route) => {
       const url = new URL(route.request().url())
-      if (url.origin === base) {
-        if (url.pathname === '/conversations/assistant') await primary.promise
-        if (/^\/conversations\/[^/]+\/context$/.test(url.pathname)) await binding.promise
-      }
       if (url.origin === base || ['data:', 'blob:'].includes(url.protocol)) return route.continue()
       outbound.push(url.origin)
       return route.abort()
@@ -105,16 +100,14 @@ test(
         (response) =>
           response.url() === base + '/api/team-examples' && response.request().method() === method,
       )
-    const openExample = page.getByRole('button', { name: '看看示例', exact: true })
-    await openExample.waitFor({ timeout: 30000 })
+    const openExample = await showExampleTeamAction(page)
     const drag = await pressMouseOn(page, openExample)
     await page.mouse.move(drag.right + 40, drag.bottom + 40)
     await page.mouse.up()
     assert.equal(await count('teams'), 1)
     const press = await pressMouseOn(page, openExample)
-    primary.resolve()
-    // Loading the assistant environment shifts the button after the user has pressed it.
-    await page.locator('[data-conversation-binding]').waitFor()
+    const viewport = page.viewportSize()
+    await page.setViewportSize({ ...viewport, width: viewport.width + 600 })
     assert.equal(
       await openExample.evaluate(
         (button, { clientX, clientY }) =>
@@ -127,12 +120,13 @@ test(
     const [catalogue, creation] = await Promise.all([
       exampleReply('GET'),
       exampleReply('POST'),
-      page.mouse.up().finally(() => binding.resolve()),
+      page.mouse.up(),
     ])
     assert.equal(catalogue.status(), 200)
     assert.deepEqual((await catalogue.json()).examples[0].package, ref)
     assert.equal(creation.status(), 200)
     const created = await creation.json()
+    await page.setViewportSize(viewport)
     assert.deepEqual(created.package, ref)
     assert.equal(created.exampleDigest, sha256(sample))
     await page.waitForURL((url) => {
@@ -278,7 +272,11 @@ test(
     const originalLink = resourceLink(example.id, exampleResource.id)
     await detailPage.goto(originalLink)
     const teamChoice = detailPage.getByRole('combobox', { name: '业务团队', exact: true })
+    const roster = detailPage.locator('details:not([open]) > summary', {
+      hasText: '团队名册与准备',
+    })
     const readiness = detailPage.getByRole('heading', { name: '团队准备', exact: true })
+    await roster.click()
     await readiness.waitFor()
     assert.equal(await teamChoice.inputValue(), example.id)
     await page.goto(base + '/#business?team=' + example.id + '&board=' + opened.dashboardId)
@@ -314,6 +312,7 @@ test(
     ])
     assert.equal(retryResult.status(), 404)
     await detailPage.goto(resourceLink(formal.id, sameApplication.id))
+    await roster.click()
     await readiness.waitFor()
     assert.equal(await teamChoice.inputValue(), formal.id)
     await detailPage.close()

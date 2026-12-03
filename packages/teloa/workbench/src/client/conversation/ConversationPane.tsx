@@ -46,7 +46,6 @@ import { ConversationWelcome } from '../ConversationWelcome.tsx'
 import { PromptRejectionToast } from './PromptRejectionToast.tsx'
 import { HomeSubmissionNotice } from './HomeSubmissionNotice.tsx'
 import { BindingStatus } from './BindingStatus.tsx'
-import { OpenExample } from '../TeamExample.tsx'
 import { useComposerInspection } from './inspection/ComposerInspection.tsx'
 import { Composer } from './Composer.tsx'
 import { AssistantVoiceMessage } from '../voice/AssistantVoiceMessage.tsx'
@@ -1303,7 +1302,6 @@ export function ConversationPane({
                       }}
                     />
                   )}
-                  {hero && home && <OpenExample />}
                 </div>
               </div>
             </div>

@@ -1,18 +1,5 @@
 export const TEAM_EXAMPLE_MESSAGE_ROWS = [
   [
-    'example.open',
-    '看看示例',
-    '看看範例',
-    'See an example',
-    'サンプルを見る',
-    '예시 보기',
-    'Xem ví dụ',
-    'Ver un ejemplo',
-    'Voir un exemple',
-    'Beispiel ansehen',
-    'Ver um exemplo',
-  ],
-  [
     'example.label',
     '示例团队',
     '範例團隊',
