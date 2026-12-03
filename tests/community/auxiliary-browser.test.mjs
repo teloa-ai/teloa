@@ -180,8 +180,8 @@ test(
     const conversation = await json('POST', '/conversations/assistant')
     const messages = (await json('GET', '/conversations/' + conversation.id + '/messages')).messages
     assert.equal(messages.length, 2)
-    await page.getByRole('button', { name: '会话目录', exact: true, expanded: false }).click()
-    await page.getByRole('button', { name: '模型调用记录' }).click()
+    await page.getByRole('button', { name: '会话选项', exact: true }).click()
+    await page.getByRole('menuitem', { name: '模型调用记录', exact: true }).click()
     const dialog = page.getByRole('dialog')
     await dialog.getByRole('heading', { name: '对话标题' }).waitFor()
     await dialog

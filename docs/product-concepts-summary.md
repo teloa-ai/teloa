@@ -64,7 +64,7 @@
 - **项目负责人**：只能由参与团队里的 AI 员工担任，Teloa 助手不能当；由你指定；有事才动；改目标、范围、截止日期、里程碑或成员只能提调整申请，由你确认；离开时项目回到你手上，「需要你」里提醒你指定新的（2.4，2.17 第 6 条）。
 - **执行小组**：中文工作界面不写「Agent」；「小组任务」改叫「分工清单」，每一项标「由谁承担」（2.17 第 12 条）。
 
-平台保存用户可见的对话，Node 保存引擎原生会话。助手和员工按[环境归属](architecture/foundation/a2-teloa-node/default-environments.md)执行。平台在线时可查看、搜索已经同步的历史，记忆按自身归属和可见范围分发（2.5）。[工作台设计](architecture/entrypoints/d1-workbench-architecture.md)
+平台保存用户可见的对话，Node 保存引擎原生会话。助手和员工按[环境归属](architecture/foundation/a2-teloa-node/default-environments.md)执行。平台在线时可查看、搜索获准的历史，记忆按自身归属和可见范围分发（2.5）。[工作台设计](architecture/entrypoints/d1-workbench-architecture.md) · [归档对话的删除](architecture/entrypoints/d1-workbench-architecture.md#归档对话的删除)
 
 ## 5. 工作怎么组织
 

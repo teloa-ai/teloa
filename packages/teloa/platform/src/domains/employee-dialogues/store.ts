@@ -82,7 +82,7 @@ export async function dialogue(c: PoolClient, owner: TeamScope, id: string) {
       environment: string | null
     }>(
       `SELECT d.employee_id AS employee,p.team_id AS team,d.project_id AS project,e.environment_id AS environment
-     FROM employee_dialogues d JOIN conversations v ON v.id=d.conversation_id JOIN team_employees p ON p.id=d.employee_id
+     FROM employee_dialogues d JOIN directory_conversations v ON v.id=d.conversation_id JOIN team_employees p ON p.id=d.employee_id
      LEFT JOIN team_environments e ON e.team_id=p.team_id WHERE v.id::text=$1 AND v.owner_id=$2 AND v.workspace_id=$3 FOR SHARE OF d,p`,
       [id, owner.userId, owner.workspace.id],
     )

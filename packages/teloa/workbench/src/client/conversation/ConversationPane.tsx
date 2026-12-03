@@ -533,6 +533,7 @@ export function ConversationPane({
     invalid_assistant_message: t('place.messageRejected'),
     task_draft_source_changed: t('task.draft.sourceChanged'),
     message_receipt_unconfirmed: t('place.messageUnconfirmed'),
+    conversation_not_found: t('conversationManagement.unavailable'),
     employee_unavailable: t('employeeDialogue.unavailable'),
     employee_not_project_member: t('employeeDialogue.unavailable'),
     project_required_context_too_large: t('project.rules.tooLarge'),

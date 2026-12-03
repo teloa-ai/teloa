@@ -13,7 +13,7 @@
 - 在「需要你」核对员工的工具申请、设置代批条件和收回委托，见[让私人助手代批](teams/delegated-approvals.md)。
 - 在「设置 → 个人资料」调整助手与员工使用的[称呼、时区、工作语言和工作时间](teams/personal-settings.md)。
 - 界面语言、主题、字体和「关于」入口见[设置工作台的外观和语言](teams/workbench-display.md)。
-- 在对话输入框选择业务团队、电脑或容器，再选实际目录，见[为对话选择团队和项目目录](teams/conversation-environments.md)，或[查看会话轮次、轨迹与统计](teams/conversation-environments.md#查看轮次轨迹和统计)。
+- 在对话输入框选择业务团队、电脑或容器，再选实际目录，见[为对话选择团队和项目目录](teams/conversation-environments.md)。也可以[查看会话轮次、轨迹与统计](teams/conversation-environments.md#查看轮次轨迹和统计)，或[管理归档对话](teams/conversation-environments.md#重命名归档恢复和删除对话)。
 - 在其他页面继续问个人助手、保留或交接输入草稿，见[使用助手小窗](teams/assistant-quick-chat.md)。
 - 从对话右侧打开所选机器上的文件、预览或下载固定版本，见[浏览所选环境的文件](teams/environment-files.md)。从助手回复可[查看本轮改动](teams/environment-files.md#查看一轮对话改了哪些文件)。
 - 在对话所选的电脑或容器中打开[手动终端](teams/environment-terminals.md)。从消息、文件或终端输出选段提问，见[找回私人侧聊并分享选段](teams/side-chats.md)。

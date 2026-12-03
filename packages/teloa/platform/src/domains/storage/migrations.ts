@@ -1511,6 +1511,11 @@ const migrations = [
      ADD CHECK(num_nonnulls(before_message_id,through_message_id)<=1);
    ALTER TABLE conversations ADD COLUMN directory_pinned boolean NOT NULL DEFAULT false,
      ADD CHECK(NOT directory_pinned OR archived_at IS NULL);`,
+  `ALTER TABLE conversations ADD COLUMN deleted_at timestamptz,
+     ADD CHECK(deleted_at IS NULL OR (archived_at IS NOT NULL AND NOT is_primary_assistant));
+   CREATE OR REPLACE VIEW main_conversations AS
+     SELECT id,owner_id,workspace_id,created_at,is_primary_assistant,is_side
+     FROM conversations WHERE NOT is_side AND deleted_at IS NULL;`,
 ]
 
 export const businessSchemaVersion = migrations.length

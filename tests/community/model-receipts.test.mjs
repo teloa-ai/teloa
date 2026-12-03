@@ -138,7 +138,8 @@ test(
     const nativeSession = drawer.getByText('synthetic-native-session', { exact: true })
     try {
       await page.goto(base + '/#conversation=' + conversation.id, { waitUntil: 'domcontentloaded' })
-      await page.getByRole('button', { name: '模型调用记录' }).click()
+      await page.getByRole('button', { name: '会话选项', exact: true }).click()
+      await page.getByRole('menuitem', { name: '模型调用记录', exact: true }).click()
       await drawer.getByRole('heading', { name: 'Teloa 助手' }).waitFor()
       await drawer.getByText(/等待重试.*150 ms/).waitFor()
       await drawer.getByRole('button', { name: '查看执行诊断' }).click()
@@ -253,7 +254,8 @@ test(
         ? route.fulfill({ status: 503, json: { error: 'temporarily_unavailable' } })
         : route.continue(),
     )
-    await page.getByRole('button', { name: '模型调用记录' }).click()
+    await page.getByRole('button', { name: '会话选项', exact: true }).click()
+    await page.getByRole('menuitem', { name: '模型调用记录', exact: true }).click()
     const more = drawer.getByRole('button', { name: '加载更多' })
     await more.press('Enter')
     await drawer.getByRole('alert').waitFor()

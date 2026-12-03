@@ -19,7 +19,6 @@ import { ConversationPane } from './ConversationPane.tsx'
 import type { WorkingFileLocation } from '../artifacts/ReplyWorkingFiles.tsx'
 import { useWorkbenchChat } from './chat-client.ts'
 import css from '../WorkbenchFrame.module.css'
-import { ConversationUsage } from '../models/ConversationUsage.tsx'
 import { SideConversations } from '../side-chats/SideConversations.tsx'
 import { useTerminalLauncher } from '../terminals/use-terminal-launcher.ts'
 import { useSidebarShortcuts } from '../files/sidebar/use-sidebar-shortcuts.ts'
@@ -257,16 +256,7 @@ export default function SignedInConversation({
               revision={chat.directoryRevision}
               focus={focusDirectory}
               onFocus={directoryFocused}
-            >
-              {chat.id && (
-                <ConversationUsage
-                  key={chat.id}
-                  id={chat.id}
-                  owner={owner}
-                  onSessionRefresh={onSessionLost}
-                />
-              )}
-            </ConversationDirectory>
+            />
           </Suspense>
         </aside>
       )}
@@ -351,6 +341,8 @@ export default function SignedInConversation({
                 key={chat.id}
                 id={chat.id}
                 revision={chat.fileRevision}
+                owner={owner}
+                onSessionRefresh={onSessionLost}
                 openFeedback={feedback.open}
                 {...(chat.place.data && !actor ? { create: newConversation } : {})}
               />

@@ -3,7 +3,7 @@ export const exposedDirectoryItem = (alias: string) =>
 
 /** These read projections keep the original task directory useful while Workers or Nodes are offline. */
 export const tasks = `SELECT t.id,t.title,t.state,d.id AS "teamId",d.name AS "teamName",w.id AS workspace,w.owner_id AS owner,
-   t.conversation_id AS "conversationId",source.id AS "sourceConversationId",group_source.group_id AS "sourceGroupId",coalesce(origin.id,group_source.message_id) AS "sourceMessageId",copied.source_task_id AS "environmentCopyFrom",t.created_at AS "createdAt",date_trunc('milliseconds',t.updated_at) AS "updatedAt",
+   t.conversation_id AS "conversationId",source.id AS "sourceConversationId",group_source.group_id AS "sourceGroupId",CASE WHEN source.id IS NOT NULL THEN origin.id ELSE group_source.message_id END AS "sourceMessageId",copied.source_task_id AS "environmentCopyFrom",t.created_at AS "createdAt",date_trunc('milliseconds',t.updated_at) AS "updatedAt",
    a.plan_id AS "planId",a.round,a.record_id AS "recordId",f.version_id AS "recordVersionId",a.first_fact AS "factId",a.template_version_id AS "templateVersionId",
    p.id AS "employeeId",p.name AS "employeeName",a.reviewer,COALESCE(a.owner_handles,false) AS "ownerHandles",COALESCE(request.goal,brief.goal) AS goal,
    brief.project_id AS "projectId",brief.id AS "briefId",brief.kind AS "briefKind",brief.criteria,

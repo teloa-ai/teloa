@@ -178,7 +178,7 @@ export const conversationsPlugin = {
           FROM conversation_attachment_uploads u WHERE u.message_id=COALESCE(m.copied_from,m.id)
             AND (u.conversation_id=m.conversation_id OR (m.copied_from IS NOT NULL AND EXISTS(
               SELECT 1 FROM execution_files f JOIN executions e ON e.id=f.execution_id
-              JOIN conversations original ON original.id=e.conversation_id AND original.id=u.conversation_id
+              JOIN main_conversations original ON original.id=e.conversation_id AND original.id=u.conversation_id
               WHERE f.id=u.file_id AND original.workspace_id=$3 AND original.owner_id=$4
                 AND f.complete AND f.linked_at IS NOT NULL AND f.purpose->>'kind'='attachment'
             )))) AS attachments

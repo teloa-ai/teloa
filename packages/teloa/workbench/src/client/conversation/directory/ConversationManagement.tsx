@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Archive, Copy, Info, Pencil, Pin, PinOff, X } from 'lucide-react'
+import { Archive, ArchiveRestore, Copy, Info, Pencil, Pin, PinOff, Trash2, X } from 'lucide-react'
 import type {
   ConversationDirectoryItem,
   ConversationManagementChange,
   ConversationPresentation,
 } from '@teloa/protocol'
+import { DangerConfirm } from '../../DangerConfirm.tsx'
+import { useToast } from '../../Toast.tsx'
 import { useWorkbenchWrite } from '../../use-workbench-write.ts'
 import { useBusinessRead } from '../../business/read.tsx'
 import { useConversationCopy } from '../use-conversation-copy.ts'
@@ -25,19 +27,24 @@ export function useConversationManagement(
 ) {
   const write = useWorkbenchWrite(scope, 'conversation-management')
   const copyWrite = useConversationCopy(scope)
-  const [editing, setEditing] = useState<Target>(),
+  const { t } = useI18n()
+  const toast = useToast()
+  const feedback = useRef<number>()
+  useEffect(
+    () => () => {
+      if (feedback.current !== undefined) toast.dismiss(feedback.current)
+    },
+    [toast],
+  )
+  const [dialog, setDialog] = useState<{ target: Target; action: 'rename' | 'delete' }>(),
     [failed, setFailed] = useState<{ target: Target; change: Change }>()
-  const [notice, setNotice] = useState<{
-    target: Target
-    action: Change['kind']
-    receipt: ConversationPresentation
-  }>()
-  function begin(item: Target) {
+  function begin(item: Target, action: 'rename' | 'delete' = 'rename') {
     write.clearError()
     setFailed(undefined)
-    setEditing(item)
+    setDialog({ target: item, action })
   }
   async function apply(target: Target, change: Change) {
+    if (feedback.current !== undefined) toast.dismiss(feedback.current)
     const receipt = await write.send<ConversationPresentation>(
       path(target.id),
       { expectedRevision: target.revision, change },
@@ -51,7 +58,26 @@ export function useConversationManagement(
       return false
     }
     setFailed(undefined)
-    setNotice({ target, action: change.kind, receipt })
+    const labels = {
+      archive: 'workDirectory.archive.toast',
+      restore: 'conversationManagement.restored',
+      delete: 'conversationManagement.deleted',
+      rename: 'workDirectory.rename.saved',
+      pin: 'history.pinned',
+      unpin: 'history.unpinned',
+    } as const
+    feedback.current = toast.show({
+      message: t(labels[change.kind], { title: target.title }),
+      action:
+        change.kind === 'archive'
+          ? {
+              label: t('workDirectory.archive.undo'),
+              run: async () => {
+                await apply({ ...target, revision: receipt.revision }, { kind: 'restore' })
+              },
+            }
+          : undefined,
+    })
     return true
   }
   async function copy(id: string) {
@@ -63,17 +89,16 @@ export function useConversationManagement(
   }
   return {
     scope,
-    editing,
+    dialog,
     begin,
     close: () => {
-      setEditing(undefined)
+      setDialog(undefined)
       write.clearError()
       setFailed(undefined)
     },
     apply,
     copy,
     copyWrite,
-    notice,
     failed,
     write,
   }
@@ -92,6 +117,29 @@ export function ManagementMenuItems({
 }) {
   const { t } = useI18n(),
     target = { id: row.id, title, revision: row.managementRevision }
+  if (row.archived)
+    return (
+      <>
+        <button
+          type="button"
+          className={css.menuItem}
+          disabled={manage.write.busy}
+          onClick={() => void manage.apply(target, { kind: 'restore' })}
+        >
+          <ArchiveRestore size={16} />
+          {t('conversationManagement.restore')}
+        </button>
+        <button
+          type="button"
+          className={css.menuItem}
+          disabled={manage.write.busy}
+          onClick={() => manage.begin(target, 'delete')}
+        >
+          <Trash2 size={16} />
+          {t('conversationManagement.delete')}
+        </button>
+      </>
+    )
   return (
     <>
       <button type="button" className={css.menuItem} onClick={preview}>
@@ -141,7 +189,9 @@ export function ManagementMenuItems({
 }
 function message(error: string) {
   if (error === 'conversation_running') return 'workDirectory.archive.running'
-  if (error === 'conversation_revision_changed') return 'conversationManagement.changed'
+  if (error === 'conversation_not_found') return 'conversationManagement.unavailable'
+  if (error === 'conversation_not_archived' || error === 'conversation_revision_changed')
+    return 'conversationManagement.changed'
   if (error === 'conversation_archived') return 'workDirectory.management.archived'
   return 'workDirectory.managementUnavailable'
 }
@@ -153,12 +203,30 @@ export function ConversationManagementStatus({
   revision: number
 }) {
   const { t } = useI18n(),
-    { editing, notice, failed, write } = manage
+    { dialog, failed, write } = manage
   return (
     <>
       {manage.copyWrite.error && <p role="alert">{t('workDirectory.managementUnavailable')}</p>}
-      {editing ? (
-        <RenameDialog key={editing.id} manage={manage} target={editing} revision={revision} />
+      {dialog?.action === 'delete' ? (
+        <DangerConfirm
+          title={t('conversationManagement.deleteTitle', { title: dialog.target.title })}
+          intro={t('conversationManagement.deleteDetail')}
+          confirmLabel={t('conversationManagement.delete')}
+          busy={write.busy}
+          ready={!failed || !write.status || write.status >= 500}
+          error={write.error ? t(message(write.error)) : undefined}
+          close={manage.close}
+          confirm={async () => {
+            if (await manage.apply(dialog.target, { kind: 'delete' })) manage.close()
+          }}
+        />
+      ) : dialog ? (
+        <RenameDialog
+          key={dialog.target.id}
+          manage={manage}
+          target={dialog.target}
+          revision={revision}
+        />
       ) : (
         failed && (
           <p role="alert">
@@ -174,36 +242,6 @@ export function ConversationManagementStatus({
             )}
           </p>
         )
-      )}
-      {!editing && !failed && notice && (
-        <div role="status" className={css.notice}>
-          {t(
-            (
-              {
-                archive: 'workDirectory.archive.toast',
-                restore: 'conversationManagement.restored',
-                rename: 'workDirectory.rename.saved',
-                pin: 'history.pinned',
-                unpin: 'history.unpinned',
-              } as const
-            )[notice.action],
-            { title: notice.target.title },
-          )}
-          {notice.action === 'archive' && (
-            <button
-              type="button"
-              disabled={write.busy}
-              onClick={() =>
-                void manage.apply(
-                  { ...notice.target, revision: notice.receipt.revision },
-                  { kind: 'restore' },
-                )
-              }
-            >
-              {t('workDirectory.archive.undo')}
-            </button>
-          )}
-        </div>
       )}
     </>
   )

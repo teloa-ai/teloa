@@ -263,20 +263,18 @@
 .more:hover {
   background: var(--teloa-hover);
 }
-.archived {
-  padding: 12px 10px;
-  overflow-wrap: anywhere;
-  max-width: 100%;
-  box-sizing: border-box;
+.archiveScope {
+  padding: 6px 10px 4px;
 }
-.archived > span {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  font-size: var(--teloa-font-control);
-  color: var(--teloa-text);
-  font-weight: var(--teloa-weight-medium);
+.archiveScope > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 6px;
+  padding: 4px 7px;
+  background: var(--teloa-subtle);
+  color: var(--teloa-secondary);
+  font-size: var(--teloa-font-caption);
 }
 .orderButtons {
   display: flex;

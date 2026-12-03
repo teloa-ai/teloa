@@ -18,7 +18,7 @@ const presentation = `SELECT d.id,d.title,d.is_primary_assistant AS "isPrimary",
 /** Hold the conversation row through admission so archiving and a new turn have one order. */
 export async function requireWritableConversation(c: PoolClient, id: string) {
   const row = await c.query<{ archived: boolean; mode: AssistantMode }>(
-    'SELECT archived_at IS NOT NULL AS archived, assistant_mode AS mode FROM conversations WHERE id=$1 FOR SHARE',
+    'SELECT archived_at IS NOT NULL AS archived, assistant_mode AS mode FROM conversations WHERE id=$1 AND deleted_at IS NULL FOR SHARE',
     [id],
   )
   if (!row.rowCount) throw new HttpError(404, 'conversation_not_found')
@@ -33,8 +33,11 @@ async function manage(
   input: ConversationManagementChange,
 ) {
   const current = (
-    await c.query<{ revision: number; archived: boolean }>(
-      'SELECT v.management_revision AS revision,v.archived_at IS NOT NULL AS archived FROM conversations v JOIN directory_conversations d ON d.id=v.id WHERE v.id::text=$1 AND v.owner_id=$2 AND v.workspace_id=$3 FOR UPDATE OF v',
+    await c.query<{ revision: number; archived: boolean; deleted: boolean }>(
+      `SELECT v.management_revision AS revision,v.archived_at IS NOT NULL AS archived,v.deleted_at IS NOT NULL AS deleted
+       FROM conversations v WHERE v.id::text=$1 AND v.owner_id=$2 AND v.workspace_id=$3
+       AND (v.deleted_at IS NOT NULL OR EXISTS(SELECT 1 FROM directory_conversations d WHERE d.id=v.id))
+       FOR UPDATE OF v`,
       [id, owner.userId, owner.workspace.id],
     )
   ).rows[0]
@@ -47,13 +50,15 @@ async function manage(
       [id, requestId],
     )
   ).rows[0]
+  if (current.deleted && !(change.kind === 'delete' && saved?.receipt.deleted))
+    throw new HttpError(404, 'conversation_not_found')
   if (saved) {
     if (saved.digest !== digest) throw new HttpError(409, 'conversation_request_changed')
     return saved.receipt
   }
   if (current.revision !== expectedRevision)
     throw new HttpError(409, 'conversation_revision_changed')
-  if (current.archived !== (change.kind === 'restore'))
+  if (current.archived !== (change.kind === 'restore' || change.kind === 'delete'))
     throw new HttpError(
       409,
       current.archived ? 'conversation_archived' : 'conversation_not_archived',
@@ -65,16 +70,39 @@ async function manage(
     )
     if (active.rowCount) throw new HttpError(409, 'conversation_running')
   }
-  await c.query(
-    `UPDATE conversations SET owner_title=CASE WHEN $2='rename' THEN $3 ELSE owner_title END,
+  let receipt: ConversationPresentation
+  if (change.kind === 'delete') {
+    // Keep foreign keys for independent tasks, material copies and accounting.
+    await c.query(
+      'UPDATE conversations SET deleted_at=clock_timestamp(), owner_title=NULL, management_revision=management_revision+1 WHERE id=$1',
+      [id],
+    )
+    await c.query(
+      "UPDATE conversation_messages SET body='',working_files=NULL WHERE conversation_id=$1",
+      [id],
+    )
+    await c.query('DELETE FROM conversation_assistance WHERE conversation_id=$1', [id])
+    await c.query('DELETE FROM dialogue_folder_entries WHERE conversation_id=$1', [id])
+    receipt = {
+      id,
+      title: null,
+      isPrimary: false,
+      archived: true,
+      deleted: true,
+      revision: current.revision + 1,
+    }
+  } else {
+    await c.query(
+      `UPDATE conversations SET owner_title=CASE WHEN $2='rename' THEN $3 ELSE owner_title END,
       archived_at=CASE WHEN $2='archive' THEN clock_timestamp() WHEN $2='restore' THEN NULL ELSE archived_at END,
       directory_pinned=CASE WHEN $2='pin' THEN true WHEN $2 IN ('archive','unpin') THEN false ELSE directory_pinned END,
       is_primary_assistant=(is_primary_assistant AND $2<>'archive'), management_revision=management_revision+1
       WHERE id=$1`,
-    [id, change.kind, change.kind === 'rename' ? change.title : null],
-  )
-  const receipt = (await c.query<ConversationPresentation>(presentation + ' WHERE d.id=$1', [id]))
-    .rows[0]!
+      [id, change.kind, change.kind === 'rename' ? change.title : null],
+    )
+    receipt = (await c.query<ConversationPresentation>(presentation + ' WHERE d.id=$1', [id]))
+      .rows[0]!
+  }
   await c.query(
     'INSERT INTO conversation_management_requests(conversation_id,request_id,digest,receipt)VALUES($1,$2,$3,$4)',
     [id, requestId, digest, receipt],

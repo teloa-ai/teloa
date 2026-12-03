@@ -19,7 +19,7 @@ export function registerTurnFileReview(ctx: Context) {
       if (!page.success) throw new HttpError(400, 'invalid_turn_review_page')
       const readNode = async () => {
         const { rows } = await ctx.database.pool.query<{ node: string; state: string }>(
-          `SELECT e.node_id AS node,e.state FROM conversations c
+          `SELECT e.node_id AS node,e.state FROM directory_conversations c
            JOIN conversation_messages m ON m.conversation_id=c.id AND m.id=$4 AND m.role='assistant' AND m.copied_from IS NULL
            JOIN executions e ON e.id=$5 AND e.id=m.execution_id AND e.reply_id=m.id AND e.conversation_id=c.id
              AND e.task_id IS NULL

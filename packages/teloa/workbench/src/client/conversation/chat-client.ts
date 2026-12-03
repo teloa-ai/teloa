@@ -159,6 +159,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const [grants, setGrants] = useState<(ToolIdentity & { id: string; environmentId: string })[]>([])
   const feed = useRef<ReturnType<typeof observeWorkbench>>()
   const row = useRef<Selection>()
+  const unavailable = useRef<string>()
   const primaryId = useRef<string>()
   const primaryScope = useRef(scope)
   primaryScope.current = scope
@@ -356,7 +357,11 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     } catch (reason) {
       if (row.current === current) {
         const status = reason instanceof ApiError ? reason.status : undefined
-        if (status === 403 || status === 404) clear()
+        if (status === 403 || status === 404) {
+          clear()
+          unavailable.current = current.id
+          feed.current?.watch([])
+        }
         // A notice received during a failed read still calls for the next page.
         retry = current.again && status !== 401 && status !== 403 && status !== 404
         if (!retry) fail(reason)
@@ -458,6 +463,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     }
   }
   const select = (next: string, remember = true) => {
+    unavailable.current = undefined
     if (remember && conversationIdFromHash() !== next)
       history.replaceState(
         location.hash === '#assistant' ? history.state : null,
@@ -546,8 +552,9 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         setLatestExecution(topic.latestExecution?.id)
         setState(topic.latestExecution?.state ?? '')
         setExecutionReason(topic.latestExecution?.reason ?? null)
-        void refresh()
       }
+      // A shared snapshot may only contain the other tabs' still-visible topics.
+      void refresh()
     }
   }
   const notice = (value: WorkbenchNotice) => {
@@ -628,6 +635,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   useEffect(() => {
     let mounted = true
     let attempt = 0
+    unavailable.current = undefined
     async function restoreSelection(recheckSession: boolean) {
       const reading = ++attempt
       const current = () => mounted && reading === attempt
@@ -643,16 +651,19 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         }
         // A bookmarked conversation can load while the platform resolves the private assistant.
         const requested = conversationIdFromHash()
-        if (requested && !atHome.current) select(requested, false)
+        if (requested && requested !== unavailable.current && !atHome.current)
+          select(requested, false)
         const primary = await api<{ id: string }>('/conversations/assistant', {})
         if (!current()) return
         primaryId.current = primary.id
         const linked = conversationIdFromHash()
         // Read the current route after the reply. A directory bookmark can have its own search.
-        select(
-          atHome.current ? primary.id : (linked ?? primary.id),
-          !atHome.current && (!location.hash || location.hash === '#assistant' || Boolean(linked)),
-        )
+        if (atHome.current || !linked || linked !== unavailable.current)
+          select(
+            atHome.current ? primary.id : (linked ?? primary.id),
+            !atHome.current &&
+              (!location.hash || location.hash === '#assistant' || Boolean(linked)),
+          )
         refreshDirectory((n) => n + 1)
       } catch (reason) {
         if (current()) fail(reason)

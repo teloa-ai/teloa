@@ -151,7 +151,10 @@ export function useComposerCommands({
         ]
       : []),
   ]
-  const rows = mention ? references.rows : rankByName(candidates, query)
+  // The original /保存资料 command is also accepted when the menu label is translated differently.
+  const rows = mention
+    ? references.rows
+    : rankByName(candidates, query === '保存资料' ? 'save-material' : query)
   const open =
     !!editor && enabled && (launcher || (focused && (!!typed || !!mention) && text !== dismissed))
   const index = Math.max(

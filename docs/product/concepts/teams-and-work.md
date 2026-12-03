@@ -148,7 +148,7 @@
 - 任务内部的「执行会话」不算对话，在任务详情里作为「执行过程」展示。
 - 2.4 里用户和项目成员的直接对话，就是带项目上下文的对话。
 - 私人助手对话里的员工提及和主动交付消息，按 [C4 的接收范围](../../architecture/modules/c4-conversations-and-groups.md#私人主聊提及员工)办理。
-- 各入口从平台读取获准查看的消息与历史。平台在线时，即使执行该对话的 Node 离线，也可查看和搜索已经同步的记录。Node 上的 DSH 原生会话供继续执行使用。任务内部执行过程仍在任务详情显示。[工作台架构](../../architecture/entrypoints/d1-workbench-architecture.md)
+- 各入口从平台读取获准查看的消息与历史。平台在线时，即使执行该对话的 Node 离线，也可查看和搜索已经同步的记录。Node 上的 DSH 原生会话供继续执行使用。任务内部执行过程仍在任务详情显示。[工作台架构](../../architecture/entrypoints/d1-workbench-architecture.md) · [删除归档对话后对来源的影响](../../architecture/entrypoints/d1-workbench-architecture.md#归档对话的删除)
 
 - 对话的归属：员工对话算这位员工的团队；协作群算群成员所在的几个团队；Teloa 助手的对话算你选的团队，也可以不选，这时只管平台和通用的事（7.6 第 3 条已定）。
 

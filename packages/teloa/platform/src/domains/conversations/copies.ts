@@ -110,7 +110,7 @@ export function registerConversationCopies(ctx: Context) {
     return ctx.database.transaction(async (c): Promise<ConversationCopyReceipt> => {
       const source = (
         await c.query<{ id: string }>(
-          `SELECT id FROM conversations WHERE id::text=$1 AND owner_id=$2 AND workspace_id=$3 FOR SHARE`,
+          `SELECT id FROM directory_conversations WHERE id::text=$1 AND owner_id=$2 AND workspace_id=$3 FOR SHARE`,
           [params.id, scope.userId, scope.workspace.id],
         )
       ).rows[0]

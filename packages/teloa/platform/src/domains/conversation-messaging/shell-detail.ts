@@ -47,7 +47,7 @@ function registerToolDetail(
           state: string
         }>(
           `
-        SELECT e.node_id AS node,tc.tool_name AS name,tc.state FROM conversations c
+        SELECT e.node_id AS node,tc.tool_name AS name,tc.state FROM directory_conversations c
         JOIN conversation_messages m ON m.conversation_id=c.id AND m.id=$4 AND m.role='user'
         JOIN executions e ON e.id=$5 AND e.input_id=m.id AND m.execution_id=e.id AND e.conversation_id=c.id AND e.task_id IS NULL
         JOIN node_bindings n ON n.node_id=e.node_id AND n.workspace_id=c.workspace_id AND n.owner_id=c.owner_id

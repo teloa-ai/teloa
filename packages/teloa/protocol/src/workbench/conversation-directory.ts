@@ -93,6 +93,7 @@ export const conversationManagementChange = z.strictObject({
     }),
     z.strictObject({ kind: z.literal('archive') }),
     z.strictObject({ kind: z.literal('restore') }),
+    z.strictObject({ kind: z.literal('delete') }),
     z.strictObject({ kind: z.literal('pin') }),
     z.strictObject({ kind: z.literal('unpin') }),
   ]),
@@ -116,6 +117,8 @@ export interface ConversationPresentation {
   title: string | null
   revision: number
   archived: boolean
+  /** Only the receipt for a confirmed deletion carries this flag. */
+  deleted?: true
   /** Older stored management receipts predate directory pinning. */
   pinned?: boolean
 }

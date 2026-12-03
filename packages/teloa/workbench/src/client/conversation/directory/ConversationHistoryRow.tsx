@@ -1,6 +1,6 @@
 import { useContext, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Archive, Pin, PinOff } from 'lucide-react'
+import { Archive, ArchiveRestore, Pin, PinOff, Trash2 } from 'lucide-react'
 import { conversationPlace, type ConversationDirectoryItem } from '@teloa/protocol'
 import { EmployeeAvatar } from '../../EmployeeAvatar.tsx'
 import { useBusinessRead, usePollAfterRead } from '../../business/read.tsx'
@@ -78,7 +78,7 @@ export function ConversationHistoryRow({
     margin: 10,
   })
   const context = useBusinessRead(
-    preview ? '/conversations/' + row.id + '/context' : null,
+    preview && !row.archived ? '/conversations/' + row.id + '/context' : null,
     revision + poll,
     true,
     conversationPlace,
@@ -87,7 +87,7 @@ export function ConversationHistoryRow({
   usePollAfterRead(
     context,
     revision + poll,
-    !!preview,
+    !!preview && !row.archived,
     place?.activity === 'idle' ? 10000 : 2500,
     refresh,
   )
@@ -115,10 +115,15 @@ export function ConversationHistoryRow({
   }
   const target = { id: row.id, title, revision: row.managementRevision }
   const pinLabel = t(row.pinned ? 'collaboration.action.unpin' : 'collaboration.action.pin')
+  const archiveLabel = t(
+    row.archived ? 'conversationManagement.restore' : 'workDirectory.archive.title',
+  )
+  const secondaryLabel = row.archived ? t('conversationManagement.delete') : pinLabel
   return (
     <div
       ref={anchor}
-      {...draggableEntry(org, { kind: 'conversation', id: row.id }, row.folderId)}
+      {...(!row.archived &&
+        draggableEntry(org, { kind: 'conversation', id: row.id }, row.folderId))}
       data-session-id={row.id}
       data-active={active || undefined}
       data-pinned={row.pinned || undefined}
@@ -183,6 +188,7 @@ export function ConversationHistoryRow({
           entry={{ kind: 'conversation', id: row.id }}
           title={title}
           folderId={row.folderId}
+          allowMove={!row.archived}
         >
           <ManagementMenuItems
             row={row}
@@ -197,23 +203,33 @@ export function ConversationHistoryRow({
         <button
           type="button"
           className={css.quick}
-          title={t('workDirectory.archive.title')}
-          aria-label={t('workDirectory.archive.title') + ' · ' + title}
+          title={archiveLabel}
+          aria-label={archiveLabel + ' · ' + title}
           disabled={manage.write.busy}
-          onClick={() => void manage.apply(target, { kind: 'archive' })}
+          onClick={() => void manage.apply(target, { kind: row.archived ? 'restore' : 'archive' })}
         >
-          <Archive size={14} />
+          {row.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}
         </button>
         <button
           type="button"
           className={css.quick}
-          title={pinLabel}
-          aria-label={pinLabel + ' · ' + title}
-          aria-pressed={row.pinned}
+          title={secondaryLabel}
+          aria-label={secondaryLabel + ' · ' + title}
+          aria-pressed={row.archived ? undefined : row.pinned}
           disabled={manage.write.busy}
-          onClick={() => void manage.apply(target, { kind: row.pinned ? 'unpin' : 'pin' })}
+          onClick={() =>
+            row.archived
+              ? manage.begin(target, 'delete')
+              : void manage.apply(target, { kind: row.pinned ? 'unpin' : 'pin' })
+          }
         >
-          {row.pinned ? <PinOff size={14} /> : <Pin size={14} />}
+          {row.archived ? (
+            <Trash2 size={14} />
+          ) : row.pinned ? (
+            <PinOff size={14} />
+          ) : (
+            <Pin size={14} />
+          )}
         </button>
       </div>
       {preview &&
@@ -235,11 +251,13 @@ export function ConversationHistoryRow({
             )}
             <time dateTime={row.updatedAt}>{fullAge}</time>
             <span className={css.state} data-state={place?.activity}>
-              {context.error
-                ? t('workDirectory.status.unknown')
-                : !place
-                  ? t('workingFile.loading')
-                  : t(activityLabels[place.activity ?? ''] ?? 'status.unknown')}
+              {row.archived
+                ? t('workDirectory.tab.archived')
+                : context.error
+                  ? t('workDirectory.status.unknown')
+                  : !place
+                    ? t('workingFile.loading')
+                    : t(activityLabels[place.activity ?? ''] ?? 'status.unknown')}
             </span>
           </div>,
           portal,

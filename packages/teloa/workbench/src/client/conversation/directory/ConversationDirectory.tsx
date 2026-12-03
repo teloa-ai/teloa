@@ -16,7 +16,7 @@ import {
   type ReactNode,
 } from 'react'
 import clsx from 'clsx'
-import { ArchiveRestore, Plus, RefreshCw, Search, X } from 'lucide-react'
+import { Archive, Plus, RefreshCw, Search, X } from 'lucide-react'
 import type {
   ConversationDirectoryItem,
   ConversationPresentation,
@@ -60,7 +60,6 @@ export function ConversationDirectory({
   focus,
   onFocus,
   close,
-  children,
 }: {
   owner: DirectoryOwner
   groupId?: string | null
@@ -74,7 +73,6 @@ export function ConversationDirectory({
   focus: boolean
   onFocus: () => void
   close: () => void
-  children?: ReactNode
 }) {
   const session = owner.sessionId
   const { kind, choose } = useDirectoryType(
@@ -199,34 +197,6 @@ export function ConversationDirectory({
   const ready = query.trim() === applied
   function renderRow(row: ConversationDirectoryItem) {
     const title = titleFor(row, row.employee?.name)
-    if (row.archived)
-      return (
-        <div key={row.id} className={clsx(css.row, directory.row)} data-session-id={row.id}>
-          <div className={clsx(css.archived, directory.rowBody)}>
-            <span>{title}</span>
-            <small className={directory.metadata}>{t('status.archived')}</small>
-            {row.match && (
-              <small className={directory.summary}>
-                {t('workDirectory.contentMatch', { snippet: row.match.snippet })}
-              </small>
-            )}
-          </div>
-          <button
-            type="button"
-            className={css.more}
-            aria-label={t('conversationManagement.restore') + ' · ' + title}
-            disabled={manage.write.busy}
-            onClick={() =>
-              void manage.apply(
-                { id: row.id, title, revision: row.managementRevision },
-                { kind: 'restore' },
-              )
-            }
-          >
-            <ArchiveRestore size={16} />
-          </button>
-        </div>
-      )
     return (
       <ConversationHistoryRow
         key={row.id}
@@ -380,6 +350,20 @@ export function ConversationDirectory({
         focusOnMount={directoryVisit(session)?.keyboard === true}
         choose={choose}
       />
+      {archived && (
+        <div className={css.archiveScope}>
+          <button
+            type="button"
+            onClick={() => showArchived(false)}
+            aria-label={t('conversationManagement.showActive')}
+            title={t('conversationManagement.showActive')}
+          >
+            <Archive size={13} aria-hidden />
+            {t('workDirectory.tab.archived')}
+            <X size={12} aria-hidden />
+          </button>
+        </div>
+      )}
       <div className={css.directoryScroll}>
         {kind === 'group' ? (
           <GroupDirectoryRows
@@ -407,7 +391,9 @@ export function ConversationDirectory({
                   {t(
                     query.trim()
                       ? 'workDirectory.empty.noMatch'
-                      : 'workDirectory.empty.conversationTitle',
+                      : archived
+                        ? 'workDirectory.empty.archived'
+                        : 'workDirectory.empty.conversationTitle',
                   )}
                 </p>
               )}
@@ -458,7 +444,6 @@ export function ConversationDirectory({
       </div>
       <ConversationManagementStatus manage={manage} revision={revision + retry} />
       <FolderDialogs org={org} />
-      {children}
       {creatingGroup && (
         <Suspense fallback={<RequestStatus />}>
           <CreateGroup

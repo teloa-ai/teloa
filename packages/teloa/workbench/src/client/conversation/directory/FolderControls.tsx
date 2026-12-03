@@ -17,12 +17,14 @@ export function EntryFolderMenu({
   entry,
   title,
   folderId,
+  allowMove = true,
   children,
 }: {
   org: FolderController
   entry: FolderEntry
   title: string
   folderId: string | null
+  allowMove?: boolean
   children?: ReactNode
 }) {
   const { t } = useI18n()
@@ -35,7 +37,7 @@ export function EntryFolderMenu({
       panelClassName={css.folderMenu}
     >
       {children}
-      {!!org.state?.folders.length && (
+      {allowMove && !!org.state?.folders.length && (
         <button
           type="button"
           onClick={() => org.open({ kind: 'move', entry, title, from: folderId })}

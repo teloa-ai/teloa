@@ -6,21 +6,27 @@ import { ConversationFiles } from '../artifacts/ConversationFiles.tsx'
 import { conversationHeaderCopy } from '../conversation-header-copy.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { DiagnosticDownloadButton } from './DiagnosticDownloadButton.tsx'
+import { ConversationUsage } from '../models/ConversationUsage.tsx'
+import type { DirectoryOwner } from '../work/directory-data.ts'
 import { downloadConversation } from './download.ts'
 import css from '../WorkbenchFrame.module.css'
 
 export function ConversationOptions({
   id,
+  owner,
+  onSessionRefresh,
   revision,
   create,
   openFeedback,
 }: {
   id: string
+  owner: DirectoryOwner
+  onSessionRefresh: () => void
   revision: number
   create?: () => void
   openFeedback?: ((trigger: HTMLElement) => void) | undefined
 }) {
-  const [files, setFiles] = useState(false)
+  const [detail, setDetail] = useState<'files' | 'usage'>()
   const opener = useRef<HTMLElement>(null)
   const side = useContext(SideSelection)
   // Keep the actions under the pointer in place while conversation metadata is arriving.
@@ -46,7 +52,7 @@ export function ConversationOptions({
               {t('navigation.newConversation')}
             </button>
           )}
-          <button type="button" role="menuitem" onClick={() => setFiles(true)}>
+          <button type="button" role="menuitem" onClick={() => setDetail('files')}>
             {t('shell.artifacts')}
           </button>
           {side && (
@@ -59,6 +65,14 @@ export function ConversationOptions({
               {t('side.history')}
             </button>
           )}
+          <button
+            type="button"
+            role="menuitem"
+            aria-haspopup="dialog"
+            onClick={() => setDetail('usage')}
+          >
+            {t('workspaceModel.usage')}
+          </button>
           <DiagnosticDownloadButton id={id} download={downloadConversation} menu />
           {openFeedback && (
             <button
@@ -74,8 +88,20 @@ export function ConversationOptions({
           )}
         </div>
       </DetailsMenu>
-      {files && (
-        <ConversationFiles conversation={id} revision={revision} close={() => setFiles(false)} />
+      {detail === 'usage' && (
+        <ConversationUsage
+          id={id}
+          owner={owner}
+          onSessionRefresh={onSessionRefresh}
+          close={() => setDetail(undefined)}
+        />
+      )}
+      {detail === 'files' && (
+        <ConversationFiles
+          conversation={id}
+          revision={revision}
+          close={() => setDetail(undefined)}
+        />
       )}
     </>
   )
