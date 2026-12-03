@@ -196,7 +196,7 @@ function viewForHash(hash: string): WorkbenchView | undefined {
   if (isProjectRoute(hash)) return 'projects'
   const work = directoryKind(hash)
   if (work) return work
-  if (hash === '#home') return 'home'
+  if (!hash || hash === '#home') return 'home'
   if (/^#attention(?:\?|$)/.test(hash)) return 'attention'
   if (/^#employees(?:\?|$)/.test(hash)) return 'team'
   if (/^#materials(?:\?|$)/.test(hash)) return 'resources'
@@ -330,8 +330,7 @@ function GuestWorkbench({
   )
   const companionLabel = t(companionVisible ? 'companion.hide' : 'companion.show')
   const openPrimary = () => {
-    select('messages')
-    location.hash = 'assistant'
+    select('messages', '#assistant')
   }
   const profile = useOwnerProfile(account?.principal)
   const initials = account
@@ -364,39 +363,25 @@ function GuestWorkbench({
   }
   controller.openSettings = openSettings
   controller.closeSettings = closeSettings
-  const select = (next: WorkbenchView) => {
+  const select = (next: WorkbenchView, targetHash?: string) => {
     if (next === 'settings' && currentView.current !== 'settings') {
       previousView.current = currentView.current
       previousRoute.current = location.hash
     }
-    if (next === 'settings' && !options.settings && !isSettingsRoute(location.hash))
+    const currentRoute = viewForHash(location.hash)
+    if (targetHash !== undefined) location.hash = targetHash
+    else if (next === 'home') location.hash = 'home'
+    else if (next === 'market' && currentRoute !== 'market') location.hash = 'market'
+    else if (next === 'settings' && !options.settings && !isSettingsRoute(location.hash))
       location.hash = 'settings'
     else if (next === 'spaces') location.hash = 'teams'
     else if (next === 'projects') location.hash = 'projects'
-    else if (next === 'resources' && !/^#materials(?:\?|$)/.test(location.hash))
-      location.hash = 'materials'
+    else if (next === 'resources' && currentRoute !== 'resources') location.hash = 'materials'
     else if (next === 'messages' && isGroupRoute(location.hash)) setDirectoryOpen(true)
+    else if (next === 'messages' && currentRoute !== 'messages') location.hash = 'conversations'
     else if (next === 'tasks' || next === 'plans') location.hash = next
     else if (next === 'attention') location.hash = 'attention'
-    else if (next === 'team' && !/^#employees(?:\?|$)/.test(location.hash))
-      location.hash = 'employees'
-    else if (
-      isProjectRoute(location.hash) ||
-      (next !== 'settings' && isSettingsRoute(location.hash)) ||
-      isGroupRoute(location.hash) ||
-      location.hash.startsWith('#business?') ||
-      /^#teams(?:\?|$)/.test(location.hash) ||
-      (next !== 'team' && /^#employees(?:\?|$)/.test(location.hash)) ||
-      (next !== 'market' && /^#market(?:\?|$)/.test(location.hash)) ||
-      (next !== 'resources' && /^#materials(?:\?|$)/.test(location.hash)) ||
-      viewForHash(location.hash) === 'attention' ||
-      directoryKind(location.hash) ||
-      (next === 'home' &&
-        (location.hash.startsWith('#conversation=') ||
-          location.hash === '#assistant' ||
-          /^#conversations(?:\?|$)/.test(location.hash)))
-    )
-      history.replaceState(history.state, '', location.pathname + location.search)
+    else if (next === 'team' && currentRoute !== 'team') location.hash = 'employees'
     if (next === 'settings' && options.settings) {
       openSettings()
       return
@@ -413,9 +398,7 @@ function GuestWorkbench({
     setNotice(undefined)
   }
   const returnFromSettings = () => {
-    const route = previousRoute.current
-    select(previousView.current)
-    if (!options.settings && route !== undefined && location.hash !== route) location.hash = route
+    select(previousView.current, options.settings ? undefined : previousRoute.current)
   }
   async function newConversation(assistantMode?: 'creator') {
     const owner = currentSession.current
@@ -427,8 +410,7 @@ function GuestWorkbench({
     )
     if (currentSession.current !== owner) return
     if (!result) return
-    select('messages')
-    location.hash = 'conversation=' + result.id
+    select('messages', '#conversation=' + result.id)
   }
   useKeyboardTarget(keyboard, 'session.search', () => () => {
     select('messages')

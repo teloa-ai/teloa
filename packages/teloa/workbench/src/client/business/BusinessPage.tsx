@@ -265,36 +265,78 @@ export default function BusinessPage({
                   }}
                 />
               )}
-              {!team.data.isExample && !employee && (
-                <TeamLifecycleActions
-                  key={'lifecycle:' + owner.sessionId + team.data.id}
-                  team={team.data}
-                  scope={owner.sessionId + ':' + owner.workspace.id}
-                  changed={(nowArchived) => {
-                    refreshTeams()
-                    navigate(route, { team: team.data!.id, archived: nowArchived ? 'yes' : null })
-                  }}
-                />
-              )}
               {employee && team.data.archivedAt && (
                 <p role="status">{t('teamWork.archived.detail')}</p>
               )}
-              {!employee && !team.data.isExample && (
+              {managesTeam && (
                 <>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() =>
-                      navigate(route, {
-                        team: team.data!.id,
-                        teamSetting: 'name',
-                        history: null,
-                        configurationEntry: null,
-                      })
-                    }
-                  >
-                    {t('teamConfiguration.name.rename')}
-                  </Button>
+                  <div className={css.teamManagement}>
+                    <Button
+                      size="sm"
+                      data-teloa-action="secondary"
+                      onClick={() =>
+                        navigate(route, {
+                          team: team.data!.id,
+                          teamSetting: 'name',
+                          history: null,
+                          configurationEntry: null,
+                        })
+                      }
+                    >
+                      {t('teamConfiguration.name.rename')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      data-teloa-action="secondary"
+                      onClick={() =>
+                        navigate(route, {
+                          team: team.data!.id,
+                          teamSetting: 'responsibility',
+                          history: null,
+                          configurationEntry: null,
+                        })
+                      }
+                    >
+                      {t('teamConfiguration.responsibility.configure')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      data-teloa-action="secondary"
+                      onClick={() =>
+                        navigate(route, {
+                          team: team.data!.id,
+                          history: 'configuration',
+                          teamSetting: null,
+                          configurationEntry: null,
+                        })
+                      }
+                    >
+                      {t('teamConfiguration.title')}
+                    </Button>
+                    {(kinds.has('record-type') ||
+                      kinds.has('dashboard') ||
+                      kinds.has('business-view')) && (
+                      <Button
+                        size="sm"
+                        data-teloa-action="secondary"
+                        onClick={() => editTeam(team.data!.id)}
+                      >
+                        {t('presentation.settings')}
+                      </Button>
+                    )}
+                    <TeamLifecycleActions
+                      key={'lifecycle:' + owner.sessionId + team.data.id}
+                      team={team.data}
+                      scope={owner.sessionId + ':' + owner.workspace.id}
+                      changed={(nowArchived) => {
+                        refreshTeams()
+                        navigate(route, {
+                          team: team.data!.id,
+                          archived: nowArchived ? 'yes' : null,
+                        })
+                      }}
+                    />
+                  </div>
                   {route.get('teamSetting') === 'name' && (
                     <Suspense fallback={<RequestStatus />}>
                       <TeamNameDialog
@@ -306,20 +348,6 @@ export default function BusinessPage({
                       />
                     </Suspense>
                   )}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() =>
-                      navigate(route, {
-                        team: team.data!.id,
-                        teamSetting: 'responsibility',
-                        history: null,
-                        configurationEntry: null,
-                      })
-                    }
-                  >
-                    {t('teamConfiguration.responsibility.configure')}
-                  </Button>
                   {route.get('teamSetting') === 'responsibility' && (
                     <Suspense fallback={<RequestStatus />}>
                       <BusinessResponsibility
@@ -333,24 +361,7 @@ export default function BusinessPage({
                   )}
                 </>
               )}
-              {!employee && !team.data.isExample && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() =>
-                    navigate(route, {
-                      team: team.data!.id,
-                      history: 'configuration',
-                      teamSetting: null,
-                      configurationEntry: null,
-                    })
-                  }
-                >
-                  {t('teamConfiguration.title')}
-                </Button>
-              )}
-              {!employee &&
-                !team.data.isExample &&
+              {managesTeam &&
                 route.get('teamSetting') !== 'responsibility' &&
                 route.get('history') === 'configuration' && (
                   <Suspense fallback={<RequestStatus />}>
@@ -364,15 +375,6 @@ export default function BusinessPage({
                       close={() => navigate(route, { history: null, configurationEntry: null })}
                     />
                   </Suspense>
-                )}
-              {!employee &&
-                !team.data.isExample &&
-                (kinds.has('record-type') ||
-                  kinds.has('dashboard') ||
-                  kinds.has('business-view')) && (
-                  <Button size="sm" variant="ghost" onClick={() => editTeam(team.data!.id)}>
-                    {t('presentation.settings')}
-                  </Button>
                 )}
               {editingTeam === team.data.id && !employee && !team.data.isExample && (
                 <Suspense fallback={<RequestStatus />}>

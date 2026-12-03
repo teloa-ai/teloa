@@ -12,7 +12,8 @@
   flex: 1 1 240px;
   min-width: 0;
 }
-.profile strong {
+.profile strong,
+.profile .fieldName {
   font-size: var(--teloa-font-body);
   font-weight: var(--teloa-weight-medium);
 }
@@ -77,14 +78,6 @@
   margin: 0 !important;
   text-align: right;
 }
-.srOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
 @media (max-width: 760px) {
   .profile form {
     width: 100%;
@@ -104,7 +97,34 @@
 .settings {
   color: var(--teloa-text);
   max-width: 900px;
-  padding: 0 20px 24px;
+  padding-bottom: 24px;
+}
+.heading h2 {
+  margin: 0;
+  font-size: var(--teloa-font-page);
+  font-weight: var(--teloa-weight-heading);
+  line-height: var(--teloa-leading-heading);
+}
+.heading p {
+  margin: 6px 0 12px;
+  color: var(--teloa-muted);
+}
+.profile .fieldName {
+  width: fit-content;
+}
+.profile .fieldInput {
+  width: min(220px, 100%);
+}
+@media (max-width: 760px) {
+  .profileField > div:first-child {
+    flex-basis: 100%;
+  }
+  .profileField .fieldInput {
+    flex: 1 1 0;
+    width: 0;
+    min-width: 0;
+    height: 44px;
+  }
 }
 .settings > form > fieldset,
 .inlineSettings > form > fieldset {

@@ -9,6 +9,7 @@ import { protocolFixture } from './protocol-fixture.mjs'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { teamTurnWorker } from './background/team-turn-worker.mjs'
 import { until } from './compose-project.mjs'
+import { revealWorkbenchAccount } from './open-workbench-page.mjs'
 
 test(
   'saved owner settings reach the assistant and the employee turn; private memories stay with the assistant',
@@ -98,7 +99,8 @@ test(
       timeZone: 'Asia/Shanghai',
       workingHours: [{ days: [1, 2, 3, 4, 5], start: '22:00', end: '06:00' }],
     })
-    await page.locator('header button').filter({ hasText: /^林$/ }).first().waitFor()
+    const avatar = await revealWorkbenchAccount(page)
+    await avatar.filter({ hasText: /^林$/ }).waitFor()
     const change = update(1, { ...saved.basics, timeZone: 'America/New_York' })
     await sheet.getByLabel('显示名称').fill('梅琳')
     assert.deepEqual(await Promise.all([json('PUT', path, change), json('PUT', path, change)]), [

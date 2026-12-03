@@ -336,10 +336,9 @@
   font-size: var(--teloa-font-caption);
 }
 .environmentHeader select {
-  --teloa-select-height: 38px;
   width: 100%;
   max-width: 100%;
-  min-height: 38px;
+  min-height: var(--teloa-select-height);
   box-sizing: border-box;
 }
 .localCard {

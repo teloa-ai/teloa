@@ -11,6 +11,9 @@
 :where([data-guest-workbench]) :where(button, select, input, textarea) {
   font-family: inherit;
 }
+:where([data-guest-workbench] input:is([type='checkbox'], [type='radio'])) {
+  accent-color: var(--teloa-primary);
+}
 
 :where([data-guest-workbench] button) {
   appearance: none;

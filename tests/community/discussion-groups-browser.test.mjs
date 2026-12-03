@@ -87,6 +87,14 @@ test(
     await form.getByRole('checkbox', { name: new RegExp(first.name ?? '甲组') }).check()
     await form.getByRole('button', { name: '创建协作群' }).click()
     await page.getByRole('heading', { name: '跨组合成讨论' }).waitFor()
+    const emptyHistory = page.getByRole('status').filter({ hasText: '当前查看范围还没有消息' })
+    await emptyHistory.waitFor()
+    const desktop = page.viewportSize()
+    await page.setViewportSize({ width: 390, height: 844 })
+    const findMessages = page.getByRole('search').getByRole('button')
+    const box = await findMessages.boundingBox()
+    assert.ok(box && box.width >= 44 && box.x >= 0 && box.x + box.width <= 390)
+    await page.setViewportSize(desktop)
     const groupId = new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('group')
     const root = '/api/groups/' + groupId
     assert.deepEqual(
@@ -107,6 +115,7 @@ test(
       await page.locator('[data-group-message]').getByText(body, { exact: true }).waitFor()
     }
     await post('入群前的浏览器消息')
+    await emptyHistory.waitFor({ state: 'detached' })
     await page.getByRole('button', { name: '群设置', exact: true }).first().click()
     await form.getByRole('button', { name: '成员', exact: true }).click()
     await form.getByRole('checkbox', { name: /乙组/ }).check()

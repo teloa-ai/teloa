@@ -334,6 +334,9 @@
     align-self: flex-end;
     max-width: 100%;
   }
+  .tools:has(> [data-conversation-place] details[open]) {
+    flex-basis: 100%;
+  }
   .tools,
   .modes,
   .trailing {

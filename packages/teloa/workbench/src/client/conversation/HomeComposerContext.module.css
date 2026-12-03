@@ -154,6 +154,17 @@
   .context {
     flex: 1 1 100%;
   }
+  .context details[open] {
+    flex-basis: 100%;
+    max-width: 100%;
+  }
+  .context details > .notice {
+    position: static;
+    width: 100%;
+    max-height: min(8em, 18dvh);
+    overflow: auto;
+    box-shadow: none;
+  }
   .context label {
     max-width: 100%;
   }

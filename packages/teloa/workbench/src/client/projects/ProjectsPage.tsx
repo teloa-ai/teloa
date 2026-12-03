@@ -106,7 +106,7 @@ export default function ProjectsPage({
       </div>
       {project && (
         <header className={css.detailHeader}>
-          <div>
+          <div className={css.titleRow}>
             <h1>{project.title}</h1>
             <small className={clsx(css.statePill, css['state_' + project.state])}>
               {t('project.state.' + project.state)}
@@ -199,7 +199,7 @@ export default function ProjectsPage({
           <div className={css.overviewBody}>
             {header}
             <div className={css.detailBody}>
-              <section>
+              <section className={css.detailMain}>
                 <h2>{t('project.goal')}</h2>
                 <MarkdownPreview markdown={project.goal} images={false} />
                 {project.scope && (

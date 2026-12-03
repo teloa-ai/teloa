@@ -88,6 +88,25 @@ test(
     const visit = async (route) => {
       await page.goto(f.base + '/#' + route, { waitUntil: 'domcontentloaded' })
     }
+    const sidebar = page.locator('[data-guest-workbench] > aside')
+    const openPage = (name) => sidebar.getByRole('button', { name, exact: true }).click()
+    await visit('conversation=' + f.conversation.id)
+    await page.getByRole('button', { name: '选择模型' }).waitFor()
+    await openPage('市场')
+    await page.waitForURL(f.base + '/#market')
+    await page.reload()
+    await page.getByRole('heading', { name: '市场', exact: true }).waitFor()
+    await openPage('工作台')
+    await page.waitForURL(f.base + '/#home')
+    await page.locator('[data-teloa-home-briefing]').waitFor()
+    await page.goBack()
+    await page.getByRole('heading', { name: '市场', exact: true }).waitFor()
+    await page.goBack()
+    await page.getByRole('button', { name: '选择模型' }).waitFor()
+    assert.equal(new URL(page.url()).hash, '#conversation=' + f.conversation.id)
+    await page.goForward()
+    await page.getByRole('heading', { name: '市场', exact: true }).waitFor()
+    await visit('projects')
     const field = (name) => page.getByRole('combobox', { name, exact: true })
     const project = await appearance(field('按业务'))
     assert.equal(project.height, 40)
@@ -169,6 +188,9 @@ test(
     }
 
     await visit('settings?section=general')
+    const displayName = page.getByLabel('显示名称', { exact: true })
+    await page.getByText('显示名称', { exact: true }).click()
+    assert.ok(await displayName.evaluate((input) => input.ownerDocument.activeElement === input))
     const language = page.getByRole('button', { name: '语言', exact: true })
     const languageField = await appearance(language)
     assert.equal(languageField.indicator, project.indicator)
@@ -210,5 +232,15 @@ test(
     const contrast = await appearance(mobileStatus)
     assert.equal(contrast.native, 'auto')
     assert.equal(contrast.indicator, 'none')
+    await phone.goto(f.base + '/#settings?section=profile')
+    for (const name of ['显示名称', '工作时区', '工作语言']) {
+      const size = await appearance(phone.getByLabel(name, { exact: true }))
+      assert.ok(size.width >= 240 && size.height >= 44 && size.fits, name)
+    }
+    await phone.getByLabel('工作时区', { exact: true }).fill('Asia/Shanghai')
+    await phone.getByRole('button', { name: '保存', exact: true }).click()
+    await phone.getByText('已保存。', { exact: true }).waitFor()
+    await phone.reload()
+    assert.equal(await phone.getByLabel('工作时区', { exact: true }).inputValue(), 'Asia/Shanghai')
   },
 )

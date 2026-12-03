@@ -34,6 +34,7 @@ export function PersonalProfileSettings({
   nameOnly?: boolean
 }) {
   const { t, locale } = useI18n(),
+    nameField = useId(),
     langList = useId(),
     zoneList = useId()
   const [edit, change] = useState<OwnerProfile & { base: OwnerBasics }>(),
@@ -115,6 +116,7 @@ export function PersonalProfileSettings({
   const submit = (
     <button
       type="submit"
+      data-teloa-action="primary"
       disabled={
         !value.success || !dirty || conflict || (!!edit && edit.revision > current.revision)
       }
@@ -127,6 +129,12 @@ export function PersonalProfileSettings({
       className={nameOnly ? css.inlineSettings : css.settings}
       aria-label={t('profile.title')}
     >
+      {!nameOnly && (
+        <header className={css.heading}>
+          <h2>{t('profile.title')}</h2>
+          <p>{t('ownerProfile.shared')}</p>
+        </header>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -134,20 +142,20 @@ export function PersonalProfileSettings({
         }}
       >
         <fieldset disabled={saveState === 'saving'}>
-          <section className={css.profile}>
+          <section className={`${css.profile} ${css.profileField}`}>
             <div>
-              <strong>{t('profile.title')}</strong>
-              <p>{t('ownerProfile.shared')}</p>
+              <label className={css.fieldName} htmlFor={nameField}>
+                {t('profile.displayName')}
+              </label>
+              {nameOnly && <p>{t('ownerProfile.shared')}</p>}
             </div>
-            <label>
-              <span className={css.srOnly}>{t('profile.displayName')}</span>
-              <input
-                aria-label={t('profile.displayName')}
-                maxLength={80}
-                value={basics.displayName ?? ''}
-                onChange={(e) => update({ displayName: e.target.value || null })}
-              />
-            </label>
+            <input
+              id={nameField}
+              className={css.fieldInput}
+              maxLength={80}
+              value={basics.displayName ?? ''}
+              onChange={(e) => update({ displayName: e.target.value || null })}
+            />
             {nameOnly
               ? submit
               : basics.displayName && (
@@ -158,38 +166,38 @@ export function PersonalProfileSettings({
           </section>
           {!nameOnly && (
             <>
-              <div className={css.profile}>
+              <div className={`${css.profile} ${css.profileField}`}>
                 <div>
-                  <strong>{t('ownerProfile.timeZone')}</strong>
+                  <label className={css.fieldName} htmlFor={zoneList + '-field'}>
+                    {t('ownerProfile.timeZone')}
+                  </label>
                 </div>
-                <label>
-                  <span className={css.srOnly}>{t('ownerProfile.timeZone')}</span>
-                  <input
-                    list={zoneList}
-                    aria-label={t('ownerProfile.timeZone')}
-                    value={basics.timeZone ?? ''}
-                    onChange={(e) => update({ timeZone: e.target.value || null })}
-                  />
-                </label>
+                <input
+                  id={zoneList + '-field'}
+                  className={css.fieldInput}
+                  list={zoneList}
+                  value={basics.timeZone ?? ''}
+                  onChange={(e) => update({ timeZone: e.target.value || null })}
+                />
                 <datalist id={zoneList}>
                   {['UTC', ...Intl.supportedValuesOf('timeZone')].map((z) => (
                     <option key={z} value={z} />
                   ))}
                 </datalist>
               </div>
-              <div className={css.profile}>
+              <div className={`${css.profile} ${css.profileField}`}>
                 <div>
-                  <strong>{t('ownerProfile.language')}</strong>
+                  <label className={css.fieldName} htmlFor={langList + '-field'}>
+                    {t('ownerProfile.language')}
+                  </label>
                 </div>
-                <label>
-                  <span className={css.srOnly}>{t('ownerProfile.language')}</span>
-                  <input
-                    list={langList}
-                    aria-label={t('ownerProfile.language')}
-                    value={basics.language ?? ''}
-                    onChange={(e) => update({ language: e.target.value || null })}
-                  />
-                </label>
+                <input
+                  id={langList + '-field'}
+                  className={css.fieldInput}
+                  list={langList}
+                  value={basics.language ?? ''}
+                  onChange={(e) => update({ language: e.target.value || null })}
+                />
                 <datalist id={langList}>
                   {MAIN_LOCALES.map((l) => (
                     <option key={l} value={l}>

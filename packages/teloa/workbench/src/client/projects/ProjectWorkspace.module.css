@@ -198,8 +198,8 @@
   min-width: 0;
   flex: 1;
 }
-.detailHeader h2 {
-  margin: 12px 0 10px;
+.detailHeader h1 {
+  margin: 0;
   font-size: var(--teloa-font-detail);
   line-height: var(--teloa-leading-heading);
   overflow-wrap: anywhere;
@@ -274,8 +274,8 @@
 .relationSection > header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
   margin-bottom: 8px;
 }
 .relationSection h3,
@@ -297,7 +297,24 @@
   color: var(--teloa-muted);
   font-size: var(--teloa-font-caption);
 }
+.relationSection > header > h3 + :is(a, button),
+.relationSection > header > h3 + span + :is(a, button) {
+  margin-inline-start: auto;
+}
+.relationSection > header > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--teloa-action-height);
+  color: var(--teloa-text);
+  font-size: var(--teloa-font-control);
+  text-decoration-color: var(--teloa-control-border);
+  text-underline-offset: 3px;
+}
+.relationSection > header > a:hover {
+  text-decoration-color: currentColor;
+}
 .relationSection ul,
+.relationSection > ol,
 .attention ul {
   list-style: none;
   margin: 12px 0 0;
@@ -555,11 +572,6 @@
     font-weight: var(--teloa-weight-heading);
     line-height: var(--teloa-leading-heading);
   }
-  .detailHeader h2 {
-    font-size: var(--teloa-font-detail);
-    font-weight: var(--teloa-weight-heading);
-    line-height: var(--teloa-leading-heading);
-  }
   .metrics {
     gap: 10px 20px;
   }
@@ -695,9 +707,6 @@
   flex-wrap: wrap;
   gap: 10px;
 }
-.detailHeader .titleRow h2 {
-  margin: 0;
-}
 .meta {
   display: flex;
   flex-wrap: wrap;
@@ -720,6 +729,21 @@
 }
 .detailMain {
   min-width: 0;
+}
+.detailMain > h2,
+.detailMain > h3,
+.relationRail > h3 {
+  margin: 16px 0 6px;
+  font-size: var(--teloa-font-section);
+  font-weight: var(--teloa-weight-heading);
+  line-height: var(--teloa-leading-heading);
+}
+.detailMain > :first-child,
+.relationRail > :first-child {
+  margin-block-start: 0;
+}
+.detailHeader .overviewActions {
+  flex-wrap: wrap;
 }
 .relationRail {
   min-width: 0;

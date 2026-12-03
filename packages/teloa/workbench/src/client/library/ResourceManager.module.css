@@ -1517,13 +1517,14 @@
   color: var(--teloa-muted);
 }
 
-.libraryMore > summary {
-  padding: 6px 8px;
-  border: 0;
-  background: transparent;
+.libraryToolbar .libraryMore > summary {
+  border: 1px solid var(--teloa-control-border);
+  background: var(--teloa-surface);
   color: var(--teloa-muted);
 }
-.libraryMore > summary:hover {
+.libraryToolbar .libraryMore > summary:hover,
+.libraryToolbar .libraryMore[open] > summary {
+  opacity: 1;
   background: var(--teloa-subtle);
   color: var(--teloa-text);
 }

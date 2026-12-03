@@ -14,7 +14,6 @@
   margin-bottom: 12px;
 }
 .form {
-  --teloa-select-height: 38px;
   display: grid;
   gap: 18px;
   padding: 18px;
@@ -43,7 +42,7 @@
   min-width: 0;
   max-width: none;
   box-sizing: border-box;
-  min-height: 38px;
+  min-height: var(--teloa-select-height);
 }
 .suggestion p {
   margin: 2px 0 0 24px;

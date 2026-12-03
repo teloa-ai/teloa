@@ -60,6 +60,37 @@
   gap: 8px;
   flex-shrink: 0;
 }
+.teamManagement,
+.reviewActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.teamManagement {
+  margin: 14px 0;
+}
+.lifecycle {
+  margin-inline-start: auto;
+}
+.lifecycle[data-expanded] {
+  box-sizing: border-box;
+  flex-basis: 100%;
+  padding: 12px 16px;
+  border: 1px solid var(--teloa-border);
+  border-radius: var(--teloa-design-r2);
+  background: var(--teloa-surface);
+  overflow-wrap: anywhere;
+}
+.lifecycle p {
+  margin: 0 0 8px;
+  line-height: var(--teloa-leading-reading);
+}
+@container business-workspace (max-width: 600px) {
+  .lifecycle {
+    margin-inline-start: 0;
+  }
+}
 .memberStack {
   display: inline-flex;
   align-items: center;
@@ -984,17 +1015,18 @@
 }
 @container business-workspace (max-width:620px) {
   .viewFilters {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
     gap: 10px;
-  }
-  .viewFilters label:not(.archivedFilter) {
-    flex: 1;
   }
   .viewFilters select {
     min-width: 0;
     width: 100%;
   }
   .viewFilters .archivedFilter {
+    grid-column: 1 / -1;
     margin-inline-start: 0;
+    min-height: 32px;
   }
   .exampleActions p {
     flex-basis: 100%;

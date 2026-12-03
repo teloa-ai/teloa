@@ -12,6 +12,7 @@ import { Button } from '../conversation/primitives/Button.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
 import { TeamWorkResume } from './TeamWorkResume.tsx'
+import css from './BusinessWorkspace.module.css'
 
 export function TeamLifecycleActions({
   team,
@@ -97,7 +98,13 @@ export function TeamLifecycleActions({
     checked && (team.lifecycleRevision > checked.current.lifecycleRevision ? team : checked.current)
   const action = team.archivedAt ? 'restore' : 'archive'
   return (
-    <section aria-label={t('business.team.lifecycle')}>
+    <section
+      className={css.lifecycle}
+      data-expanded={
+        review || pending || checked || team.archivedAt || error || storageError ? true : undefined
+      }
+      aria-label={t('business.team.lifecycle')}
+    >
       {team.archivedAt && <p role="status">{t('teamWork.archived.detail')}</p>}
       {checked?.receipt && (
         <p role="status">
@@ -170,21 +177,28 @@ export function TeamLifecycleActions({
                 : 'business.team.restoreEffect',
             )}
           </p>
-          <Button size="sm" onClick={() => void handle(review, 'save')}>
-            {t(
-              review.action === 'archive'
-                ? 'business.team.confirmArchive'
-                : 'business.team.confirmRestore',
-            )}
-          </Button>{' '}
-          <Button size="sm" variant="ghost" onClick={() => setReview(null)}>
-            {t('market.common.cancel')}
-          </Button>
+          <div className={css.reviewActions}>
+            <Button
+              size="sm"
+              data-teloa-action={review.action === 'archive' ? 'danger' : 'primary'}
+              disabled={busy}
+              onClick={() => void handle(review, 'save')}
+            >
+              {t(
+                review.action === 'archive'
+                  ? 'business.team.confirmArchive'
+                  : 'business.team.confirmRestore',
+              )}
+            </Button>
+            <Button size="sm" data-teloa-action="secondary" onClick={() => setReview(null)}>
+              {t('market.common.cancel')}
+            </Button>
+          </div>
         </div>
       ) : (
         <Button
           size="sm"
-          variant="ghost"
+          data-teloa-action="secondary"
           onClick={() =>
             setReview({
               action,

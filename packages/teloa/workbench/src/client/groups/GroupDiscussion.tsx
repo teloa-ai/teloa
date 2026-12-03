@@ -13,6 +13,7 @@ import {
   ListPlus,
   ListTree,
   Megaphone,
+  MessageCircle,
   Reply,
   Search,
   Settings2,
@@ -261,6 +262,14 @@ export function GroupDiscussion({
               <UsersRound size={16} />
               {group.members.length + 1}
             </button>
+            <button
+              type="button"
+              className={css.iconButton}
+              aria-label={t('collaboration.settings.aria')}
+              onClick={settings}
+            >
+              <Settings2 size={16} />
+            </button>
             <form
               className={css.messageSearch}
               role="search"
@@ -285,14 +294,6 @@ export function GroupDiscussion({
                 <Search size={16} />
               </button>
             </form>
-            <button
-              type="button"
-              className={css.iconButton}
-              aria-label={t('collaboration.settings.aria')}
-              onClick={settings}
-            >
-              <Settings2 size={16} />
-            </button>
           </div>
         </header>
         <details
@@ -316,6 +317,7 @@ export function GroupDiscussion({
             {t('group.history.reader')}
             <select
               aria-label={t('group.history.reader')}
+              data-teloa-select="inline"
               value={employee ?? ''}
               onChange={(e) => changeReader(e.target.value)}
             >
@@ -388,6 +390,17 @@ export function GroupDiscussion({
               <p role="alert">{t('group.history.unavailable')}</p>
             ) : !read.data ? (
               <RequestStatus />
+            ) : !read.data.messages.length ? (
+              (query || !Object.keys(cursor).length) && (
+                <div className={css.historyEmpty} role="status">
+                  {query ? (
+                    <Search size={22} aria-hidden />
+                  ) : (
+                    <MessageCircle size={22} aria-hidden />
+                  )}
+                  <p>{t(query ? 'group.messages.noResults' : 'group.history.empty')}</p>
+                </div>
+              )
             ) : (
               read.data.messages.map((m) => {
                 const mine = m.author.kind === 'owner',
@@ -586,7 +599,6 @@ export function GroupDiscussion({
                 )
               })
             )}
-            {read.data?.messages.length === 0 && query && <p>{t('group.messages.noResults')}</p>}
             {write.error && <p role="alert">{write.error}</p>}
             {notice && <p role="status">{notice}</p>}
           </section>

@@ -393,7 +393,8 @@ function OwnerMaterialLibrary({
                 type="search"
                 aria-label={t('library.search')}
                 value={query}
-                placeholder={t('library.search')}
+                placeholder={t('navigation.search')}
+                title={t('library.search')}
                 maxLength={240}
                 onChange={(e) => changeQuery(e.target.value)}
               />
@@ -431,7 +432,11 @@ function OwnerMaterialLibrary({
                 </button>
               </div>
             </DetailsMenu>
-            <DetailsMenu className={css.addMenu} resetKey={String(reading)} closeOnSelect>
+            <DetailsMenu
+              className={`${css.addMenu} ${css.libraryMore}`}
+              resetKey={String(reading)}
+              closeOnSelect
+            >
               <summary aria-label={t('retrieval.keyword.moreDetails')}>
                 <MoreHorizontal size={16} />
               </summary>

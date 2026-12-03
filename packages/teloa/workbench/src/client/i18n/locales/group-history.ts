@@ -1,5 +1,18 @@
 export const GROUP_HISTORY_ROWS = [
   [
+    'group.history.empty',
+    '当前查看范围还没有消息',
+    '目前的查看範圍還沒有訊息',
+    'No messages in this view yet',
+    'この表示範囲にはまだメッセージがありません',
+    '이 보기에는 아직 메시지가 없습니다',
+    'Chưa có tin nhắn trong phạm vi này',
+    'Todavía no hay mensajes en esta vista',
+    'Aucun message dans cette vue pour le moment',
+    'Noch keine Nachrichten in dieser Ansicht',
+    'Ainda não há mensagens nesta visualização',
+  ],
+  [
     'group.history.latestMessages',
     '回到最新消息',
     '回到最新訊息',

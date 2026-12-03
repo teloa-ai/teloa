@@ -202,11 +202,11 @@ export default function SignedInConversation({
   }, [chat.id])
   function openConversation(id: string, message?: string) {
     if (!home) chat.select(id, false)
-    onEngaged()
     const target = new URLSearchParams({ conversation: id })
     if (message) target.set('message', message)
     if (location.hash !== '#' + target) location.hash = target.toString()
     else if (message) locationChanged()
+    onEngaged()
   }
   const main = (
     <div
