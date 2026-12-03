@@ -110,6 +110,34 @@
   },
   {
     "pages": ["C05"],
+    "packageDirectory": "packages/client/ui-sidebar-right",
+    "sourceRevision": {
+      "version": "0.2.2-rc.5",
+      "commit": "9c2670d3bce5275e0d1610272958121af87787bb"
+    },
+    "files": [
+      ["src/client/tab-registry.ts", "files/sidebar/registry.ts"],
+      ["src/client/tabs/guide/GuideBody.tsx", "files/sidebar/GuideBody.tsx"],
+      ["src/client/tabs/guide/GuideBody.module.css", "files/sidebar/GuideBody.module.css"],
+      ["src/client/tabs/guide/GuideTitle.tsx", "files/sidebar/GuideTitle.tsx"]
+    ]
+  },
+  {
+    "pages": ["C05", "S10"],
+    "packageDirectory": "packages/client/ui-sidebar-browser",
+    "sourceRevision": {
+      "version": "0.2.2-rc.5",
+      "commit": "9c2670d3bce5275e0d1610272958121af87787bb"
+    },
+    "files": [
+      ["src/client/view/BrowserBody.tsx", "files/sidebar/browser/BrowserBody.tsx"],
+      ["src/client/view/Browser.module.css", "files/sidebar/browser/Browser.module.css"],
+      ["src/client/browser/BrowserNavigation.ts", "files/sidebar/browser/BrowserNavigation.ts"],
+      ["src/client/browser/url.ts", "files/sidebar/browser/url.ts"]
+    ]
+  },
+  {
+    "pages": ["C05"],
     "packageDirectory": "packages/client/ui-sidebar-terminal",
     "files": [
       ["src/client/LazyTerminalBody.tsx", "terminals/TerminalBody.tsx"],

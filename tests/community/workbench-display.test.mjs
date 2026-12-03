@@ -481,7 +481,8 @@ test(
       paragraph = log.locator('p').filter({ hasText: 'Visible font sample' }),
       block = log.locator('pre code').filter({ hasText: 'block-probe' })
     await block.waitFor()
-    await page.getByRole('button', { name: '文件浏览器', exact: true }).click()
+    await page.getByRole('button', { name: '工具侧栏', exact: true }).click()
+    await page.getByRole('button', { name: '工作区文件', exact: true }).click()
     await page
       .locator('[data-environment-files]')
       .getByRole('button', { name: '新建终端', exact: true })

@@ -1,28 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DirectoryEntry, EnvironmentDirectory } from '@teloa/protocol'
 import {
-  IconFolderCloseRegular,
-  IconFolderOpenRegular,
   IconPauseOutlineRegular,
   IconPlayOutlineRegular,
   IconRefreshOutlineRegular,
 } from '../conversation/primitives/icons/index.tsx'
 import { DesktopOpenAction } from './open-in-app/DesktopOpenAction.tsx'
 import { PathLabel } from './PathLabel.tsx'
-import { FileTypeIcon } from '../conversation/primitives/FileTypeIcon.tsx'
+import { DirectoryEntryRow, sortDirectoryEntries } from './DirectoryEntryRow.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { TeamRequestError, teamRequest } from '../teams-client.ts'
 import { useDirectoryRefresh, type DirectoryReader } from './use-directory-refresh.ts'
 import css from './FilesBody.module.css'
 
-const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
-function sorted(entries: DirectoryEntry[]) {
-  return [...entries].sort(
-    (a, b) =>
-      Number(b.kind === 'directory') - Number(a.kind === 'directory') ||
-      byName.compare(a.name, b.name),
-  )
-}
 interface TreeProps {
   environment: string
   observe: (reader: DirectoryReader) => () => void
@@ -127,7 +117,7 @@ function Level({ path, tree }: { path: string; tree: TreeProps }) {
     <>
       {problem}
       {page.entries.length === 0 && <li className={css.note}>{t('workingFile.empty')}</li>}
-      {sorted(page.entries).map((item) => (
+      {sortDirectoryEntries(page.entries).map((item) => (
         <Entry key={item.path} item={item} tree={tree} />
       ))}
       {page.next && (
@@ -144,36 +134,21 @@ function Entry({ item, tree }: { item: DirectoryEntry; tree: TreeProps }) {
   const [expanded, setExpanded] = useState(false)
   return (
     <li className={css.item} data-files-entry={item.kind} data-files-path={item.path}>
-      {item.kind === 'directory' ? (
-        <>
-          <button
-            type="button"
-            className={css.row}
-            aria-expanded={expanded}
-            onClick={() => setExpanded((v) => !v)}
-          >
-            {expanded ? (
-              <IconFolderOpenRegular className={css.icon} size={16} />
-            ) : (
-              <IconFolderCloseRegular className={css.icon} size={16} />
-            )}
-            <span className={css.name}>{item.name}</span>
-          </button>
-          {expanded && (
-            <ul className={css.level}>
-              <Level path={item.path} tree={tree} />
-            </ul>
-          )}
-        </>
-      ) : item.kind === 'file' ? (
-        <button type="button" className={css.row} onClick={() => tree.openFile(item)}>
-          <FileTypeIcon path={item.name} size={16} className={css.fileIcon} />
-          <span className={css.name}>{item.name}</span>
-        </button>
-      ) : (
-        <span className={css.other} aria-disabled="true">
-          {item.name}
-        </span>
+      <DirectoryEntryRow
+        entry={item}
+        expanded={item.kind === 'directory' ? expanded : undefined}
+        open={
+          item.kind === 'directory'
+            ? () => setExpanded((v) => !v)
+            : item.kind === 'file'
+              ? () => tree.openFile(item)
+              : undefined
+        }
+      />
+      {expanded && (
+        <ul className={css.level}>
+          <Level path={item.path} tree={tree} />
+        </ul>
       )}
     </li>
   )

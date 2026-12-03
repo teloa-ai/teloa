@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdir, truncate, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 
@@ -58,7 +58,7 @@ test(
       writeFile(large, '%PDF-1.7\n'),
     ])
     await truncate(large, 8 * 1024 * 1024 + 1)
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 900 } })
     page.setDefaultTimeout(12000)
@@ -110,8 +110,9 @@ test(
       }
     })
     await page.goto(base + '/#conversation=' + conversation.id)
-    await page.getByRole('button', { name: '文件浏览器', exact: true }).click()
-    const panel = page.getByRole('complementary', { name: '文件浏览器' })
+    await page.getByRole('button', { name: '工具侧栏', exact: true }).click()
+    await page.getByRole('button', { name: '工作区文件', exact: true }).click()
+    const panel = page.getByRole('complementary', { name: '工具侧栏' })
     const open = async (name) => {
       await panel.getByRole('tab', { name: '文件', exact: true }).click()
       await panel.getByRole('button', { name, exact: true }).click()

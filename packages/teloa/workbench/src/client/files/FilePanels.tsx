@@ -7,9 +7,10 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from 'react'
-import { Files, FileText, ListTree, Maximize, Minimize, X } from 'lucide-react'
+import { Maximize, Minimize, PanelRightClose } from 'lucide-react'
 import type {
   ConversationPlace,
   DialogueEmployee,
@@ -20,36 +21,29 @@ import { useI18n } from '../i18n/provider.tsx'
 import { FilesBody } from './FilesBody.tsx'
 import { WorkingFilePreview, type FileDisplay, type FileTab } from './WorkingFilePreview.tsx'
 import css from './FilePanels.module.css'
-import { TerminalGuide } from '../terminals/TerminalGuide.tsx'
-import { TerminalTitle } from '../terminals/TerminalTitle.tsx'
+import { workbenchSidebarTools } from './sidebar/tools.ts'
+import { GuideBody } from './sidebar/GuideBody.tsx'
+import type { SidebarTool, SidebarGuideHost, SidebarTabSources } from './sidebar/registry.ts'
+import type { TabId } from './dockkit/index.ts'
+import { fileKey } from './sidebar/workspace-tabs.tsx'
 import { useBusinessRead } from '../business/read.tsx'
 import type { useTerminalLauncher } from '../terminals/use-terminal-launcher.ts'
 import { teamRequest } from '../teams-client.ts'
-import { DockedFileTabs, dockedView, useFileDock, type FileDockTab } from './DockedFileTabs.tsx'
-import { SidebarRightTabTitle } from '../conversation/inspection/SidebarRightTabTitle.tsx'
-import { SidebarRightTabBody } from '../conversation/inspection/SidebarRightTabBody.tsx'
+import { DockedFileTabs, dockedView, useFileDock } from './DockedFileTabs.tsx'
 import type { BusinessTabTarget } from '../conversation/inspection/use-conversation-panels.ts'
-import { BusinessNavigationContext } from '../business/route.ts'
 import { useKeyboard, useKeyboardTarget } from '../shortcuts/use-shortcuts.ts'
 import type { DirectoryOwner } from '../work/directory-data.ts'
 import {
   useTaskInspection,
   type TaskTabTarget,
 } from '../conversation/inspection/use-task-inspection.ts'
-const ConversationOverview = lazy(() => import('../conversation/overview/ConversationOverview.tsx'))
-const TaskInspection = lazy(() => import('../conversation/inspection/TaskInspection.tsx'))
-const EmployeeInspection = lazy(() => import('../conversation/inspection/EmployeeInspection.tsx'))
-const BusinessPage = lazy(() => import('../business/BusinessPage.tsx'))
 const TerminalBody = lazy(() => import('../terminals/TerminalBody.tsx'))
 const narrowPanel = '(max-width: 740px)'
 
-function fileKey(tab: Pick<FileTab, 'environment' | 'path'>) {
-  return tab.environment + ':' + tab.path
-}
-
 export default function FilePanels({
   visible,
-  fileTreeRef,
+  toolRequest,
+  toolHandled,
   place,
   changingPlace,
   conversation,
@@ -79,7 +73,8 @@ export default function FilePanels({
   workRevision,
 }: {
   visible: boolean
-  fileTreeRef: (button: HTMLElement | null) => void
+  toolRequest: { kind: string } | undefined
+  toolHandled: () => void
   place: ConversationPlace
   changingPlace: boolean
   conversation: string
@@ -111,6 +106,26 @@ export default function FilePanels({
   const { t } = useI18n(),
     [tabs, setTabs] = useState<FileTab[]>([]),
     [activeKey, setActiveKey] = useState<string | null>(null)
+  const plugins = useSyncExternalStore(
+    workbenchSidebarTools.subscribe,
+    workbenchSidebarTools.getSnapshot,
+  )
+  const [treeOpened, setTreeOpened] = useState(false)
+  const [pages, setPages] = useState<{ id: string; tool: string; title?: string }[]>([])
+  const [activePage, setActivePage] = useState<string>()
+  useEffect(() => {
+    setPages((prior) =>
+      prior.every((page) => plugins.some((tool) => tool.id === page.tool))
+        ? prior
+        : prior.filter((page) => plugins.some((tool) => tool.id === page.tool)),
+    )
+  }, [plugins])
+  const nextPage = useRef(0)
+  const unpinned = useSyncExternalStore(
+    workbenchSidebarTools.subscribe,
+    workbenchSidebarTools.getUnpinned,
+  )
+  const pendingFocus = useRef<string>()
   const updateFileDisplay = useCallback(
     (environment: string, path: string, patch: Partial<FileDisplay>) => {
       setTabs((all) => {
@@ -145,12 +160,10 @@ export default function FilePanels({
   const readingWork = overviewActive || taskActive || employeeActive || businessActive
   const businessTitle =
     businessTab && place.teams.find((team) => team.id === businessTab.team)?.name
-  const session = owner.sessionId
   const task = useTaskInspection(conversation, taskTab, workRevision)
   const sidebar = useRef<HTMLElement>(null)
-  const treeTab = useRef<HTMLElement | null>(null)
   const taskTrigger = useRef<HTMLButtonElement | null>(null)
-  const focusAfterChange = useRef<'tab' | 'return' | 'tree' | null>(null)
+  const focusAfterChange = useRef<'tab' | 'return' | 'tree' | 'remaining' | null>(null)
   const [visitedFiles, setVisitedFiles] = useState(!readingWork)
   useEffect(() => {
     if (visible) setOpened(true)
@@ -208,7 +221,7 @@ export default function FilePanels({
       ) ?? []),
     ].find((item) => item.dataset.workbenchDockContent === identity && item.getClientRects().length)
     const reload = content?.querySelector<HTMLButtonElement>(
-      '[data-files-reload], [data-file-preview-reload]',
+      '[data-files-reload], [data-file-preview-reload], [data-sidebar-page-refresh]',
     )
     if (reload) return () => reload.click()
   })
@@ -218,10 +231,12 @@ export default function FilePanels({
     const tab = Object.values(dock.layout.tabs).find(
       (item) => item.id === target.dataset.workbenchDockTabId,
     )
-    if (tab?.kind === 'guide') return () => dock.controller.closeTab(tab.id)
+    if (tab?.kind === 'guide' && Object.keys(dock.layout.tabs).length > 1)
+      return () => dock.controller.closeTab(tab.id)
     if (tab) return dock.content.get(tab.contentId)?.close
   })
   function selectTerminal(tab: TerminalView) {
+    setActivePage(undefined)
     showFiles()
     setActiveKey(null)
     setTerminal(tab)
@@ -256,6 +271,7 @@ export default function FilePanels({
     name: string,
     exact = false,
   ) {
+    setActivePage(undefined)
     setTerminal(null)
     const tab: FileTab = {
       ...location,
@@ -320,30 +336,21 @@ export default function FilePanels({
     if (!place.directory) return <p role="status">{t('place.profilePending')}</p>
   }
   function selectTree() {
+    setTreeOpened(true)
+    setActivePage(undefined)
     showFiles()
     setActiveKey(null)
     setTerminal(null)
   }
-  const treeName = t('workingFile.tree')
-  const views: FileDockTab[] = [
-    {
-      id: 'tree',
-      name: treeName,
-      title: (
-        <span
-          ref={(element) => {
-            treeTab.current = element?.closest<HTMLElement>('[role=tab]') ?? null
-          }}
-          data-file-tree-tab
-          className={css.chip}
-        >
-          <Files size={15} />
-          {treeName}
-        </span>
-      ),
-      select: selectTree,
-      retain: true,
-      render: (shown) => (
+  const listed = list.data?.terminals ?? []
+  const terminals =
+    terminal && !listed.some((item) => item.id === terminal.id) ? [...listed, terminal] : listed
+  const sources: SidebarTabSources = {
+    files: {
+      treeOpened,
+      treeName: t('workingFile.tree'),
+      selectTree,
+      renderTree: (shown) => (
         <div className={css.body}>
           {chosen?.available && chosen.online && place.directory && (
             <div className={css.tree} hidden={changingPlace}>
@@ -360,157 +367,105 @@ export default function FilePanels({
           {environmentContent()}
         </div>
       ),
-    },
-  ]
-  if (overviewTab) {
-    const name = t('overview.title')
-    views.push({
-      id: 'overview',
-      name,
-      title: (
-        <span className={css.chip}>
-          <ListTree size={15} />
-          {name}
-        </span>
-      ),
-      retain: true,
-      select: showOverview,
-      render: () => (
-        <div className={css.body}>
-          <Suspense fallback={null}>
-            <ConversationOverview
-              key={conversation}
-              conversation={conversation}
-              revision={workRevision}
-              openTask={(item, trigger) => {
-                taskTrigger.current = trigger
-                focusAfterChange.current = 'tab'
-                showTask(item)
-              }}
-            />
-          </Suspense>
-        </div>
-      ),
-    })
-  }
-  if (taskTab) {
-    const name = task.view?.task.title ?? t('sidebarRight.tab.task')
-    views.push({
-      id: 'task:' + taskTab.id,
-      name,
-      title: (
-        <SidebarRightTabTitle
-          initialTitle={t('sidebarRight.tab.task')}
-          title={task.view?.task.title}
-        />
-      ),
-      select: () => showTask(taskTab),
-      close: () => {
-        focusAfterChange.current = 'return'
-        closeTask()
-      },
-      render: () => (
-        <div className={css.body} data-conversation-task-tab={taskTab.id}>
-          <Suspense fallback={null}>
-            <TaskInspection
-              key={taskTab.id}
-              read={task}
-              session={session}
-              draftScope={session + ':' + owner.workspace.id}
-            />
-          </Suspense>
-        </div>
-      ),
-    })
-  }
-  if (employeeTab) {
-    const name = employeeTab.name
-    views.push({
-      id: 'employee:' + employeeTab.id,
-      name,
-      title: name,
-      retain: true,
-      select: () => showEmployee(employeeTab.id),
-      close: closeEmployee,
-      render: () => (
-        <div className={css.body} data-conversation-employee-tab={employeeTab.id}>
-          <Suspense fallback={null}>
-            <EmployeeInspection
-              key={employeeTab.id}
-              employee={employeeTab}
-              session={session}
-              revision={workRevision}
-            />
-          </Suspense>
-        </div>
-      ),
-    })
-  }
-  if (businessTab) {
-    const name = businessTitle ?? t('sidebarRight.tab.business')
-    views.push({
-      id: 'business:' + businessTab.team,
-      name,
-      title: name,
-      select: () => showBusiness(businessTab.location),
-      close: closeBusiness,
-      render: () => (
-        <div className={css.body} data-conversation-business-tab={businessTab.team}>
-          <SidebarRightTabBody
-            target={businessTab.team}
-            hasEvidence={false}
-            render={() => (
-              <BusinessNavigationContext.Provider
-                value={{ location: businessTab.location, follow: showBusiness }}
-              >
-                <Suspense fallback={null}>
-                  <BusinessPage owner={owner} onSessionRefresh={onSessionRefresh} />
-                </Suspense>
-              </BusinessNavigationContext.Provider>
-            )}
-          />
-        </div>
-      ),
-    })
-  }
-  for (const file of tabs) {
-    const key = fileKey(file)
-    views.push({
-      id: 'file:' + key,
-      name: file.title,
-      title: (
-        <span title={file.name + ' · ' + file.path} className={css.chip}>
-          <FileText size={14} />
-          {file.title}
-        </span>
-      ),
-      select: () => {
+      tabs,
+      selectFile: (key) => {
         showFiles()
+        setActivePage(undefined)
         setActiveKey(key)
         setTerminal(null)
       },
-      close: () => {
+      closeFile: (key) => {
         setTabs((all) => all.filter((entry) => fileKey(entry) !== key))
         if (activeKey === key) {
           setActiveKey(null)
           focusAfterChange.current = 'tree'
         }
       },
-      render: () => <div className={css.body}>{environmentContent(file)}</div>,
-    })
+      renderFile: (file) => <div className={css.body}>{environmentContent(file)}</div>,
+    },
+    terminals: {
+      terminals,
+      defaultName: t('pty.title'),
+      selectTerminal,
+      editTerminal,
+      renderTerminal: (item) => (
+        <div className={css.body}>{environmentContent(undefined, item)}</div>
+      ),
+    },
+    work: {
+      t,
+      owner,
+      conversation,
+      workRevision,
+      overviewTab,
+      showOverview,
+      taskTab,
+      task,
+      showTask,
+      openTask: (item, trigger) => {
+        taskTrigger.current = trigger
+        focusAfterChange.current = 'tab'
+        showTask(item)
+      },
+      closeTask: () => {
+        focusAfterChange.current = 'return'
+        closeTask()
+      },
+      employeeTab,
+      showEmployee,
+      closeEmployee,
+      businessTab,
+      businessTitle,
+      showBusiness,
+      closeBusiness,
+      onSessionRefresh,
+    },
   }
-  const listed = list.data?.terminals ?? []
-  const terminals =
-    terminal && !listed.some((item) => item.id === terminal.id) ? [...listed, terminal] : listed
-  for (const [index, item] of terminals.entries()) {
-    const name = item.title ?? t('pty.title') + ' ' + (index + 1)
+  const views = plugins.flatMap((tool) => tool.tabs?.(sources) ?? [])
+  function selectPage(id: string) {
+    showFiles()
+    setTerminal(null)
+    setActiveKey(null)
+    setActivePage(id)
+  }
+  for (const page of pages) {
+    const plugin = plugins.find((tool) => tool.id === page.tool)
+    if (!plugin?.Page) continue
+    const { Page, icon: Icon } = plugin
+    const name = page.title ?? t(plugin.title)
     views.push({
-      id: 'terminal:' + item.id,
+      id: page.id,
       name,
-      title: <TerminalTitle title={name} rename={(next) => void editTerminal(item, next)} />,
-      select: () => selectTerminal(item),
-      close: () => void editTerminal(item),
-      render: () => <div className={css.body}>{environmentContent(undefined, item)}</div>,
+      title: (
+        <span className={css.chip}>
+          <Icon size={15} />
+          {name}
+        </span>
+      ),
+      retain: plugin.keepMounted === true,
+      select: () => selectPage(page.id),
+      close: () => {
+        setPages((prior) => prior.filter((tab) => tab.id !== page.id))
+        if (activePage === page.id) {
+          focusAfterChange.current = 'remaining'
+          setActivePage(undefined)
+        }
+      },
+      render: () => (
+        <div className={css.body}>
+          <Suspense fallback={<p role="status">{t('navigation.reading')}</p>}>
+            <Page
+              conversation={conversation}
+              personal={place.fixed === false}
+              setTitle={(title) =>
+                setPages((prior) =>
+                  prior.map((tab) => (tab.id === page.id ? { ...tab, title } : tab)),
+                )
+              }
+            />
+          </Suspense>
+        </div>
+      ),
     })
   }
   const selection =
@@ -520,13 +475,57 @@ export default function FilePanels({
     (overviewActive && 'overview') ||
     (terminal && 'terminal:' + terminal.id) ||
     (activeKey && 'file:' + activeKey) ||
-    'tree'
+    (activePage && views.some((tab) => tab.id === activePage) && activePage) ||
+    (treeOpened ? 'tree' : 'guide')
   const dock = useFileDock(views, selection, visible)
+  const host: SidebarGuideHost = {
+    environment: chosen,
+    terminalReady: launcher.available && !launcher.busy,
+    openTerminal: (shell) => launcher.launch(shell),
+    openTree: () => {
+      selectTree()
+      return 'tree'
+    },
+  }
+  async function chooseTool(tool: SidebarTool, guideId?: TabId, shell?: string) {
+    if (tool.guide?.disabled?.(host)) return
+    let id: string | undefined
+    if (tool.guide?.open) id = await tool.guide.open(host, shell)
+    else if (tool.Page) {
+      id = tool.multiple ? tool.id + ':' + ++nextPage.current : tool.id
+      const pageId = id
+      setPages((prior) =>
+        prior.some((item) => item.id === pageId)
+          ? prior
+          : [...prior, { id: pageId, tool: tool.id }],
+      )
+      selectPage(pageId)
+    }
+    if (id) {
+      pendingFocus.current = id
+      dock.reveal(id, guideId)
+    }
+  }
+  useEffect(() => {
+    if (!visible || !toolRequest) return
+    const tool = plugins.find((item) => item.id === toolRequest.kind)
+    if (tool) void chooseTool(tool)
+    toolHandled()
+  }, [visible, toolRequest])
   useLayoutEffect(() => {
-    // The tab host must clear inert before a queued keyboard request can focus the tree.
-    fileTreeRef(visible && dock.layout.expanded ? treeTab.current : null)
     restoreBusinessFocus()
-    return () => fileTreeRef(null)
+    if (!visible || !pendingFocus.current) return
+    const selected = [
+      ...(sidebar.current?.querySelectorAll<HTMLElement>('[role=tab][aria-selected=true]') ?? []),
+    ].find(
+      (tab) =>
+        tab.querySelector<HTMLElement>('[data-workbench-dock-content]')?.dataset
+          .workbenchDockContent === pendingFocus.current,
+    )
+    if (selected) {
+      pendingFocus.current = undefined
+      selected.focus()
+    }
   })
   useLayoutEffect(() => {
     const request = focusAfterChange.current
@@ -539,18 +538,30 @@ export default function FilePanels({
       }
       return
     }
-    const tab = [
+    const selectedTabs = [
       ...(sidebar.current?.querySelectorAll<HTMLElement>('[role=tab][aria-selected=true]') ?? []),
-    ].find(
-      (element) =>
-        element.querySelector<HTMLElement>('[data-workbench-dock-content]')?.dataset
-          .workbenchDockContent === (request === 'tree' ? 'tree' : selection),
-    )
+    ]
+    const target = request === 'tree' && treeOpened ? 'tree' : selection
+    const idOf = (element: HTMLElement) =>
+      element.querySelector<HTMLElement>('[data-workbench-dock-content]')?.dataset
+        .workbenchDockContent
+    const match = selectedTabs.find((element) => idOf(element) === target)
+    const tab =
+      match ??
+      (request === 'remaining' || (request === 'tree' && !treeOpened)
+        ? selectedTabs.find((element) => {
+            const id = idOf(element)
+            return (
+              element.getClientRects().length > 0 &&
+              (id === 'guide' || views.some((view) => view.id === id))
+            )
+          })
+        : undefined)
     if (tab) {
       focusAfterChange.current = null
       tab.focus()
     }
-  }, [dock.layout, selection, overviewActive, visible])
+  }, [dock.layout, selection, overviewActive, treeOpened, visible])
   if (!visible && !opened) return null
   const sizing = width ? { flexBasis: width } : undefined
   return [
@@ -558,7 +569,7 @@ export default function FilePanels({
       key="surface"
       ref={sidebar}
       className={css.panel}
-      aria-label={t('workingFile.panel')}
+      aria-label={t('sidebarTools.panel')}
       data-environment-files
       data-file-panel-collapsed={!visible || undefined}
       data-file-panel-fullscreen={(visible && fullscreen) || undefined}
@@ -567,7 +578,7 @@ export default function FilePanels({
       <div
         className={css.sizer}
         role="separator"
-        aria-label={t('workingFile.panel')}
+        aria-label={t('sidebarTools.panel')}
         aria-orientation="vertical"
         tabIndex={0}
         aria-valuemin={250}
@@ -626,9 +637,9 @@ export default function FilePanels({
           closeTab: t('market.common.close'),
           closeTabFor: (tab) =>
             t('workingFile.closeTab', {
-              name: dock.content.get(tab.contentId)?.name ?? t('workingFile.newPane'),
+              name: dock.content.get(tab.contentId)?.name ?? t('sidebarTools.start'),
             }),
-          tabNameFor: (tab) => dock.content.get(tab.contentId)?.name ?? t('workingFile.newPane'),
+          tabNameFor: (tab) => dock.content.get(tab.contentId)?.name ?? t('sidebarTools.start'),
           addTab: t('workingFile.newPane'),
           dockFloat: t('workingFile.dockPane'),
           closeFloat: t('market.common.close'),
@@ -639,35 +650,40 @@ export default function FilePanels({
             top: t('workingFile.moveHere'),
             bottom: t('workingFile.moveHere'),
           },
-          tabList: t('workingFile.panel'),
+          tabList: t('sidebarTools.panel'),
         }}
-        seed={() => (
-          <div className={css.guide}>
-            <button
-              type="button"
-              onClick={() => {
-                selectTree()
-                const tree = Object.values(dock.layout.tabs).find((tab) => tab.contentId === 'tree')
-                if (tree) dock.controller.focusTab(tree.id)
-              }}
-            >
-              {treeName}
-            </button>
-            <TerminalGuide
-              target={chosen}
-              disabled={!launcher.available || launcher.busy}
-              launch={(shell) => void launcher.launch(shell)}
-            />
-          </div>
+        guideLabel={t('sidebarTools.start')}
+        seed={(guideId) => (
+          <GuideBody
+            tools={plugins}
+            host={host}
+            unpinned={unpinned}
+            pin={workbenchSidebarTools.setPinned}
+            choose={(tool, shell) => void chooseTool(tool, guideId, shell)}
+          />
         )}
         chrome={
           <div className={css.strip}>
-            <TerminalGuide
-              key={chosen?.id ?? ''}
-              target={chosen}
-              disabled={!launcher.available || launcher.busy}
-              launch={(shell) => void launcher.launch(shell)}
-            />
+            {!Object.values(dock.layout.nodes).some(
+              (node) =>
+                node.kind === 'pane' &&
+                node.activeTabId &&
+                dock.layout.tabs[node.activeTabId]?.kind === 'guide',
+            ) &&
+              plugins
+                .filter((tool) => tool.guide?.toolbar)
+                .map((tool) => (
+                  <button
+                    key={tool.id}
+                    type="button"
+                    aria-label={t(tool.title)}
+                    title={t(tool.title)}
+                    disabled={tool.guide?.disabled?.(host)}
+                    onClick={() => void chooseTool(tool)}
+                  >
+                    <tool.icon size={16} />
+                  </button>
+                ))}
             <button
               ref={modeButton}
               type="button"
@@ -680,8 +696,8 @@ export default function FilePanels({
             >
               {expanded ? <Minimize size={16} /> : <Maximize size={16} />}
             </button>
-            <button type="button" aria-label={t('workingFile.close')} onClick={close}>
-              <X size={16} />
+            <button type="button" aria-label={t('sidebarTools.close')} onClick={close}>
+              <PanelRightClose size={16} />
             </button>
           </div>
         }

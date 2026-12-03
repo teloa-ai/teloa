@@ -1,4 +1,9 @@
-import { diagnosticCopyBytes, diagnosticRow, type DiagnosticSelection } from '@teloa/protocol'
+import {
+  diagnosticCopyBytes,
+  diagnosticRow,
+  type DiagnosticSelection,
+  type DiagnosticRow,
+} from '@teloa/protocol'
 
 export type DiagnosticDownload = { blob: Blob; filename: string; incomplete: boolean }
 const failure = (code: string) =>
@@ -13,6 +18,29 @@ export async function downloadDiagnostic(
   signal: AbortSignal,
   send: typeof fetch = fetch,
 ): Promise<DiagnosticDownload> {
+  const rows = await readDiagnosticRows(selection, signal, send)
+  const last = rows.at(-1)!
+  const byRun = 'executionId' in selection
+  return {
+    blob: new Blob(
+      rows.map((row) => JSON.stringify(row) + '\n'),
+      { type: 'application/x-ndjson' },
+    ),
+    filename:
+      'teloa-' +
+      (byRun
+        ? 'execution-diagnostic-' + selection.executionId
+        : 'conversation-diagnostic-' + selection.conversationId) +
+      '.ndjson',
+    incomplete: last.kind === 'summary' && (!last.complete || last.truncated),
+  }
+}
+
+export async function readDiagnosticRows(
+  selection: DiagnosticSelection,
+  signal: AbortSignal,
+  send: typeof fetch = fetch,
+): Promise<DiagnosticRow[]> {
   const byRun = 'executionId' in selection,
     id = byRun ? selection.executionId : selection.conversationId
   signal.throwIfAborted()
@@ -93,14 +121,7 @@ export async function downloadDiagnostic(
     )
       throw failure('invalid-response')
     signal.throwIfAborted()
-    return {
-      blob: new Blob(
-        rows.map((row) => JSON.stringify(row) + '\n'),
-        { type: 'application/x-ndjson' },
-      ),
-      filename: 'teloa-' + (byRun ? 'execution' : 'conversation') + '-diagnostic-' + id + '.ndjson',
-      incomplete: !last.complete || last.truncated,
-    }
+    return rows
   } finally {
     signal.removeEventListener('abort', cancel)
     if (!finished) await reader.cancel().catch(() => {})

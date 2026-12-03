@@ -41,6 +41,31 @@ export async function checkConversationInsights({ f, page, path, chat, other, pr
     (v) => ['completed', 'failed', 'needs-review'].includes(v.state),
     'second native turn',
   ).then((v) => assert.equal(v.state, 'completed', v.reviewReason))
+  await button('工具侧栏').click()
+  const sidebar = page.getByRole('complementary', { name: '工具侧栏', exact: true })
+  await sidebar.getByRole('button', { name: '会话数据诊断', exact: true }).click()
+  const inspector = sidebar.locator('[data-sidebar-diagnostics]')
+  const chip = sidebar.getByRole('tab', { name: '会话数据诊断', selected: true })
+  assert.ok(
+    await chip
+      .locator('[data-dockkit-tab-title]')
+      .evaluate((title) => title.scrollWidth <= title.clientWidth + 1),
+  )
+  const event = inspector.locator('summary').filter({ hasText: 'user/message' }).first()
+  await event.click()
+  await inspector.locator('pre:visible').filter({ hasText: prompt }).first().waitFor()
+  await inspector.getByRole('button', { name: '按轮次查看' }).click()
+  await inspector
+    .locator('summary')
+    .filter({ hasText: /^第 2 轮$/ })
+    .waitFor()
+  if (evidence)
+    await sidebar.screenshot({ path: join(evidence, 'sidebar-session-diagnostics.png') })
+  await inspector.getByRole('button', { name: '平台事件', exact: true }).click()
+  const runs = inspector.locator('details > summary')
+  await runs.first().click()
+  await inspector.getByText('messageCommitted', { exact: true }).first().waitFor()
+  await sidebar.getByRole('button', { name: '收起工具侧栏', exact: true }).click()
   const desktopNav = page.getByRole('navigation', { name: '轮次导航' })
   await desktopNav.waitFor()
   const [firstMark, secondMark] = await desktopNav.locator('button').evaluateAll((nodes) =>

@@ -195,7 +195,7 @@ test(
           ).reduce((a, b) => a + b, 0)
       await until(streams, (n) => n === 1, 'one shared SSE')
       phase = 'opening the terminal and its side chat'
-      await page.getByRole('button', { name: '文件浏览器', exact: true }).click()
+      await page.getByRole('button', { name: '工具侧栏', exact: true }).click()
       const files = page.locator('[data-environment-files]'),
         button = (loc, name) => loc.getByRole('button', { name, exact: true })
       await button(files, '新建终端').click()

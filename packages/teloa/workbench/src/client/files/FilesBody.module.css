@@ -59,7 +59,7 @@
 
 /* Every nested level indents by one step; the root level sits under the header. */
 .level .level {
-  padding-left: 18px;
+  padding-inline-start: 18px;
 }
 
 .item {
@@ -78,7 +78,7 @@
   padding: 5px 10px;
   color: inherit;
   font: inherit;
-  text-align: left;
+  text-align: start;
   background: transparent;
   border: 0;
   border-radius: var(--dsw-radius-md);
@@ -175,4 +175,26 @@
    on the text's line and spaces it. */
 .titleIcon {
   flex: none;
+}
+
+.row {
+  min-height: 30px;
+  box-sizing: border-box;
+}
+.row:focus-visible {
+  outline: 2px solid var(--teloa-focus);
+  outline-offset: -2px;
+}
+.disclosure {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--teloa-muted);
+}
+.row[aria-expanded='true'] .disclosure {
+  transform: rotate(90deg);
+}
+@media (pointer: coarse) {
+  .row {
+    min-height: 38px;
+  }
 }

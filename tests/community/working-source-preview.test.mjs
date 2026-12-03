@@ -45,8 +45,9 @@ test(
       ).ok(),
     )
     await openWorkbenchPage(page, base + '/#conversation=' + conversation.id, 'signed-in')
-    await page.getByRole('button', { name: '文件浏览器', exact: true }).click()
-    const panel = page.getByRole('complementary', { name: '文件浏览器' })
+    await page.getByRole('button', { name: '工具侧栏', exact: true }).click()
+    await page.getByRole('button', { name: '工作区文件', exact: true }).click()
+    const panel = page.getByRole('complementary', { name: '工具侧栏' })
     await panel.getByRole('button', { name: 'sample.ts', exact: true }).click()
     const preview = panel.locator('[data-code-preview]'),
       code = preview.locator('pre code')

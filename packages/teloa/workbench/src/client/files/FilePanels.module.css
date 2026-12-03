@@ -32,14 +32,10 @@
 }
 .strip,
 .chip,
-.guide,
 .fileHeader {
   display: flex;
   align-items: center;
   gap: 4px;
-}
-.guide {
-  padding: 12px;
 }
 .panel button,
 .panel a {
@@ -58,6 +54,18 @@
   padding: 4px 6px;
   white-space: nowrap;
   cursor: pointer;
+}
+.strip button {
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+}
+.chip {
+  min-width: 0;
+}
+.chip svg {
+  flex: none;
 }
 .strip button:hover,
 .strip button[aria-selected='true'] {

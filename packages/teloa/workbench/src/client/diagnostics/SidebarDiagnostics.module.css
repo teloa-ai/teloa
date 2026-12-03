@@ -1,0 +1,80 @@
+.root {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  color: var(--teloa-text);
+  font-size: var(--teloa-font-control);
+}
+.bar,
+.root footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--teloa-border);
+}
+.views {
+  display: flex;
+  flex-wrap: wrap;
+}
+.root button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+.root button:hover,
+.root button[aria-pressed='true'],
+.records summary:hover {
+  background: var(--teloa-hover);
+}
+.body {
+  flex: 1;
+  overflow: auto;
+  padding: 8px;
+  min-height: 0;
+}
+.body p {
+  color: var(--teloa-muted);
+  padding: 8px;
+}
+.records details {
+  border-bottom: 1px solid var(--teloa-border);
+}
+.records summary {
+  cursor: pointer;
+  padding: 7px;
+  overflow-wrap: anywhere;
+}
+.records summary time,
+.event span:last-child {
+  float: inline-end;
+  color: var(--teloa-muted);
+  font-variant-numeric: tabular-nums;
+}
+.records pre {
+  padding: 8px;
+  max-height: 45vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--teloa-subtle);
+}
+.group > details,
+.event {
+  margin-inline-start: 14px;
+}
+.event {
+  padding: 5px;
+}
+.root footer {
+  border: 0;
+  border-top: 1px solid var(--teloa-border);
+}

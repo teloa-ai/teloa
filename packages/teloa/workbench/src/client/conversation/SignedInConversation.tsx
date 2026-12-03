@@ -1,16 +1,7 @@
 import { PrivateConversationModeLabel } from '../models/presets/PrivateConversationMode.tsx'
 import { ConversationPlanClock, useConversationPlans } from './ConversationPlanCard.tsx'
 import { ExecutionTeamEntry } from './agent-team/ExecutionTeamEntry.tsx'
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useReducer,
-  useRef,
-  useState,
-} from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ConversationOptions } from '../diagnostics/ConversationOptions.tsx'
 import type { TeloaFeedbackModel } from '../about/TeloaFeedbackClient.ts'
@@ -31,7 +22,7 @@ import css from '../WorkbenchFrame.module.css'
 import { ConversationUsage } from '../models/ConversationUsage.tsx'
 import { SideConversations } from '../side-chats/SideConversations.tsx'
 import { useTerminalLauncher } from '../terminals/use-terminal-launcher.ts'
-import { useKeyboard, useKeyboardTarget } from '../shortcuts/use-shortcuts.ts'
+import { useSidebarShortcuts } from '../files/sidebar/use-sidebar-shortcuts.ts'
 
 const ConversationDirectory = loadWorkbenchPage(async () => ({
   default: (await import('./directory/ConversationDirectory.tsx')).ConversationDirectory,
@@ -182,42 +173,24 @@ export default function SignedInConversation({
     chat.id,
     chat.changingPlace ? undefined : chat.place.data,
   )
-  const keyboard = useKeyboard()
-  const fileTreeButton = useRef<HTMLElement | null>(null)
-  const focusTreeFor = useRef<string>()
-  const attachFileTree = useCallback(
-    (button: HTMLElement | null) => {
-      fileTreeButton.current = button
-      if (button && chat.id && focusTreeFor.current === chat.id) {
-        focusTreeFor.current = undefined
-        button.click()
-        button.focus()
-      }
+  const [toolRequest, setToolRequest] = useState<{ conversation: string; kind: string }>()
+  function targetTool(kind: string) {
+    const conversation = chat.id
+    if (home || !conversation || !chat.place.data) return
+    return () => {
+      chooseFiles()
+      setToolRequest({ conversation, kind })
+      openFiles()
+    }
+  }
+  useSidebarShortcuts(
+    {
+      environment: chat.place.data?.environments.find(
+        (environment) => environment.id === chat.place.data?.environmentId,
+      ),
+      terminalReady: launcher.available && !launcher.busy,
     },
-    [chat.id],
-  )
-  useKeyboardTarget(keyboard, 'workspace.files', () =>
-    !home && chat.id && chat.place.data
-      ? () => {
-          const button = fileTreeButton.current
-          if (button) {
-            button.click()
-            button.focus()
-          } else {
-            focusTreeFor.current = chat.id
-            openFiles()
-          }
-        }
-      : undefined,
-  )
-  useKeyboardTarget(keyboard, 'terminal.new', () =>
-    !home && launcher.available && !launcher.busy
-      ? () => {
-          chooseFiles()
-          openFiles()
-          void launcher.launch()
-        }
-      : undefined,
+    targetTool,
   )
   const seed = useRef(initialDraft)
   useEffect(() => {
@@ -437,7 +410,8 @@ export default function SignedInConversation({
             <FilePanels
               key={chat.id}
               visible={filesOpen}
-              fileTreeRef={attachFileTree}
+              toolRequest={toolRequest?.conversation === chat.id ? toolRequest : undefined}
+              toolHandled={() => setToolRequest(undefined)}
               conversation={chat.id}
               place={panePlace}
               changingPlace={chat.changingPlace}

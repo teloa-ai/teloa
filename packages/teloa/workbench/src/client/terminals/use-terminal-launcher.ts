@@ -27,7 +27,10 @@ export function useTerminalLauncher(
       rows: 24,
       ...(shell ? { shell } : {}),
     })
-    if (tab && tab.conversationId === current.current) setOpened(tab)
+    if (tab && tab.conversationId === current.current) {
+      setOpened(tab)
+      return 'terminal:' + tab.id
+    }
   }
   return {
     launch,

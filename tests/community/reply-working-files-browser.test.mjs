@@ -98,7 +98,7 @@ test(
       if (/^\/api\/environments\/[^/]+\/file$/.test(url.pathname)) fileReads.push(url)
     })
     await card.getByRole('button', { name: path, exact: true }).click()
-    const panel = page.getByRole('complementary', { name: '文件浏览器' })
+    const panel = page.getByRole('complementary', { name: '工具侧栏' })
     await panel.getByRole('heading', { name: '本机最新原稿', exact: true }).waitFor()
     assert.equal(await picker.inputValue(), container.id)
     await writeFile(path, '# 本机再次保存')
@@ -111,7 +111,7 @@ test(
       ).searchParams.get('exactPath'),
       '1',
     )
-    const divider = await panel.getByRole('separator', { name: '文件浏览器' }).boundingBox()
+    const divider = await panel.getByRole('separator', { name: '工具侧栏' }).boundingBox()
     assert.ok(divider)
     const dividerY = divider.y + divider.height / 2
     await page.mouse.move(divider.x + divider.width / 2, dividerY)
@@ -119,7 +119,7 @@ test(
     await page.mouse.move(540, dividerY, { steps: 8 })
     await page.mouse.up()
     await panel.getByRole('button', { name: '分栏', exact: true }).click()
-    await panel.getByRole('tab', { name: '新标签页', exact: true }).click()
+    await panel.getByRole('tab', { name: '开始', exact: true }).click()
     await card.getByRole('button', { name: outside, exact: true }).click()
     await card.getByRole('alert').waitFor()
     await card.getByRole('button', { name: '在原环境打开 ' + outside, exact: true }).click()

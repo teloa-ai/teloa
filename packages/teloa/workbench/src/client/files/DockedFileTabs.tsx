@@ -1,3 +1,4 @@
+import { CompassGlyph } from './sidebar/GuideTitle.tsx'
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import {
   DockController,
@@ -25,12 +26,14 @@ export interface FileDockTab {
 export function useFileDock(tabs: readonly FileDockTab[], selection: string, expanded: boolean) {
   const [controller] = useState(() => {
     const dock = new DockController({
+      makeInitialTab: (id) => ({ id, contentId: guide, title: '', kind: guide }),
       makePaneTab: (id) => ({ id, contentId: guide, title: '', kind: guide }),
     })
     dock.setExpanded(expanded)
     return dock
   })
   const layout = useSyncExternalStore(controller.subscribe, controller.getSnapshot).state
+  const [reveal, setReveal] = useState<{ contentId: string; guideId: TabId | undefined }>()
   const lastSelection = useRef<string>()
   const content = new Map(tabs.map((tab) => [tab.id, tab]))
   // Follow host opens while leaving the other pane's selection to DockKit.
@@ -47,18 +50,48 @@ export function useFileDock(tabs: readonly FileDockTab[], selection: string, exp
       if (tab.kind !== guide && !content.has(tab.contentId)) controller.closeTab(tab.id)
     }
     const existing = new Set(entries().map((tab) => tab.contentId))
+    const picking = reveal && content.has(reveal.contentId) ? reveal : undefined
+    const source =
+      picking?.guideId ??
+      (moved && selection !== guide && focused && previous.tabs[focused]?.kind === guide
+        ? focused
+        : undefined)
+    const sourcePane = source && read().tabs[source] ? findTabPane(read(), source) : undefined
     for (const tab of tabs) {
       if (!existing.has(tab.id)) {
-        controller.openContent({ contentId: tab.id, title: tab.name, kind: 'workbench' })
+        controller.openContent({
+          contentId: tab.id,
+          title: tab.name,
+          kind: 'workbench',
+          ...(sourcePane?.host === 'dock' && tab.id === (picking?.contentId ?? selection)
+            ? { paneId: sourcePane.id }
+            : {}),
+        })
       }
     }
-    const next = entries().find((tab) => tab.contentId === selection)
-    const preferred = moved ? next?.id : focused && read().tabs[focused] ? focused : next?.id
+    const next = entries().find((tab) => tab.contentId === (picking?.contentId ?? selection))
+    const preferred =
+      picking || moved ? next?.id : focused && read().tabs[focused] ? focused : next?.id
+    if (source && next && next.kind !== guide && read().tabs[source]?.kind === guide)
+      controller.closeTab(source)
     const current = read().nodes[read().activePaneId]
-    if (preferred && current?.kind === 'pane' && current.activeTabId !== preferred)
+    if (
+      preferred &&
+      read().tabs[preferred] &&
+      current?.kind === 'pane' &&
+      current.activeTabId !== preferred
+    )
       controller.focusTab(preferred)
+    const root = read().nodes[read().rootId]
+    if (root?.kind === 'pane' && !root.tabs.length) controller.addTab(root.id)
+    if (picking) setReveal(undefined)
   })
-  return { controller, layout, content }
+  return {
+    controller,
+    layout,
+    content,
+    reveal: (contentId: string, guideId?: TabId) => setReveal({ contentId, guideId }),
+  }
 }
 
 export function dockedView(element: Element | null | undefined): HTMLElement | undefined {
@@ -69,13 +102,15 @@ export function DockedFileTabs({
   dock,
   chrome,
   seed,
+  guideLabel,
   labels,
   splitAllowed,
   onSplitReady,
 }: {
   dock: ReturnType<typeof useFileDock>
   chrome: ReactNode
-  seed: (pane: PaneId) => ReactNode
+  seed: (tab: TabId) => ReactNode
+  guideLabel: string
   labels: DockLabels
   splitAllowed: boolean
   onSplitReady: (split: (element: Element) => void) => void
@@ -115,7 +150,9 @@ export function DockedFileTabs({
       }
       canCloseTab={(id) => {
         const tab = layout.tabs[id]
-        return tab?.kind === guide || !!(tab && content.get(tab.contentId)?.close)
+        return tab?.kind === guide
+          ? Object.keys(layout.tabs).length > 1
+          : !!(tab && content.get(tab.contentId)?.close)
       }}
       minPaneFraction={0.2}
       dropZones="horizontal"
@@ -143,7 +180,14 @@ export function DockedFileTabs({
       keepMounted={(tab) => content.get(tab.contentId)?.retain === true}
       renderTabTitle={(tab) => (
         <span data-workbench-dock-content={tab.contentId} data-workbench-dock-tab-id={tab.id}>
-          {content.get(tab.contentId)?.title ?? labels.addTab}
+          {tab.kind === guide ? (
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <CompassGlyph size={15} />
+              {guideLabel}
+            </span>
+          ) : (
+            content.get(tab.contentId)?.title
+          )}
         </span>
       )}
       renderTab={(tab) => {
@@ -153,11 +197,11 @@ export function DockedFileTabs({
             data-workbench-dock-content={tab.contentId}
             data-workbench-dock-tab-id={tab.id}
             role="tabpanel"
-            aria-label={labels.tabNameFor?.(tab) ?? tab.title}
-            style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}
+            aria-label={tab.kind === guide ? guideLabel : (labels.tabNameFor?.(tab) ?? tab.title)}
+            style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0 }}
           >
             {tab.kind === guide
-              ? seed(pane.id)
+              ? seed(tab.id)
               : content
                   .get(tab.contentId)
                   ?.render(

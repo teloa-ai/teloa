@@ -1,0 +1,213 @@
+/* The guide body's own sheet: its domain owns these rules, so the shell's
+   stylesheet does not carry them. Tokens only. */
+
+/* The capsules form one centred column at the column's own 14px gap, lifted
+   above the body's middle by the spacer below. The minimum height centres a
+   short guide while allowing a tall guide to grow into the pane's scroller. */
+.guide {
+  --dsl-guide-entry-radius: var(--dsw-radius-xl);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: 24px clamp(12px, 4%, 24px);
+}
+
+/* The lift, as a share of the pane's height (a column flex basis resolves
+   against it): the centred column rises 5% of the pane, and a short pane
+   gives it up before the capsules clip. */
+.guide::after {
+  content: '';
+  flex: 0 1 10%;
+}
+
+/* The guide tab's own compass above the capsules, at 56px on watermark ink —
+   not a control. The ink uses the pure-gray guide-hero token
+   because the label aliases all ride the bluish ramp, whose cast shows at
+   this size. Its margin over the column's gap holds the first capsule 30px
+   below it; the capsules keep the bare gap between them. */
+.hero {
+  display: flex;
+  margin-bottom: 16px;
+  color: var(--dsw-specific-guide-hero, var(--teloa-border-strong));
+}
+
+/* A filled pill, 380px wide by default, its icon and text anchored at the
+   left inset; `max-width: 100%` shrinks it inside the column's own 24px
+   insets, so a narrow pane still keeps that gutter. The 56px minimum is the
+   title-only height; a capsule with a description grows on its vertical
+   padding. Long text ellipsizes inside rather than widening it. */
+.entry {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  box-sizing: border-box;
+  width: 380px;
+  max-width: 100%;
+  min-height: 56px;
+  padding: 14px 20px;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  text-align: start;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsl-guide-entry-radius);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .entry:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+/* A fixed 26px box — the described glyph's size — so an entry's glyph sits
+   centred and every capsule's words start at the same left edge while glyph
+   sizes differ. */
+.entryIcon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* The capsule's words in one column beside the glyph: the title, and the
+   description while the guide shows one. */
+.entryText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.entryTitle {
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.4;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* One line under the title on the quieter ink; it ellipsizes like the title. */
+.entryDescription {
+  overflow: hidden;
+  color: var(--teloa-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The chip title's compass, beside the label the strip lays out; the glyph
+   draws on currentColor, so this ink is the chip rendering's own. */
+.titleIcon {
+  flex: none;
+  color: var(--teloa-muted);
+}
+
+.entryCell {
+  width: 380px;
+  max-width: 100%;
+}
+
+/* The More card keeps the capsule width inside the menu's anchor wrapper. */
+.moreAnchor {
+  display: flex;
+  width: 380px;
+  max-width: 100%;
+}
+
+.moreAnchor .entry[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.moreMenu {
+  width: max-content;
+  max-width: min(480px, calc(100vw - 24px));
+}
+
+.scroller {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+.guide {
+  align-self: safe center;
+  min-width: 0;
+}
+.entry:focus-visible,
+.shell:focus-visible {
+  outline: 2px solid var(--teloa-focus);
+  outline-offset: -2px;
+}
+.entry:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.entry[data-sidebar-right-guide-entry='files'] .entryIcon {
+  color: var(--teloa-warn);
+}
+.entry:is([data-sidebar-right-guide-entry='terminal'], [data-sidebar-right-guide-entry='browser'])
+  .entryIcon {
+  color: var(--teloa-info);
+}
+.entryCell {
+  display: flex;
+  align-items: stretch;
+}
+.entryCell .entry {
+  flex: 1;
+  min-width: 0;
+}
+.entryCell:has(.shellMenu) .entry {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+  border-inline-end: 0;
+}
+.shellMenu {
+  display: flex;
+}
+.shell {
+  display: grid;
+  place-items: center;
+  min-width: 36px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-inline-start: 0;
+  border-radius: 0 var(--dsl-guide-entry-radius) var(--dsl-guide-entry-radius) 0;
+  background: var(--dsw-alias-bg-layer-1);
+  cursor: pointer;
+}
+.shell:is(:hover, [aria-expanded='true']) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.keys {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  color: var(--teloa-muted);
+}
+.keys kbd {
+  font: inherit;
+  font-size: 11px;
+}
+.moreMenu {
+  min-width: min(265px, calc(100vw - 48px));
+}
+@media (max-height: 560px) {
+  .guide {
+    gap: 8px;
+  }
+  .hero {
+    margin-bottom: 0;
+  }
+}

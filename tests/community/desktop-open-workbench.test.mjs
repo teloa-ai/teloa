@@ -51,8 +51,9 @@ test(
         predicate: (res) => res.url() === base + endpoint + '/verify',
       })
       const page = await signedInPage(context, base, root)
-      const panel = page.getByRole('complementary', { name: '文件浏览器' })
-      await page.getByRole('button', { name: '文件浏览器', exact: true }).click()
+      const panel = page.getByRole('complementary', { name: '工具侧栏' })
+      await page.getByRole('button', { name: '工具侧栏', exact: true }).click()
+      await page.getByRole('button', { name: '工作区文件', exact: true }).click()
       const verified = await verification
       assert.equal(verified.status(), 200)
       const local = await verified.json()
@@ -140,8 +141,9 @@ test(
         ).status(),
         403,
       )
-      const remotePanel = remotePage.getByRole('complementary', { name: '文件浏览器' })
-      await remotePage.getByRole('button', { name: '文件浏览器', exact: true }).click()
+      const remotePanel = remotePage.getByRole('complementary', { name: '工具侧栏' })
+      await remotePage.getByRole('button', { name: '工具侧栏', exact: true }).click()
+      await remotePage.getByRole('button', { name: '工作区文件', exact: true }).click()
       const unreachable = await failed
       assert.equal(new URL(unreachable.url()).port, String(port))
       await remotePanel.getByRole('button', { name, exact: true }).click()

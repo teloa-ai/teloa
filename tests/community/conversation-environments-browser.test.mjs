@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { userInfo } from 'node:os'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 import { recordTeam } from './business-fixture.mjs'
@@ -18,7 +18,7 @@ test(
     ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await ctx.lifecycle.flush()
     const team = await recordTeam(json, '合成团队')
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     try {
       const context = await browser.newContext({
         locale: 'zh-CN',
@@ -149,7 +149,7 @@ test(
       await pairedEnvironments(t)
     ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1360, height: 900 } })
     page.setDefaultTimeout(10000)

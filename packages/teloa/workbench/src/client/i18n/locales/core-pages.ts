@@ -38,6 +38,7 @@ import { MARKET_FORM_MESSAGE_ROWS } from './market-forms.js'
 import { MARKET_CATALOG_MESSAGE_ROWS } from './market-catalog.js'
 import { MARKET_COMPATIBILITY_ROWS } from './market-compatibility.js'
 import { WORKSPACE_MODEL_ROWS } from './workspace-models.ts'
+import { SIDEBAR_TOOL_ROWS } from './sidebar-tools.ts'
 import { WORKING_FILE_ROWS } from './working-files.ts'
 import { DOCUMENT_ZOOM_ROWS } from './document-zoom.ts'
 import { IMAGE_PREVIEW_ROWS } from './image-preview.ts'
@@ -2581,6 +2582,7 @@ export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
   ...EXECUTION_ENVIRONMENT_ROWS,
   ...EXECUTION_TEAM_ROWS,
   ...WORKING_FILE_ROWS,
+  ...SIDEBAR_TOOL_ROWS,
   ...DOCUMENT_ZOOM_ROWS,
   ...IMAGE_PREVIEW_ROWS,
   ...HTML_PREVIEW_ROWS,

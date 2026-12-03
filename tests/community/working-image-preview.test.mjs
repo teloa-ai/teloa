@@ -4,7 +4,7 @@ import { mkdir, truncate, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
 import test from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 import { pressMouseOn } from './pointer-fixture.mjs'
@@ -66,7 +66,7 @@ test(
       writeFile(large, png),
     ])
     await truncate(large, 8 * 1024 * 1024 + 1)
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const page = await browser.newPage({
       locale: 'zh-CN',
@@ -104,7 +104,7 @@ test(
       ).ok(),
     )
     await page.goto(base + '/#conversation=' + conversation.id, { waitUntil: 'domcontentloaded' })
-    const toggle = page.getByRole('button', { name: '文件浏览器', exact: true })
+    const toggle = page.getByRole('button', { name: '工具侧栏', exact: true })
     const policy = '/api/background-control'
     const changeBackground = async (action) => {
       const { version } = await json('GET', policy)
@@ -131,7 +131,7 @@ test(
     } finally {
       await page.mouse.up()
     }
-    const panel = page.getByRole('complementary', { name: '文件浏览器' })
+    const panel = page.getByRole('complementary', { name: '工具侧栏' })
     await panel.waitFor()
     await changeBackground('resume')
     await page
@@ -145,6 +145,7 @@ test(
     await panel.waitFor({ state: 'hidden' })
     await toggle.press('Space')
     await panel.waitFor()
+    await panel.getByRole('button', { name: '工作区文件', exact: true }).click()
     async function open(name) {
       await panel.getByRole('tab', { name: '文件', exact: true }).click()
       await panel.getByRole('button', { name, exact: true }).click()

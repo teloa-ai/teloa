@@ -380,10 +380,7 @@
   background: var(--dsw-alias-brand-primary-new-colorprimary-new-color);
 }
 
-/* The chip: a 28px tab whose title runs to the right inset. The close
-   control is not in the flow — it sits over the title's last 14px and shows
-   while the chip is active, hovered, or holds focus — so a chip is the same
-   width with and without it and nothing shifts on hover. */
+/* Chip widths stay stable while hovering or focusing the close control. */
 .tab {
   position: relative;
   display: flex;
@@ -426,16 +423,10 @@
   mask-image: linear-gradient(to right, black calc(100% - 16px), transparent);
 }
 
-/* While the close shows, the title is gone under the close's circle and fades
-   out over the 16px before it: the circle spans the chip's last 24px and the
-   title ends 10px inside the chip, so the title's last 14px are under it.
-   Later than the clipped mask, so a clipped chip showing its close fades
-   under the close. A floating panel's header chip has no close, so it keeps
-   the clipped mask alone. */
-.tab:not(.floatTitle):hover .tabTitle,
-.tab:not(.floatTitle):focus-within .tabTitle,
-.tabActive .tabTitle {
-  mask-image: linear-gradient(to right, black calc(100% - 30px), transparent calc(100% - 14px));
+/* Reserve the close control's slot on every closable chip. Short titles stay
+   readable in full, even on the selected tab; longer titles use the mask above. */
+.tab:has(.tabClose) {
+  padding-inline-end: 28px;
 }
 
 /* A 20px icon button inset 4px from the chip's end, holding a 14px glyph in

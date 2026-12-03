@@ -1,63 +1,67 @@
 import { useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 import type { EnvironmentChoice } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
-import { TerminalIcon } from './TerminalIcon.tsx'
+import { Menu } from '../conversation/primitives/Menu.tsx'
+import type { GuideEntryProps } from '../files/sidebar/registry.ts'
+import css from '../files/sidebar/GuideBody.module.css'
 
-/** The launch button uses the last selected installed shell on this environment. Selecting a shell opens its tab. */
-export function TerminalGuide({
-  target,
-  disabled,
-  launch,
-}: {
-  target: EnvironmentChoice | undefined
-  disabled: boolean
-  launch: (shell?: string) => void
-}) {
+export function preferredTerminalShell(target: EnvironmentChoice | undefined) {
+  const shells = target?.profile?.shells ?? []
+  try {
+    const saved = localStorage.getItem('teloa:terminal-shell:' + target?.id)
+    if (saved && shells.includes(saved)) return saved
+  } catch {
+    /* Profiles without storage use the Node's first shell. */
+  }
+  return shells[0]
+}
+export function TerminalGuide({ host, button, open }: GuideEntryProps) {
   const { t } = useI18n(),
-    shells = target?.profile?.shells ?? [],
-    key = 'teloa:terminal-shell:' + target?.id
-  const [saved, select] = useState(() => {
-    try {
-      return localStorage.getItem(key) ?? ''
-    } catch {
-      return ''
-    }
-  })
-  const shell = shells.includes(saved) ? saved : shells[0]
+    [menu, setMenu] = useState(false)
+  const target = host.environment,
+    shells = target?.profile?.shells ?? []
   return (
     <>
-      <button
-        type="button"
-        disabled={disabled}
-        title={t('pty.new')}
-        aria-label={t('pty.new')}
-        onClick={() => launch(shell)}
-      >
-        <TerminalIcon />
-      </button>
+      {button}
       {shells.length > 1 && (
-        <select
-          aria-label={t('pty.shell')}
-          title={t('pty.shell')}
-          disabled={disabled}
-          value={shell}
-          onChange={(e) => {
-            const value = e.target.value
-            select(value)
+        <Menu
+          portal
+          autoFocus
+          open={menu}
+          onClose={() => setMenu(false)}
+          className={css.shellMenu}
+          selectedId={preferredTerminalShell(target)}
+          align="end"
+          anchor={
+            <button
+              type="button"
+              className={css.shell}
+              disabled={!host.terminalReady}
+              title={t('pty.shell')}
+              aria-label={t('pty.shell')}
+              aria-haspopup="menu"
+              aria-expanded={menu}
+              onClick={() => setMenu(!menu)}
+            >
+              <ChevronDown size={14} />
+            </button>
+          }
+          items={shells.map((shell) => ({
+            id: shell,
+            label: shell.split(/[/\\]/).at(-1) || shell,
+          }))}
+          onSelect={(shell) => {
+            if (!shells.includes(shell)) return
             try {
-              localStorage.setItem(key, value)
+              localStorage.setItem('teloa:terminal-shell:' + target?.id, shell)
             } catch {
-              /* Keep the preference for this page. */
+              /* Launch remains available. */
             }
-            launch(value)
+            setMenu(false)
+            open(shell)
           }}
-        >
-          {shells.map((path) => (
-            <option key={path} value={path}>
-              {path.split(/[/\\]/).at(-1)}
-            </option>
-          ))}
-        </select>
+        />
       )}
     </>
   )

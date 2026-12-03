@@ -151,6 +151,10 @@ The independent workbench uses the [DeepSeek Harness MIT license](packages/teloa
 
 The statistics tab loads the unmodified `lib/client.js` from the MIT-licensed [@deepseek-ai/dsh-experimental-client-ui-stats version 0.2.3-alpha.3](https://www.npmjs.com/package/@deepseek-ai/dsh-experimental-client-ui-stats/v/0.2.3-alpha.3), SHA-256 `f3b4019b48c13a842beb2c849b98540b4b7695dcaf3559ccb63bb44c20a4d44f`. Its published definitions, table and styles run against the selected private session. [Upstream implementation](https://github.com/deepseek-ai/deepseek-harness/tree/841f76d3c51966375ebed9b25512ebce4ac02079/packages/experimental/client-ui-stats)
 
+## Workbench sidebar
+
+The tool guide and iframe navigation adapt the MIT-licensed DSH sidebar at revision `9c2670d3`. [Upstream sidebar sources](https://github.com/deepseek-ai/deepseek-harness/tree/9c2670d3bce5275e0d1610272958121af87787bb/packages/client) · [License](packages/teloa/workbench/public/licenses/deepseek-harness.txt) · [File provenance](config/workbench-dsh-sources.json)
+
 ## Bundled context inspection plugin
 
 Teloa includes `dsh-context@0.90.1` by bowenliang123 under Apache-2.0.

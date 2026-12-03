@@ -34,6 +34,7 @@ const actions = [
   ['pane.fullscreen.toggle', 'Enter', common, ['fullscreen', 'panel']],
   ['page.refresh', 'KeyR', common, ['refresh', 'page', 'file tree']],
   ['page.close', 'KeyW', common, ['close', 'page', 'close tab']],
+  ['browser.new', 'KeyT', common, ['browser', 'new browser tab']],
   ['terminal.new', 'Backquote', ['control'], ['new terminal', 'shell']],
 ] as const
 export type WorkbenchCommand = (typeof actions)[number][0]

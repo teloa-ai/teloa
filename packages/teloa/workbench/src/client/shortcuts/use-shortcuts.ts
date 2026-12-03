@@ -52,6 +52,8 @@ function useKeyboardLabels(): KeyboardLabels {
             return shortcut('toggle-fullscreen')
           case 'page.close':
             return shortcut('close-page')
+          case 'browser.new':
+            return t('sidebarTools.browser')
           case 'terminal.new':
             return t('pty.new')
           case 'input.send':

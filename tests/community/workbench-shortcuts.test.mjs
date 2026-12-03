@@ -283,7 +283,7 @@ test(
     assert.equal(terminal.environmentId, f.container.id)
     assert.equal(await screen.getAttribute('data-sidebar-terminal'), terminal.id)
     const input = page.getByRole('textbox', { name: '终端输入' })
-    const panel = page.getByRole('complementary', { name: '文件浏览器', exact: true })
+    const panel = page.getByRole('complementary', { name: '工具侧栏', exact: true })
     const docked = await panel.boundingBox()
     assert.ok(docked && docked.width < page.viewportSize().width)
     const socketCount = terminalSockets

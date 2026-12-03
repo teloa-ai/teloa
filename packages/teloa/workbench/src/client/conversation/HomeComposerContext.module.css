@@ -215,12 +215,10 @@
 .picker select {
   max-width: 100%;
 }
-.picker input,
-.currentPath {
+.picker input {
   font-family: var(--teloa-design-mono);
 }
-.picker button,
-.directoryListing li > span {
+.picker button:not([data-directory-entry-row]) {
   display: inline-flex;
   gap: 8px;
   align-items: center;
@@ -247,30 +245,35 @@
 }
 .directoryListing {
   min-width: 0;
-  display: grid;
-  gap: 4px;
+  border: 1px solid var(--teloa-border);
+  border-radius: 10px;
+  overflow: hidden;
 }
-.currentPath {
-  padding: 10px 12px;
-  border-radius: 8px;
-  color: var(--teloa-secondary);
+.listHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding-inline: 8px 14px;
   background: var(--teloa-subtle);
-  font-size: var(--teloa-font-control);
-  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--teloa-border);
+}
+.listHeader button:not([data-directory-entry-row]) {
+  min-height: 30px;
+  padding: 5px;
+  border: 0;
+  background: transparent;
 }
 .directoryListing ul {
   list-style: none;
-  padding: 0;
+  padding: 4px;
+  max-height: min(42dvh, 440px);
+  overflow: auto;
+  scrollbar-gutter: stable;
 }
-.directoryListing > button,
-.directoryListing li > :is(button, span) {
-  width: 100%;
-  border-color: transparent;
-  background: transparent;
-}
-.directoryListing svg {
-  flex: none;
-  color: var(--teloa-muted);
+.directoryState {
+  padding: 12px;
+  color: var(--teloa-secondary);
 }
 .pickerActions {
   display: flex;
@@ -278,11 +281,12 @@
   gap: 8px;
 }
 footer.pickerActions {
+  justify-content: flex-end;
   border-top: 1px solid var(--teloa-border);
   padding-top: 14px;
 }
-.picker .choose,
-.picker .choose:hover:not(:disabled) {
+.picker .pickerActions button.choose,
+.picker .pickerActions button.choose:hover:not(:disabled) {
   background: var(--teloa-primary);
   color: var(--teloa-on-primary);
   border-color: var(--teloa-primary);
@@ -295,5 +299,17 @@ footer.pickerActions {
   }
   .picker input {
     font-size: var(--teloa-font-touch-input);
+  }
+}
+
+@media (min-width: 601px) {
+  dialog.pickerDialog.pickerDialog {
+    inset: 0;
+    margin: auto;
+    width: min(560px, calc(100vw - 48px));
+    height: fit-content;
+    max-height: min(780px, calc(100dvh - 56px));
+    border: 1px solid var(--teloa-border);
+    border-radius: var(--dsw-radius-panel, 14px);
   }
 }

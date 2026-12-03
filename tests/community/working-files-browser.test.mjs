@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { SidebarToolRegistry } from '../../packages/teloa/workbench/src/client/files/sidebar/registry.ts'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 
 test(
@@ -51,8 +52,8 @@ test(
       assert.equal(placement.status(), 200)
       assert.equal((await placement.json()).environmentId, personal.id)
       await page.locator('[data-conversation-place]').waitFor()
-      const toggle = page.getByRole('button', { name: '文件浏览器', exact: true })
-      const panel = page.getByRole('complementary', { name: '文件浏览器' })
+      const toggle = page.getByRole('button', { name: '工具侧栏', exact: true })
+      const panel = page.getByRole('complementary', { name: '工具侧栏' })
       const tree = panel.locator('[data-files-state=tree]')
       const firstListing = holdSuccessfulResponses(
         'GET',
@@ -63,6 +64,7 @@ test(
       )
       try {
         await toggle.click()
+        await panel.getByRole('button', { name: '工作区文件', exact: true }).click()
         await panel.waitFor()
         assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
         await tree.getByRole('status').filter({ hasText: '正在读取…' }).waitFor()
@@ -200,7 +202,7 @@ test(
         has: page.getByRole('heading', { name: '原环境的研判更新' }),
       })
       const guidePane = panel.locator('[data-dockkit-pane]').filter({
-        has: page.getByRole('tab', { name: '新标签页', exact: true, selected: true }),
+        has: page.getByRole('tab', { name: '开始', exact: true, selected: true }),
       })
       await guidePane.waitFor()
       const leftId = await leftPane.getAttribute('data-dockkit-pane')
@@ -241,7 +243,7 @@ test(
       await rightPane
         .getByRole('tab', { name: 'report.md', exact: true })
         .waitFor({ state: 'detached' })
-      await rightPane.getByRole('button', { name: '关闭 新标签页', exact: true }).click()
+      await rightPane.getByRole('button', { name: '关闭 开始', exact: true }).click()
       await panel.locator('[data-dockkit-split]').waitFor({ state: 'detached' })
       assert.equal(await panel.locator('[data-dockkit-pane]').count(), 1)
       await panel.getByRole('tab', { name: 'report.md', selected: false }).click()
@@ -266,7 +268,7 @@ test(
         .press('Control+Alt+Enter')
       await panel.getByRole('button', { name: '全屏', exact: true }).waitFor({ timeout: 2000 })
       const floatingPreview = page.locator('[data-dockkit-float]')
-      await panel.getByRole('button', { name: '关闭文件浏览器', exact: true }).click()
+      await panel.getByRole('button', { name: '收起工具侧栏', exact: true }).click()
       await panel.getByRole('button', { name: '全屏', exact: true }).waitFor({ state: 'hidden' })
       await floatingPreview
         .getByRole('heading', { name: '原环境的研判更新' })
@@ -361,7 +363,8 @@ test(
       assert.equal(placement.request().method(), 'GET')
       assert.equal((await placement.json()).environmentId, personal.id)
       await page.locator('[data-conversation-place="' + conversation.id + '"]').waitFor()
-      await page.getByRole('button', { name: '文件浏览器', exact: true }).click()
+      await page.getByRole('button', { name: '工具侧栏', exact: true }).click()
+      await page.getByRole('button', { name: '工作区文件', exact: true }).click()
       const tree = page.locator('[data-files-state=tree]')
       const auto = tree.getByRole('button', { name: '自动刷新文件树' }),
         reload = tree.locator('[data-files-reload]')
@@ -455,5 +458,199 @@ test(
     } finally {
       await browser.close()
     }
+  },
+)
+
+test('sidebar registrations publish added and removed tools and release their guide pins', () => {
+  const registry = new SidebarToolRegistry()
+  const updates = []
+  const unsubscribe = registry.subscribe(() =>
+    updates.push(registry.getSnapshot().map((tool) => tool.id)),
+  )
+  const fixed = { id: 'files', guide: { fixed: true } },
+    plugin = { id: 'example', guide: {} }
+  registry.register(fixed)
+  const remove = registry.register(plugin)
+  assert.throws(() => registry.register(plugin), /Duplicate sidebar tool/)
+  registry.setPinned('files', false)
+  registry.setPinned('example', false)
+  registry.setPinned('example', false)
+  assert.deepEqual(registry.getUnpinned(), ['example'])
+  remove()
+  remove()
+  assert.deepEqual(registry.getUnpinned(), [])
+  assert.deepEqual(updates, [['files'], ['files', 'example'], ['files', 'example'], ['files']])
+  unsubscribe()
+  registry.register(plugin)
+  assert.equal(updates.length, 4)
+})
+
+test(
+  'sidebar tools start from registered entries, keep independent browser tabs and share directory rows with the composer',
+  { timeout: 95000 },
+  async (t) => {
+    const { ctx, base, conversation, personal, root, json } = await pairedEnvironments(t)
+    ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await ctx.lifecycle.flush()
+    const browser = await launchLoopbackFirefox()
+    t.after(() => browser.close())
+    const page = await browser.newPage({
+      locale: 'zh-CN',
+      viewport: { width: 1500, height: 960 },
+      colorScheme: 'dark',
+    })
+    page.setDefaultTimeout(8000)
+    const errors = [],
+      webReads = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    await page.route('https://sidebar-fixture.example.invalid/**', (route) => {
+      const url = new URL(route.request().url())
+      webReads.push(url.pathname)
+      return route.fulfill({
+        contentType: 'text/html',
+        body:
+          '<title>Fixture</title><h1>' +
+          (url.pathname === '/one' ? 'Page one' : 'Page two') +
+          '</h1><a href="/two">Next link</a>',
+      })
+    })
+    await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'Win32' }))
+    await page.request.post(base + '/api/session/login', { data: { password: 'synthetic owner' } })
+    await page.goto(base + '/#conversation=' + conversation.id)
+    const panel = page.getByRole('complementary', { name: '工具侧栏', exact: true })
+    const guide = panel.locator('[data-sidebar-right-guide]')
+    const button = (parent, name) => parent.getByRole('button', { name, exact: true })
+    await button(page, '工具侧栏').click()
+    await panel.getByRole('tab', { name: '开始', selected: true }).waitFor()
+    const entries = guide.locator('[data-sidebar-right-guide-entry]')
+    assert.deepEqual(
+      await entries.evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label'))),
+      ['工作区文件', '新建终端', '浏览器', '会话数据诊断'],
+    )
+    const sizes = await entries.evaluateAll((rows) =>
+      rows.map((row) => ({
+        left: row.getBoundingClientRect().left,
+        width: row.parentElement.getBoundingClientRect().width,
+        height: row.getBoundingClientRect().height,
+      })),
+    )
+    assert.ok(
+      sizes.every(
+        (box) =>
+          Math.abs(box.left - sizes[0].left) < 1 &&
+          box.width === sizes[0].width &&
+          box.height >= 54,
+      ),
+    )
+    assert.deepEqual(webReads, [])
+    const evidence = process.env.TELOA_UI_EVIDENCE
+    if (evidence) {
+      await mkdir(evidence, { recursive: true })
+      await panel.screenshot({ path: join(evidence, 'sidebar-start-desktop.png') })
+    }
+    await page.setViewportSize({ width: 390, height: 844 })
+    const bounds = await panel.boundingBox()
+    const card = await entries.first().boundingBox()
+    assert.ok(
+      card.x - bounds.x >= 12 && bounds.x + bounds.width - card.x - card.width >= 12,
+      JSON.stringify({ bounds, card }),
+    )
+    if (evidence) await panel.screenshot({ path: join(evidence, 'sidebar-start-mobile.png') })
+    await page.setViewportSize({ width: 1500, height: 960 })
+    await button(guide, '更多工具').click()
+    await page.getByRole('menuitem', { name: '浏览器', exact: true }).first().hover()
+    await page.getByRole('menuitem', { name: '从开始页取消固定', exact: true }).click()
+    await button(guide, '浏览器').waitFor({ state: 'hidden' })
+    await button(guide, '更多工具').click()
+    await page.getByRole('menuitem', { name: '浏览器', exact: true }).first().hover()
+    await page.getByRole('menuitem', { name: '固定到开始页', exact: true }).click()
+    await button(guide, '浏览器').click()
+    await guide.waitFor({ state: 'detached' })
+    const visiblePage = panel.getByRole('tabpanel').filter({ visible: true })
+    const address = visiblePage.getByRole('textbox', { name: '输入网址' })
+    async function go(url) {
+      await address.fill(url)
+      await address.press('Enter')
+    }
+    await go(base)
+    await visiblePage.getByRole('alert').waitFor()
+    const origin = 'https://sidebar-fixture.example.invalid'
+    await go(origin + '/one')
+    const frame = visiblePage.frameLocator('iframe')
+    await frame.getByRole('heading', { name: 'Page one' }).waitFor()
+    assert.equal(await visiblePage.locator('iframe').getAttribute('referrerpolicy'), 'no-referrer')
+    await go(origin + '/two')
+    await frame.getByRole('heading', { name: 'Page two' }).waitFor()
+    await button(visiblePage, '后退').click()
+    await frame.getByRole('heading', { name: 'Page one' }).waitFor()
+    await button(visiblePage, '前进').click()
+    await frame.getByRole('heading', { name: 'Page two' }).waitFor()
+    const reloaded = page.waitForRequest(origin + '/two')
+    await button(visiblePage, '重新读取').click()
+    await reloaded
+    const popup = page.waitForEvent('popup')
+    await button(visiblePage, '在新窗口打开').click()
+    await (await popup).close()
+    await address.press('Control+Alt+KeyT')
+    await panel.getByRole('tab', { name: '浏览器', selected: true }).waitFor()
+    assert.equal(await address.inputValue(), '')
+    await address.press('Control+Alt+KeyW')
+    const firstBrowserTab = panel.getByRole('tab', {
+      name: 'sidebar-fixture.example.invalid',
+      exact: true,
+      selected: true,
+    })
+    await firstBrowserTab.waitFor()
+    assert.ok(await firstBrowserTab.evaluate((tab) => tab === tab.ownerDocument.activeElement))
+    await frame.getByRole('heading', { name: 'Page two' }).waitFor()
+    await button(visiblePage, '后退').click()
+    await frame.getByRole('link', { name: 'Next link' }).click()
+    await visiblePage.getByText('网页已跳转，当前网址不可读取。').waitFor()
+    assert.ok(await button(visiblePage, '在新窗口打开').isDisabled())
+    await firstBrowserTab.press('Control+Alt+KeyW')
+    await panel.getByRole('tab', { name: '开始', exact: true, selected: true }).waitFor()
+    const place = await json('GET', root + '/context')
+    const shells = place.environments.find((environment) => environment.id === place.environmentId)
+      .profile.shells
+    const shell = shells.at(-1)
+    if (shells.length > 1) {
+      await button(guide, '选择 Shell').click()
+      await page.getByRole('menuitem', { name: shell.split(/[/\\]/u).at(-1), exact: true }).click()
+    } else await button(guide, '新建终端').click()
+    const pty = panel.locator('[data-terminal-state=connected]')
+    await pty.waitFor()
+    const terminalId = await pty.getAttribute('data-sidebar-terminal')
+    const terminals = await json('GET', root + '/terminals')
+    const opened = terminals.terminals.find((terminal) => terminal.id === terminalId)
+    assert.equal(opened.environmentId, personal.id)
+    if (shell) assert.equal(opened.shell, shell)
+    await panel.getByRole('tab', { selected: true }).press('Control+Alt+KeyW')
+    await panel.getByRole('tab', { name: '开始', exact: true, selected: true }).waitFor()
+    await button(guide, '工作区文件').click()
+    const tree = panel.locator('[data-files-body]')
+    await button(tree, 'project').waitFor()
+    await button(page, '项目工作区').click()
+    const picker = page.locator('[data-environment-directory]')
+    const row = picker.locator('[data-directory-entry-row]')
+    await row.first().waitFor()
+    assert.equal(await row.first().innerText(), 'project')
+    assert.equal(
+      await row.first().getAttribute('class'),
+      await button(tree, 'project').getAttribute('class'),
+    )
+    if (process.env.TELOA_UI_EVIDENCE)
+      await page
+        .getByRole('dialog')
+        .screenshot({ path: join(process.env.TELOA_UI_EVIDENCE, 'composer-directory.png') })
+    await button(picker, 'project').click()
+    await picker
+      .locator('[data-path-label]')
+      .and(picker.locator('[title=' + JSON.stringify(personal.project) + ']'))
+      .waitFor()
+    await button(picker, '上一级目录').click()
+    await button(picker, 'project').waitFor()
+    await button(page.getByRole('dialog'), '关闭').click()
+    assert.ok((await button(page, '项目工作区').getAttribute('title')) === personal.directory)
+    assert.deepEqual(errors, [])
   },
 )

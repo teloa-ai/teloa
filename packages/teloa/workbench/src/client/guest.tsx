@@ -706,7 +706,8 @@ function GuestWorkbench({
             <button
               type="button"
               className={css.iconButton}
-              aria-label={t('workingFile.panel')}
+              aria-label={t('sidebarTools.panel')}
+              title={t('sidebarTools.panel')}
               data-environment-panel-toggle
               {...fileTogglePress}
               aria-expanded={filesOpen}

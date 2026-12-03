@@ -1,15 +1,17 @@
 import { environmentLabel } from '../environments/environment-label.ts'
 import { useState } from 'react'
-import { File, Folder, FolderOpen, FolderUp } from 'lucide-react'
+import { FolderOpen, FolderUp } from 'lucide-react'
 import type {
   ChangeConversationPlace,
   ConversationPlace,
   EnvironmentChoice,
   EnvironmentDirectory,
 } from '@teloa/protocol'
+import { DirectoryEntryRow, sortDirectoryEntries } from '../files/DirectoryEntryRow.tsx'
+import { PathLabel } from '../files/PathLabel.tsx'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { useI18n } from '../i18n/provider.tsx'
-import { RequestStatus, useBusinessRead } from '../business/read.tsx'
+import { useBusinessRead } from '../business/read.tsx'
 import type { PlaceRequest } from './use-place-request.ts'
 import css from './HomeComposerContext.module.css'
 import type { DirectoryOwner } from '../work/directory-data.ts'
@@ -180,6 +182,7 @@ export function HomeComposerContext({
           close={() => setPicker('')}
           padded
           compact={false}
+          className={css.pickerDialog!}
         >
           <DirectoryPicker
             key={picker}
@@ -308,30 +311,38 @@ function DirectoryPicker({
         <p role="status">{t('place.offline')}</p>
       ) : listing.data ? (
         <div className={css.directoryListing}>
-          <p className={css.currentPath} dir="auto">
-            {listing.data.path}
-          </p>
-          {listing.data.parent && (
-            <button type="button" onClick={() => open(listing.data!.parent!)}>
-              <FolderUp size={16} aria-hidden="true" /> {t('place.parent')}
-            </button>
-          )}
-          {listing.data.entries.length > 0 && (
+          <div className={css.listHeader}>
+            {listing.data.parent && (
+              <button
+                type="button"
+                aria-label={t('place.parent')}
+                title={t('place.parent')}
+                onClick={() => open(listing.data!.parent!)}
+              >
+                <FolderUp size={16} aria-hidden />
+              </button>
+            )}
+            <PathLabel path={listing.data.path} />
+          </div>
+          {listing.data.entries.length ? (
             <ul>
-              {listing.data.entries.map((entry) => (
-                <li key={entry.name}>
-                  {entry.kind === 'directory' || entry.kind === 'link' ? (
-                    <button type="button" onClick={() => open(entry.path)}>
-                      <Folder size={16} aria-hidden="true" /> {entry.name}
-                    </button>
-                  ) : (
-                    <span>
-                      <File size={16} aria-hidden="true" /> {entry.name}
-                    </span>
-                  )}
+              {sortDirectoryEntries(listing.data.entries).map((entry) => (
+                <li key={entry.path}>
+                  <DirectoryEntryRow
+                    entry={entry}
+                    open={
+                      entry.kind === 'directory' || entry.kind === 'link'
+                        ? () => open(entry.path)
+                        : undefined
+                    }
+                  />
                 </li>
               ))}
             </ul>
+          ) : (
+            <p role="status" className={css.directoryState}>
+              {t('workingFile.empty')}
+            </p>
           )}
           {(pages.length > 0 || listing.data.next) && (
             <div className={css.pickerActions}>
@@ -349,11 +360,23 @@ function DirectoryPicker({
           )}
         </div>
       ) : (
-        <RequestStatus
-          error={listing.error === 'directory_unavailable' ? t('place.unavailable') : listing.error}
-        />
+        <div className={css.directoryState} role="status">
+          {listing.error ? (
+            <>
+              {t('place.unavailable')}{' '}
+              <button type="button" onClick={() => open(path)}>
+                {t('common.retry')}
+              </button>
+            </>
+          ) : (
+            t('workingFile.loading')
+          )}
+        </div>
       )}
       <footer className={css.pickerActions}>
+        <button type="button" disabled={busy} onClick={() => void select(null)}>
+          {t('place.reset')}
+        </button>
         {environment.online && listing.data && (
           <button
             type="button"
@@ -364,9 +387,6 @@ function DirectoryPicker({
             {t('place.choose')}
           </button>
         )}
-        <button type="button" disabled={busy} onClick={() => void select(null)}>
-          {t('place.reset')}
-        </button>
       </footer>
     </section>
   )
