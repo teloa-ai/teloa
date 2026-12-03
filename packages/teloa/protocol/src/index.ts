@@ -1,3 +1,4 @@
+export * from './models/providers.ts'
 export * from './workbench/shell-detail.ts'
 export { canonicalJson } from './canonical-json.ts'
 export {

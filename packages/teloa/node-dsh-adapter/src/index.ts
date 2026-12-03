@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { modelInvocation } from './model-provider.ts'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, realpath, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -85,6 +86,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
   run.reportsWorkingFiles = true
   run.reviewsTurnFiles = true
   run.reportsExecutionTeam = true
+  run.supportsModelProviders = true
   run.readShellDetail = (request) => readShellDetail(options.home, request)
   run.inspectContinuation = (request) => readContinuation(options.home, request)
   run.supportsCheckedContinuation = true
@@ -161,8 +163,7 @@ async function runDshTurn(
     throw new Error('directory_unavailable')
   await mkdir(options.home, { recursive: true, mode: 0o700 })
   const home = await realpath(options.home)
-  const model = turn.model,
-    custom = model?.provider === 'openai-compatible'
+  const model = turn.model
   const policy = turn.backoff ?? defaultModelBackoff
   const environmentTools = turn.environmentTools ?? []
   const nativeTools = environmentTools.flatMap((capability) => {
@@ -178,23 +179,7 @@ async function runDshTurn(
   const sharedPaths = turn.sharedFiles?.map((file) => file.path)
   const scopedFileReads =
     sharedPaths?.length && !environmentTools.includes('read-files') ? sharedPaths : undefined
-  const retryPolicy = {
-    mode: 'normal',
-    maxRetries: policy.maxRetries,
-    retryableCodes: ['RATE_LIMIT', 'SERVER'],
-    backoff: {
-      initialDelayMs: policy.initialDelayMs,
-      maxDelayMs: policy.maxDelayMs,
-      jitterRatio: 0,
-    },
-  }
-  const key = model
-    ? model.secret.mode === 'value'
-      ? model.secret.value
-      : ''
-    : await options.modelKey()
-  if ((!custom && !key?.trim()) || (custom && !model.url))
-    throw new Error('Model configuration incomplete')
+  const invocation = modelInvocation(model, model ? undefined : await options.modelKey(), policy)
   const temp = await mkdtemp(join(home, 'teloa-turn-'))
   try {
     const patch = join(temp, 'adapter.patch.yml')
@@ -243,37 +228,11 @@ async function runDshTurn(
             ]
           : []),
         ...(question ? [{ id: 'working-directory', disabled: true }] : []),
-        ...(!custom ? [{ id: 'llm-deepseek', config: { retryPolicy } }] : []),
-        ...(custom
-          ? [
-              {
-                id: 'llm-pi-ai',
-                config: {
-                  providers: {
-                    'teloa-configured': {
-                      api: 'openai-completions',
-                      baseURL: model.url,
-                      apiKeyEnv: 'TELOA_TEAM_MODEL_KEY',
-                      retryPolicy,
-                      ...(key ? {} : { headers: { Authorization: null } }),
-                      models: [{ id: model.name }],
-                    },
-                  },
-                },
-              },
-              {
-                id: 'agent-default-model',
-                config: { provider: 'teloa-configured', model: model.name },
-              },
-            ]
-          : model && model.name !== 'default'
-            ? [
-                {
-                  id: 'agent-default-model',
-                  config: { provider: 'deepseek-official', model: model.name },
-                },
-              ]
-            : []),
+        // A stored DSH record must never override the credential bound to this account.
+        ...(model
+          ? [{ id: 'credentials', config: { path: join(temp, 'credentials.yaml'), watch: false } }]
+          : []),
+        ...invocation.patches,
         {
           insert: [
             ...(turn.onFileReview && !question
@@ -363,7 +322,16 @@ async function runDshTurn(
       { mode: 0o600 },
     )
     const bin = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh/lib/bin.js'))
-    const args = [bin, '--profile', 'headless', '--patch', patch]
+    const args = [
+      ...(invocation.preload
+        ? ['--import', new URL('./model-header-transport.js', import.meta.url).href]
+        : []),
+      bin,
+      '--profile',
+      'headless',
+      '--patch',
+      patch,
+    ]
     if (creator && creatorPatch) args.push('--patch', creatorPatch)
     args.push('--json')
     if (turn.nativeSessionId) args.push('--session-id', turn.nativeSessionId)
@@ -383,11 +351,7 @@ async function runDshTurn(
                 : {}),
             }
           : {}),
-        // The pinned SDK requires a nonempty constructor key. Its null header override omits
-        // Authorization on the wire for a route explicitly configured without a credential.
-        ...(custom
-          ? { TELOA_TEAM_MODEL_KEY: key || 'unused-by-keyless-provider' }
-          : { DEEPSEEK_API_KEY: key }),
+        ...invocation.env,
         ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot } : {}),
       },
       stdio: [

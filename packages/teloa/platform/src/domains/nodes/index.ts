@@ -46,6 +46,7 @@ import {
   privateMemoryCapability,
   conversationContextCapability,
   personalModelCapability,
+  modelProviderCapability,
   assistantCreatorCapability,
   assistantPresetDocumentCapability,
   continuationProtocolVersion,
@@ -219,6 +220,7 @@ export class NodeGateway {
   private readonly toolsEnabled = new WeakSet<WebSocket>()
   private readonly desktopSessions = new WeakMap<WebSocket, DesktopHostOnline | null>()
   private readonly componentReports = new WeakMap<WebSocket, string | null>()
+  private readonly modelProviders = new WeakSet<WebSocket>()
   private readonly personalModels = new WeakSet<WebSocket>()
   private readonly creatorSockets = new WeakSet<WebSocket>()
   private readonly turnReviews = new NodeReadRequests<
@@ -472,9 +474,12 @@ export class NodeGateway {
     if (document.mode !== mode) throw new HttpError(409, 'preset_document_changed')
     return document
   }
-  supportsModelAttempts(id: string) {
+  modelCapabilities(id: string) {
     const socket = this.socketFor(id)
-    return !!socket && this.modelAttempts.has(socket)
+    return {
+      modelAttempts: !!socket && this.modelAttempts.has(socket),
+      modelProviders: !!socket && this.modelProviders.has(socket),
+    }
   }
   supportsReplyWorkingFiles(id: string) {
     const socket = this.socketFor(id)
@@ -813,6 +818,9 @@ export class NodeGateway {
           hello.capabilities.includes(workspaceCapability)
             ? [terminalCapability]
             : []),
+          ...(hello.capabilities.includes(modelProviderCapability)
+            ? [modelProviderCapability]
+            : []),
           ...(hello.capabilities.includes(modelAttemptsCapability)
             ? [modelAttemptsCapability]
             : []),
@@ -988,6 +996,7 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(workspaceCapability)) this.directories.enable(socket)
       if (negotiated.capabilities.includes(terminalCapability))
         this.terminals.enable(socket, pairing, expected?.origin)
+      if (negotiated.capabilities.includes(modelProviderCapability)) this.modelProviders.add(socket)
       if (negotiated.capabilities.includes(modelAttemptsCapability)) this.modelAttempts.add(socket)
       if (negotiated.capabilities.includes(executionTeamCapability)) this.executionTeams.add(socket)
       if (negotiated.capabilities.includes(replyWorkingFilesCapability))
@@ -1112,7 +1121,7 @@ export class NodeGateway {
       mcpActions: this.mcpActions.has(socket),
       personalModels: this.personalModels.has(socket),
       assistantCreator: this.creatorSockets.has(socket),
-      modelAttempts: this.modelAttempts.has(socket),
+      ...this.modelCapabilities(pairing.binding.nodeId),
       executionTeam: this.executionTeams.has(socket),
       toolActivity: (this.protocolVersions.get(socket) ?? 0) >= toolActivityProtocolVersion,
       savedMaterial: (this.protocolVersions.get(socket) ?? 0) >= savedMaterialProtocolVersion,

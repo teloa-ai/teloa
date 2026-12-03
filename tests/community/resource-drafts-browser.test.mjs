@@ -86,7 +86,10 @@ test(
     const mainModel = page.getByRole('combobox', { name: '工作空间默认模型', exact: true })
     await mainModel.waitFor()
     await page.getByRole('link', { name: '添加模型账号', exact: true }).click()
-    await page.getByRole('combobox', { name: /^类型/ }).selectOption('model')
+    await page
+      .getByRole('combobox', { name: '提供商', exact: true })
+      .selectOption('openai-compatible')
+    await page.getByRole('combobox', { name: '凭据来源', exact: true }).selectOption('none')
     assert.equal(await page.getByRole('combobox', { name: /^所属范围/ }).inputValue(), '')
     await page.getByLabel('名称', { exact: true }).fill('开箱模型')
     await page.getByLabel('模型标识', { exact: true }).fill('synthetic-first')

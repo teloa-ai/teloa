@@ -12,4 +12,6 @@
 | [B6-D05 用量与费用](b6-models/usage-accounting.md)               | Node 和平台客户端各报实际调用，平台去重汇总，区分实报费用、估算和未知。                    |
 | [B6-D06 平台辅助模型调用](b6-models/platform-auxiliary-calls.md) | 限定服务身份、平台托管凭据、按来源记账，生成私聊标题无需转发正文到工作环境。               |
 
+提供商字段、成组凭据、DSH 和平台的鉴权职责见[模型提供商与调用凭据](b6-models/provider-configuration.md)。
+
 原则层面已收口。模型能力、退避默认值和费用计量覆盖范围随实施验证。

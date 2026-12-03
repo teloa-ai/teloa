@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
-import type { AuxiliaryPurpose, AuxiliaryReceipt, ModelConfiguration } from '@teloa/protocol'
+import {
+  type CredentialMaterial,
+  type AuxiliaryPurpose,
+  type AuxiliaryReceipt,
+  type ModelConfiguration,
+} from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import type { TeamScope } from '../teams/index.ts'
 import { HttpError } from '../http/index.ts'
@@ -20,7 +25,7 @@ type Dispatch = {
   job: Job
   attempt: string
   model: ModelConfiguration
-  credential: string | null
+  credential: CredentialMaterial | null
   sources: Sources
   maxTokens: number
   durationMs: number
@@ -126,11 +131,12 @@ export class AuxiliaryModels {
         throw new HttpError(409, 'model_platform_credential_required')
       const credential =
         model.secret.mode === 'platform'
-          ? await this.ctx.credentials.use(
+          ? await this.ctx.credentials.useModel(
               c,
               owner,
               null,
               model.secret.credentialId,
+              model,
               async (value) => value,
             )
           : null

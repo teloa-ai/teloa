@@ -104,7 +104,7 @@
 - **渠道**：在飞书、Lark、Telegram、Slack 这类聊天工具里和 Teloa 对话的入口。用户明确需要对接 IM 时再启动[议题 15](architecture/entrypoints/d2-im-channels.md)（2.12）。
 - **对外接口**：让别的系统用调用密钥调用你的员工、给员工派活；每个调用方有自己的密钥、能找的员工和并发上限（2.12）。
 - 长任务先返回工作编号，回调可选。漏收时按编号查状态、按版本取结果。正式结果可供调用方读取即算交付，回调失败只补发原通知。[产品 2.12 对外接口](product/concepts/skills-applications-and-approval.md#对外接口) · [D5 对外接口和 SDK](architecture/entrypoints/d5-api-and-sdk.md)
-- **模型**是独立于应用和平台扩展的设置项，推荐列表把 DeepSeek 放第一。工作空间有默认值，员工可另选符合要求的本地或远程模型。用户可配置请求退避并查看用量和费用依据（2.12、6.2）。[B6 模型接入](architecture/core/b6-model-integration.md)
+- **模型**是独立于应用和平台扩展的设置项，推荐列表把 DeepSeek 放第一。工作空间有默认值，员工可另选符合要求的本地或远程模型。用户可配置请求退避并查看用量和费用依据（2.12、6.2）。[B6 模型接入](architecture/core/b6-model-integration.md) · [提供商与调用凭据](architecture/core/b6-models/provider-configuration.md)
 - **SSH 舍弃**，以后只作为某些模块的子功能。硬件设备和语音通话沿用议题 12 的安排（5.4，决议）。
 - **员工各自的电脑暂缓**，用户明确需要时再讨论和开发。[产品第 5 节](product/feature-scope.md#员工电脑) · [D4 员工各自的电脑](architecture/entrypoints/d4-employee-environments.md)
 

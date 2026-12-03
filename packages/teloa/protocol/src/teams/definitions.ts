@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { credentialMaterial } from '../models/providers.ts'
 import { marketPublication } from './market-publications.ts'
 import { marketTaxonomy } from './market-categories.ts'
 import { fixedSkillDirectory } from './local-skills.ts'
@@ -526,13 +527,13 @@ export const readinessBinding = z.discriminatedUnion('type', [
 export const credentialInput = z.strictObject({
   teamId: z.uuid().nullable().optional(),
   name: title,
-  value: z.string().min(1).max(65536),
+  value: credentialMaterial,
 })
 export const credentialRotation = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('rotate'),
     version: z.int().positive(),
-    value: z.string().min(1).max(65536),
+    value: credentialMaterial,
   }),
   z.strictObject({ action: z.literal('revoke'), version: z.int().positive() }),
 ])

@@ -10,6 +10,8 @@
 
 实施时用两台机器分别验证显式 WS、可信 WSS 和错误证书。两种连接方向都检查配对身份和撤权，证书错误不能触发明文重连。
 
+新增模型提供商、协议和自定义鉴权头的能力协商见 [B6 模型提供商与调用凭据](../../core/b6-models/provider-configuration.md)。
+
 已配对且协商 `local-model-inventory-v1` 的 Node，可按所选环境的已保存地址分页查询 Ollama。工作台读取的配置与现场清单分开。协议消息及离线、改址处理见[B6 主模型](../../core/b6-models/primary-model.md)。
 
 ## 身份与消息

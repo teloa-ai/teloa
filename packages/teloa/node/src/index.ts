@@ -126,6 +126,7 @@ import { observeRunModel, readPersonalModel } from './model.ts'
 import {
   conversationContextCapability,
   personalModelCapability,
+  modelProviderCapability,
   assistantCreatorCapability,
   assistantPresetDocumentCapability,
   continuationProtocolVersion,
@@ -375,6 +376,9 @@ export class TeloaNode {
             ]
           : []),
         modelAttemptsCapability,
+        ...(this.runChat.supportsModelProviders && (fileOrigin || acceptsHttp)
+          ? [modelProviderCapability]
+          : []),
         ...(this.runChat.reportsExecutionTeam && (fileOrigin || acceptsHttp)
           ? [executionTeamCapability]
           : []),

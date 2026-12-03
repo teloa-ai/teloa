@@ -36,7 +36,7 @@ async function ask(
         throw new HttpError(409, 'node_question_capability_required')
       return { target, place: undefined }
     },
-    (node) => ctx.nodes.supportsModelAttempts(node),
+    (node) => ctx.nodes.modelCapabilities(node),
     {
       kind: 'question',
       authorize: async (c) => {

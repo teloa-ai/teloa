@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import {
   applicationReady,
+  routeMaterial,
+  type MaterialKind,
   sameMcpTool,
   versionKey,
   type TeamResource,
@@ -82,11 +84,19 @@ export class TeamAccess {
     if (input.teamId) await requireFormalTeam(client, owner, input.teamId)
     const secret = input.settings.secret
     if (secret.mode === 'platform') {
-      const allowed = await client.query(
-        'SELECT 1 FROM bindable_credentials WHERE id=$1 AND workspace_id=$2 AND (team_id IS NULL OR team_id=$3) AND revoked_at IS NULL FOR SHARE',
+      const allowed = await client.query<{ material_kind: MaterialKind; field_names: string[] }>(
+        'SELECT material_kind,field_names FROM bindable_credentials WHERE id=$1 AND workspace_id=$2 AND (team_id IS NULL OR team_id=$3) AND revoked_at IS NULL FOR SHARE',
         [secret.credentialId, owner.workspace.id, input.teamId],
       )
-      if (!allowed.rowCount) throw new HttpError(403, 'credential_scope_rejected')
+      const credential = allowed.rows[0]
+      if (!credential) throw new HttpError(403, 'credential_scope_rejected')
+      const kind = input.kind === 'model' ? routeMaterial(input.settings) : 'key'
+      if (
+        credential.material_kind !== kind ||
+        (input.kind === 'model' &&
+          input.settings.headers?.some((header) => !credential.field_names.includes(header.field)))
+      )
+        throw new HttpError(422, 'credential_incompatible')
     }
     const id = randomUUID()
     await client.query(

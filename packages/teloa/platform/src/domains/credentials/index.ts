@@ -2,7 +2,16 @@ import type { IncomingMessage } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
-import { credentialInput, credentialRotation } from '@teloa/protocol'
+import {
+  credentialInput,
+  credentialRotation,
+  credentialMaterial,
+  materialKind,
+  routeMaterial,
+  type ModelRoute,
+  type MaterialKind,
+  type CredentialMaterial,
+} from '@teloa/protocol'
 import type { Database } from '../storage/index.ts'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { requireTeam, requireFormalTeam, type TeamScope } from '../teams/index.ts'
@@ -10,7 +19,15 @@ import { seal, open } from './envelope.ts'
 import { platformMaster } from './key.ts'
 
 const columns =
-  'id,team_id AS "teamId",name,version,revoked_at AS "revokedAt",updated_at AS "updatedAt"'
+  'id,team_id AS "teamId",name,version,revoked_at AS "revokedAt",updated_at AS "updatedAt",material_kind AS "materialKind",field_names AS fields'
+function fieldsOf(value: CredentialMaterial) {
+  return typeof value !== 'string' && value.kind === 'headers'
+    ? Object.keys(value.fields).sort()
+    : []
+}
+function encodeMaterial(value: CredentialMaterial) {
+  return typeof value === 'string' ? value : JSON.stringify(value)
+}
 export class PlatformCredentials {
   private readonly db: Database
   private readonly path: string | undefined
@@ -29,7 +46,7 @@ export class PlatformCredentials {
   }
   async add(
     scope: TeamScope,
-    input: { name: string; value: string; teamId?: string | null | undefined },
+    input: { name: string; value: CredentialMaterial; teamId?: string | null | undefined },
   ) {
     return this.db.transaction((client) => this.store(client, scope, input, 'binding'))
   }
@@ -93,17 +110,26 @@ export class PlatformCredentials {
   private async store(
     client: PoolClient,
     scope: TeamScope,
-    input: { name: string; value: string; teamId?: string | null | undefined },
+    input: { name: string; value: CredentialMaterial; teamId?: string | null | undefined },
     purpose: 'binding' | 'caller-webhook' | 'speech-recognition' | 'application-oauth',
   ) {
     if (input.teamId) await requireFormalTeam(client, scope, input.teamId)
     const id = randomUUID(),
-      envelope = seal(await this.master(client), id, input.value)
+      envelope = seal(await this.master(client), id, encodeMaterial(input.value))
     return (
       await client.query(
-        'INSERT INTO platform_credentials(id,workspace_id,team_id,name,encrypted,purpose) VALUES($1,$2,$3,$4,$5,$6) RETURNING ' +
+        'INSERT INTO platform_credentials(id,workspace_id,team_id,name,encrypted,purpose,material_kind,field_names) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ' +
           columns,
-        [id, scope.workspace.id, input.teamId ?? null, input.name, Buffer.from(envelope), purpose],
+        [
+          id,
+          scope.workspace.id,
+          input.teamId ?? null,
+          input.name,
+          Buffer.from(envelope),
+          purpose,
+          materialKind(input.value),
+          fieldsOf(input.value),
+        ],
       )
     ).rows[0]
   }
@@ -117,18 +143,32 @@ export class PlatformCredentials {
       )
     ).rows
   }
-  async change(scope: TeamScope, id: string, version: number, value?: string) {
+  async change(scope: TeamScope, id: string, version: number, value?: CredentialMaterial) {
     return this.db.transaction(async (client) => {
       const row = (
-        await client.query<{ version: number; revoked_at: Date | null }>(
-          "SELECT version,revoked_at FROM platform_credentials WHERE id::text=$1 AND workspace_id=$2 AND purpose='binding' FOR UPDATE",
+        await client.query<{
+          version: number
+          revoked_at: Date | null
+          material_kind: MaterialKind
+          field_names: string[]
+        }>(
+          "SELECT version,revoked_at,material_kind,field_names FROM platform_credentials WHERE id::text=$1 AND workspace_id=$2 AND purpose='binding' FOR UPDATE",
           [id, scope.workspace.id],
         )
       ).rows[0]
       if (!row) throw new HttpError(404, 'credential_not_found')
       if (row.version !== version || row.revoked_at) throw new HttpError(409, 'credential_changed')
+      if (
+        value !== undefined &&
+        (materialKind(value) !== row.material_kind ||
+          JSON.stringify(fieldsOf(value)) !== JSON.stringify(row.field_names))
+      ) {
+        throw new HttpError(409, 'credential_fields_changed')
+      }
       const envelope =
-        value === undefined ? null : Buffer.from(seal(await this.master(client), id, value))
+        value === undefined
+          ? null
+          : Buffer.from(seal(await this.master(client), id, encodeMaterial(value)))
       const updated = await client.query(
         `UPDATE platform_credentials SET encrypted=COALESCE($2,encrypted),version=version+1,updated_at=now(),revoked_at=CASE WHEN $2::bytea IS NULL THEN now() END WHERE id=$1 RETURNING ` +
           columns,
@@ -147,6 +187,42 @@ export class PlatformCredentials {
   ): Promise<T> {
     return this.openFor(client, scope, teamId, id, 'binding', perform)
   }
+  async useModel<T>(
+    client: PoolClient,
+    scope: TeamScope,
+    teamId: string | null,
+    id: string,
+    route: ModelRoute,
+    perform: (value: CredentialMaterial) => Promise<T>,
+  ) {
+    const expected = routeMaterial(route)
+    return this.openFor(
+      client,
+      scope,
+      teamId,
+      id,
+      'binding',
+      async (raw) => {
+        if (expected === 'key') return perform(raw)
+        let value: CredentialMaterial
+        try {
+          value = credentialMaterial.parse(JSON.parse(raw))
+        } catch {
+          throw new HttpError(409, 'credential_integrity_failed')
+        }
+        if (typeof value === 'string' || value.kind !== expected)
+          throw new HttpError(409, 'credential_integrity_failed')
+        if (value.kind === 'aws') return perform(value)
+        const fields = value.fields
+        const selected = route.headers!.map(({ field }) => {
+          if (!Object.hasOwn(fields, field)) throw new HttpError(409, 'credential_incompatible')
+          return [field, fields[field]!]
+        })
+        return perform({ kind: 'headers', fields: Object.fromEntries(selected) })
+      },
+      expected,
+    )
+  }
   async useWebhookKey<T>(
     client: PoolClient,
     scope: TeamScope,
@@ -162,12 +238,13 @@ export class PlatformCredentials {
     id: string,
     purpose: string,
     perform: (value: string) => Promise<T>,
+    expected: MaterialKind = 'key',
   ) {
     if (teamId) await requireTeam(client, scope, teamId)
     const row = (
       await client.query<{ id: string; encrypted: Buffer }>(
-        'SELECT id,encrypted FROM platform_credentials WHERE id::text=$1 AND workspace_id=$2 AND (team_id IS NULL OR team_id=$3) AND revoked_at IS NULL AND purpose=$5 AND EXISTS(SELECT 1 FROM workspaces w WHERE w.id=$2 AND w.owner_id=$4) FOR SHARE',
-        [id, scope.workspace.id, teamId, scope.userId, purpose],
+        'SELECT id,encrypted FROM platform_credentials WHERE id::text=$1 AND workspace_id=$2 AND (team_id IS NULL OR team_id=$3) AND revoked_at IS NULL AND purpose=$5 AND material_kind=$6 AND EXISTS(SELECT 1 FROM workspaces w WHERE w.id=$2 AND w.owner_id=$4) FOR SHARE',
+        [id, scope.workspace.id, teamId, scope.userId, purpose, expected],
       )
     ).rows[0]
     if (!row) throw new HttpError(403, 'credential_unavailable')

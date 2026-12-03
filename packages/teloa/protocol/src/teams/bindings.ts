@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { modelEndpoint, modelRoute, validModelRoute } from '../models/providers.ts'
 import { modelPrice } from '../records/metering.ts'
 import { mcpToolIdentity, mcpToolName } from './mcp.ts'
 const named = { name: z.string().trim().min(1).max(240), teamId: z.uuid().nullable() }
@@ -8,29 +9,18 @@ export const secretSource = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('platform'), credentialId: z.uuid() }),
   z.strictObject({ mode: z.literal('environment'), variable: token }),
 ])
-const endpoint = z.url().refine((raw) => {
-  const u = new URL(raw)
-  return (
-    ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password && !u.search && !u.hash
-  )
-}, 'Use an HTTP endpoint without embedded credentials')
-export const connectionSettings = z.strictObject({ url: endpoint, secret: secretSource })
+export const connectionSettings = z.strictObject({ url: modelEndpoint, secret: secretSource })
 export const accountDescriptor = z.discriminatedUnion('kind', [
   z.strictObject({
     ...named,
     kind: z.literal('model'),
-    settings: z
-      .strictObject({
-        provider: z.enum(['dsh-default', 'openai-compatible']),
+    settings: modelRoute
+      .extend({
         price: modelPrice.optional(),
         model: z.string().trim().min(1).max(240),
-        url: endpoint.optional(),
         secret: secretSource,
       })
-      .refine(
-        (settings) => (settings.provider === 'openai-compatible' ? !!settings.url : !settings.url),
-        'Only a custom provider takes an endpoint',
-      ),
+      .refine(validModelRoute, 'Invalid provider settings or credential type'),
   }),
   z.strictObject({
     ...named,

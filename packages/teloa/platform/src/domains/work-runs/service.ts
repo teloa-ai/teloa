@@ -25,7 +25,7 @@ import { appendWorkbenchChange } from '../events/index.ts'
 import { reservationCurrent, estimatedInputTokens } from '../work-quotas/index.ts'
 import { turnPrompt, turnScope } from './inputs.ts'
 import { executionPlaceFor } from '../environments/index.ts'
-import { withRuntimeModel } from '../models/index.ts'
+import { needsModelProvider, withRuntimeModel } from '../models/index.ts'
 
 export class TeamWorkRuns {
   private readonly ctx: Context
@@ -70,6 +70,9 @@ export class TeamWorkRuns {
       let admitted
       try {
         const scope = await turnScope(this.ctx, client, owner, pick)
+        const capabilities = this.ctx.nodes?.modelCapabilities(pick.nodeId)
+        if (scope.model && !capabilities?.modelProviders && needsModelProvider(scope.model))
+          throw new HttpError(409, 'node_model_capability_required')
         pick.owner_basics = await this.ctx.profiles.forWork(client, owner)
         const { prompt, handoffFiles } = await turnPrompt(
           this.ctx,
@@ -90,7 +93,7 @@ export class TeamWorkRuns {
         const backoff = await this.ctx.workspaceModels.policyForNode(
           client,
           owner,
-          this.ctx.nodes?.supportsModelAttempts(pick.nodeId) ?? false,
+          capabilities?.modelAttempts ?? false,
         )
         const place =
           pick.employee_id || !pick.directory
@@ -383,6 +386,7 @@ export class TeamWorkRuns {
             owner,
             row.employee_id ? row.team_id : null,
             model,
+            this.ctx.nodes?.modelCapabilities(row.node_id!).modelProviders ?? false,
             seal,
           )
         : await seal()

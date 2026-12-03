@@ -167,7 +167,7 @@ export async function startEmployeeDialogue(
         ),
       }
     },
-    (node) => ctx.nodes.supportsModelAttempts(node),
+    (node) => ctx.nodes.modelCapabilities(node),
     {
       kind: 'employee',
       employeeId: member.employee,

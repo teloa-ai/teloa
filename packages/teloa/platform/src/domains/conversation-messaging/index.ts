@@ -151,7 +151,7 @@ export const conversationMessagingPlugin = {
             ),
           }
         },
-        (id) => nodes.supportsModelAttempts(id),
+        (id) => nodes.modelCapabilities(id),
         undefined,
         attachments,
         parsed.data.expectedAssistantMode,

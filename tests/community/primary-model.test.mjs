@@ -139,6 +139,7 @@ function checkSelectedModel(direction) {
       })
     }
     await ready.promise
+    assert.equal(ctx.nodes.modelCapabilities(pairing.binding.nodeId).modelProviders, true)
     const conversation = await json('POST', '/conversations/assistant'),
       root = '/conversations/' + conversation.id + '/messages'
     const submit = (text) => json('POST', root, { requestId: randomUUID(), text })

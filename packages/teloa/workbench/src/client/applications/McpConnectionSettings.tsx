@@ -3,6 +3,7 @@ import {
   changeMcpConnection,
   type AccountDescriptor,
   type ChangeMcpConnection,
+  type CredentialSummary,
   type McpConnectionReview,
 } from '@teloa/protocol'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
@@ -13,7 +14,6 @@ import css from './CustomMcpAppEntry.module.css'
 import buttons from './McpConnectionView.module.css'
 
 type Account = Extract<AccountDescriptor, { kind: 'connection' }> & { id: string; active: boolean }
-type Credential = { id: string; name: string; teamId: string | null; revokedAt: string | null }
 type Selection = ChangeMcpConnection['target']
 
 export function McpConnectionSettings({
@@ -38,7 +38,7 @@ export function McpConnectionSettings({
   const accounts = useBusinessRead<{
     accounts: (AccountDescriptor & { id: string; active: boolean })[]
   }>('/api/teams/' + team + '/accounts', reload)
-  const vault = useBusinessRead<{ credentials: Credential[] }>('/api/credentials', reload)
+  const vault = useBusinessRead<{ credentials: CredentialSummary[] }>('/api/credentials', reload)
   const [which, setWhich] = useState<'existing' | 'new'>('new'),
     [account, setAccount] = useState(''),
     [url, setUrl] = useState(''),
@@ -68,7 +68,10 @@ export function McpConnectionSettings({
     ) ?? []
   const eligible =
     vault.data?.credentials.filter(
-      (v) => !v.revokedAt && (v.teamId === null || v.teamId === team),
+      (v) =>
+        !v.revokedAt &&
+        (v.materialKind ?? 'key') === 'key' &&
+        (v.teamId === null || v.teamId === team),
     ) ?? []
   function review(target: Selection, label: string) {
     if (!view) return

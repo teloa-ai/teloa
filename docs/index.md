@@ -31,7 +31,7 @@
 - 设计或实现模块时，从[软件架构总览](architecture-design.md)进入相应议题。跨模块工作先对齐[四份开工设计](architecture-design.md#开工前的四份设计)，再查[实施条件与术语](architecture/implementation-conditions.md)。
 - 开发与验收按[开发流程](development-workflow.md)和[项目协作规则](../AGENTS.md)留档。产品目标、已经实现的行为和实际验证结果分别记录。
 
-账户选择、调用记录及每日简报投递见[平台辅助模型和每日简报](teams/auxiliary-models.md)。
+模型提供商配置、凭据绑定、调用记录及每日简报投递见[平台辅助模型和每日简报](teams/auxiliary-models.md)。
 
 ## 设计依据与文档职责
 

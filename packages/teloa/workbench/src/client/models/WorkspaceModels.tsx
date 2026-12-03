@@ -37,11 +37,9 @@ export function WorkspaceModels({
   return (
     <section>
       <h2>{t('workspaceModel.title')}</h2>
-      {!choices.some((choice) => choice.active) && (
-        <p>
-          <a href="#settings?section=accounts">{t('firstWork.addModel')}</a>
-        </p>
-      )}
+      <p>
+        <a href="#settings?section=model-providers">{t('firstWork.addModel')}</a>
+      </p>
       <form
         className={css.form}
         onSubmit={async (e) => {

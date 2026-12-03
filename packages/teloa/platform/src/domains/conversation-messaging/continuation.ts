@@ -193,7 +193,7 @@ export function registerContinuation(ctx: Context) {
             reportWorkingFiles: nodes.supportsReplyWorkingFiles(target.nodeId),
           }
         },
-        (node) => nodes.supportsModelAttempts(node),
+        (node) => nodes.modelCapabilities(node),
         undefined,
         [],
         'standard',

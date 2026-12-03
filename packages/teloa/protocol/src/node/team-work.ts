@@ -1,9 +1,11 @@
 import { z } from 'zod'
+import { modelRoute, validModelRoute, credentialMaterial } from '../models/providers.ts'
 import { moneyAmount } from '../records/metering.ts'
 import { employeeHandoffRequest, handoffFileReference } from '../records/handoffs.ts'
 import { workReport } from '../records/delivery.ts'
 import { proposedAction } from '../records/actions.ts'
 import { secretSource } from '../teams/bindings.ts'
+export const modelProviderCapability = 'model-provider-auth-v1'
 export const teamWorkCapability = 'team-work'
 export const assistantReportCapability = 'assistant-report-v1'
 export const evidenceWaitCapability = 'wait-for-evidence'
@@ -16,16 +18,16 @@ export const handoffFile = handoffFileReference
 export type HandoffDownload = z.infer<typeof handoffFile>
 const deliveredHandoffFile = handoffFile.extend({ transferId: z.uuid().optional() })
 export type DeliveredHandoffFile = z.infer<typeof deliveredHandoffFile>
-export const runtimeModel = z.strictObject({
-  provider: z.enum(['dsh-default', 'openai-compatible']),
-  name: z.string().trim().min(1).max(240),
-  url: z.url().optional(),
-  secret: z.discriminatedUnion('mode', [
-    secretSource.options[0],
-    secretSource.options[2],
-    z.strictObject({ mode: z.literal('value'), value: z.string().min(1).max(65536) }),
-  ]),
-})
+export const runtimeModel = modelRoute
+  .extend({
+    name: z.string().trim().min(1).max(240),
+    secret: z.discriminatedUnion('mode', [
+      secretSource.options[0],
+      secretSource.options[2],
+      z.strictObject({ mode: z.literal('value'), value: credentialMaterial }),
+    ]),
+  })
+  .refine(validModelRoute, 'Invalid model credentials')
 export type RuntimeModel = z.infer<typeof runtimeModel>
 export const teamWorkInput = z.strictObject({
   executionId: id,

@@ -4,7 +4,12 @@ import { EventEmitter } from 'node:events'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
-import { conversationFailureReasons, workFailureReasons, type AssistantMode } from '@teloa/protocol'
+import {
+  conversationFailureReasons,
+  workFailureReasons,
+  type AssistantMode,
+  type ModelRoute,
+} from '@teloa/protocol'
 import {
   ControlError,
   canReportPrivateCapabilities,
@@ -29,7 +34,7 @@ import {
 import type { Database } from '../storage/index.ts'
 import type { WorkspaceModelSettings } from '../models/index.ts'
 import type { OwnerProfiles } from '../profiles/index.ts'
-import { recordModelAttempt } from '../models/index.ts'
+import { needsModelProvider, recordModelAttempt } from '../models/index.ts'
 import { PersonalInputs } from './personal-input.ts'
 import { requestDialogueStop } from './dialogue-stop.ts'
 import { recordToolActivity } from './tool-activity.ts'
@@ -74,6 +79,7 @@ interface PeerCapabilities {
   mcpActions: boolean
   personalModels: boolean
   modelAttempts: boolean
+  modelProviders: boolean
   workspace: boolean
   questions: boolean
   questionModels: boolean
@@ -209,7 +215,9 @@ export class Executions {
       place: ExecutionPlace | undefined
       reportWorkingFiles?: boolean
     }>,
-    acceptsPolicy: (nodeId: string) => boolean,
+    modelCapabilities: (
+      nodeId: string,
+    ) => Pick<PeerCapabilities, 'modelAttempts' | 'modelProviders'>,
     policy?: ConversationPolicy,
     attachments: string[] = [],
     expectedMode?: AssistantMode,
@@ -298,7 +306,14 @@ export class Executions {
         throw new HttpError(409, 'turn_review_context_unavailable')
       if (mode === 'creator' && (!place || target.teamId))
         throw new HttpError(409, 'creator_environment_required')
-      const backoff = await this.models.policyForNode(client, scope, acceptsPolicy(target.nodeId))
+      const capabilities = modelCapabilities(target.nodeId)
+      if (
+        modelId &&
+        !capabilities.modelProviders &&
+        (await this.requiresProvider(client, scope.workspace.id, modelId))
+      )
+        throw new HttpError(409, 'node_model_capability_required')
+      const backoff = await this.models.policyForNode(client, scope, capabilities.modelAttempts)
       // Lock the real binding through admission so revocation cannot race ownership validation.
       const bound = await client.query(
         `SELECT node_id FROM node_bindings WHERE node_id=$1 AND owner_id=$2 AND workspace_id=$3
@@ -471,6 +486,19 @@ export class Executions {
     )
     return result.rows
   }
+  private async requiresProvider(
+    c: PoolClient,
+    workspace: string,
+    account: string | null,
+    workExecution: string | null = null,
+  ) {
+    const { rows } = await c.query<{ settings: ModelRoute }>(
+      `SELECT a.settings FROM team_accounts a WHERE a.workspace_id=$1 AND a.kind='model'
+       AND a.id=COALESCE($2::uuid,(SELECT model_id FROM work_turns WHERE execution_id=$3 AND workspace_id=$1))`,
+      [workspace, account, workExecution],
+    )
+    return !!rows[0] && needsModelProvider(rows[0].settings)
+  }
   private async locked(client: PoolClient, b: Binding, id: string) {
     const row = (
       await client.query<RunRow>(runAccess + ' FOR UPDATE OF e FOR SHARE OF n', targetParams(b, id))
@@ -548,7 +576,18 @@ export class Executions {
           return
         }
       }
-      const capabilityProblem = missingCapability(row.payload, peer, run.model_account_id)
+      const capabilityProblem =
+        missingCapability(row.payload, peer, run.model_account_id) ??
+        (!peer.modelProviders &&
+        (run.model_account_id || run.task_id) &&
+        (await this.requiresProvider(
+          client,
+          b.workspaceId,
+          run.model_account_id,
+          run.task_id ? run.id : null,
+        ))
+          ? 'node_model_capability_required'
+          : null)
       if (capabilityProblem) {
         // Keep the chosen model, directory and application transport when an older peer connects.
         if (!row.first_dispatch && run.review_reason !== capabilityProblem) {

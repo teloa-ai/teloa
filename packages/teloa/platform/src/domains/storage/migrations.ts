@@ -1489,6 +1489,9 @@ const migrations = [
     signature text NOT NULL,receipt jsonb NOT NULL,PRIMARY KEY(team_id,request_id));
    CREATE TABLE team_purged_files (id uuid PRIMARY KEY);
    CREATE TABLE team_purged_schedules (id text PRIMARY KEY);`,
+  `ALTER TABLE platform_credentials ADD COLUMN material_kind text NOT NULL DEFAULT 'key' CHECK(material_kind IN ('key','aws','headers')),
+     ADD COLUMN field_names text[] NOT NULL DEFAULT '{}';
+   CREATE OR REPLACE VIEW bindable_credentials AS SELECT * FROM platform_credentials WHERE purpose='binding';`,
 ]
 
 export const businessSchemaVersion = migrations.length

@@ -1,4 +1,5 @@
 import type { Context } from 'cordis'
+import { modelCatalog } from './catalog.ts'
 import type { PoolClient } from 'pg'
 import {
   editModels,
@@ -10,7 +11,8 @@ import {
 import { HttpError, jsonBody } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import type { TeamScope } from '../teams/index.ts'
-export { withRuntimeModel, personalModelPlugin } from './runtime.ts'
+export { httpModelRoute } from './catalog.ts'
+export { withRuntimeModel, personalModelPlugin, needsModelProvider } from './runtime.ts'
 export { recordModelAttempt } from './attempts.ts'
 export { modelDiagnosticsPlugin } from './diagnostics.ts'
 
@@ -109,6 +111,10 @@ export const modelsPlugin = {
   apply(ctx: Context) {
     const models = new WorkspaceModelSettings()
     ctx.set('workspaceModels', models)
+    ctx.http.route(ctx, 'GET', '/api/settings/model-providers', async ({ request, url }) => {
+      await ctx.identity.requireOwnerView(request, url)
+      return modelCatalog()
+    })
     const path = '/api/settings/models'
     ctx.http.route(ctx, 'GET', path, async ({ request }) => {
       const owner = await ctx.identity.require(request)

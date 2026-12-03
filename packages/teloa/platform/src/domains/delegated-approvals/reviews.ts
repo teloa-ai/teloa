@@ -175,7 +175,7 @@ async function ask(ctx: Context, q: Question) {
           throw new HttpError(409, 'private_assistant_unavailable')
         return { target, place: undefined }
       },
-      (node) => ctx.nodes.supportsModelAttempts(node),
+      (node) => ctx.nodes.modelCapabilities(node),
       {
         kind: 'question',
         authorize: async (c) => {

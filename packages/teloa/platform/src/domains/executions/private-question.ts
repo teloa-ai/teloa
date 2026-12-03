@@ -26,7 +26,7 @@ export async function runPrivateQuestion(
         throw new HttpError(409, 'node_question_capability_required')
       return { target: node, place: undefined }
     },
-    (n) => ctx.nodes.supportsModelAttempts(n),
+    (n) => ctx.nodes.modelCapabilities(n),
     {
       kind: 'question',
       authorize,
