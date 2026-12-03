@@ -1,6 +1,7 @@
 import {
   contextInspectionVersion,
   conversationActivityVersion,
+  contextPluginCapability,
   contextPartBytes,
   contextPayloadLimit,
   type ContextSource,
@@ -235,6 +236,7 @@ export class NodeGateway {
   private readonly modelDetails = new WeakSet<WebSocket>()
   private readonly modelProviders = new WeakSet<WebSocket>()
   private readonly personalModels = new WeakSet<WebSocket>()
+  private readonly contextPluginSockets = new WeakSet<WebSocket>()
   private readonly composerCommandSockets = new WeakSet<WebSocket>()
   private readonly creatorSockets = new WeakSet<WebSocket>()
   private readonly turnReviews = new NodeReadRequests<
@@ -492,6 +494,8 @@ export class NodeGateway {
     const socket = this.socketFor(nodeId)
     if (!socket) throw new HttpError(503, 'node_offline')
     const version = this.protocolVersions.get(socket) ?? 0
+    if (source.view === 'plugin' && !this.contextPluginSockets.has(socket))
+      throw new HttpError(409, 'context_unsupported')
     if (source.view === 'export' && !this.composerCommandSockets.has(socket))
       throw new HttpError(409, 'context_unsupported')
     if (version < conversationActivityVersion && source.view === 'activity')
@@ -914,6 +918,11 @@ export class NodeGateway {
             ? [personalModelCapability]
             : []),
           ...(!pairing.binding.teamId &&
+          version >= contextInspectionVersion &&
+          hello.capabilities.includes(contextPluginCapability)
+            ? [contextPluginCapability]
+            : []),
+          ...(!pairing.binding.teamId &&
           hello.capabilities.includes(composerCommandCapability) &&
           hello.capabilities.includes(workspaceCapability)
             ? [composerCommandCapability]
@@ -1102,6 +1111,8 @@ export class NodeGateway {
         (listenerModel && !pairing.binding.teamId)
       )
         this.personalModels.add(socket)
+      if (negotiated.capabilities.includes(contextPluginCapability))
+        this.contextPluginSockets.add(socket)
       if (negotiated.capabilities.includes(composerCommandCapability))
         this.composerCommandSockets.add(socket)
       if (negotiated.capabilities.includes(assistantCreatorCapability))

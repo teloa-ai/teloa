@@ -87,6 +87,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
   const run: ChatDriver = (turn) => runDshTurn(options, turn, false, creatorPatch)
   run.searchWorkspaceReferences = workspaceReferenceSearch()
   run.supportsComposerCommands = true
+  run.supportsContextPluginReads = true
   run.reportsWorkingFiles = true
   run.reviewsTurnFiles = true
   run.reportsExecutionTeam = true

@@ -7,7 +7,8 @@ import {
   type ContextMetrics,
   type ConversationActivity,
 } from '@teloa/protocol'
-import type { ContextView } from '@teloa/protocol/node'
+import { readContextTimeline, type ContextPluginReader } from './context-plugin-reader.ts'
+import type { ContextView, ContextPluginRead } from '@teloa/protocol/node'
 
 import type {} from '@deepseek-ai/dsh-session-stats/types'
 import type {} from '@deepseek-ai/dsh-token-meter/client'
@@ -32,12 +33,16 @@ const contextKeys = [
   'sessionStats',
 ]
 
-export function contextSnapshot(
+export async function contextSnapshot(
   observation: SessionObservation,
   sessionId: string,
   directory: string,
   view: ContextView,
-): ContextPanel | ContextMetrics | ConversationActivity | { log: string } | null {
+  reader?: ContextPluginReader,
+  query?: ContextPluginRead,
+): Promise<
+  ContextPanel | ContextMetrics | ConversationActivity | { log: string } | { value: unknown } | null
+> {
   const { header, projections } = observation
   if (
     header.id !== sessionId ||
@@ -47,6 +52,8 @@ export function contextSnapshot(
     observation.inheritedEventCount
   )
     return null
+  if (view === 'plugin')
+    return reader && query ? { value: await reader.read(sessionId, query) } : null
   if (view === 'export') {
     const first = {
       type: 'session',
@@ -72,6 +79,8 @@ export function contextSnapshot(
     const selected = Object.fromEntries(
       Object.entries(values).filter(([key]) => contextKeys.includes(key)),
     )
+    if (!reader) return null
+    selected.contextTimeline = await readContextTimeline(reader, sessionId)
     if (!selected.contextTimeline) return null
     return {
       projections: selected,

@@ -72,7 +72,7 @@
     "@deepseek-ai/dsh-workflow": "0.2.2-rc.5",
     "@deepseek-ai/dsh-workspace-changes": "0.2.2-rc.5",
     "@teloa/protocol": "workspace:*",
-    "dsh-context": "0.65.0"
+    "dsh-context": "0.90.1"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-skill": "0.2.2-rc.5",

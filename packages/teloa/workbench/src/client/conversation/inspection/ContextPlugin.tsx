@@ -11,6 +11,12 @@ import { MarkdownText } from '../primitives/markdown/MarkdownText.tsx'
 import { Menu } from '../primitives/Menu.tsx'
 import { Tooltip } from '../primitives/Tooltip.tsx'
 import { writeClipboard } from '../primitives/clipboard.ts'
+import * as icons from '../primitives/icons/index.tsx'
+import { FileTypeIcon } from '../primitives/FileTypeIcon.tsx'
+import { JsonTree } from '../primitives/JsonTree.tsx'
+import { StateDot } from '../primitives/StateDot.tsx'
+import { useDismissOnOutsidePointer } from '../primitives/useDismissOnOutsidePointer.ts'
+import { useCodeHighlighter } from '../../files/change-review/code-highlighting.ts'
 
 type View = (props: {
   sessionId: string
@@ -29,8 +35,8 @@ type PrefsView = (props: {
 type Slot = { name: string; id?: string; inject?: () => BoundPreferences }
 const localSettings = new Set([
   'defaultGranularity',
-  'defaultTrendMode',
-  'defaultDurationCurve',
+  'defaultTimelineMode',
+  'overviewAutoSteps',
   'defaultDeltaBase',
   'defaultToolSort',
   'defaultFileSort',
@@ -40,10 +46,13 @@ function preferenceScope(conversation: string) {
   let value: Record<string, string> = {}
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(key) ?? '{}')
-    if (saved && typeof saved === 'object')
-      value = Object.fromEntries(
-        Object.entries(saved).filter(([k, v]) => localSettings.has(k) && typeof v === 'string'),
-      )
+    if (isRecord(saved)) {
+      if (!saved.defaultTimelineMode && ['delta', 'total'].includes(String(saved.defaultTrendMode)))
+        saved.defaultTimelineMode = saved.defaultTrendMode
+      for (const [field, stored] of Object.entries(saved)) {
+        if (localSettings.has(field) && typeof stored === 'string') value[field] = stored
+      }
+    }
   } catch {
     /* Use defaults when local storage is unavailable. */
   }
@@ -75,43 +84,23 @@ const dependencies: Record<string, unknown> = {
   react: React,
   'react-dom': ReactDOM,
   'react/jsx-runtime': jsxRuntime,
-  '@deepseek-ai/dsh-client-ui-primitives': { MarkdownText, Menu, Tooltip, writeClipboard },
+  '@deepseek-ai/dsh-client-ui-primitives': {
+    ...icons,
+    FileTypeIcon,
+    JsonTree,
+    MarkdownText,
+    Menu,
+    StateDot,
+    Tooltip,
+    useCodeHighlighter,
+    useDismissOnOutsidePointer,
+    writeClipboard,
+  },
 }
-const asset = '/assets/dsh-context-0.65.0-070e82d3.js'
+const asset = '/assets/dsh-context-0.90.1-6529fbb6.js'
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
-/** The pinned DSH represents tool messages as direct blocks. The plugin's history RPC
- * also accepts the legacy result-block envelope, which its reader uses for full content. */
-function historyRecord(record: ContextPanel['records'][number]) {
-  if (record.type !== 'tool/result' || !isRecord(record.data)) return record
-  const message = record.data.message
-  if (
-    !isRecord(message) ||
-    message.role !== 'tool' ||
-    !Array.isArray(message.content) ||
-    message.content[0]?.type === 'tool-result'
-  )
-    return record
-  return {
-    ...record,
-    data: {
-      ...record.data,
-      message: {
-        ...message,
-        content: [
-          {
-            type: 'tool-result',
-            toolCallId: message.toolCallId,
-            content: message.content,
-            isError: message.isError,
-          },
-        ],
-      },
-    },
-  }
-}
-
 function mount(bundle: Bundle, snapshot: ContextPanel, sessionId: string, language: string) {
   const disposers: (() => void)[] = []
   let view: View | undefined
@@ -123,16 +112,12 @@ function mount(bundle: Bundle, snapshot: ContextPanel, sessionId: string, langua
   }
   const locale = {
     register: (_namespace: string, dictionaries: Record<string, Record<string, string>>) => {
+      const strings = dictionaries[language] ?? dictionaries.en!
       dictionary = {
-        ...(dictionaries[language] ?? dictionaries.en),
-        'settings.desc':
-          language === 'zh'
-            ? '设置统计粒度、趋势和排序。'
-            : 'Choose the granularity, trends and sorting.',
+        ...strings,
         'gate.body':
-          language === 'zh'
-            ? '上下文浏览器需要 DeepSeek Harness v{minimum} 或更新版本。'
-            : 'The context browser requires DeepSeek Harness v{minimum} or later.',
+          strings['gate.body']?.replace(/dsh-context/giu, strings['tab.context'] ?? 'Context') ??
+          '',
       }
       return noop
     },
@@ -146,7 +131,7 @@ function mount(bundle: Bundle, snapshot: ContextPanel, sessionId: string, langua
   }
   // The native history face is scoped to this mounted snapshot. The plugin pairs calls,
   // results, and complete system/tool epochs with its own upstream history reader.
-  const records = snapshot.records.map(historyRecord)
+  const records = snapshot.records
   const remote = {
     session: {
       page: async (query: { address: { sessionId: string } }) => ({
@@ -230,7 +215,7 @@ export default function ContextPlugin({
     void loadClientBundle('dsh-context', asset)
       .then((bundle) => {
         if (!live) return
-        const host = mount(bundle, snapshot, conversation, locale.startsWith('zh') ? 'zh' : 'en')
+        const host = mount(bundle, snapshot, conversation, locale.split('-')[0]!)
         release = host.dispose
         setPreferences(host.preferences)
         setView(

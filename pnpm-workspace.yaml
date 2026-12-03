@@ -416,7 +416,7 @@ minimumReleaseAgeExclude:
   - "@deepseek-ai/node-addon-system-linux-arm64@0.1.2"
   - "@deepseek-ai/node-addon-system-linux-x64@0.1.2"
   - "@deepseek-ai/schemastery@3.19.0"
-  - dsh-context@0.65.0
+  - dsh-context@0.90.1
 overrides:
   "@deepseek-ai/cordis": "4.1.0"
   "@deepseek-ai/cordis-plugin-group": "1.1.0"

@@ -153,9 +153,9 @@ The statistics tab loads the unmodified `lib/client.js` from the MIT-licensed [@
 
 ## Bundled context inspection plugin
 
-Teloa includes `dsh-context@0.65.0` by bowenliang123 under Apache-2.0.
-Source: https://github.com/bowenliang123/dsh-context. The installed package
-retains its `LICENSE`. The independent workbench serves the unmodified `lib/client.js` from that release (SHA-256 `070e82d3e5933471a058ee15e082683e44be6c9ce36a2e680cdc08eb1aca3a71`) and the [Apache-2.0 license](packages/teloa/workbench/public/licenses/dsh-context-0.65.0.txt). The dedicated full-context icon and `/context` open its native conversation view. The Node adapter loads the matching server projection plugin.
+Teloa includes `dsh-context@0.90.1` by bowenliang123 under Apache-2.0.
+[Upstream source at v0.90.1](https://github.com/bowenliang123/dsh-context/tree/v0.90.1). The installed package
+retains its `LICENSE`. The independent workbench serves the unmodified `lib/client.js` from that release (SHA-256 `6529fbb6d20b67b0b438ebf55692780fcdea77bcaae4726cba240ebb5615b927`) and the [Apache-2.0 license](packages/teloa/workbench/public/licenses/dsh-context-0.90.1.txt). The dedicated full-context icon and `/context` open its native conversation view. The Node adapter loads the matching server projection plugin.
 
 ## Production dependencies (non-DSH)
 

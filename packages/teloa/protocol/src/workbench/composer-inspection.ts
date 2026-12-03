@@ -110,4 +110,5 @@ export const inspectionSchemas = {
   metrics: contextMetrics,
   activity: conversationActivity,
   export: z.strictObject({ log: z.string().min(1) }),
+  plugin: z.strictObject({ value: z.record(z.string(), z.unknown()).nullable() }),
 } as const

@@ -114,6 +114,7 @@ export type ChatDriver = ((turn: ChatTurn) => Promise<string>) & {
     signal: AbortSignal,
   ) => Promise<{ path: string; kind: 'file' | 'directory' }[]>
   supportsComposerCommands?: true
+  supportsContextPluginReads?: true
   creatorMode?: true
   reportsWorkingFiles?: true
   reportsExecutionTeam?: true
@@ -125,11 +126,13 @@ export type ChatDriver = ((turn: ChatTurn) => Promise<string>) & {
     sessionId: string
     workspace: string | null
     view: import('./context-inspection.ts').ContextView
+    query?: import('./context-inspection.ts').ContextPluginRead
     signal: AbortSignal
   }) => Promise<
     | import('../workbench/composer-inspection.ts').ContextMetrics
     | import('../workbench/composer-inspection.ts').ConversationActivity
     | { log: string }
+    | { value: Record<string, unknown> | null }
     | import('../workbench/composer-inspection.ts').ContextPanel
     | null
   >

@@ -19,18 +19,18 @@ test('the independent workbench serves the original licensed dsh-context release
   const source = resolve('packages/teloa/node-dsh-adapter/node_modules/dsh-context')
   const assets = resolve('packages/teloa/workbench/dist')
   const release = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'))
-  assert.equal(release.version, '0.65.0')
+  assert.equal(release.version, '0.90.1')
   const [original, served] = await Promise.all([
     readFile(join(source, 'lib/client.js')),
-    readFile(join(assets, 'assets/dsh-context-0.65.0-070e82d3.js')),
+    readFile(join(assets, 'assets/dsh-context-0.90.1-6529fbb6.js')),
   ])
   assert.deepEqual(served, original)
   assert.equal(
     createHash('sha256').update(original).digest('hex'),
-    '070e82d3e5933471a058ee15e082683e44be6c9ce36a2e680cdc08eb1aca3a71',
+    '6529fbb6d20b67b0b438ebf55692780fcdea77bcaae4726cba240ebb5615b927',
   )
   assert.deepEqual(
-    await readFile(join(assets, 'licenses/dsh-context-0.65.0.txt')),
+    await readFile(join(assets, 'licenses/dsh-context-0.90.1.txt')),
     await readFile(join(source, 'LICENSE')),
   )
 })
@@ -78,6 +78,14 @@ test('a v23 Node keeps its original summary and refuses the newer event view', a
     })
     assert.deepEqual(await result, summary)
     await assert.rejects(
+      f.ctx.nodes.readComposerContext(f.pairing.binding.nodeId, {
+        ...source,
+        view: 'plugin',
+        query: { kind: 'delta', seq: null, baseSeq: null },
+      }),
+      /context_unsupported/,
+    )
+    await assert.rejects(
       f.ctx.nodes.readComposerContext(f.pairing.binding.nodeId, { ...source, view: 'activity' }),
       /context_unsupported/,
     )
@@ -105,9 +113,19 @@ test(
         efforts.push(request.reasoning_effort)
         teamTools.push(request.tools.map((v) => v.function.name))
       }
-      const next = request.messages.some((m) => m.role === 'tool')
-        ? '读取完成'
-        : { tool: 'read', args: { file_path: 'inspection.txt' } }
+      const sample = request.messages.findLastIndex(
+        (m) => m.role === 'user' && JSON.stringify(m.content).includes('命令分页样例'),
+      )
+      const commandIndex = request.messages
+        .slice(sample + 1)
+        .filter((m) => m.role === 'tool').length
+      const example = ['printf sample-A', 'printf sample-B'][commandIndex]
+      const next =
+        sample !== -1 && example
+          ? { tool: 'bash', args: { command: example } }
+          : request.messages.some((m) => m.role === 'tool')
+            ? '读取完成'
+            : { tool: 'read', args: { file_path: 'inspection.txt' } }
       const longAnswer = JSON.stringify(request.messages).includes('给出分页样例')
         ? Array.from(
             { length: 70 },
@@ -196,6 +214,12 @@ test(
     await page.request.post(f.base + '/api/session/login', {
       data: { password: 'synthetic owner' },
     })
+    const license = await page.request.get(f.base + '/licenses/dsh-context-0.90.1.txt')
+    assert.equal(license.status(), 200)
+    assert.deepEqual(
+      await license.body(),
+      await readFile('packages/teloa/node-dsh-adapter/node_modules/dsh-context/LICENSE'),
+    )
     await page.goto(f.base + '/#conversation=' + chat.id)
     const composer = page.locator('[data-composer-card]')
     await composer.getByRole('button', { name: '选择模型' }).click()
@@ -287,7 +311,39 @@ test(
     assert.equal(response.status, 200)
     assert.equal(response.headers.get('cache-control'), 'no-store')
     const { data: panel } = await response.json()
-    assert.ok(panel.projections.contextTimeline)
+    const timeline = panel.projections.contextTimeline
+    assert.equal(timeline.requests.length, 2)
+    assert.ok(timeline.fileOps.length > 0)
+    assert.ok(timeline.spans.length > 0)
+    const deltaRequest = {
+      sessionId: chat.id,
+      seq: timeline.requests[1].seq,
+      baseSeq: timeline.requests[0].seq,
+    }
+    const delta = await f.json('POST', '/api/dsh-context/delta', deltaRequest)
+    assert.equal(delta.ok, true)
+    assert.ok(delta.value.viewNodes.length > 0)
+    const pageOfCommands = await f.json('POST', '/api/dsh-context/commands', {
+      sessionId: chat.id,
+      limit: 5,
+    })
+    assert.deepEqual(pageOfCommands, { ok: true, value: { commands: [], atStart: true, total: 0 } })
+    assert.equal((await f.api('POST', '/api/dsh-context/delta', deltaRequest, '')).status, 401)
+    assert.equal(
+      (await f.api('POST', '/api/dsh-context/delta?asEmployee=' + randomUUID(), deltaRequest))
+        .status,
+      403,
+    )
+    assert.equal(
+      (await f.api('POST', '/api/dsh-context/delta', { ...deltaRequest, sessionId: randomUUID() }))
+        .status,
+      404,
+    )
+    assert.equal(
+      (await f.api('POST', '/api/dsh-context/delta', { ...deltaRequest, directory: workspace }))
+        .status,
+      400,
+    )
     for (const kind of [
       'system/message',
       'request/header',
@@ -311,6 +367,11 @@ test(
     await dialog.locator('.lc-br-cat-row').first().waitFor({ timeout: 20000 })
     assert.doesNotMatch(await dialog.innerText(), /dsh-context/iu)
     assert.equal(await dialog.locator('.lc-error').count(), 0)
+    assert.equal(await page.locator('body').getAttribute('data-ds-dark-theme'), '')
+    const statsWidth = await dialog
+      .locator('.lc-head:has(.lc-recom)')
+      .evaluate((el) => el.firstElementChild.clientWidth / el.clientWidth)
+    assert.ok(statsWidth > 0.95)
     const category = (label) => dialog.locator('.lc-br-cat-row').filter({ hasText: label })
     const activeBody = dialog.locator('.lc-br-body')
     await category('系统提示词').click()
@@ -333,9 +394,20 @@ test(
     await category('工具结果').click()
     await dialog.getByRole('button', { name: '上下文显示设置', exact: true }).click()
     const settings = page.getByRole('dialog', { name: '上下文显示设置' })
-    await settings.getByRole('button', { name: /步/ }).first().click()
+    const granularity = settings
+      .locator('.lc-settings-row')
+      .filter({ hasText: '上下文时间线 · 粒度' })
+    await granularity.getByRole('button').click()
+    await page.getByRole('menuitem', { name: '轮次', exact: true }).click()
+    await granularity.getByRole('button', { name: '轮次', exact: true }).waitFor()
+    assert.equal(
+      await page.evaluate(
+        (id) => JSON.parse(localStorage.getItem('teloa:context-options:' + id)).defaultGranularity,
+        chat.id,
+      ),
+      'turn',
+    )
     assert.doesNotMatch(await settings.innerText(), /dsh-context/iu)
-    await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
     await settings.waitFor({ state: 'hidden' })
     const evidence = process.env.TELOA_UI_EVIDENCE
@@ -406,7 +478,13 @@ test(
         )
       }
       await footer.click()
+      await dialog.locator('.lc-col-browser').scrollIntoViewIfNeeded()
       await dialog.locator('.lc-br-cat-row').first().waitFor()
+      assert.ok(
+        await dialog.locator('.lc-root').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      )
+      if (evidence)
+        await page.screenshot({ path: join(evidence, 'mobile-context-' + width + '.png') })
       assert.ok(
         await dialog.evaluate((el) => {
           const box = el.getBoundingClientRect()
@@ -427,6 +505,25 @@ test(
         await page.keyboard.press('Escape')
       }
     }
+    const sent = await f.json('POST', '/conversations/' + other.id + '/messages', {
+      requestId: randomUUID(),
+      text: '命令分页样例',
+    })
+    const completed = await until(
+      () => f.json('GET', '/executions/' + sent.executionId),
+      (v) => ['completed', 'failed', 'needs-review'].includes(v.state),
+      'command sample',
+    )
+    assert.equal(completed.state, 'completed', completed.reviewReason)
+    const commands = (beforeSeq) =>
+      f.json('POST', '/api/dsh-context/commands', { sessionId: other.id, limit: 1, beforeSeq })
+    const newest = (await commands()).value
+    assert.equal(newest.total, 2, JSON.stringify(newest))
+    assert.equal(newest.atStart, false)
+    assert.equal(newest.commands[0].cmd, 'printf sample-B')
+    const first = (await commands(newest.commands[0].seq)).value
+    assert.equal(first.atStart, true)
+    assert.equal(first.commands[0].cmd, 'printf sample-A')
     assert.deepEqual(errors, [])
   },
 )

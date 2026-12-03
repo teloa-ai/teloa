@@ -30,7 +30,13 @@ export function useWorkbenchColorScheme(theme: DisplayPreferences['theme']) {
     color.name = 'theme-color'
     color.content = prototypeThemes[scheme]['--teloa-design-bg']!
     document.head.append(color)
-    return () => color.remove()
+    const dark = document.body.getAttribute('data-ds-dark-theme')
+    document.body.toggleAttribute('data-ds-dark-theme', scheme === 'dark')
+    return () => {
+      color.remove()
+      if (dark === null) document.body.removeAttribute('data-ds-dark-theme')
+      else document.body.setAttribute('data-ds-dark-theme', dark)
+    }
   }, [scheme])
   return scheme
 }

@@ -109,7 +109,7 @@
   width: 30px;
   height: 30px;
 }
-.nativeView :global(.lc-card:has(> .lc-pi-grid)) {
+.nativeView :global(.lc-head > .lc-col:has(> .lc-recom)) {
   display: none;
 }
 .nativeView {
@@ -121,8 +121,10 @@
   overflow: auto;
   background: var(--teloa-surface);
 }
-/* Placement and global insights belong to the DSH workbench shell. */
-.preferences :global(.lc-settings-row:nth-child(-n + 2)) {
+/* The standalone conversation offers display preferences for this conversation. */
+.preferences :global(.lc-settings-group:not(:nth-of-type(2))),
+.preferences :global(.lc-settings-group:nth-of-type(2) > .lc-settings-row:nth-child(2)),
+.preferences :global(.lc-settings-group:nth-of-type(2) > .lc-settings-row:last-child) {
   display: none;
 }
 .viewer {
@@ -177,6 +179,17 @@
   text-underline-offset: 3px;
 }
 @media (max-width: 600px) {
+  [role='presentation']:has(> .panel) {
+    padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right));
+  }
+  .nativeView :global(.lc-cols) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nativeView :global(.lc-cols > *) {
+    min-width: 0;
+    max-width: 100%;
+  }
   .content.content {
     padding: 0 0 8px;
   }

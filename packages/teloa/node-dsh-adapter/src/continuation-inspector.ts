@@ -5,7 +5,12 @@ import type {} from '@deepseek-ai/dsh-cmdline'
 import type {} from '@deepseek-ai/dsh-session-query'
 import { contextSnapshot } from './context-snapshot.ts'
 import { readShellHistory } from './shell-history.ts'
-import type { NativeInputCheckpoint, NativeShellSource, ContextView } from '@teloa/protocol/node'
+import type {
+  NativeInputCheckpoint,
+  NativeShellSource,
+  ContextView,
+  ContextPluginRead,
+} from '@teloa/protocol/node'
 import { inspectHistory } from './continuation-history.ts'
 
 export const name = 'teloa-continuation-inspector'
@@ -16,7 +21,7 @@ export function apply(
   config:
     | { anchor: NativeInputCheckpoint }
     | { source: NativeShellSource; offset: number }
-    | { context: { sessionId: string; view: ContextView } },
+    | { context: { sessionId: string; view: ContextView; query?: ContextPluginRead } },
 ) {
   const exit = ctx.get('appExit')
   if (!exit) throw Error('inspection_launcher_unavailable')
@@ -28,12 +33,22 @@ export function apply(
           .sessionId,
       ),
       {
-        projectionMode: 'context' in config && config.context.view !== 'export' ? 'all' : 'none',
+        projectionMode:
+          'context' in config && !['export', 'plugin'].includes(config.context.view)
+            ? 'all'
+            : 'none',
       },
     )
     const cwd = await realpath(process.cwd())
     if ('context' in config)
-      return contextSnapshot(observation, config.context.sessionId, cwd, config.context.view)
+      return contextSnapshot(
+        observation,
+        config.context.sessionId,
+        cwd,
+        config.context.view,
+        ctx.get('teloaContextPluginReader'),
+        config.context.query,
+      )
     return 'anchor' in config
       ? { continuation: inspectHistory(observation, config.anchor, cwd) }
       : { page: readShellHistory(observation, config.source, cwd, config.offset) }

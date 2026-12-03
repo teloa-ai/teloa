@@ -1,5 +1,9 @@
 import { NativeContextReader } from './context-reader.ts'
-import { contextInspectionVersion, conversationActivityVersion } from '@teloa/protocol/node'
+import {
+  contextInspectionVersion,
+  conversationActivityVersion,
+  contextPluginCapability,
+} from '@teloa/protocol/node'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
 import { WebSocket } from 'ws'
@@ -206,6 +210,7 @@ export class TeloaNode {
   private readonly executionTeamSockets = new WeakSet<WebSocket>()
   private readonly protocolVersions = new WeakMap<WebSocket, number>()
   private deferredToolRuns = new Set<string>()
+  private readonly contextPluginSockets = new WeakSet<WebSocket>()
   private readonly composerCommandSockets = new WeakSet<WebSocket>()
   private readonly creatorSockets = new WeakSet<WebSocket>()
   private readonly pluginReads = new PluginInventoryReads()
@@ -400,6 +405,11 @@ export class TeloaNode {
         ...(this.runChat.readPresetDocument && this.workspace && !this.pairing.binding.teamId
           ? [assistantPresetDocumentCapability]
           : []),
+        ...(this.runChat.supportsContextPluginReads &&
+        this.runChat.inspectContext &&
+        !this.pairing.binding.teamId
+          ? [contextPluginCapability]
+          : []),
         ...(this.runChat.supportsComposerCommands &&
         this.runChat.searchWorkspaceReferences &&
         this.workspace &&
@@ -545,6 +555,11 @@ export class TeloaNode {
         challenge.capabilities.includes(replyWorkingFilesCapability)
       )
         this.replyWorkingFileSockets.add(socket)
+      if (
+        challenge.capabilities.includes(contextPluginCapability) &&
+        this.runChat.supportsContextPluginReads
+      )
+        this.contextPluginSockets.add(socket)
       if (challenge.capabilities.includes(composerCommandCapability))
         this.composerCommandSockets.add(socket)
       if (challenge.capabilities.includes(assistantCreatorCapability))
@@ -767,6 +782,7 @@ export class TeloaNode {
       const socket = this.active
       if (
         !socket ||
+        (frame.source.view === 'plugin' && !this.contextPluginSockets.has(socket)) ||
         (frame.source.view === 'export' && !this.composerCommandSockets.has(socket)) ||
         (this.protocolVersions.get(socket) ?? 0) <
           (frame.source.view === 'activity' || frame.source.view === 'metrics'

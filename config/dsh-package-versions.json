@@ -2,7 +2,7 @@
   "sourceCommit": "9c2670d3bce5275e0d1610272958121af87787bb",
   "purpose": "固定宿主及其工作区包版本；防止 npm 的兼容范围将内部包升级到其他候选版。",
   "communityPlugins": {
-    "dsh-context": "0.65.0"
+    "dsh-context": "0.90.1"
   },
   "versions": {
     "@deepseek-ai/cordis": "4.1.0",

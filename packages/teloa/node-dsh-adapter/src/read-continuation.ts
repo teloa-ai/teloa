@@ -43,11 +43,22 @@ export async function readShellDetail(
 export async function readContext(
   home: string,
   defaultWorkspace: string,
-  { sessionId, workspace, view, signal }: Parameters<NonNullable<ChatDriver['inspectContext']>>[0],
+  {
+    sessionId,
+    workspace,
+    view,
+    query,
+    signal,
+  }: Parameters<NonNullable<ChatDriver['inspectContext']>>[0],
 ) {
   const directory = workspace ?? (await realpath(defaultWorkspace).catch(() => null))
   if (!directory) return null
-  const snapshot = await inspectNative(home, { context: { sessionId, view } }, directory, signal)
+  const snapshot = await inspectNative(
+    home,
+    { context: { sessionId, view, query } },
+    directory,
+    signal,
+  )
   const parsed = inspectionSchemas[view].safeParse(snapshot)
   return parsed.success ? parsed.data : null
 }
@@ -76,6 +87,16 @@ async function inspectNative(
                     id: 'teloa-inspection-stats',
                     name: fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-session-stats')),
                   },
+                  ...(['panel', 'plugin'].includes((config.context as { view: string }).view)
+                    ? [
+                        {
+                          id: 'teloa-inspection-plugin-reader',
+                          name: fileURLToPath(
+                            new URL('./context-plugin-reader.js', import.meta.url),
+                          ),
+                        },
+                      ]
+                    : []),
                   {
                     id: 'teloa-inspection-context',
                     name: fileURLToPath(import.meta.resolve('dsh-context')),

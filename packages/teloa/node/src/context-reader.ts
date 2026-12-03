@@ -44,6 +44,7 @@ export class NativeContextReader {
           sessionId: frame.source.sessionId,
           workspace: frame.source.directory,
           view: frame.source.view,
+          ...(frame.source.query && { query: frame.source.query }),
           signal: controller.signal,
         })
         if (!result || controller.signal.aborted || !bound(frame.source)) {
