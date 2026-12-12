@@ -10,6 +10,6 @@
 
 Please use Issues for bugs and proposals, and Pull Requests for code changes. Explain the behavior and validation. Follow the build and test instructions in README, preserve the pinned DSH dependency baseline, and never include credentials or runtime data. Add a DCO sign-off to commits. Report critical vulnerabilities through the private channels described in SECURITY.md.
 
-资源作者可按[AI 员工](https://docs.teloa.ai/develop/employees)、[AI 团队](https://docs.teloa.ai/develop/teams)、[应用](https://docs.teloa.ai/develop/apps)和[SKILL](https://docs.teloa.ai/develop/skills)指南开发；[分享与接收](https://docs.teloa.ai/guides/sharing)说明离线与在线分发，官方市场目录投稿另按[市场贡献规范](https://github.com/teloa-ai/marketplace/blob/main/CONTRIBUTING.md)操作。
+资源作者可按[AI 员工](https://teloa.dev/docs/develop/employees)、[AI 团队](https://teloa.dev/docs/develop/teams)、[应用](https://teloa.dev/docs/develop/apps)和[SKILL](https://teloa.dev/docs/develop/skills)指南开发；[分享与接收](https://teloa.dev/docs/guides/sharing)说明离线与在线分发，官方市场目录投稿另按[市场贡献规范](https://github.com/teloa-ai/marketplace/blob/main/CONTRIBUTING.md)操作。
 
-Resource authors can follow the [four authoring paths](https://docs.teloa.ai/en/develop/overview) and [sharing guide](https://docs.teloa.ai/en/guides/sharing). Contributing entries to the official catalog follows the separate [marketplace contribution rules](https://github.com/teloa-ai/marketplace/blob/main/CONTRIBUTING.md).
+Resource authors can follow the [four authoring paths](https://teloa.dev/docs/en/develop/overview) and [sharing guide](https://teloa.dev/docs/en/guides/sharing). Contributing entries to the official catalog follows the separate [marketplace contribution rules](https://github.com/teloa-ai/marketplace/blob/main/CONTRIBUTING.md).

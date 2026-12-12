@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://www.teloa.ai/en/"><img src="assets/brand/readme-hero-en.png" alt="Teloa · AI-Native Team Studio. An AI team of your own. For everyone." width="100%"></a>
+  <a href="https://teloa.dev/en/"><img src="assets/brand/readme-hero-en.png" alt="Teloa · AI-Native Team Studio. An AI team of your own. For everyone." width="100%"></a>
 </p>
 
 <p align="center">
@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://www.teloa.ai/en/">Website</a> · <a href="https://docs.teloa.ai/en/">Docs</a> · <a href="https://market.teloa.ai/en/">Market</a> · <a href="https://www.teloa.ai/en/blog/">Blog</a> · <a href="https://security.teloa.ai/">AI Security</a> · <a href="https://github.com/teloa-ai/teloa">GitHub</a> · <a href="#feature-screenshots">Screenshots</a> · <a href="#quick-start">Quick start</a> · <a href="#product-editions">Editions</a> · <a href="CONTRIBUTING.md">Contributing</a>
+  <a href="https://teloa.dev/en/">Website</a> · <a href="https://teloa.dev/docs/en/">Docs</a> · <a href="https://teloa.dev/market/en/">Market</a> · <a href="https://teloa.dev/en/blog/">Blog</a> · <a href="https://teloa.dev/security/">AI Security</a> · <a href="https://github.com/teloa-ai/teloa">GitHub</a> · <a href="#feature-screenshots">Screenshots</a> · <a href="#quick-start">Quick start</a> · <a href="#product-editions">Editions</a> · <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
 # Teloa — An AI team of your own. For everyone.
@@ -23,11 +23,11 @@ Teloa is an **AI-Native Team Studio** for building, managing, and running teams 
 
 This repository maintains **Teloa Community**: an [Apache-2.0](LICENSE) open-source edition for individuals and developers. Deploy it on your own computer and manage multiple AI employees in your personal Web workspace. **DeepSeek Harness (DSH)** supplies the current agent runtime.
 
-![Teloa workspace: describe a goal and continue work assigned to AI employees](https://docs.teloa.ai/assets/screenshots/en/workbench-024.18aefe7ecd43.png)
+![Teloa workspace: describe a goal and continue work assigned to AI employees](https://teloa.dev/docs/assets/screenshots/en/workbench-024.18aefe7ecd43.png)
 
 *Community 0.2.4 actual interface with example tasks and an unsent draft. A fresh installation does not require demo data.*
 
-[Get started with the new 0.2.4 features](https://docs.teloa.ai/en/start/whats-new)
+[Get started with the new 0.2.4 features](https://teloa.dev/docs/en/start/whats-new)
 
 ## Why Teloa
 
@@ -36,19 +36,19 @@ This repository maintains **Teloa Community**: an [Apache-2.0](LICENSE) open-sou
 - **A workspace that follows your methods.** Combine knowledge, skills, tools, and automation. Configure business records and dashboards in natural language.
 - **Working boundaries you control.** Self-host, choose model services, and manage data, access, and permissions. See [security and data](#security-and-data) for how remote services receive context.
 
-[Read “From Agent to AI Organization: Why Teloa” →](https://www.teloa.ai/en/blog/why-teloa/)
+[Read “From Agent to AI Organization: Why Teloa” →](https://teloa.dev/en/blog/why-teloa/)
 
-[See the actual Community workspace →](https://www.teloa.ai/en/#screenshots)
+[See the actual Community workspace →](https://teloa.dev/en/#screenshots)
 
 ## 30-second workspace tour
 
-[![Watch the real Community 0.2.4 workspace tour](https://www.teloa.ai/assets/videos/teloa-poster-0.2.4-30-en.277004a46d66.webp)](https://www.teloa.ai/en/#film)
+[![Watch the real Community 0.2.4 workspace tour](https://teloa.dev/assets/videos/teloa-poster-0.2.4-30-en.277004a46d66.webp)](https://teloa.dev/en/#film)
 
-Community 0.2.4 · Fresh recording with sample data. [Watch the 30-second tour](https://www.teloa.ai/en/#film) · [Download MP4](https://www.teloa.ai/assets/videos/teloa-film-0.2.4-30-en.082f2b1bd53f.mp4)
+Community 0.2.4 · Fresh recording with sample data. [Watch the 30-second tour](https://teloa.dev/en/#film) · [Download MP4](https://teloa.dev/assets/videos/teloa-film-0.2.4-30-en.082f2b1bd53f.mp4)
 
 ## Feature screenshots
 
-Browse every view below, or [open the complete screenshot gallery](https://docs.teloa.ai/en/start/screenshots) to filter by feature and follow usage guides.
+Browse every view below, or [open the complete screenshot gallery](https://teloa.dev/docs/en/start/screenshots) to filter by feature and follow usage guides.
 
 Community 0.2.4 · 32 views · Actual interfaces with example data. Click an image for the full original. Unconfigured setup and unsent drafts remain visible as such.
 
@@ -58,28 +58,28 @@ Community 0.2.4 · 32 views · Actual interfaces with example data. Click an ima
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/workbench-024.18aefe7ecd43.png"><img src="https://docs.teloa.ai/assets/screenshots/en/workbench-024.18aefe7ecd43.png" alt="Workspace" width="420" loading="lazy"></a>
-<p><strong>Workspace</strong><br>Describe a goal and continue work; the example draft is unsent.<br><a href="https://docs.teloa.ai/en/guides/workbench">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/workbench-024.18aefe7ecd43.png"><img src="https://teloa.dev/docs/assets/screenshots/en/workbench-024.18aefe7ecd43.png" alt="Workspace" width="420" loading="lazy"></a>
+<p><strong>Workspace</strong><br>Describe a goal and continue work; the example draft is unsent.<br><a href="https://teloa.dev/docs/en/guides/workbench">Usage guide</a></p>
 </td>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/attention-024.58a5b2acd718.png"><img src="https://docs.teloa.ai/assets/screenshots/en/attention-024.58a5b2acd718.png" alt="Needs you" width="420" loading="lazy"></a>
-<p><strong>Needs you</strong><br>Review decisions, missing information and exceptions.<br><a href="https://docs.teloa.ai/en/guides/workbench">Usage guide</a></p>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/tasks-024.353ca01411f6.png"><img src="https://docs.teloa.ai/assets/screenshots/en/tasks-024.353ca01411f6.png" alt="Tasks" width="420" loading="lazy"></a>
-<p><strong>Tasks</strong><br>Follow saved work by owner and status.<br><a href="https://docs.teloa.ai/en/guides/tasks">Usage guide</a></p>
-</td>
-<td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/create-task-024.765ca8dfed89.png"><img src="https://docs.teloa.ai/assets/screenshots/en/create-task-024.765ca8dfed89.png" alt="Create a task" width="420" loading="lazy"></a>
-<p><strong>Create a task</strong><br>Draft the goal, evidence and deliverable before submitting.<br><a href="https://docs.teloa.ai/en/guides/tasks">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/attention-024.58a5b2acd718.png"><img src="https://teloa.dev/docs/assets/screenshots/en/attention-024.58a5b2acd718.png" alt="Needs you" width="420" loading="lazy"></a>
+<p><strong>Needs you</strong><br>Review decisions, missing information and exceptions.<br><a href="https://teloa.dev/docs/en/guides/workbench">Usage guide</a></p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/conversations-024.369f45d7f5f7.png"><img src="https://docs.teloa.ai/assets/screenshots/en/conversations-024.369f45d7f5f7.png" alt="Conversations" width="420" loading="lazy"></a>
-<p><strong>Conversations</strong><br>Find earlier work conversations and continue in context.<br><a href="https://docs.teloa.ai/en/guides/conversations">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/tasks-024.353ca01411f6.png"><img src="https://teloa.dev/docs/assets/screenshots/en/tasks-024.353ca01411f6.png" alt="Tasks" width="420" loading="lazy"></a>
+<p><strong>Tasks</strong><br>Follow saved work by owner and status.<br><a href="https://teloa.dev/docs/en/guides/tasks">Usage guide</a></p>
+</td>
+<td width="50%" valign="top">
+<a href="https://teloa.dev/docs/assets/screenshots/en/create-task-024.765ca8dfed89.png"><img src="https://teloa.dev/docs/assets/screenshots/en/create-task-024.765ca8dfed89.png" alt="Create a task" width="420" loading="lazy"></a>
+<p><strong>Create a task</strong><br>Draft the goal, evidence and deliverable before submitting.<br><a href="https://teloa.dev/docs/en/guides/tasks">Usage guide</a></p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://teloa.dev/docs/assets/screenshots/en/conversations-024.369f45d7f5f7.png"><img src="https://teloa.dev/docs/assets/screenshots/en/conversations-024.369f45d7f5f7.png" alt="Conversations" width="420" loading="lazy"></a>
+<p><strong>Conversations</strong><br>Find earlier work conversations and continue in context.<br><a href="https://teloa.dev/docs/en/guides/conversations">Usage guide</a></p>
 </td>
 <td width="50%"></td>
 </tr>
@@ -93,32 +93,32 @@ Community 0.2.4 · 32 views · Actual interfaces with example data. Click an ima
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/team-024.460a59cf33c9.png"><img src="https://docs.teloa.ai/assets/screenshots/en/team-024.460a59cf33c9.png" alt="Employee directory" width="420" loading="lazy"></a>
-<p><strong>Employee directory</strong><br>Browse employees and their state, then open their conversations.<br><a href="https://docs.teloa.ai/en/guides/colleagues">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/team-024.460a59cf33c9.png"><img src="https://teloa.dev/docs/assets/screenshots/en/team-024.460a59cf33c9.png" alt="Employee directory" width="420" loading="lazy"></a>
+<p><strong>Employee directory</strong><br>Browse employees and their state, then open their conversations.<br><a href="https://teloa.dev/docs/en/guides/colleagues">Usage guide</a></p>
 </td>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/employee-create-024.d5c8f0263fea.png"><img src="https://docs.teloa.ai/assets/screenshots/en/employee-create-024.d5c8f0263fea.png" alt="Create an AI employee" width="420" loading="lazy"></a>
-<p><strong>Create an AI employee</strong><br>Describe responsibilities and scope, then review the draft.<br><a href="https://docs.teloa.ai/en/guides/colleagues">Usage guide</a></p>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/employee-detail-024.3b22e615fb49.png"><img src="https://docs.teloa.ai/assets/screenshots/en/employee-detail-024.3b22e615fb49.png" alt="Employee profile" width="420" loading="lazy"></a>
-<p><strong>Employee profile</strong><br>Review responsibilities, capabilities, memory and boundaries.<br><a href="https://docs.teloa.ai/en/guides/colleagues">Usage guide</a></p>
-</td>
-<td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/twin-024.5bbaa69b928b.png"><img src="https://docs.teloa.ai/assets/screenshots/en/twin-024.5bbaa69b928b.png" alt="My twin" width="420" loading="lazy"></a>
-<p><strong>My twin</strong><br>Review personal habit notes and sources, and retain or withdraw them.<br><a href="https://docs.teloa.ai/en/concepts/people">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/employee-create-024.d5c8f0263fea.png"><img src="https://teloa.dev/docs/assets/screenshots/en/employee-create-024.d5c8f0263fea.png" alt="Create an AI employee" width="420" loading="lazy"></a>
+<p><strong>Create an AI employee</strong><br>Describe responsibilities and scope, then review the draft.<br><a href="https://teloa.dev/docs/en/guides/colleagues">Usage guide</a></p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/groups-024.73e4a003d510.png"><img src="https://docs.teloa.ai/assets/screenshots/en/groups-024.73e4a003d510.png" alt="Collaboration groups" width="420" loading="lazy"></a>
-<p><strong>Collaboration groups</strong><br>Bring employees, members and collaboration rules into one group.<br><a href="https://docs.teloa.ai/en/guides/groups">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/employee-detail-024.3b22e615fb49.png"><img src="https://teloa.dev/docs/assets/screenshots/en/employee-detail-024.3b22e615fb49.png" alt="Employee profile" width="420" loading="lazy"></a>
+<p><strong>Employee profile</strong><br>Review responsibilities, capabilities, memory and boundaries.<br><a href="https://teloa.dev/docs/en/guides/colleagues">Usage guide</a></p>
 </td>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/create-group-024.9fba4f71c701.png"><img src="https://docs.teloa.ai/assets/screenshots/en/create-group-024.9fba4f71c701.png" alt="Create a group" width="420" loading="lazy"></a>
-<p><strong>Create a group</strong><br>Prepare a group goal and members; the screenshot shows an unsent draft.<br><a href="https://docs.teloa.ai/en/guides/groups">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/twin-024.5bbaa69b928b.png"><img src="https://teloa.dev/docs/assets/screenshots/en/twin-024.5bbaa69b928b.png" alt="My twin" width="420" loading="lazy"></a>
+<p><strong>My twin</strong><br>Review personal habit notes and sources, and retain or withdraw them.<br><a href="https://teloa.dev/docs/en/concepts/people">Usage guide</a></p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://teloa.dev/docs/assets/screenshots/en/groups-024.73e4a003d510.png"><img src="https://teloa.dev/docs/assets/screenshots/en/groups-024.73e4a003d510.png" alt="Collaboration groups" width="420" loading="lazy"></a>
+<p><strong>Collaboration groups</strong><br>Bring employees, members and collaboration rules into one group.<br><a href="https://teloa.dev/docs/en/guides/groups">Usage guide</a></p>
+</td>
+<td width="50%" valign="top">
+<a href="https://teloa.dev/docs/assets/screenshots/en/create-group-024.9fba4f71c701.png"><img src="https://teloa.dev/docs/assets/screenshots/en/create-group-024.9fba4f71c701.png" alt="Create a group" width="420" loading="lazy"></a>
+<p><strong>Create a group</strong><br>Prepare a group goal and members; the screenshot shows an unsent draft.<br><a href="https://teloa.dev/docs/en/guides/groups">Usage guide</a></p>
 </td>
 </tr>
 </table>
@@ -131,28 +131,28 @@ Community 0.2.4 · 32 views · Actual interfaces with example data. Click an ima
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/business-024.2cfa530d2971.png"><img src="https://docs.teloa.ai/assets/screenshots/en/business-024.2cfa530d2971.png" alt="Business directory" width="420" loading="lazy"></a>
-<p><strong>Business directory</strong><br>Find the employees, tasks and attention items for a business.<br><a href="https://docs.teloa.ai/en/guides/business">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/business-024.2cfa530d2971.png"><img src="https://teloa.dev/docs/assets/screenshots/en/business-024.2cfa530d2971.png" alt="Business directory" width="420" loading="lazy"></a>
+<p><strong>Business directory</strong><br>Find the employees, tasks and attention items for a business.<br><a href="https://teloa.dev/docs/en/guides/business">Usage guide</a></p>
 </td>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/business-page-024.7e05c5b73773.png"><img src="https://docs.teloa.ai/assets/screenshots/en/business-page-024.7e05c5b73773.png" alt="Business records" width="420" loading="lazy"></a>
-<p><strong>Business records</strong><br>Follow fields, owners and stages; shown with 8 fictional sample records.<br><a href="https://docs.teloa.ai/en/guides/business">Usage guide</a></p>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/business-dashboard-024.22f992c8cf57.png"><img src="https://docs.teloa.ai/assets/screenshots/en/business-dashboard-024.22f992c8cf57.png" alt="Business dashboard" width="420" loading="lazy"></a>
-<p><strong>Business dashboard</strong><br>Calculate measures and lists from saved records, with missing values identified.<br><a href="https://docs.teloa.ai/en/guides/business">Usage guide</a></p>
-</td>
-<td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/business-dashboard-detail-024.e787ba1992b7.png"><img src="https://docs.teloa.ai/assets/screenshots/en/business-dashboard-detail-024.e787ba1992b7.png" alt="Dashboard detail" width="420" loading="lazy"></a>
-<p><strong>Dashboard detail</strong><br>Inspect the full dashboard; values are hand-entered examples, not live business data.<br><a href="https://docs.teloa.ai/en/guides/business">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/business-page-024.7e05c5b73773.png"><img src="https://teloa.dev/docs/assets/screenshots/en/business-page-024.7e05c5b73773.png" alt="Business records" width="420" loading="lazy"></a>
+<p><strong>Business records</strong><br>Follow fields, owners and stages; shown with 8 fictional sample records.<br><a href="https://teloa.dev/docs/en/guides/business">Usage guide</a></p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/projects-024.807864ff213c.png"><img src="https://docs.teloa.ai/assets/screenshots/en/projects-024.807864ff213c.png" alt="Projects" width="420" loading="lazy"></a>
-<p><strong>Projects</strong><br>Organize related work and materials around a delivery goal.<br><a href="https://docs.teloa.ai/en/guides/projects">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/business-dashboard-024.22f992c8cf57.png"><img src="https://teloa.dev/docs/assets/screenshots/en/business-dashboard-024.22f992c8cf57.png" alt="Business dashboard" width="420" loading="lazy"></a>
+<p><strong>Business dashboard</strong><br>Calculate measures and lists from saved records, with missing values identified.<br><a href="https://teloa.dev/docs/en/guides/business">Usage guide</a></p>
+</td>
+<td width="50%" valign="top">
+<a href="https://teloa.dev/docs/assets/screenshots/en/business-dashboard-detail-024.e787ba1992b7.png"><img src="https://teloa.dev/docs/assets/screenshots/en/business-dashboard-detail-024.e787ba1992b7.png" alt="Dashboard detail" width="420" loading="lazy"></a>
+<p><strong>Dashboard detail</strong><br>Inspect the full dashboard; values are hand-entered examples, not live business data.<br><a href="https://teloa.dev/docs/en/guides/business">Usage guide</a></p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://teloa.dev/docs/assets/screenshots/en/projects-024.807864ff213c.png"><img src="https://teloa.dev/docs/assets/screenshots/en/projects-024.807864ff213c.png" alt="Projects" width="420" loading="lazy"></a>
+<p><strong>Projects</strong><br>Organize related work and materials around a delivery goal.<br><a href="https://teloa.dev/docs/en/guides/projects">Usage guide</a></p>
 </td>
 <td width="50%"></td>
 </tr>
@@ -166,22 +166,22 @@ Community 0.2.4 · 32 views · Actual interfaces with example data. Click an ima
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/market-024.324853296f4d.png"><img src="https://docs.teloa.ai/assets/screenshots/en/market-024.324853296f4d.png" alt="Four marketplace categories" width="420" loading="lazy"></a>
-<p><strong>Four marketplace categories</strong><br>Browse AI employees, AI teams, apps and skills.<br><a href="https://docs.teloa.ai/en/guides/market">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/market-024.324853296f4d.png"><img src="https://teloa.dev/docs/assets/screenshots/en/market-024.324853296f4d.png" alt="Four marketplace categories" width="420" loading="lazy"></a>
+<p><strong>Four marketplace categories</strong><br>Browse AI employees, AI teams, apps and skills.<br><a href="https://teloa.dev/docs/en/guides/market">Usage guide</a></p>
 </td>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/market-team-024.1dfe89cdc7b0.png"><img src="https://docs.teloa.ai/assets/screenshots/en/market-team-024.1dfe89cdc7b0.png" alt="AI team details" width="420" loading="lazy"></a>
-<p><strong>AI team details</strong><br>Inspect employees, skills, materials and plans before adding; work does not start automatically.<br><a href="https://docs.teloa.ai/en/guides/market">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/market-team-024.1dfe89cdc7b0.png"><img src="https://teloa.dev/docs/assets/screenshots/en/market-team-024.1dfe89cdc7b0.png" alt="AI team details" width="420" loading="lazy"></a>
+<p><strong>AI team details</strong><br>Inspect employees, skills, materials and plans before adding; work does not start automatically.<br><a href="https://teloa.dev/docs/en/guides/market">Usage guide</a></p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/capabilities-024.f287a91cd6cf.png"><img src="https://docs.teloa.ai/assets/screenshots/en/capabilities-024.f287a91cd6cf.png" alt="Apps and skills" width="420" loading="lazy"></a>
-<p><strong>Apps and skills</strong><br>Manage reusable methods and account connections.<br><a href="https://docs.teloa.ai/en/guides/capabilities">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/capabilities-024.f287a91cd6cf.png"><img src="https://teloa.dev/docs/assets/screenshots/en/capabilities-024.f287a91cd6cf.png" alt="Apps and skills" width="420" loading="lazy"></a>
+<p><strong>Apps and skills</strong><br>Manage reusable methods and account connections.<br><a href="https://teloa.dev/docs/en/guides/capabilities">Usage guide</a></p>
 </td>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/library-024.3c6c5d6be02f.png"><img src="https://docs.teloa.ai/assets/screenshots/en/library-024.3c6c5d6be02f.png" alt="Library" width="420" loading="lazy"></a>
-<p><strong>Library</strong><br>Organize source materials and inspect retrieval and employee resources.<br><a href="https://docs.teloa.ai/en/guides/knowledge">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/library-024.3c6c5d6be02f.png"><img src="https://teloa.dev/docs/assets/screenshots/en/library-024.3c6c5d6be02f.png" alt="Library" width="420" loading="lazy"></a>
+<p><strong>Library</strong><br>Organize source materials and inspect retrieval and employee resources.<br><a href="https://teloa.dev/docs/en/guides/knowledge">Usage guide</a></p>
 </td>
 </tr>
 </table>
@@ -194,22 +194,22 @@ Community 0.2.4 · 32 views · Actual interfaces with example data. Click an ima
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/model-settings-024.0562e27d2b4e.png"><img src="https://docs.teloa.ai/assets/screenshots/en/model-settings-024.0562e27d2b4e.png" alt="Chat models" width="420" loading="lazy"></a>
-<p><strong>Chat models</strong><br>Save BYOK per provider and check the default model.<br><a href="https://docs.teloa.ai/en/start/models">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/model-settings-024.0562e27d2b4e.png"><img src="https://teloa.dev/docs/assets/screenshots/en/model-settings-024.0562e27d2b4e.png" alt="Chat models" width="420" loading="lazy"></a>
+<p><strong>Chat models</strong><br>Save BYOK per provider and check the default model.<br><a href="https://teloa.dev/docs/en/start/models">Usage guide</a></p>
 </td>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/model-key-024.5d7394d174ce.png"><img src="https://docs.teloa.ai/assets/screenshots/en/model-key-024.5d7394d174ce.png" alt="Select a conversation model" width="420" loading="lazy"></a>
-<p><strong>Select a conversation model</strong><br>An unconfigured selector has no available models; save chat credentials in Settings first.<br><a href="https://docs.teloa.ai/en/start/models">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/model-key-024.5d7394d174ce.png"><img src="https://teloa.dev/docs/assets/screenshots/en/model-key-024.5d7394d174ce.png" alt="Select a conversation model" width="420" loading="lazy"></a>
+<p><strong>Select a conversation model</strong><br>An unconfigured selector has no available models; save chat credentials in Settings first.<br><a href="https://teloa.dev/docs/en/start/models">Usage guide</a></p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/local-models-024.8ae5acc6dfb0.png"><img src="https://docs.teloa.ai/assets/screenshots/en/local-models-024.8ae5acc6dfb0.png" alt="Local models and retrieval" width="420" loading="lazy"></a>
-<p><strong>Local models and retrieval</strong><br>Review requirements before preparing local chat or retrieval models.<br><a href="https://docs.teloa.ai/en/start/models">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/local-models-024.8ae5acc6dfb0.png"><img src="https://teloa.dev/docs/assets/screenshots/en/local-models-024.8ae5acc6dfb0.png" alt="Local models and retrieval" width="420" loading="lazy"></a>
+<p><strong>Local models and retrieval</strong><br>Review requirements before preparing local chat or retrieval models.<br><a href="https://teloa.dev/docs/en/start/models">Usage guide</a></p>
 </td>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/voice-settings-024.8cf54b0fa87b.png"><img src="https://docs.teloa.ai/assets/screenshots/en/voice-settings-024.8cf54b0fa87b.png" alt="Voice services" width="420" loading="lazy"></a>
-<p><strong>Voice services</strong><br>Prepare local recognition and speech output separately from chat credentials.<br><a href="https://docs.teloa.ai/en/start/models">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/voice-settings-024.8cf54b0fa87b.png"><img src="https://teloa.dev/docs/assets/screenshots/en/voice-settings-024.8cf54b0fa87b.png" alt="Voice services" width="420" loading="lazy"></a>
+<p><strong>Voice services</strong><br>Prepare local recognition and speech output separately from chat credentials.<br><a href="https://teloa.dev/docs/en/start/models">Usage guide</a></p>
 </td>
 </tr>
 </table>
@@ -222,18 +222,18 @@ Community 0.2.4 · 32 views · Actual interfaces with example data. Click an ima
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/automation-024.46b11542c853.png"><img src="https://docs.teloa.ai/assets/screenshots/en/automation-024.46b11542c853.png" alt="Automation" width="420" loading="lazy"></a>
-<p><strong>Automation</strong><br>Prepare recurring work and review its schedule and permissions.<br><a href="https://docs.teloa.ai/en/guides/automations">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/automation-024.46b11542c853.png"><img src="https://teloa.dev/docs/assets/screenshots/en/automation-024.46b11542c853.png" alt="Automation" width="420" loading="lazy"></a>
+<p><strong>Automation</strong><br>Prepare recurring work and review its schedule and permissions.<br><a href="https://teloa.dev/docs/en/guides/automations">Usage guide</a></p>
 </td>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/auto-dream-024.b7a661aa1ced.png"><img src="https://docs.teloa.ai/assets/screenshots/en/auto-dream-024.b7a661aa1ced.png" alt="Work summaries and experience" width="420" loading="lazy"></a>
-<p><strong>Work summaries and experience</strong><br>Review work summaries, candidate experience and its sources.<br><a href="https://docs.teloa.ai/en/guides/auto-dream">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/auto-dream-024.b7a661aa1ced.png"><img src="https://teloa.dev/docs/assets/screenshots/en/auto-dream-024.b7a661aa1ced.png" alt="Work summaries and experience" width="420" loading="lazy"></a>
+<p><strong>Work summaries and experience</strong><br>Review work summaries, candidate experience and its sources.<br><a href="https://teloa.dev/docs/en/guides/auto-dream">Usage guide</a></p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/auto-dream-settings-024.f928444f43a8.png"><img src="https://docs.teloa.ai/assets/screenshots/en/auto-dream-settings-024.f928444f43a8.png" alt="Auto Dream settings" width="420" loading="lazy"></a>
-<p><strong>Auto Dream settings</strong><br>Configure summary schedules and scope; saving does not grant execution permissions.<br><a href="https://docs.teloa.ai/en/guides/auto-dream">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/auto-dream-settings-024.f928444f43a8.png"><img src="https://teloa.dev/docs/assets/screenshots/en/auto-dream-settings-024.f928444f43a8.png" alt="Auto Dream settings" width="420" loading="lazy"></a>
+<p><strong>Auto Dream settings</strong><br>Configure summary schedules and scope; saving does not grant execution permissions.<br><a href="https://teloa.dev/docs/en/guides/auto-dream">Usage guide</a></p>
 </td>
 <td width="50%"></td>
 </tr>
@@ -247,28 +247,28 @@ Community 0.2.4 · 32 views · Actual interfaces with example data. Click an ima
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/employee-api-024.971227cf2aa8.png"><img src="https://docs.teloa.ai/assets/screenshots/en/employee-api-024.971227cf2aa8.png" alt="SDK, API and MCP" width="420" loading="lazy"></a>
-<p><strong>SDK, API and MCP</strong><br>Scope an integration to employees and businesses; no key has been created in this example.<br><a href="https://docs.teloa.ai/en/develop/employee-api">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/employee-api-024.971227cf2aa8.png"><img src="https://teloa.dev/docs/assets/screenshots/en/employee-api-024.971227cf2aa8.png" alt="SDK, API and MCP" width="420" loading="lazy"></a>
+<p><strong>SDK, API and MCP</strong><br>Scope an integration to employees and businesses; no key has been created in this example.<br><a href="https://teloa.dev/docs/en/develop/employee-api">Usage guide</a></p>
 </td>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/extensions-024.58d3171491f5.png"><img src="https://docs.teloa.ai/assets/screenshots/en/extensions-024.58d3171491f5.png" alt="Browser and computer tools" width="420" loading="lazy"></a>
-<p><strong>Browser and computer tools</strong><br>Enable providers and review system permissions; employees are not automatically authorized.<br><a href="https://docs.teloa.ai/en/guides/native-capabilities">Usage guide</a></p>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/im-channels-024.f2fcc971f787.png"><img src="https://docs.teloa.ai/assets/screenshots/en/im-channels-024.f2fcc971f787.png" alt="Messaging channels" width="420" loading="lazy"></a>
-<p><strong>Messaging channels</strong><br>Review connection methods and status, then configure each channel.<br><a href="https://docs.teloa.ai/en/guides/im-channels">Usage guide</a></p>
-</td>
-<td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/settings-024.e96ffca67fe0.png"><img src="https://docs.teloa.ai/assets/screenshots/en/settings-024.e96ffca67fe0.png" alt="Workspace settings" width="420" loading="lazy"></a>
-<p><strong>Workspace settings</strong><br>Manage preferences, models and the runtime environment.<br><a href="https://docs.teloa.ai/en/guides/settings">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/extensions-024.58d3171491f5.png"><img src="https://teloa.dev/docs/assets/screenshots/en/extensions-024.58d3171491f5.png" alt="Browser and computer tools" width="420" loading="lazy"></a>
+<p><strong>Browser and computer tools</strong><br>Enable providers and review system permissions; employees are not automatically authorized.<br><a href="https://teloa.dev/docs/en/guides/native-capabilities">Usage guide</a></p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/en/about-024.56ae7484eedc.png"><img src="https://docs.teloa.ai/assets/screenshots/en/about-024.56ae7484eedc.png" alt="About Teloa" width="420" loading="lazy"></a>
-<p><strong>About Teloa</strong><br>Find the version, product positioning and further information.<br><a href="https://docs.teloa.ai/en/start/overview">Usage guide</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/en/im-channels-024.f2fcc971f787.png"><img src="https://teloa.dev/docs/assets/screenshots/en/im-channels-024.f2fcc971f787.png" alt="Messaging channels" width="420" loading="lazy"></a>
+<p><strong>Messaging channels</strong><br>Review connection methods and status, then configure each channel.<br><a href="https://teloa.dev/docs/en/guides/im-channels">Usage guide</a></p>
+</td>
+<td width="50%" valign="top">
+<a href="https://teloa.dev/docs/assets/screenshots/en/settings-024.e96ffca67fe0.png"><img src="https://teloa.dev/docs/assets/screenshots/en/settings-024.e96ffca67fe0.png" alt="Workspace settings" width="420" loading="lazy"></a>
+<p><strong>Workspace settings</strong><br>Manage preferences, models and the runtime environment.<br><a href="https://teloa.dev/docs/en/guides/settings">Usage guide</a></p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://teloa.dev/docs/assets/screenshots/en/about-024.56ae7484eedc.png"><img src="https://teloa.dev/docs/assets/screenshots/en/about-024.56ae7484eedc.png" alt="About Teloa" width="420" loading="lazy"></a>
+<p><strong>About Teloa</strong><br>Find the version, product positioning and further information.<br><a href="https://teloa.dev/docs/en/start/overview">Usage guide</a></p>
 </td>
 <td width="50%"></td>
 </tr>
@@ -300,7 +300,7 @@ This source and its CLI use version **0.2.31**. The examples below apply to the 
 - **Execution and files:** temporary execution teams, Workflow/PTC/explicit Ralph, native Codex and Claude Code / Claude Agent integrations and file previews; optional browser/desktop tools remain separately configured and authorized.
 - **Business and apps:** natural-language business drafts, approved record changes and accepted-result links, cleaner dashboard pages, and complete ZIP exports with current employees, knowledge, skills, templates and business definitions for reimport. Configure accounts and execution permissions in the destination environment.
 
-This overview covers the release’s capabilities and improvements; not all of them are newly introduced. Read the [full update and configuration boundaries](https://docs.teloa.ai/en/changelog/) before upgrading.
+This overview covers the release’s capabilities and improvements; not all of them are newly introduced. Read the [full update and configuration boundaries](https://teloa.dev/docs/en/changelog/) before upgrading.
 
 ### Native installation from the GitHub Release
 
@@ -317,7 +317,7 @@ npm install --ignore-scripts https://github.com/teloa-ai/teloa/releases/download
 ./node_modules/.bin/teloa status
 ```
 
-Teloa and DSH run natively on your computer. Startup opens the Web interface; configure your model in Settings. The default Web port is 3100. For a new installation, use `./node_modules/.bin/teloa up --port 3101` if it is occupied. The release also lists the package's SHA-256 checksum. To upgrade an existing installation, such as 0.2.0-alpha.7, keep its data and identity by installing the 0.2.31 package into a new command directory, then running `teloa stop` and `teloa upgrade --to 0.2.31` from that directory (pass the original `--home` for a custom installation). The upgrade creates a backup before switching. See the [installation and stop instructions](https://docs.teloa.ai/en/start/quickstart) and [backup and upgrades](https://docs.teloa.ai/en/deploy/backup). For npm, use `npm install --ignore-scripts @teloa/cli@0.2.31`.
+Teloa and DSH run natively on your computer. Startup opens the Web interface; configure your model in Settings. The default Web port is 3100. For a new installation, use `./node_modules/.bin/teloa up --port 3101` if it is occupied. The release also lists the package's SHA-256 checksum. To upgrade an existing installation, such as 0.2.0-alpha.7, keep its data and identity by installing the 0.2.31 package into a new command directory, then running `teloa stop` and `teloa upgrade --to 0.2.31` from that directory (pass the original `--home` for a custom installation). The upgrade creates a backup before switching. See the [installation and stop instructions](https://teloa.dev/docs/en/start/quickstart) and [backup and upgrades](https://teloa.dev/docs/en/deploy/backup). For npm, use `npm install --ignore-scripts @teloa/cli@0.2.31`.
 
 If a first installation never initialized successfully and a backup is refused because required database tables are missing, preserve its original home and database. Do not add tables, reset the database, or change installation markers to force an upgrade. Check the original initialization error and the complete release package first. Only after confirming that the installation never held work data, use a verified complete release in a separate command directory with a new `--home` and a new empty dedicated database. This creates an independent installation; it does not migrate the failed installation or restore a backup. An installation with work data requires a valid backup restored by its matching release into another new home; without such a backup, keep the original data for diagnosis rather than overwrite it. See the installation and backup instructions linked above.
 
@@ -333,14 +333,14 @@ Download the versioned configuration into a new directory. It uses `teloa/teloa:
 ```sh
 mkdir teloa-community
 cd teloa-community
-curl --fail --location https://docs.teloa.ai/downloads/0.2.10/compose.yaml --output compose.yaml
+curl --fail --location https://teloa.dev/docs/downloads/0.2.10/compose.yaml --output compose.yaml
 docker compose pull
 docker compose up -d --no-build
 docker compose ps
 docker compose logs --tail=50 app
 ```
 
-Wait for `db` and `app` to be healthy. Successful exit of the one-time `init` service is expected. Open the complete authentication link from the app log, using the configured local port (3100 by default). If the port is occupied, set `TELOA_PORT=3101` in this directory's `.env` before startup. Keep authentication links private. See [installation and lifecycle instructions](https://docs.teloa.ai/en/start/quickstart) and [backup and upgrades](https://docs.teloa.ai/en/deploy/backup).
+Wait for `db` and `app` to be healthy. Successful exit of the one-time `init` service is expected. Open the complete authentication link from the app log, using the configured local port (3100 by default). If the port is occupied, set `TELOA_PORT=3101` in this directory's `.env` before startup. Keep authentication links private. See [installation and lifecycle instructions](https://teloa.dev/docs/en/start/quickstart) and [backup and upgrades](https://teloa.dev/docs/en/deploy/backup).
 
 Container tools run inside the container; mounting a folder does not give control of your host applications.
 
@@ -402,7 +402,7 @@ New installations also use local SenseVoice for call recognition. Open **Setting
 
 For local search, open **Library → Local → Open search settings**, enable local retrieval, and choose Qwen3 Embedding or Google EmbeddingGemma 2. The app includes their integrations; model weights download only after confirmation. EmbeddingGemma 2 requires Ollama installed and running on the Teloa host; the preparation page links to its installer and offers status refresh and retry.
 
-See the [installation guide](https://docs.teloa.ai/en/start/quickstart) and [local development guide](https://docs.teloa.ai/en/develop/local-development) for deployment and troubleshooting. Back up your data before upgrades.
+See the [installation guide](https://teloa.dev/docs/en/start/quickstart) and [local development guide](https://teloa.dev/docs/en/develop/local-development) for deployment and troubleshooting. Back up your data before upgrades.
 
 </details>
 
@@ -437,7 +437,7 @@ Manual conversations on the home page and in employee chats are not subject to w
 
 A **business** organizes records, people and resources. An **AI employee** owns a role; a **skill** supplies a method; **knowledge** provides evidence; a **connector** gives access to a system. A **task** tracks an assignment, a **deliverable** preserves its output, and a **dashboard** summarizes the business records.
 
-![A content operations business in Teloa Community: the records page lists sample records, with dashboards, AI employees, groups and projects in the same business](https://docs.teloa.ai/assets/screenshots/en/business-page-024.7e05c5b73773.png)
+![A content operations business in Teloa Community: the records page lists sample records, with dashboards, AI employees, groups and projects in the same business](https://teloa.dev/docs/assets/screenshots/en/business-page-024.7e05c5b73773.png)
 
 *0.2.4 interface with 8 fictional sample records. A business keeps records, dashboards, AI employees, groups and projects together; Start work begins work from here.*
 
@@ -451,11 +451,11 @@ For example, in **security operations (SOC)**:
 
 Adding a team template does not automatically connect accounts, authorize employees or start scheduled work. Those choices stay with you.
 
-[![Content operations overview dashboard with sample records](https://docs.teloa.ai/assets/screenshots/en/business-dashboard-detail-024.e787ba1992b7.png)](https://docs.teloa.ai/assets/screenshots/en/business-dashboard-024.22f992c8cf57.png)
+[![Content operations overview dashboard with sample records](https://teloa.dev/docs/assets/screenshots/en/business-dashboard-detail-024.e787ba1992b7.png)](https://teloa.dev/docs/assets/screenshots/en/business-dashboard-024.22f992c8cf57.png)
 
 *Dashboards work the same way across businesses. This example uses a marketplace content operations dashboard with 8 fictional sample records in the 0.2.4 interface; it is not live data. Detail preview; click to view the complete screenshot.*
 
-SOC is the first end-to-end business scenario. Customer delivery, content operations, retail, software development, education, store services and other security workflows are **future scenario examples**, rather than completed integrations. See [industry examples](https://docs.teloa.ai/en/tutorials/industry-examples) and the [SOC walkthrough](https://docs.teloa.ai/en/tutorials/soc-triage).
+SOC is the first end-to-end business scenario. Customer delivery, content operations, retail, software development, education, store services and other security workflows are **future scenario examples**, rather than completed integrations. See [industry examples](https://teloa.dev/docs/en/tutorials/industry-examples) and the [SOC walkthrough](https://teloa.dev/docs/en/tutorials/soc-triage).
 
 <a id="data-permissions-and-product-editions"></a>
 
@@ -473,7 +473,7 @@ Teloa's three editions share the same product core and serve different working n
 
 Create a scoped key under **Settings > Employee integrations** to call a fixed employee version through the **HTTP API, TypeScript/JavaScript SDK or MCP Server**. Requests use persistent work IDs and idempotency keys; results have fixed versions and checksums. Signed CloudEvents callbacks support retries and delivery records.
 
-The API uses the same employee permissions, BYOK and Task/Run pipeline as the workbench. Execution, tool approval and business acceptance remain separate. See the [SDK and integration contract](packages/sdk/README.md) or [integration guide](https://docs.teloa.ai/en/develop/employee-api).
+The API uses the same employee permissions, BYOK and Task/Run pipeline as the workbench. Execution, tool approval and business acceptance remain separate. See the [SDK and integration contract](packages/sdk/README.md) or [integration guide](https://teloa.dev/docs/en/develop/employee-api).
 
 New runs load bound knowledge and Skills on demand. The initial input contains names, purposes and pinned versions; employees retrieve excerpts, read adjacent material or load a complete method as needed. Duties and task requirements remain in the initial context, with existing access, stop and revocation checks. See [on-demand task context](docs/按需上下文.md).
 
@@ -481,15 +481,15 @@ New runs load bound knowledge and Skills on demand. The initial input contains n
 
 | What you want to do | Start here |
 | --- | --- |
-| Install and complete your first task | [Installation](https://docs.teloa.ai/en/start/quickstart) · [First task](https://docs.teloa.ai/en/start/first-task) |
-| Build an AI team | [Employees](https://docs.teloa.ai/en/guides/colleagues) · [Groups](https://docs.teloa.ai/en/guides/groups) |
-| Configure businesses and extend capabilities | [Businesses and dashboards](https://docs.teloa.ai/en/guides/business) · [Market](https://docs.teloa.ai/en/guides/market) |
-| Explore industry workflows | [Industry examples](https://docs.teloa.ai/en/tutorials/industry-examples) · [SOC walkthrough](https://docs.teloa.ai/en/tutorials/soc-triage) |
-| Maintain and upgrade an installation | [Backup and upgrades](https://docs.teloa.ai/en/deploy/backup) · [Security policy](SECURITY.md) |
-| Explore agent security and assess your platform | [Teloa AI Security](https://security.teloa.ai/) · [Baseline self-assessment](https://security.teloa.ai/agent-baseline-assessor/?lang=en) |
-| Author reusable resources | [AI employees](https://docs.teloa.ai/en/develop/employees) · [AI teams](https://docs.teloa.ai/en/develop/teams) · [Apps](https://docs.teloa.ai/en/develop/apps) · [SKILLs](https://docs.teloa.ai/en/develop/skills) |
-| Share and receive resources | [Offline files, online links, receipt and revocation](https://docs.teloa.ai/en/guides/sharing) |
-| Develop and contribute | [Local development](https://docs.teloa.ai/en/develop/local-development) · [Contributing](CONTRIBUTING.md) |
+| Install and complete your first task | [Installation](https://teloa.dev/docs/en/start/quickstart) · [First task](https://teloa.dev/docs/en/start/first-task) |
+| Build an AI team | [Employees](https://teloa.dev/docs/en/guides/colleagues) · [Groups](https://teloa.dev/docs/en/guides/groups) |
+| Configure businesses and extend capabilities | [Businesses and dashboards](https://teloa.dev/docs/en/guides/business) · [Market](https://teloa.dev/docs/en/guides/market) |
+| Explore industry workflows | [Industry examples](https://teloa.dev/docs/en/tutorials/industry-examples) · [SOC walkthrough](https://teloa.dev/docs/en/tutorials/soc-triage) |
+| Maintain and upgrade an installation | [Backup and upgrades](https://teloa.dev/docs/en/deploy/backup) · [Security policy](SECURITY.md) |
+| Explore agent security and assess your platform | [Teloa AI Security](https://teloa.dev/security/) · [Baseline self-assessment](https://teloa.dev/security/agent-baseline-assessor/?lang=en) |
+| Author reusable resources | [AI employees](https://teloa.dev/docs/en/develop/employees) · [AI teams](https://teloa.dev/docs/en/develop/teams) · [Apps](https://teloa.dev/docs/en/develop/apps) · [SKILLs](https://teloa.dev/docs/en/develop/skills) |
+| Share and receive resources | [Offline files, online links, receipt and revocation](https://teloa.dev/docs/en/guides/sharing) |
+| Develop and contribute | [Local development](https://teloa.dev/docs/en/develop/local-development) · [Contributing](CONTRIBUTING.md) |
 
 ## Architecture and development
 
@@ -539,7 +539,7 @@ Application data is stored on the machine running Teloa. Remote models and autho
 
 All editions use your own model service and API keys; model usage is billed separately. External integrations require compatible services and credentials. Stopping a conversation does not guarantee immediate cancellation of every external request.
 
-[Teloa AI Security](https://security.teloa.ai/) turns security design questions from Teloa development into open research and tools. Its [Enterprise Agent Identity and Authorization Security Baseline](https://github.com/teloa-ai/agent-baseline-assessor) provides **240 requirements across three levels (L1–L3)**, with **seven language versions** and an [online self-assessment tool](https://security.teloa.ai/agent-baseline-assessor/?lang=en). The baseline defines assessment goals; it is not a certification or a claim that Teloa implements every requirement. Assess a specific product version and deployment against evidence.
+[Teloa AI Security](https://teloa.dev/security/) turns security design questions from Teloa development into open research and tools. Its [Enterprise Agent Identity and Authorization Security Baseline](https://github.com/teloa-ai/agent-baseline-assessor) provides **240 requirements across three levels (L1–L3)**, with **seven language versions** and an [online self-assessment tool](https://teloa.dev/security/agent-baseline-assessor/?lang=en). The baseline defines assessment goals; it is not a certification or a claim that Teloa implements every requirement. Assess a specific product version and deployment against evidence.
 
 Follow [SECURITY.md](SECURITY.md) for security reports: use a sanitized public [Issue](https://github.com/teloa-ai/teloa/issues) by default; for potentially high-impact issues, we recommend contacting [security@teloa.ai](mailto:security@teloa.ai) privately first. Keep credentials, private data and unpublished exploit details out of public reports. Ordinary bugs and proposals also go to GitHub Issues.
 
@@ -547,7 +547,7 @@ Follow [SECURITY.md](SECURITY.md) for security reports: use a sanitized public [
 
 ![Teloa squirrel reactions: Sneak peek, Tea time, Nailed it, Brain overload, Auto-reply and Clocking out.](assets/brand/community-reactions-en.png)
 
-Meet Teloa, our squirrel companion. Find more community artwork in the [brand kit](https://www.teloa.ai/en/brand-kit/) and see the [image usage notes](assets/brand/README.md).
+Meet Teloa, our squirrel companion. Find more community artwork in the [brand kit](https://teloa.dev/en/brand-kit/) and see the [image usage notes](assets/brand/README.md).
 
 - Bugs and proposals: [GitHub Issues](https://github.com/teloa-ai/teloa/issues).
 - Contributions: [guide](CONTRIBUTING.md) and [DCO](DCO.md).

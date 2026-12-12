@@ -27,7 +27,7 @@
 
 - 邮件：[security@teloa.ai](mailto:security@teloa.ai)。
 - GitHub 私密漏洞报告：仓库 **Security → Report a vulnerability**（`https://github.com/teloa-ai/teloa/security/advisories/new`）。该入口需要仓库启用私密漏洞报告；启用前请以邮件为准。私密报告会产生结构化的安全公告草稿，便于自动处理程序读取严重度与受影响版本。
-- 机器可读的联系方式见 [`/.well-known/security.txt`](https://www.teloa.ai/.well-known/security.txt)（RFC 9116），文档站同样提供。
+- 机器可读的联系方式见 [`/.well-known/security.txt`](https://teloa.dev/.well-known/security.txt)（RFC 9116），文档站同样提供。
 
 ## 负责任的披露
 
@@ -69,7 +69,7 @@
 
 加密文件为 DSH 目录下的 `.credentials.enc`，元数据为 `.credentials.meta.json`；文件权限为 `0600`，容器主密钥单独挂载且不随应用数据备份。旧明文仅在加密写入、回读一致后清理；**不会自动轮换已使用的厂商密钥**。如怀疑历史备份已泄露，应在对应服务商处撤销并重新生成密钥。设置页的历史副本删除需要本人选择与确认，不处理独立 DSH 安装的 `~/.dsh/.credentials.yaml`。
 
-`teloa backup` 排除凭据与 DSH `.env`；恢复后重新录入或重新授权。维护前停止宿主：`teloa credentials --action export-plaintext --confirm` 仅用于回退到明文存储的旧版本，产生 `0600` 明文文件；`teloa credentials --action reset --confirm` 用于无法恢复主密钥的安装，保留改名后的旧密文，不恢复其中的凭据。源码命令见 [用户文档](https://docs.teloa.ai/)。
+`teloa backup` 排除凭据与 DSH `.env`；恢复后重新录入或重新授权。维护前停止宿主：`teloa credentials --action export-plaintext --confirm` 仅用于回退到明文存储的旧版本，产生 `0600` 明文文件；`teloa credentials --action reset --confirm` 用于无法恢复主密钥的安装，保留改名后的旧密文，不恢复其中的凭据。源码命令见 [用户文档](https://teloa.dev/docs/)。
 
 以下残余必须结合部署环境评估，**加密保护静态存储，守卫与脱敏不是安全边界**：
 

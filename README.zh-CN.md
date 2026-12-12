@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://www.teloa.ai/"><img src="assets/brand/readme-hero-zh-CN.png" alt="Teloa · AI-Native Team Studio。让每个人，都拥有自己的 AI 团队。" width="100%"></a>
+  <a href="https://teloa.dev/"><img src="assets/brand/readme-hero-zh-CN.png" alt="Teloa · AI-Native Team Studio。让每个人，都拥有自己的 AI 团队。" width="100%"></a>
 </p>
 
 <p align="center">
@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://www.teloa.ai/">官网</a> · <a href="https://docs.teloa.ai/">文档</a> · <a href="https://market.teloa.ai/">资源市场</a> · <a href="https://www.teloa.ai/blog/">博客</a> · <a href="https://security.teloa.ai/?lang=zh-CN">AI 安全研究</a> · <a href="https://github.com/teloa-ai/teloa">GitHub</a> · <a href="#功能截图">功能截图</a> · <a href="#快速开始">快速开始</a> · <a href="#版本选择">版本选择</a> · <a href="CONTRIBUTING.md">参与贡献</a>
+  <a href="https://teloa.dev/">官网</a> · <a href="https://teloa.dev/docs/">文档</a> · <a href="https://teloa.dev/market/">资源市场</a> · <a href="https://teloa.dev/blog/">博客</a> · <a href="https://teloa.dev/security/?lang=zh-CN">AI 安全研究</a> · <a href="https://github.com/teloa-ai/teloa">GitHub</a> · <a href="#功能截图">功能截图</a> · <a href="#快速开始">快速开始</a> · <a href="#版本选择">版本选择</a> · <a href="CONTRIBUTING.md">参与贡献</a>
 </p>
 
 # Teloa — 让每个人，都拥有自己的 AI 团队
@@ -23,11 +23,11 @@ Teloa 是用于组建、管理和运行 AI 员工团队的 **AI-Native Team Stud
 
 本仓库维护 **Teloa 社区版**：面向个人与开发者，使用 [Apache-2.0](LICENSE) 许可，自行部署在自己的电脑上，在个人 Web 工作台中管理多位 AI 员工。当前运行引擎为 **DeepSeek Harness（DSH）**。
 
-![Teloa 工作台：描述目标，继续交给 AI 员工的工作](https://docs.teloa.ai/assets/screenshots/workbench-024.18aefe7ecd43.png)
+![Teloa 工作台：描述目标，继续交给 AI 员工的工作](https://teloa.dev/docs/assets/screenshots/workbench-024.18aefe7ecd43.png)
 
 *社区版 0.2.4 真实界面，使用示例任务与未发送草稿；首次安装无需导入演示数据。*
 
-[0.2.4 新功能使用指南](https://docs.teloa.ai/start/whats-new)
+[0.2.4 新功能使用指南](https://teloa.dev/docs/start/whats-new)
 
 ## 为什么选择 Teloa
 
@@ -36,19 +36,19 @@ Teloa 是用于组建、管理和运行 AI 员工团队的 **AI-Native Team Stud
 - **按自己的方式搭建。** 组合知识、技能、工具与自动化，用自然语言配置业务记录和看板。
 - **由你掌握工作边界。** 自行部署，选择模型服务，管理数据、访问范围与授权；远程服务的数据使用见[安全与数据](#安全与数据)。
 
-[阅读《从 Agent 到 AI Organization：我们为什么做 Teloa》→](https://www.teloa.ai/blog/why-teloa/)
+[阅读《从 Agent 到 AI Organization：我们为什么做 Teloa》→](https://teloa.dev/blog/why-teloa/)
 
-[查看社区版真实界面 →](https://www.teloa.ai/#screenshots)
+[查看社区版真实界面 →](https://teloa.dev/#screenshots)
 
 ## 30 秒，看看真实工作台
 
-[![播放社区版 0.2.4 真实工作台巡览](https://www.teloa.ai/assets/videos/teloa-poster-0.2.4-30-zh-CN.66ef7a7bb0e7.webp)](https://www.teloa.ai/#film)
+[![播放社区版 0.2.4 真实工作台巡览](https://teloa.dev/assets/videos/teloa-poster-0.2.4-30-zh-CN.66ef7a7bb0e7.webp)](https://teloa.dev/#film)
 
-社区版 0.2.4 全新录制，使用示例数据。[播放 30 秒巡览](https://www.teloa.ai/#film) · [下载 MP4](https://www.teloa.ai/assets/videos/teloa-film-0.2.4-30-zh-CN.767d3aed81b4.mp4)
+社区版 0.2.4 全新录制，使用示例数据。[播放 30 秒巡览](https://teloa.dev/#film) · [下载 MP4](https://teloa.dev/assets/videos/teloa-film-0.2.4-30-zh-CN.767d3aed81b4.mp4)
 
 ## 功能截图
 
-展开下方分类即可浏览所有界面，也可[打开完整截图总览](https://docs.teloa.ai/start/screenshots)，按功能筛选并进入使用指南。
+展开下方分类即可浏览所有界面，也可[打开完整截图总览](https://teloa.dev/docs/start/screenshots)，按功能筛选并进入使用指南。
 
 社区版 0.2.4 · 32 个场景 · 真实界面与示例数据。点击图片查看完整原图；未配置、未发送等状态按实际界面保留。
 
@@ -58,28 +58,28 @@ Teloa 是用于组建、管理和运行 AI 员工团队的 **AI-Native Team Stud
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/workbench-024.18aefe7ecd43.png"><img src="https://docs.teloa.ai/assets/screenshots/workbench-024.18aefe7ecd43.png" alt="工作台" width="420" loading="lazy"></a>
-<p><strong>工作台</strong><br>描述目标，继续手头工作；示例输入尚未发送。<br><a href="https://docs.teloa.ai/guides/workbench">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/workbench-024.18aefe7ecd43.png"><img src="https://teloa.dev/docs/assets/screenshots/workbench-024.18aefe7ecd43.png" alt="工作台" width="420" loading="lazy"></a>
+<p><strong>工作台</strong><br>描述目标，继续手头工作；示例输入尚未发送。<br><a href="https://teloa.dev/docs/guides/workbench">使用指南</a></p>
 </td>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/attention-024.58a5b2acd718.png"><img src="https://docs.teloa.ai/assets/screenshots/attention-024.58a5b2acd718.png" alt="需要你" width="420" loading="lazy"></a>
-<p><strong>需要你</strong><br>集中核对待确认事项、缺失资料和异常。<br><a href="https://docs.teloa.ai/guides/workbench">使用指南</a></p>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/tasks-024.353ca01411f6.png"><img src="https://docs.teloa.ai/assets/screenshots/tasks-024.353ca01411f6.png" alt="任务" width="420" loading="lazy"></a>
-<p><strong>任务</strong><br>按负责人和状态查看已经保存的工作。<br><a href="https://docs.teloa.ai/guides/tasks">使用指南</a></p>
-</td>
-<td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/create-task-024.765ca8dfed89.png"><img src="https://docs.teloa.ai/assets/screenshots/create-task-024.765ca8dfed89.png" alt="创建任务" width="420" loading="lazy"></a>
-<p><strong>创建任务</strong><br>先写明目标、依据与交付要求，再明确提交。<br><a href="https://docs.teloa.ai/guides/tasks">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/attention-024.58a5b2acd718.png"><img src="https://teloa.dev/docs/assets/screenshots/attention-024.58a5b2acd718.png" alt="需要你" width="420" loading="lazy"></a>
+<p><strong>需要你</strong><br>集中核对待确认事项、缺失资料和异常。<br><a href="https://teloa.dev/docs/guides/workbench">使用指南</a></p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/conversations-024.369f45d7f5f7.png"><img src="https://docs.teloa.ai/assets/screenshots/conversations-024.369f45d7f5f7.png" alt="对话" width="420" loading="lazy"></a>
-<p><strong>对话</strong><br>找回已有工作会话，继续原来的讨论。<br><a href="https://docs.teloa.ai/guides/conversations">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/tasks-024.353ca01411f6.png"><img src="https://teloa.dev/docs/assets/screenshots/tasks-024.353ca01411f6.png" alt="任务" width="420" loading="lazy"></a>
+<p><strong>任务</strong><br>按负责人和状态查看已经保存的工作。<br><a href="https://teloa.dev/docs/guides/tasks">使用指南</a></p>
+</td>
+<td width="50%" valign="top">
+<a href="https://teloa.dev/docs/assets/screenshots/create-task-024.765ca8dfed89.png"><img src="https://teloa.dev/docs/assets/screenshots/create-task-024.765ca8dfed89.png" alt="创建任务" width="420" loading="lazy"></a>
+<p><strong>创建任务</strong><br>先写明目标、依据与交付要求，再明确提交。<br><a href="https://teloa.dev/docs/guides/tasks">使用指南</a></p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://teloa.dev/docs/assets/screenshots/conversations-024.369f45d7f5f7.png"><img src="https://teloa.dev/docs/assets/screenshots/conversations-024.369f45d7f5f7.png" alt="对话" width="420" loading="lazy"></a>
+<p><strong>对话</strong><br>找回已有工作会话，继续原来的讨论。<br><a href="https://teloa.dev/docs/guides/conversations">使用指南</a></p>
 </td>
 <td width="50%"></td>
 </tr>
@@ -93,32 +93,32 @@ Teloa 是用于组建、管理和运行 AI 员工团队的 **AI-Native Team Stud
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/team-024.460a59cf33c9.png"><img src="https://docs.teloa.ai/assets/screenshots/team-024.460a59cf33c9.png" alt="员工目录" width="420" loading="lazy"></a>
-<p><strong>员工目录</strong><br>查看员工与运行状态，进入个人工作会话。<br><a href="https://docs.teloa.ai/guides/colleagues">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/team-024.460a59cf33c9.png"><img src="https://teloa.dev/docs/assets/screenshots/team-024.460a59cf33c9.png" alt="员工目录" width="420" loading="lazy"></a>
+<p><strong>员工目录</strong><br>查看员工与运行状态，进入个人工作会话。<br><a href="https://teloa.dev/docs/guides/colleagues">使用指南</a></p>
 </td>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/employee-create-024.d5c8f0263fea.png"><img src="https://docs.teloa.ai/assets/screenshots/employee-create-024.d5c8f0263fea.png" alt="创建 AI 员工" width="420" loading="lazy"></a>
-<p><strong>创建 AI 员工</strong><br>用一段说明描述职责与范围，先审阅草稿。<br><a href="https://docs.teloa.ai/guides/colleagues">使用指南</a></p>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/employee-detail-024.3b22e615fb49.png"><img src="https://docs.teloa.ai/assets/screenshots/employee-detail-024.3b22e615fb49.png" alt="员工资料" width="420" loading="lazy"></a>
-<p><strong>员工资料</strong><br>核对职责、能力、记忆与执行边界。<br><a href="https://docs.teloa.ai/guides/colleagues">使用指南</a></p>
-</td>
-<td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/twin-024.5bbaa69b928b.png"><img src="https://docs.teloa.ai/assets/screenshots/twin-024.5bbaa69b928b.png" alt="我的分身" width="420" loading="lazy"></a>
-<p><strong>我的分身</strong><br>查看个人习惯观察及来源，决定保留或撤回。<br><a href="https://docs.teloa.ai/concepts/people">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/employee-create-024.d5c8f0263fea.png"><img src="https://teloa.dev/docs/assets/screenshots/employee-create-024.d5c8f0263fea.png" alt="创建 AI 员工" width="420" loading="lazy"></a>
+<p><strong>创建 AI 员工</strong><br>用一段说明描述职责与范围，先审阅草稿。<br><a href="https://teloa.dev/docs/guides/colleagues">使用指南</a></p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/groups-024.73e4a003d510.png"><img src="https://docs.teloa.ai/assets/screenshots/groups-024.73e4a003d510.png" alt="协作群" width="420" loading="lazy"></a>
-<p><strong>协作群</strong><br>在同一群中组织员工、成员与协作规则。<br><a href="https://docs.teloa.ai/guides/groups">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/employee-detail-024.3b22e615fb49.png"><img src="https://teloa.dev/docs/assets/screenshots/employee-detail-024.3b22e615fb49.png" alt="员工资料" width="420" loading="lazy"></a>
+<p><strong>员工资料</strong><br>核对职责、能力、记忆与执行边界。<br><a href="https://teloa.dev/docs/guides/colleagues">使用指南</a></p>
 </td>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/create-group-024.9fba4f71c701.png"><img src="https://docs.teloa.ai/assets/screenshots/create-group-024.9fba4f71c701.png" alt="创建协作群" width="420" loading="lazy"></a>
-<p><strong>创建协作群</strong><br>准备群目标和成员；截图为未提交的草稿。<br><a href="https://docs.teloa.ai/guides/groups">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/twin-024.5bbaa69b928b.png"><img src="https://teloa.dev/docs/assets/screenshots/twin-024.5bbaa69b928b.png" alt="我的分身" width="420" loading="lazy"></a>
+<p><strong>我的分身</strong><br>查看个人习惯观察及来源，决定保留或撤回。<br><a href="https://teloa.dev/docs/concepts/people">使用指南</a></p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://teloa.dev/docs/assets/screenshots/groups-024.73e4a003d510.png"><img src="https://teloa.dev/docs/assets/screenshots/groups-024.73e4a003d510.png" alt="协作群" width="420" loading="lazy"></a>
+<p><strong>协作群</strong><br>在同一群中组织员工、成员与协作规则。<br><a href="https://teloa.dev/docs/guides/groups">使用指南</a></p>
+</td>
+<td width="50%" valign="top">
+<a href="https://teloa.dev/docs/assets/screenshots/create-group-024.9fba4f71c701.png"><img src="https://teloa.dev/docs/assets/screenshots/create-group-024.9fba4f71c701.png" alt="创建协作群" width="420" loading="lazy"></a>
+<p><strong>创建协作群</strong><br>准备群目标和成员；截图为未提交的草稿。<br><a href="https://teloa.dev/docs/guides/groups">使用指南</a></p>
 </td>
 </tr>
 </table>
@@ -131,28 +131,28 @@ Teloa 是用于组建、管理和运行 AI 员工团队的 **AI-Native Team Stud
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/business-024.2cfa530d2971.png"><img src="https://docs.teloa.ai/assets/screenshots/business-024.2cfa530d2971.png" alt="业务目录" width="420" loading="lazy"></a>
-<p><strong>业务目录</strong><br>在业务入口查看相关员工、任务与待办。<br><a href="https://docs.teloa.ai/guides/business">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/business-024.2cfa530d2971.png"><img src="https://teloa.dev/docs/assets/screenshots/business-024.2cfa530d2971.png" alt="业务目录" width="420" loading="lazy"></a>
+<p><strong>业务目录</strong><br>在业务入口查看相关员工、任务与待办。<br><a href="https://teloa.dev/docs/guides/business">使用指南</a></p>
 </td>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/business-page-024.7e05c5b73773.png"><img src="https://docs.teloa.ai/assets/screenshots/business-page-024.7e05c5b73773.png" alt="业务记录" width="420" loading="lazy"></a>
-<p><strong>业务记录</strong><br>跟进字段、负责人和阶段；图中为 8 条虚构示例记录。<br><a href="https://docs.teloa.ai/guides/business">使用指南</a></p>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/business-dashboard-024.22f992c8cf57.png"><img src="https://docs.teloa.ai/assets/screenshots/business-dashboard-024.22f992c8cf57.png" alt="业务看板" width="420" loading="lazy"></a>
-<p><strong>业务看板</strong><br>从已保存的记录计算指标与清单，缺失值单独提示。<br><a href="https://docs.teloa.ai/guides/business">使用指南</a></p>
-</td>
-<td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/business-dashboard-detail-024.e787ba1992b7.png"><img src="https://docs.teloa.ai/assets/screenshots/business-dashboard-detail-024.e787ba1992b7.png" alt="看板详情" width="420" loading="lazy"></a>
-<p><strong>看板详情</strong><br>查看看板完整内容；数值来自手工示例，非真实业务。<br><a href="https://docs.teloa.ai/guides/business">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/business-page-024.7e05c5b73773.png"><img src="https://teloa.dev/docs/assets/screenshots/business-page-024.7e05c5b73773.png" alt="业务记录" width="420" loading="lazy"></a>
+<p><strong>业务记录</strong><br>跟进字段、负责人和阶段；图中为 8 条虚构示例记录。<br><a href="https://teloa.dev/docs/guides/business">使用指南</a></p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/projects-024.807864ff213c.png"><img src="https://docs.teloa.ai/assets/screenshots/projects-024.807864ff213c.png" alt="项目" width="420" loading="lazy"></a>
-<p><strong>项目</strong><br>围绕一个交付目标组织关联工作与资料。<br><a href="https://docs.teloa.ai/guides/projects">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/business-dashboard-024.22f992c8cf57.png"><img src="https://teloa.dev/docs/assets/screenshots/business-dashboard-024.22f992c8cf57.png" alt="业务看板" width="420" loading="lazy"></a>
+<p><strong>业务看板</strong><br>从已保存的记录计算指标与清单，缺失值单独提示。<br><a href="https://teloa.dev/docs/guides/business">使用指南</a></p>
+</td>
+<td width="50%" valign="top">
+<a href="https://teloa.dev/docs/assets/screenshots/business-dashboard-detail-024.e787ba1992b7.png"><img src="https://teloa.dev/docs/assets/screenshots/business-dashboard-detail-024.e787ba1992b7.png" alt="看板详情" width="420" loading="lazy"></a>
+<p><strong>看板详情</strong><br>查看看板完整内容；数值来自手工示例，非真实业务。<br><a href="https://teloa.dev/docs/guides/business">使用指南</a></p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://teloa.dev/docs/assets/screenshots/projects-024.807864ff213c.png"><img src="https://teloa.dev/docs/assets/screenshots/projects-024.807864ff213c.png" alt="项目" width="420" loading="lazy"></a>
+<p><strong>项目</strong><br>围绕一个交付目标组织关联工作与资料。<br><a href="https://teloa.dev/docs/guides/projects">使用指南</a></p>
 </td>
 <td width="50%"></td>
 </tr>
@@ -166,22 +166,22 @@ Teloa 是用于组建、管理和运行 AI 员工团队的 **AI-Native Team Stud
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/market-024.324853296f4d.png"><img src="https://docs.teloa.ai/assets/screenshots/market-024.324853296f4d.png" alt="四类市场资源" width="420" loading="lazy"></a>
-<p><strong>四类市场资源</strong><br>浏览 AI 员工、AI 团队、应用与技能。<br><a href="https://docs.teloa.ai/guides/market">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/market-024.324853296f4d.png"><img src="https://teloa.dev/docs/assets/screenshots/market-024.324853296f4d.png" alt="四类市场资源" width="420" loading="lazy"></a>
+<p><strong>四类市场资源</strong><br>浏览 AI 员工、AI 团队、应用与技能。<br><a href="https://teloa.dev/docs/guides/market">使用指南</a></p>
 </td>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/market-team-024.1dfe89cdc7b0.png"><img src="https://docs.teloa.ai/assets/screenshots/market-team-024.1dfe89cdc7b0.png" alt="AI 团队详情" width="420" loading="lazy"></a>
-<p><strong>AI 团队详情</strong><br>添加前查看员工、技能、资料与安排，不自动开始工作。<br><a href="https://docs.teloa.ai/guides/market">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/market-team-024.1dfe89cdc7b0.png"><img src="https://teloa.dev/docs/assets/screenshots/market-team-024.1dfe89cdc7b0.png" alt="AI 团队详情" width="420" loading="lazy"></a>
+<p><strong>AI 团队详情</strong><br>添加前查看员工、技能、资料与安排，不自动开始工作。<br><a href="https://teloa.dev/docs/guides/market">使用指南</a></p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/capabilities-024.f287a91cd6cf.png"><img src="https://docs.teloa.ai/assets/screenshots/capabilities-024.f287a91cd6cf.png" alt="应用与技能" width="420" loading="lazy"></a>
-<p><strong>应用与技能</strong><br>管理可复用的方法与账号连接。<br><a href="https://docs.teloa.ai/guides/capabilities">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/capabilities-024.f287a91cd6cf.png"><img src="https://teloa.dev/docs/assets/screenshots/capabilities-024.f287a91cd6cf.png" alt="应用与技能" width="420" loading="lazy"></a>
+<p><strong>应用与技能</strong><br>管理可复用的方法与账号连接。<br><a href="https://teloa.dev/docs/guides/capabilities">使用指南</a></p>
 </td>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/library-024.3c6c5d6be02f.png"><img src="https://docs.teloa.ai/assets/screenshots/library-024.3c6c5d6be02f.png" alt="资料" width="420" loading="lazy"></a>
-<p><strong>资料</strong><br>整理依据资料，检查检索与员工资源状态。<br><a href="https://docs.teloa.ai/guides/knowledge">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/library-024.3c6c5d6be02f.png"><img src="https://teloa.dev/docs/assets/screenshots/library-024.3c6c5d6be02f.png" alt="资料" width="420" loading="lazy"></a>
+<p><strong>资料</strong><br>整理依据资料，检查检索与员工资源状态。<br><a href="https://teloa.dev/docs/guides/knowledge">使用指南</a></p>
 </td>
 </tr>
 </table>
@@ -194,22 +194,22 @@ Teloa 是用于组建、管理和运行 AI 员工团队的 **AI-Native Team Stud
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/model-settings-024.0562e27d2b4e.png"><img src="https://docs.teloa.ai/assets/screenshots/model-settings-024.0562e27d2b4e.png" alt="聊天模型" width="420" loading="lazy"></a>
-<p><strong>聊天模型</strong><br>按提供商保存 BYOK，并核对默认模型。<br><a href="https://docs.teloa.ai/start/models">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/model-settings-024.0562e27d2b4e.png"><img src="https://teloa.dev/docs/assets/screenshots/model-settings-024.0562e27d2b4e.png" alt="聊天模型" width="420" loading="lazy"></a>
+<p><strong>聊天模型</strong><br>按提供商保存 BYOK，并核对默认模型。<br><a href="https://teloa.dev/docs/start/models">使用指南</a></p>
 </td>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/model-key-024.5d7394d174ce.png"><img src="https://docs.teloa.ai/assets/screenshots/model-key-024.5d7394d174ce.png" alt="选择会话模型" width="420" loading="lazy"></a>
-<p><strong>选择会话模型</strong><br>未配置时提示没有可用模型，先到设置保存聊天模型凭据。<br><a href="https://docs.teloa.ai/start/models">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/model-key-024.5d7394d174ce.png"><img src="https://teloa.dev/docs/assets/screenshots/model-key-024.5d7394d174ce.png" alt="选择会话模型" width="420" loading="lazy"></a>
+<p><strong>选择会话模型</strong><br>未配置时提示没有可用模型，先到设置保存聊天模型凭据。<br><a href="https://teloa.dev/docs/start/models">使用指南</a></p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/local-models-024.8ae5acc6dfb0.png"><img src="https://docs.teloa.ai/assets/screenshots/local-models-024.8ae5acc6dfb0.png" alt="本地模型与检索" width="420" loading="lazy"></a>
-<p><strong>本地模型与检索</strong><br>先核对运行要求，再准备聊天或检索模型。<br><a href="https://docs.teloa.ai/start/models">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/local-models-024.8ae5acc6dfb0.png"><img src="https://teloa.dev/docs/assets/screenshots/local-models-024.8ae5acc6dfb0.png" alt="本地模型与检索" width="420" loading="lazy"></a>
+<p><strong>本地模型与检索</strong><br>先核对运行要求，再准备聊天或检索模型。<br><a href="https://teloa.dev/docs/start/models">使用指南</a></p>
 </td>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/voice-settings-024.8cf54b0fa87b.png"><img src="https://docs.teloa.ai/assets/screenshots/voice-settings-024.8cf54b0fa87b.png" alt="语音服务" width="420" loading="lazy"></a>
-<p><strong>语音服务</strong><br>分别准备本地识别与播报；不与聊天凭据混用。<br><a href="https://docs.teloa.ai/start/models">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/voice-settings-024.8cf54b0fa87b.png"><img src="https://teloa.dev/docs/assets/screenshots/voice-settings-024.8cf54b0fa87b.png" alt="语音服务" width="420" loading="lazy"></a>
+<p><strong>语音服务</strong><br>分别准备本地识别与播报；不与聊天凭据混用。<br><a href="https://teloa.dev/docs/start/models">使用指南</a></p>
 </td>
 </tr>
 </table>
@@ -222,18 +222,18 @@ Teloa 是用于组建、管理和运行 AI 员工团队的 **AI-Native Team Stud
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/automation-024.46b11542c853.png"><img src="https://docs.teloa.ai/assets/screenshots/automation-024.46b11542c853.png" alt="自动化" width="420" loading="lazy"></a>
-<p><strong>自动化</strong><br>创建重复工作计划，先核对执行时间与授权。<br><a href="https://docs.teloa.ai/guides/automations">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/automation-024.46b11542c853.png"><img src="https://teloa.dev/docs/assets/screenshots/automation-024.46b11542c853.png" alt="自动化" width="420" loading="lazy"></a>
+<p><strong>自动化</strong><br>创建重复工作计划，先核对执行时间与授权。<br><a href="https://teloa.dev/docs/guides/automations">使用指南</a></p>
 </td>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/auto-dream-024.b7a661aa1ced.png"><img src="https://docs.teloa.ai/assets/screenshots/auto-dream-024.b7a661aa1ced.png" alt="工作小结与经验" width="420" loading="lazy"></a>
-<p><strong>工作小结与经验</strong><br>查看工作小结、经验候选及其来源。<br><a href="https://docs.teloa.ai/guides/auto-dream">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/auto-dream-024.b7a661aa1ced.png"><img src="https://teloa.dev/docs/assets/screenshots/auto-dream-024.b7a661aa1ced.png" alt="工作小结与经验" width="420" loading="lazy"></a>
+<p><strong>工作小结与经验</strong><br>查看工作小结、经验候选及其来源。<br><a href="https://teloa.dev/docs/guides/auto-dream">使用指南</a></p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/auto-dream-settings-024.f928444f43a8.png"><img src="https://docs.teloa.ai/assets/screenshots/auto-dream-settings-024.f928444f43a8.png" alt="Auto Dream 设置" width="420" loading="lazy"></a>
-<p><strong>Auto Dream 设置</strong><br>按需配置小结安排与范围，保存不代替执行授权。<br><a href="https://docs.teloa.ai/guides/auto-dream">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/auto-dream-settings-024.f928444f43a8.png"><img src="https://teloa.dev/docs/assets/screenshots/auto-dream-settings-024.f928444f43a8.png" alt="Auto Dream 设置" width="420" loading="lazy"></a>
+<p><strong>Auto Dream 设置</strong><br>按需配置小结安排与范围，保存不代替执行授权。<br><a href="https://teloa.dev/docs/guides/auto-dream">使用指南</a></p>
 </td>
 <td width="50%"></td>
 </tr>
@@ -247,28 +247,28 @@ Teloa 是用于组建、管理和运行 AI 员工团队的 **AI-Native Team Stud
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/employee-api-024.971227cf2aa8.png"><img src="https://docs.teloa.ai/assets/screenshots/employee-api-024.971227cf2aa8.png" alt="SDK、API 与 MCP" width="420" loading="lazy"></a>
-<p><strong>SDK、API 与 MCP</strong><br>选择员工与业务范围后创建集成；图中尚未创建密钥。<br><a href="https://docs.teloa.ai/develop/employee-api">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/employee-api-024.971227cf2aa8.png"><img src="https://teloa.dev/docs/assets/screenshots/employee-api-024.971227cf2aa8.png" alt="SDK、API 与 MCP" width="420" loading="lazy"></a>
+<p><strong>SDK、API 与 MCP</strong><br>选择员工与业务范围后创建集成；图中尚未创建密钥。<br><a href="https://teloa.dev/docs/develop/employee-api">使用指南</a></p>
 </td>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/extensions-024.58d3171491f5.png"><img src="https://docs.teloa.ai/assets/screenshots/extensions-024.58d3171491f5.png" alt="浏览器与电脑操作" width="420" loading="lazy"></a>
-<p><strong>浏览器与电脑操作</strong><br>分别启用提供方并核对系统权限，不自动授权所有员工。<br><a href="https://docs.teloa.ai/guides/native-capabilities">使用指南</a></p>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/im-channels-024.f2fcc971f787.png"><img src="https://docs.teloa.ai/assets/screenshots/im-channels-024.f2fcc971f787.png" alt="消息渠道" width="420" loading="lazy"></a>
-<p><strong>消息渠道</strong><br>查看接入方式与连接状态，按渠道完成配置。<br><a href="https://docs.teloa.ai/guides/im-channels">使用指南</a></p>
-</td>
-<td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/settings-024.e96ffca67fe0.png"><img src="https://docs.teloa.ai/assets/screenshots/settings-024.e96ffca67fe0.png" alt="平台设置" width="420" loading="lazy"></a>
-<p><strong>平台设置</strong><br>统一管理偏好、模型和运行环境。<br><a href="https://docs.teloa.ai/guides/settings">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/extensions-024.58d3171491f5.png"><img src="https://teloa.dev/docs/assets/screenshots/extensions-024.58d3171491f5.png" alt="浏览器与电脑操作" width="420" loading="lazy"></a>
+<p><strong>浏览器与电脑操作</strong><br>分别启用提供方并核对系统权限，不自动授权所有员工。<br><a href="https://teloa.dev/docs/guides/native-capabilities">使用指南</a></p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://docs.teloa.ai/assets/screenshots/about-024.56ae7484eedc.png"><img src="https://docs.teloa.ai/assets/screenshots/about-024.56ae7484eedc.png" alt="关于 Teloa" width="420" loading="lazy"></a>
-<p><strong>关于 Teloa</strong><br>查看版本、产品定位与进一步了解的入口。<br><a href="https://docs.teloa.ai/start/overview">使用指南</a></p>
+<a href="https://teloa.dev/docs/assets/screenshots/im-channels-024.f2fcc971f787.png"><img src="https://teloa.dev/docs/assets/screenshots/im-channels-024.f2fcc971f787.png" alt="消息渠道" width="420" loading="lazy"></a>
+<p><strong>消息渠道</strong><br>查看接入方式与连接状态，按渠道完成配置。<br><a href="https://teloa.dev/docs/guides/im-channels">使用指南</a></p>
+</td>
+<td width="50%" valign="top">
+<a href="https://teloa.dev/docs/assets/screenshots/settings-024.e96ffca67fe0.png"><img src="https://teloa.dev/docs/assets/screenshots/settings-024.e96ffca67fe0.png" alt="平台设置" width="420" loading="lazy"></a>
+<p><strong>平台设置</strong><br>统一管理偏好、模型和运行环境。<br><a href="https://teloa.dev/docs/guides/settings">使用指南</a></p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://teloa.dev/docs/assets/screenshots/about-024.56ae7484eedc.png"><img src="https://teloa.dev/docs/assets/screenshots/about-024.56ae7484eedc.png" alt="关于 Teloa" width="420" loading="lazy"></a>
+<p><strong>关于 Teloa</strong><br>查看版本、产品定位与进一步了解的入口。<br><a href="https://teloa.dev/docs/start/overview">使用指南</a></p>
 </td>
 <td width="50%"></td>
 </tr>
@@ -302,7 +302,7 @@ Teloa 是用于组建、管理和运行 AI 员工团队的 **AI-Native Team Stud
 - **执行与文件**：临时执行小组、Workflow / PTC / 本人明确要求的 Ralph、外部编程 Agent 与文件预览；可选浏览器、电脑能力仍需独立配置和授权。
 - **业务与应用**：自然语言业务草案、确认后的记录变更与验收成果关联，以及完整 ZIP 业务包导出，包含当前员工、知识、技能、任务模板与业务定义，可重新导入；目标环境重新配置账户和执行授权。
 
-以上覆盖本版能力与改进，并非全部首次新增。升级前请查看[完整更新说明与使用条件](https://docs.teloa.ai/changelog/)。
+以上覆盖本版能力与改进，并非全部首次新增。升级前请查看[完整更新说明与使用条件](https://teloa.dev/docs/changelog/)。
 
 ### 从 GitHub Release 原生安装
 
@@ -317,7 +317,7 @@ npm install --ignore-scripts https://github.com/teloa-ai/teloa/releases/download
 ./node_modules/.bin/teloa status
 ```
 
-Teloa 与 DSH 在电脑上原生运行。启动后打开 Web 界面，在设置中配置模型；默认 Web 端口为 3100。新安装端口被占用时，使用 `./node_modules/.bin/teloa up --port 3101`。发行页同时列出安装包的 SHA-256 校验值。升级已有安装（例如 0.2.0-alpha.7）并保留其数据与身份：把 0.2.11-rc.4 安装包装入新的命令目录，在该目录运行 `teloa stop`，再运行 `teloa upgrade --to 0.2.11-rc.4`（自定义安装继续传入原 `--home`）。升级会在切换前自动备份。启停操作见[安装指南](https://docs.teloa.ai/start/quickstart)，备份见[备份与升级](https://docs.teloa.ai/deploy/backup)。也可从 npm 安装同版：`npm install --ignore-scripts @teloa/cli@0.2.11-rc.4`。
+Teloa 与 DSH 在电脑上原生运行。启动后打开 Web 界面，在设置中配置模型；默认 Web 端口为 3100。新安装端口被占用时，使用 `./node_modules/.bin/teloa up --port 3101`。发行页同时列出安装包的 SHA-256 校验值。升级已有安装（例如 0.2.0-alpha.7）并保留其数据与身份：把 0.2.11-rc.4 安装包装入新的命令目录，在该目录运行 `teloa stop`，再运行 `teloa upgrade --to 0.2.11-rc.4`（自定义安装继续传入原 `--home`）。升级会在切换前自动备份。启停操作见[安装指南](https://teloa.dev/docs/start/quickstart)，备份见[备份与升级](https://teloa.dev/docs/deploy/backup)。也可从 npm 安装同版：`npm install --ignore-scripts @teloa/cli@0.2.11-rc.4`。
 
 <details>
 <summary><strong>Docker Hub + Compose（0.2.10）</strong></summary>
@@ -331,14 +331,14 @@ Teloa 与 DSH 在电脑上原生运行。启动后打开 Web 界面，在设置�
 ```sh
 mkdir teloa-community
 cd teloa-community
-curl --fail --location https://docs.teloa.ai/downloads/0.2.10/compose.yaml --output compose.yaml
+curl --fail --location https://teloa.dev/docs/downloads/0.2.10/compose.yaml --output compose.yaml
 docker compose pull
 docker compose up -d --no-build
 docker compose ps
 docker compose logs --tail=50 app
 ```
 
-等待 `db` 与 `app` 显示健康；一次性 `init` 服务成功退出属于正常行为。使用应用日志中的完整认证链接进入，采用所配置的本机端口（默认 3100）。端口被占用时，先在该目录 `.env` 中填写 `TELOA_PORT=3101`。不要公开认证链接。启停操作见[安装指南](https://docs.teloa.ai/start/quickstart)，更新前先看[备份与升级](https://docs.teloa.ai/deploy/backup)。
+等待 `db` 与 `app` 显示健康；一次性 `init` 服务成功退出属于正常行为。使用应用日志中的完整认证链接进入，采用所配置的本机端口（默认 3100）。端口被占用时，先在该目录 `.env` 中填写 `TELOA_PORT=3101`。不要公开认证链接。启停操作见[安装指南](https://teloa.dev/docs/start/quickstart)，更新前先看[备份与升级](https://teloa.dev/docs/deploy/backup)。
 
 容器中的工具执行容器内的程序，挂载文件夹不会获得本机应用的操作权限。
 
@@ -396,7 +396,7 @@ pnpm dev:dsh
 
 首次点击语音入口时，按提示准备本地 SenseVoice 模型并允许麦克风访问。仅显示入口不会下载模型或开始录音；取消准备保留草稿。转写在本机完成，发送后的文本按所选模型服务处理。停用语音后，后续启动保留你的选择。
 
-部署和故障排查见[安装指南](https://docs.teloa.ai/start/quickstart)与[本地开发指南](https://docs.teloa.ai/develop/local-development)。升级前先备份数据。
+部署和故障排查见[安装指南](https://teloa.dev/docs/start/quickstart)与[本地开发指南](https://teloa.dev/docs/develop/local-development)。升级前先备份数据。
 
 </details>
 
@@ -431,7 +431,7 @@ pnpm dev:dsh
 
 **业务**组织记录、员工与资源；**AI 员工**承担职责；**技能**提供方法；**资料**提供依据；**连接器**接入系统。**任务**记录一次交办，**成果**保留交付内容，**看板**汇总业务记录与状态。
 
-![Teloa 社区版中的内容运营业务：业务内容页列出示例记录，统计看板、AI 员工、协作群与项目在同一业务内](https://docs.teloa.ai/assets/screenshots/business-page-024.7e05c5b73773.png)
+![Teloa 社区版中的内容运营业务：业务内容页列出示例记录，统计看板、AI 员工、协作群与项目在同一业务内](https://teloa.dev/docs/assets/screenshots/business-page-024.7e05c5b73773.png)
 
 *0.2.4 真实界面，8 条虚构示例记录。一个业务把记录、看板、AI 员工、协作群与项目放在一起；“开始工作”从这里发起工作。*
 
@@ -445,11 +445,11 @@ pnpm dev:dsh
 
 添加团队模板不会自动连接账号、授权员工或启动定时工作。这些配置由你决定。
 
-[![内容运营总览看板（示例数据）](https://docs.teloa.ai/assets/screenshots/business-dashboard-detail-024.e787ba1992b7.png)](https://docs.teloa.ai/assets/screenshots/business-dashboard-024.22f992c8cf57.png)
+[![内容运营总览看板（示例数据）](https://teloa.dev/docs/assets/screenshots/business-dashboard-detail-024.e787ba1992b7.png)](https://teloa.dev/docs/assets/screenshots/business-dashboard-024.22f992c8cf57.png)
 
 *各业务的看板用法相同。此例为 0.2.4 界面中市场采用的内容运营看板与 8 条虚构示例记录，不是实时数据。局部预览，点击可查看完整原图。*
 
-SOC 是首个完整业务流程场景。客户交付、内容运营、电商零售、软件研发、教育培训、门店服务和其他安全方向是**后续场景示例**，不代表这些集成已经完成。见[行业场景与业务组合](https://docs.teloa.ai/tutorials/industry-examples)和 [SOC 使用教程](https://docs.teloa.ai/tutorials/soc-triage)。
+SOC 是首个完整业务流程场景。客户交付、内容运营、电商零售、软件研发、教育培训、门店服务和其他安全方向是**后续场景示例**，不代表这些集成已经完成。见[行业场景与业务组合](https://teloa.dev/docs/tutorials/industry-examples)和 [SOC 使用教程](https://teloa.dev/docs/tutorials/soc-triage)。
 
 <a id="数据权限与版本定位"></a>
 
@@ -467,7 +467,7 @@ Teloa 的三个版本共享同一产品核心，面向不同的使用场景。�
 
 在**设置 > 员工对外调用**创建限定员工版本、业务范围和操作权限的密钥，即可通过 **HTTP API、TypeScript/JavaScript SDK 或 MCP Server** 调用员工。请求使用持久工作 ID 与幂等键，成果保留固定版本和校验摘要；签名 CloudEvents 回调提供重试与投递记录。
 
-调用沿用原员工权限、BYOK 和 Task/Run 执行链路。执行完成、工具审批与业务验收分别处理。详见 [SDK 与调用契约](packages/sdk/README.md)或[业务集成指南](https://docs.teloa.ai/develop/employee-api)。
+调用沿用原员工权限、BYOK 和 Task/Run 执行链路。执行完成、工具审批与业务验收分别处理。详见 [SDK 与调用契约](packages/sdk/README.md)或[业务集成指南](https://teloa.dev/docs/develop/employee-api)。
 
 新运行按需加载绑定资料与 Skills：启动时仅提供名称、用途和固定版本目录，员工按任务检索片段、续读相关资料或加载完整方法。职责与任务要求仍常驻；绑定范围、停止与撤权检查继续生效。参见[任务上下文按需加载](docs/按需上下文.md)。
 
@@ -475,15 +475,15 @@ Teloa 的三个版本共享同一产品核心，面向不同的使用场景。�
 
 | 你想做什么 | 从这里开始 |
 | --- | --- |
-| 安装与完成第一项工作 | [安装指南](https://docs.teloa.ai/start/quickstart) · [第一项任务](https://docs.teloa.ai/start/first-task) |
-| 组建 AI 团队 | [AI 员工](https://docs.teloa.ai/guides/colleagues) · [群协作](https://docs.teloa.ai/guides/groups) |
-| 搭建业务与扩展能力 | [业务与看板](https://docs.teloa.ai/guides/business) · [市场资源](https://docs.teloa.ai/guides/market) |
-| 了解行业工作方式 | [行业场景](https://docs.teloa.ai/tutorials/industry-examples) · [SOC 教程](https://docs.teloa.ai/tutorials/soc-triage) |
-| 维护与升级 | [备份与升级](https://docs.teloa.ai/deploy/backup) · [安全政策](SECURITY.md) |
-| 了解智能体安全与评估平台 | [Teloa AI Security](https://security.teloa.ai/?lang=zh-CN) · [安全基线自评](https://security.teloa.ai/agent-baseline-assessor/?lang=zh-CN) |
-| 开发可复用资源 | [AI 员工](https://docs.teloa.ai/develop/employees) · [AI 团队](https://docs.teloa.ai/develop/teams) · [应用](https://docs.teloa.ai/develop/apps) · [SKILL](https://docs.teloa.ai/develop/skills) |
-| 分享与接收资源 | [离线文件、在线链接、接收与撤销](https://docs.teloa.ai/guides/sharing) |
-| 开发与贡献 | [本地开发](https://docs.teloa.ai/develop/local-development) · [贡献指南](CONTRIBUTING.md) |
+| 安装与完成第一项工作 | [安装指南](https://teloa.dev/docs/start/quickstart) · [第一项任务](https://teloa.dev/docs/start/first-task) |
+| 组建 AI 团队 | [AI 员工](https://teloa.dev/docs/guides/colleagues) · [群协作](https://teloa.dev/docs/guides/groups) |
+| 搭建业务与扩展能力 | [业务与看板](https://teloa.dev/docs/guides/business) · [市场资源](https://teloa.dev/docs/guides/market) |
+| 了解行业工作方式 | [行业场景](https://teloa.dev/docs/tutorials/industry-examples) · [SOC 教程](https://teloa.dev/docs/tutorials/soc-triage) |
+| 维护与升级 | [备份与升级](https://teloa.dev/docs/deploy/backup) · [安全政策](SECURITY.md) |
+| 了解智能体安全与评估平台 | [Teloa AI Security](https://teloa.dev/security/?lang=zh-CN) · [安全基线自评](https://teloa.dev/security/agent-baseline-assessor/?lang=zh-CN) |
+| 开发可复用资源 | [AI 员工](https://teloa.dev/docs/develop/employees) · [AI 团队](https://teloa.dev/docs/develop/teams) · [应用](https://teloa.dev/docs/develop/apps) · [SKILL](https://teloa.dev/docs/develop/skills) |
+| 分享与接收资源 | [离线文件、在线链接、接收与撤销](https://teloa.dev/docs/guides/sharing) |
+| 开发与贡献 | [本地开发](https://teloa.dev/docs/develop/local-development) · [贡献指南](CONTRIBUTING.md) |
 
 ## 架构与开发
 
@@ -533,7 +533,7 @@ pnpm test:bindings
 
 各版本均使用自备的模型服务与 API 密钥，模型费用另计。外部集成需要兼容服务及相应凭据。停止会话不能保证所有外部请求立即中断。
 
-[Teloa AI Security](https://security.teloa.ai/?lang=zh-CN) 将 Teloa 开发中的安全设计问题整理为开放研究与工具。其[企业智能体身份与授权安全基线](https://github.com/teloa-ai/agent-baseline-assessor)包含 **240 条要求、三个等级（L1–L3）与七种语言版本**，并提供[在线自评工具](https://security.teloa.ai/agent-baseline-assessor/?lang=zh-CN)。基线描述评估目标，不构成安全认证，也不代表 Teloa 已实现全部要求；应按具体产品版本、部署范围与证据逐条评估。
+[Teloa AI Security](https://teloa.dev/security/?lang=zh-CN) 将 Teloa 开发中的安全设计问题整理为开放研究与工具。其[企业智能体身份与授权安全基线](https://github.com/teloa-ai/agent-baseline-assessor)包含 **240 条要求、三个等级（L1–L3）与七种语言版本**，并提供[在线自评工具](https://teloa.dev/security/agent-baseline-assessor/?lang=zh-CN)。基线描述评估目标，不构成安全认证，也不代表 Teloa 已实现全部要求；应按具体产品版本、部署范围与证据逐条评估。
 
 安全报告请遵循 [SECURITY.md](SECURITY.md)：默认提交脱敏的公开 [Issue](https://github.com/teloa-ai/teloa/issues)；可能造成重大影响的问题，建议先私下联系 [security@teloa.ai](mailto:security@teloa.ai)。公开内容请去除凭据、隐私与尚未公开的漏洞利用细节。普通问题与建议同样通过 GitHub Issues 提交。
 
@@ -541,7 +541,7 @@ pnpm test:bindings
 
 ![小松鼠 Teloa 的六种社区表情：暗中观察、吃瓜、拿捏、CPU 烧了、已读乱回、下班秒跑。](assets/brand/community-reactions-zh-CN.png)
 
-认识一下，小松鼠 Teloa。更多社区图片见[品牌素材](https://www.teloa.ai/brand-kit/)，使用前请阅读[图片使用说明](assets/brand/README.md)。
+认识一下，小松鼠 Teloa。更多社区图片见[品牌素材](https://teloa.dev/brand-kit/)，使用前请阅读[图片使用说明](assets/brand/README.md)。
 
 - 问题与功能建议：[GitHub Issues](https://github.com/teloa-ai/teloa/issues)。
 - 参与贡献：[贡献指南](CONTRIBUTING.md)与 [DCO](DCO.md)。
