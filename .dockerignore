@@ -9,8 +9,6 @@
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
 !tsconfig*.json
-!config/
-!config/**
 !packages/
 !packages/**
 !scripts/

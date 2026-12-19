@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises'
 import ts from 'typescript'
 import {openAttentionItem,type AttentionItem} from '../src/client/attention-item.ts'
 import {marketSkillInstallationSelection} from '../src/client/market-installation-selection.ts'
-import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
+import type { MainPanelId } from '../src/client/platform/index.ts'
 import type {WorkbenchActions} from '../src/client/store.ts'
 import {captureWorkbenchNavigationState} from '../src/client/workbench-navigation-state.ts'
 

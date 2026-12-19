@@ -1,9 +1,9 @@
-import {brandString} from '@deepseek-ai/dsh-brand'
-import type {SessionId} from '@deepseek-ai/dsh-session/types'
-import type {SessionEventLikeEntry,SessionSnapshot} from '@deepseek-ai/dsh-api-session-controller/client'
+import {brandString} from "./platform/index.ts"
+import type {SessionId} from "./platform/index.js"
+import type {SessionEventLikeEntry,SessionSnapshot} from "./platform/index.js"
 import {projectConversationOverviewSnapshot} from './conversation-overview-model.ts'
 
-declare module '@deepseek-ai/dsh-api-session-controller/client' {interface SessionReferenceSourceMap {assistantCompanion:unknown}}
+declare module "./platform/types.js" {interface SessionReferenceSourceMap {assistantCompanion:unknown}}
 type Source<T>={getSnapshot:()=>T;subscribe:(listener:()=>void)=>()=>void}
 type AssistantSessionState=Pick<SessionSnapshot,'sessionId'|'running'|'removed'|'openState'|'lastAgentError'|'promptError'|'awaitingFirstTurn'|'subagent'>
 type AssistantBinding={sessionId:SessionId;session:Source<AssistantSessionState>;eventSource:Source<{entries:readonly SessionEventLikeEntry[]}>}

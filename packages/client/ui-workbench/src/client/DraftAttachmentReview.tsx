@@ -1,5 +1,5 @@
 import {useEffect,useId,useRef,useState,useSyncExternalStore} from 'react'
-import type {PropsRuntime} from '@deepseek-ai/dsh-client-ui-slots'
+import type {PropsRuntime} from "./platform/index.js"
 import type {DraftAttachmentReview,createDraftAttachmentReviews} from './native-draft-attachments.js'
 import {draftContinuityCopy} from './draft-continuity-copy.js'
 import {useI18n} from './i18n/provider.js'

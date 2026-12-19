@@ -61,7 +61,7 @@ function mount(exportName:'GroupReactionBar'|'GroupEmojiPicker',initial:Record<s
   if(id.endsWith('panel-focus.js'))return {returnPanelFocus:(opener:unknown,doc:unknown)=>{stubs.returnPanelFocus?.(opener,doc)}}
   if(id.endsWith('i18n/provider.js'))return {useI18n:()=>({locale:stubs.locale??'zh-Hans',t,time:(value:string)=>value})}
   // DSH 平台模块，Node 下装不起来，给透传桩（见 saved-message-markdown-stubs.ts）。
-  if(id==='@deepseek-ai/dsh-client-ui-primitives')return markdownPrimitivesStub
+  if(id==='./platform/index.js')return markdownPrimitivesStub
   throw Error('未声明的组件依赖：'+id)
  }
  const code=ts.transpileModule(readFileSync(new URL('../src/client/GroupReactionBar.tsx',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React}}).outputText

@@ -1,5 +1,5 @@
 import { useEffect,useRef,useState,useSyncExternalStore } from 'react'
-import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRuntime } from "./platform/index.js"
 import type { ResourceFailure,RecoverableRequest } from '@teloa/contract'
 import type { ResourceApi } from './resource-api.js'
 import type { BindingClient } from './binding-client.js'

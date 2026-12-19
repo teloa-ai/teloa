@@ -1,5 +1,5 @@
-import type {SessionEvent} from '@deepseek-ai/dsh-session'
-import type {SessionEventSource} from '@deepseek-ai/dsh-api-session-controller/client'
+import type {SessionEvent} from "./platform/index.js"
+import type {SessionEventSource} from "./platform/index.js"
 import {encodeEmployeeMention} from '@teloa/contract'
 type EmployeeMentionEventSource=Pick<SessionEventSource,'subscribe'|'getSnapshot'>
 const boundEventSources=new WeakMap<EmployeeMentionEventSource,EmployeeMentionEventSource>()

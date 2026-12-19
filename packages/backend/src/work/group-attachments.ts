@@ -7,7 +7,7 @@ export const groupAttachmentListLimit=200
 
 /**
  * 字节的唯一出入口。服务层只经这三个方法碰原件字节，不直接 import 宿主的 `ctx.attachments`；
- * 真端口由 `packages/harness-dsh/src/attachments.ts` 的 `AttachmentPorts` 适配，单测里注入内存桩。
+ * 真端口由 `@teloa/harness-solaris` 适配注入，单测里注入内存桩。
  */
 export type GroupAttachmentBytePorts={
  saveImage:(dataBase64:string,mime:string,name:string)=>Promise<{attachmentId:string;bytes:number;width:number;height:number;mediaType:string}>

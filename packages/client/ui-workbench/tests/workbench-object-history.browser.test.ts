@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {existsSync} from 'node:fs'
 import {after,before,test} from 'node:test'
 import {mkdir,writeFile} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
@@ -58,12 +59,13 @@ before(async()=>{
  const built=await build({configFile:false,root,logLevel:'error',define:{'process.env.NODE_ENV':'"development"'},plugins:[{name:'object-history-fixture',enforce:'pre',resolveId:id=>id.endsWith('object-history-fixture')?root+'__object_history_fixture.ts':null,load:id=>id===root+'__object_history_fixture.ts'?entry:undefined}],build:{write:false,minify:false,rollupOptions:{external:(id:string)=>id.startsWith('node:'),treeshake:{moduleSideEffects:false}},lib:{entry:'object-history-fixture',name:'ObjectHistoryFixture',formats:['iife']}}})
  const bundle=Array.isArray(built)?built[0]:built;assert.ok(bundle&&'output'in bundle);script=bundle.output.find(row=>row.type==='chunk')!.code
  const pw=loadPlaywright()
- for(const engine of ['webkit','firefox'])browsers.set(engine,await pw[engine].launch({headless:true}))
+ for(const engine of ['webkit','firefox'])if(process.env.CI||existsSync(pw[engine].executablePath()))browsers.set(engine,await pw[engine].launch({headless:true}))
 })
 after(async()=>{for(const browser of browsers.values())await browser.close()})
 
 async function settle(page:any){await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))}
 for(const engine of ['webkit','firefox'])for(const mechanism of ['Back','hash'])test(engine+' 冷 A→Home 自有草稿→'+mechanism+' 返回 A，恢复 epoch 不被旧地址去重吞掉',async t=>{
+ if(!browsers.has(engine)){t.skip('Local machine does not have Playwright '+engine+' binary installed');return}
  const context=await browsers.get(engine).newContext(),page=await context.newPage(),errors:string[]=[]
  page.setDefaultTimeout(4000);page.on('pageerror',(error:Error)=>errors.push(error.message))
  t.after(async()=>{

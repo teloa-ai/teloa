@@ -44,8 +44,8 @@ test('归一化图片的预览不宣称原始文件，保留文件名并可卸�
 test('费用提示分别说明实际调用与参考价格来源，保留原生明细、语言切换和卸载',()=>{
  let active='zh-CN'
  const calls:unknown[]=[],native=(key:string,params?:unknown)=>{calls.push([key,params]);return active+':'+key},locale={getSnapshot:()=>({active}),bind:(_namespace:string)=>native}
- const original=locale.bind,dispose=installConversationBrand(locale),t=locale.bind('dsh-context')
- assert.equal(locale.bind('dsh-context'),t)
+ const original=locale.bind,dispose=installConversationBrand(locale),t=locale.bind('solaris-context')
+ assert.equal(locale.bind('solaris-context'),t)
  assert.equal(t('stats.cost'),'参考费用')
  assert.match(t('stats.costTip'),/当前实际提供方和模型见上下文顶部.*没有价格目录时.*无法明确匹配时不估算.*服务账单/)
  assert.equal(t('stats.costPriceBy',{p:'deepseek',m:'deepseek-flash'}),'估算价格来源：models.dev · deepseek · deepseek-flash。实际调用提供方与模型见上下文顶部和请求轨迹。')

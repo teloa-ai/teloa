@@ -1,4 +1,4 @@
-import type {ILayout,MainPanelId} from '@deepseek-ai/dsh-client-ui-layout/client'
+import type {ILayout,MainPanelId} from "./platform/index.js"
 import type {WorkbenchActions} from './store.js'
 import type {SettingsNavigation} from './settings-navigation.js'
 

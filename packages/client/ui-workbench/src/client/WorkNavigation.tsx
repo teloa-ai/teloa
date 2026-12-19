@@ -7,7 +7,7 @@ import {useApplicationCapability} from './CapabilityNotice.js'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import clsx from 'clsx'
 import { Settings2, MessageSquarePlus, Users, Plus, Search, X, ListPlus, Zap, FolderSync, FolderCog, Pin, PinOff, UserRound, Eye, EyeOff } from 'lucide-react'
-import type { UseSessions } from '@deepseek-ai/dsh-client-ui-session/client'
+import type { UseSessions } from "./platform/index.js"
 import type { WorkbenchActions, WorkbenchView } from './store.js'
 import type { BindingClient } from './binding-client.js'
 import type { ConversationManagement } from './conversation-management.js'

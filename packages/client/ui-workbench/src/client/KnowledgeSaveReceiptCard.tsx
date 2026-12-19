@@ -1,4 +1,4 @@
-import type {ToolCallViewProps} from '@deepseek-ai/dsh-client-ui-tool/client'
+import type {ToolCallViewProps} from "./platform/index.js"
 import {AlertCircle,CheckCircle2,FolderOpen,RefreshCw} from 'lucide-react'
 import {knowledgeReceiptPresentation} from './knowledge-receipt-presentation.js'
 import {useI18n} from './i18n/provider.js'

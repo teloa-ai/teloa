@@ -97,7 +97,7 @@ type SnapshotReader=(input:{dshHome:string;expectedCwd:string;run:Pick<RunIdenti
 /** npm 包内没有内部包解析链接；先建立正式发行副本，不切安装状态、不迁移数据库或启动宿主。 */
 export async function prepareSubmissionMaintenanceInspector(sourceRoot:string,layout:Layout):Promise<SnapshotReader>{
  await stageRelease(sourceRoot,layout)
- const inspector=await import(pathToFileURL(join(layout.releaseRoot,'packages/harness-dsh/lib/stopped-task-run-inspection.js')).href)
+ const inspector=await import(pathToFileURL(join(layout.releaseRoot,'packages/harness-solaris/lib/maintenance/inspection.js')).href)
  if(typeof inspector.readStoppedSubmissionSnapshot!=='function')throw denied()
  return inspector.readStoppedSubmissionSnapshot as SnapshotReader
 }

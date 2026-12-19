@@ -10,7 +10,7 @@ Teloa 内置消息通道（飞书 / Lark / Telegram / Slack），随平台默认
 ## 职责边界
 
 - 只做渠道协议翻译、统一消息模型、配对／绑定／群绑定文件存储、命令与路由、群缓冲、审批／提问旁路 answerer、审计。
-- 一切 Teloa 写操作经 harness-dsh 提供的进程内服务 `ctx.teloaWork`（`invoke` 直达 `dispatchTeloaEndpoint`，不登记 pending request，接口约束）；会话经 `conversations/create`，注入经 `ctx.sessionController.prompt`，群经 `groups/messages/send`。
+- 一切 Teloa 写操作经 `@teloa/harness-solaris` 提供的进程内服务 `teloaWork`（`invoke` 直达业务端点，不登记 pending request，接口约束）；会话经 `conversations/create`，注入经 Solaris 运行时会话通道，群经 `groups/messages/send`。
 - 凭据只经 `ctx.credentials`（`credentialKey('im-gateway',channelId)`）；任何回包、日志、审计不含凭据值与配对码值。
 - 常驻方式：cordis 4.0.4 无 `ready` 事件，`apply` 内直接启动，资源经 `ctx.effect` 释放。
 
@@ -39,8 +39,8 @@ Teloa 内置消息通道（飞书 / Lark / Telegram / Slack），随平台默认
 
 ## 依赖
 
-- `@deepseek-ai/*` 全部钉 `0.1.7-rc.1`（`pnpm check:dsh`）。
-- 飞书 SDK `@larksuiteoapi/node-sdk` **不在**任何 package.json 依赖字段：添加飞书或 Lark 渠道时（两者共用同一配方与安装目录，不重复安装）经 `teloaWork.packages.install(feishuSdkRecipe)` 按随附完整 lock（含全部传递依赖 integrity）`npm ci --ignore-scripts` 装到临时目录、逐条核对后改名到 `<runtime>/packages/`（接口约束；harness-dsh 侧包名白名单、串行队列），适配器经 `loadFeishuSdk(安装目录)` 加载（`src/channels/feishu-sdk.ts`，Teloa 自有文件）。
+- 运行时底座为 `solaris-agent@2.0.1`（`@teloa/harness-solaris`）。
+- 飞书 SDK `@larksuiteoapi/node-sdk` **不在**任何 package.json 依赖字段：添加飞书或 Lark 渠道时（两者共用同一配方与安装目录，不重复安装）经 `teloaWork.packages.install(feishuSdkRecipe)` 按随附完整 lock（含全部传递依赖 integrity）`npm ci --ignore-scripts` 装到临时目录、逐条核对后改名到 `<runtime>/packages/`（接口约束；`@teloa/harness-solaris` 侧包名白名单、串行队列），适配器经 `loadFeishuSdk(安装目录)` 加载（`src/channels/feishu-sdk.ts`，Teloa 自有文件）。
 
 ## 已知限制
 

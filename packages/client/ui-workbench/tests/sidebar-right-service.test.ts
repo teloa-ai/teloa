@@ -6,7 +6,7 @@ import {requireSidebarRight,sessionFileAddress,WORK_CONTEXT_INJECT} from '../src
 const source=await readFile(new URL('../src/client/sidebar-right-service.ts',import.meta.url),'utf8')
 
 test('右栏控制面改为正式 type-import，不再用 Reflect.get 手写结构类型',()=>{
- assert.match(source,/import type \{[^}]*ISidebarRight[^}]*\} from '@deepseek-ai\/dsh-client-ui-sidebar-right\/client'/)
+ assert.match(source,/import type \{[^}]*ISidebarRight[^}]*\} from ['"]\.\/platform\/index\.js['"]/)
  assert.doesNotMatch(source,/Reflect\.get\(ctx,'sidebarRight'\)/)
 })
 

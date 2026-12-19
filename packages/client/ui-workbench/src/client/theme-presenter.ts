@@ -10,7 +10,7 @@
  * so foreign attributes, metadata, and inline styles survive.
  */
 import { prototypeThemes } from '../brand/prototype-theme.js'
-import type { ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
+import type { ThemeSnapshot } from "./platform/index.js"
 
 /** Body attribute selecting the dark base palette in the token stylesheets. */
 export const DARK_ATTRIBUTE = 'data-ds-dark-theme'

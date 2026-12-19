@@ -1,4 +1,4 @@
-import {installManagedPackage,managedPackageAllowlist,managedPackageDir,managedPackageInstalled,managedPackageLock,type ManagedPackageRecipe} from '@teloa/harness-dsh/managed-package-install'
+import {installManagedPackage,managedPackageAllowlist,managedPackageDir,managedPackageInstalled,managedPackageLock,type ManagedPackageRecipe} from '@teloa/harness-solaris/managed-packages'
 import recipeFromPackage from '../runtime/onnxruntime.json' with {type:'json'}
 
 /** 运行时安装上限（关键决定 8）：tarball 含全平台二进制（解包约 300 MB），经 `timeoutMs` 参数传入，不改默认 180 秒。 */

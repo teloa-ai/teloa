@@ -3,7 +3,7 @@ import {appendFile,chmod,mkdir,readFile,rename,unlink,writeFile} from 'node:fs/p
 import {dirname} from 'node:path'
 import {WorkError} from '@teloa/contract'
 
-// 目录 0o700、文件 0o600、临时文件 + rename 原子替换，同 packages/harness-dsh/src/managed-mcp-connections.ts 的 writeAtomic。
+// 目录 0o700、文件 0o600、临时文件 + rename 原子替换，与 @teloa/harness-solaris 原子写入保持一致。
 async function writeAtomic(path:string,text:string):Promise<void>{
  await mkdir(dirname(path),{recursive:true,mode:0o700})
  const temp=`${path}.${process.pid}.${randomUUID()}.tmp`

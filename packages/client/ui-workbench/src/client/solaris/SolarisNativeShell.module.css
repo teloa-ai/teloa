@@ -1,0 +1,505 @@
+.conversationRoot {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  height: 100%;
+  background: var(--teloa-background);
+  color: var(--teloa-text);
+  position: relative;
+}
+
+.sessionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 20px;
+  border-bottom: 1px solid var(--teloa-border);
+  background: var(--teloa-background);
+  flex-shrink: 0;
+}
+
+.headerTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--teloa-font-control);
+  font-weight: var(--teloa-weight-medium);
+  color: var(--teloa-text);
+}
+
+.headerUtilities {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.heroStage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-height: 0;
+  padding: 36px 20px 16px;
+  gap: 20px;
+  overflow: visible;
+}
+
+.heroBrandWrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.chatScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 24px 12px;
+  scrollbar-gutter: stable;
+}
+
+.chatInner {
+  max-width: 840px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.turnBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.userBubbleRow {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.userBubble {
+  max-width: min(82%, 680px);
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--teloa-subtle);
+  color: var(--teloa-text);
+  font-size: var(--teloa-font-body);
+  line-height: var(--teloa-leading-body);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.assistantBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--teloa-text);
+  font-size: var(--teloa-font-body);
+  line-height: var(--teloa-leading-body);
+}
+
+.reasoningBox {
+  border: 1px solid var(--teloa-border);
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: var(--teloa-subtle);
+  color: var(--teloa-muted);
+  font-size: var(--teloa-font-control);
+}
+
+.reasoningBox summary {
+  cursor: pointer;
+  font-weight: var(--teloa-weight-medium);
+  user-select: none;
+}
+
+.reasoningBody {
+  margin-top: 6px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.toolCard {
+  border: 1px solid var(--teloa-border);
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: var(--teloa-surface);
+  font-size: var(--teloa-font-control);
+}
+
+.toolCardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.toolBadge {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--teloa-subtle);
+  color: var(--teloa-muted);
+}
+
+.toolOutput {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--teloa-subtle);
+  color: var(--teloa-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  overflow-x: auto;
+  max-height: 220px;
+}
+
+.assistantText {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.partialNotice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--teloa-muted);
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--teloa-subtle);
+  align-self: flex-start;
+}
+
+.turnError {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, #dc2626 35%, var(--teloa-border));
+  background: color-mix(in srgb, #dc2626 8%, var(--teloa-surface));
+  color: var(--teloa-text);
+  font-size: var(--teloa-font-control);
+}
+
+.composerSeat {
+  width: 100%;
+  max-width: 840px;
+  margin: 0 auto;
+  padding: 8px 16px 14px;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  position: relative;
+}
+
+.heroComposerSeat {
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 0 12px 8px;
+  box-sizing: border-box;
+  position: relative;
+}
+
+.composerDock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.composerCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 10px;
+  border: 1px solid var(--teloa-border);
+  border-radius: 16px;
+  background: var(--teloa-surface);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.composerCard:focus-within {
+  border-color: var(--teloa-focus);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.07);
+}
+
+.composerBlocked {
+  font-size: 12px;
+  color: var(--teloa-muted);
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--teloa-subtle);
+}
+
+.composerTextarea {
+  width: 100%;
+  min-height: 44px;
+  max-height: 200px;
+  resize: none;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--teloa-text);
+  font: inherit;
+  font-size: var(--teloa-font-body);
+  line-height: var(--teloa-leading-body);
+  padding: 2px 0;
+}
+
+.composerTextarea::placeholder {
+  color: var(--teloa-muted);
+}
+
+.composerFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.composerLeft {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.composerRight {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.composerSelect {
+  height: 30px;
+  max-width: 190px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--teloa-border);
+  background: var(--teloa-background);
+  color: var(--teloa-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.sendBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 34px;
+  height: 32px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 999px;
+  background: var(--teloa-primary);
+  color: var(--teloa-on-primary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: var(--teloa-weight-medium);
+  cursor: pointer;
+}
+
+.sendBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.secondaryBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--teloa-border);
+  border-radius: 8px;
+  background: var(--teloa-surface);
+  color: var(--teloa-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.secondaryBtn:hover {
+  background: var(--teloa-hover);
+}
+
+.triggerMenu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--teloa-border);
+  border-radius: 12px;
+  background: var(--teloa-surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  padding: 6px;
+}
+
+.triggerItem {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--teloa-text);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+
+.triggerItem:hover {
+  background: var(--teloa-hover);
+}
+
+.triggerItem small {
+  color: var(--teloa-muted);
+  font-size: 11px;
+}
+
+/* Rightbar pane matching Teloa theme */
+.rightbar {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--teloa-surface);
+  border-left: 1px solid var(--teloa-border);
+  color: var(--teloa-text);
+}
+
+.rightbarTabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--teloa-border);
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+
+.rightbarTabBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--teloa-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.rightbarTabBtn[data-active='true'] {
+  background: var(--teloa-subtle);
+  border-color: var(--teloa-border);
+  color: var(--teloa-text);
+  font-weight: var(--teloa-weight-medium);
+}
+
+.rightbarTabClose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border: none;
+  background: transparent;
+  color: var(--teloa-muted);
+  cursor: pointer;
+  padding: 0;
+}
+
+.rightbarTabClose:hover {
+  background: var(--teloa-hover);
+  color: var(--teloa-text);
+}
+
+.rightbarBody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* General settings rows */
+.settingRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--teloa-border);
+}
+
+.settingRow strong {
+  display: block;
+  font-size: var(--teloa-font-control);
+  font-weight: var(--teloa-weight-medium);
+  color: var(--teloa-text);
+}
+
+.settingRow p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--teloa-muted);
+}
+
+.settingSection {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: var(--teloa-text);
+}
+
+.settingCard {
+  border: 1px solid var(--teloa-border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: var(--teloa-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.settingCardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.statusPill {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #16a34a 14%, var(--teloa-surface));
+  color: #15803d;
+}

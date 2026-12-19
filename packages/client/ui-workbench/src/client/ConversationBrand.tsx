@@ -1,4 +1,4 @@
-import type { OwnerOf } from '@deepseek-ai/dsh-client-ui-slots'
+import type { OwnerOf } from "./platform/index.js"
 import type {BrandTheme} from './BrandLogo.js'
 import css from './ConversationBrand.module.css'
 import {ConversationWelcome} from './ConversationWelcome.js'

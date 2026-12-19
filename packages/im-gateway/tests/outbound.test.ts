@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type {SessionEvent} from '@deepseek-ai/dsh-session/types'
+import type {ImSessionEvent as SessionEvent} from '../src/core/runtime-types.ts'
 import type {ImBinding,ImGroupBinding} from '../src/core/bindings.ts'
 import {createOutbound} from '../src/core/outbound.ts'
 import type {ImChannelAdapter} from '../src/core/types.ts'

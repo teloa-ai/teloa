@@ -14,7 +14,7 @@
  * 键值与 Bearer 类遮住的 shell 词在上下文里可能正是要执行的命令，同类写法逐条堵不住（审查 R3-H1，设计约束方案 B）。
  * 平台发送至多等 5 秒（审查 M2）：超时立即交工作台，迟到成功的卡随后撤掉。
  */
-import type {ApprovalOutcome,ApprovalRequestEvent} from '@deepseek-ai/dsh-user-approval/types'
+import type {ApprovalOutcome,ApprovalRequestEvent} from './runtime-types.ts'
 import {telegramCallbackData} from '../channels/telegram.ts'
 import {deceptiveText,entropyHit,redact,redacted,secretKeyName,type ImAuditRow} from './audit.ts'
 import type {ImBinding} from './bindings.ts'
@@ -74,6 +74,9 @@ type EventReader={snapshotEvents?():readonly {type:string;data?:unknown}[]}
 
 /** 按 callId 从请求所属会话的事件里取该工具调用的参数原文；无 callId、会话不可读、找不到、同一 callId 命中多条或事件工具名与审批工具名不一致 → undefined（fail-closed，审查 R5 Minor）。 */
 export function callArguments(req:ApprovalRequestEvent):string|undefined{
+ if(req.arguments!==undefined){
+  return typeof req.arguments==='string'?req.arguments:JSON.stringify(req.arguments)
+ }
  if(req.callId===undefined)return undefined
  try{
   const events=(req.agent as unknown as {session?:EventReader}|undefined)?.session?.snapshotEvents?.()??[]

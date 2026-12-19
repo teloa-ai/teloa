@@ -21,7 +21,7 @@
 
 Teloa 是用于组建、管理和运行 AI 员工团队的 **AI-Native Team Studio**。为员工配置职责、知识、技能、工具、记忆与权限，让不同岗位在同一个工作平台中协作交付成果。你可以先从一个具体任务开始，再逐步建立自己的团队和工作方式。
 
-本仓库维护 **Teloa 社区版**：面向个人与开发者，使用 [Apache-2.0](LICENSE) 许可，自行部署在自己的电脑上，在个人 Web 工作台中管理多位 AI 员工。当前运行引擎为 **DeepSeek Harness（DSH）**。
+本仓库维护 **Teloa 社区版**：面向个人与开发者，使用 [Apache-2.0](LICENSE) 许可，自行部署在自己的电脑上，在个人 Web 工作台中管理多位 AI 员工。当前 AI 核心原生基于 **solaris-agent** 构建。
 
 ![Teloa 工作台：描述目标，继续交给 AI 员工的工作](https://teloa.dev/docs/assets/screenshots/workbench-024.18aefe7ecd43.png)
 
@@ -295,7 +295,7 @@ Teloa 是用于组建、管理和运行 AI 员工团队的 **AI-Native Team Stud
 **0.2.3 优化日常协作体验：** 会话、群聊、任务和项目统一使用成果右栏，列表与正文依次呈现，保留版本和草稿，可从会话目录直接读取已有成果。员工协作邀请、市场和详情布局更紧凑；已完成群回复不再导致任务目录读取失败。
 
 - **项目与项目记忆**：专属项目会话，简报、规则、选用资料和有来源的记忆进入模型上下文，可核对本次使用、处理候选与撤回。
-- **知识编辑、索引与本地模型**：在资料页面直接编辑，或让平台 DSH Agent 调用知识工具修改正文，保留版本、冲突草稿和真实索引状态。包内资料默认修改所选员工的独立副本，在途任务沿用固定版本；重新导入或更新包时以导入内容为准，覆盖本地修改前明确提示，并重置该包知识历史。嵌入模型与 Ollama 聊天模型分别准备和管理。检索摘录可能发往所选远程聊天模型。
+- **知识编辑、索引与本地模型**：在资料页面直接编辑，或让平台 Solaris Agent 调用知识工具修改正文，保留版本、冲突草稿和真实索引状态。包内资料默认修改所选员工的独立副本，在途任务沿用固定版本；重新导入或更新包时以导入内容为准，覆盖本地修改前明确提示，并重置该包知识历史。嵌入模型与 Ollama 聊天模型分别准备和管理。检索摘录可能发往所选远程聊天模型。
 - **员工、团队与协作**：完整团队资源、独立员工会话分类、群主消息回复与话题、明确提及，以及 Auto Dream 整理的有来源员工经验。
 - **任务与成果**：Markdown 工作说明、带上下文的草案、审批、成果版本和反馈续改；可将已确认方法保存为技能或暂停的计划草案。
 - **语音与小松鼠**：本地转写、语音留言与通话、三家播报服务、连续播报，MiniMax 中英文音色列表与试听。
@@ -317,14 +317,14 @@ npm install --ignore-scripts https://github.com/teloa-ai/teloa/releases/download
 ./node_modules/.bin/teloa status
 ```
 
-Teloa 与 DSH 在电脑上原生运行。启动后打开 Web 界面，在设置中配置模型；默认 Web 端口为 3100。新安装端口被占用时，使用 `./node_modules/.bin/teloa up --port 3101`。发行页同时列出安装包的 SHA-256 校验值。升级已有安装（例如 0.2.0-alpha.7）并保留其数据与身份：把 0.2.11-rc.4 安装包装入新的命令目录，在该目录运行 `teloa stop`，再运行 `teloa upgrade --to 0.2.11-rc.4`（自定义安装继续传入原 `--home`）。升级会在切换前自动备份。启停操作见[安装指南](https://teloa.dev/docs/start/quickstart)，备份见[备份与升级](https://teloa.dev/docs/deploy/backup)。也可从 npm 安装同版：`npm install --ignore-scripts @teloa/cli@0.2.11-rc.4`。
+Teloa 与内置 Solaris 引擎在电脑上原生运行。启动后打开 Web 界面，在设置中配置模型；默认 Web 端口为 3100。新安装端口被占用时，使用 `./node_modules/.bin/teloa up --port 3101`。发行页同时列出安装包的 SHA-256 校验值。升级已有安装（例如 0.2.0-alpha.7）并保留其数据与身份：把 0.2.11-rc.4 安装包装入新的命令目录，在该目录运行 `teloa stop`，再运行 `teloa upgrade --to 0.2.11-rc.4`（自定义安装继续传入原 `--home`）。升级会在切换前自动备份。启停操作见[安装指南](https://teloa.dev/docs/start/quickstart)，备份见[备份与升级](https://teloa.dev/docs/deploy/backup)。也可从 npm 安装同版：`npm install --ignore-scripts @teloa/cli@0.2.11-rc.4`。
 
 <details>
 <summary><strong>Docker Hub + Compose（0.2.10）</strong></summary>
 
 ### Docker Hub + Compose
 
-先安装带 Compose 的 Docker，并启动 Docker 引擎。正式镜像及以下配置已验 **Linux ARM64**；**amd64 尚未验证**。Teloa、DSH 与 PostgreSQL 均在容器内运行，本机不需要安装 Node.js 或 pnpm。
+先安装带 Compose 的 Docker，并启动 Docker 引擎。正式镜像及以下配置已验 **Linux ARM64**；**amd64 尚未验证**。Teloa、Solaris 引擎与 PostgreSQL 均在容器内运行，本机不需要安装 Node.js 或 pnpm。
 
 将本版本配置下载到新目录。初始化与应用均使用 `teloa/teloa:0.2.10`，沿用持久数据卷与自动生成的数据库口令。
 
@@ -377,22 +377,21 @@ docker compose start
 
 ### 本机源码运行
 
-需要 **Node.js 24.x（24.22.1 及以上）** 或 **22.x（22.23.4 及以上）**、**pnpm 11.7.0**，以及用于 PostgreSQL 的本机 Docker 引擎。此方式在电脑上运行 Teloa 与 DSH，数据库运行在 Docker 中。
+需要 **Node.js 24.x（24.0.0 及以上）**、**pnpm 11.7.0**，以及用于 PostgreSQL 的本机 Docker 引擎。此方式在电脑上原生运行 Teloa（基于 `solaris-agent@2.0.1`），数据库运行在 Docker 中。
 
-当前主分支固定 DSH **0.2.1-rc.2**，包含默认语音输入；已发布的 npm 和 Docker 版本独立更新，请勿将源码能力视为旧发行包已包含的功能。
+当前分支已完全移除 DSH，原生使用 **solaris-agent 2.0.1**；已发布的 npm 和 Docker 版本独立更新，请勿将源码能力视为旧发行包已包含的功能。
 
 ```sh
 git clone https://github.com/teloa-ai/teloa.git
 cd teloa
 pnpm install --frozen-lockfile
 pnpm build
-pnpm check:dsh
+pnpm check:client
 pnpm setup:database
-pnpm setup:dsh
-pnpm dev:dsh
+pnpm dev
 ```
 
-使用终端输出的完整认证地址进入。macOS 或 Linux 下可用 `TELOA_DSH_PORT=3101 pnpm dev:dsh` 指定其他 Web 端口。源码安装的运行数据保存在 `.runtime/`，默认工作目录是 `.runtime/teloa/workspace`。
+使用终端输出的完整认证地址进入。macOS 或 Linux 下可用 `TELOA_PORT=3101 pnpm dev` 指定其他 Web 端口。源码安装的运行数据保存在 `.runtime/`，默认工作目录是 `.runtime/teloa/workspace`。
 
 首次点击语音入口时，按提示准备本地 SenseVoice 模型并允许麦克风访问。仅显示入口不会下载模型或开始录音；取消准备保留草稿。转写在本机完成，发送后的文本按所选模型服务处理。停用语音后，后续启动保留你的选择。
 
@@ -416,7 +415,7 @@ pnpm dev:dsh
 | --- | --- |
 | **对话** | 使用文字、文件、图片、`@` 引用和 `/` 命令，在同一上下文中继续工作。 |
 | **语音输入与播报** | 会话输入区默认提供语音入口；首次使用按需准备本地识别模型，转写进入草稿，由你确认后发送。语音播报使用你在设置中选择并试听的服务商与音色朗读回复，凭据由你自行配置。语音输入可在设置中停用。 |
-| **上下文观察** | 默认随附 dsh-context；在会话页签、右栏或 `/context` 中查看上下文组成、Token、费用估算与压缩记录。费用以模型服务商账单为准。 |
+| **上下文与缓存观测** | 工作台右栏原生展示 Solaris 7 字段 Prefix KV Cache 命中率、Token 用量、压缩控制、TaskBoard 任务板、子代理树与 SafePoint 回退/分叉。费用以模型服务商账单为准。 |
 | **消息通道** | IM Gateway 内置并默认加载；在设置中配置并启用飞书、Lark、Telegram 或 Slack，无需另装插件。 |
 | **AI 员工与群协作** | 为员工保留长期职责、知识、技能和授权；把多位员工加入工作群，讨论问题、协作完成工作。 |
 | **任务与项目** | 交办明确目标，查看负责人和实际执行进度；用项目归集相关工作与成果。 |
@@ -493,7 +492,7 @@ ESP32 固件在独立仓库 [teloa-ai/teloa-firmware](https://github.com/teloa-a
 | --- | --- |
 | **AI Team** | 员工、协作、业务、项目、任务与自动化。 |
 | **Agent Studio** | 每位员工的职责、知识、技能、工具和权限。 |
-| **Agent Harness** | 模型、运行环境、工具、沙箱、审批与运行事件；当前使用 DSH。 |
+| **Agent Harness** | 模型、运行环境、工具、沙箱、审批与运行事件；原生基于 `solaris-agent@2.0.1`。 |
 
 <details>
 <summary>源码结构与验证命令</summary>
@@ -504,11 +503,11 @@ ESP32 固件在独立仓库 [teloa-ai/teloa-firmware](https://github.com/teloa-a
 | --- | --- |
 | `packages/contract` | 共享类型与协议。 |
 | `packages/backend` | 基于 PostgreSQL 的业务服务。 |
-| `packages/harness-dsh` | DSH 适配、任务执行和授权检查。 |
-| `packages/client/`、`packages/bundle` | Web 工作台、共享界面组件与运行组合。 |
+| `packages/harness-solaris` | Solaris 原生引擎适配、工具集、多代理编排、HTTP/SSE/RPC 宿主与授权检查。 |
+| `packages/client/` | Web 工作台与共享界面组件。 |
 | `packages/cli`、`packages/native-*` | 安装维护与原生工具适配。 |
 | `packages/mcp-reference`、`packages/im-gateway`、`packages/local-embedding` | 资料访问、消息集成与本地检索。 |
-| `config/`、`scripts/` | 固定依赖基线、环境准备和启动。 |
+| `scripts/` | 环境准备、启动、容器与发行脚本。 |
 | `tests/`、`examples/industry/` | 回归测试与合成业务格式示例。 |
 
 提交改动前运行：
@@ -516,7 +515,6 @@ ESP32 固件在独立仓库 [teloa-ai/teloa-firmware](https://github.com/teloa-a
 ```sh
 pnpm build
 pnpm check:client
-pnpm check:dsh
 NODE_OPTIONS=--max-old-space-size=4096 pnpm typecheck
 pnpm test:repo
 pnpm test:contract

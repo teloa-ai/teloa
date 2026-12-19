@@ -1,13 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {brandString} from '@deepseek-ai/dsh-brand'
-import {SessionSeq,type SessionId,type TurnEndReason,type SessionEvent} from '@deepseek-ai/dsh-session/types'
-import type {SessionEventLikeEntry} from '@deepseek-ai/dsh-api-session-controller/client'
+import {brandString} from '../src/client/platform/index.ts'
+import {SessionSeq,type SessionId,type TurnEndReason,type SessionEvent} from '../src/client/platform/index.ts'
+import type {SessionEventLikeEntry} from '../src/client/platform/index.ts'
 import {createAssistantCompanionActivity} from '../src/client/assistant-companion-activity.ts'
 function source<T>(value:T){const listeners=new Set<()=>void>();return {getSnapshot:()=>value,subscribe:(listener:()=>void)=>{listeners.add(listener);return()=>{listeners.delete(listener)}},set:(next:T)=>{value=next;for(const listener of [...listeners])listener()},size:()=>listeners.size}}
 const events:SessionEventLikeEntry[]=[
- {type:'event',event:{seq:SessionSeq(0),time:1,type:'turn/start',data:{turn:1}}},
- {type:'event',event:{seq:SessionSeq(1),time:2,type:'user/message',surfaceOp:'append',data:{id:brandString<Extract<SessionEvent,{type:'user/message'}>['data']['id']>('human'),role:'user',source:{kind:'user'},content:[{type:'text',text:'准备报告'}]}}},
+ {type:'event',event:{seq:SessionSeq(0),time:1,type:'turn/start',data:{turn:1} as any}},
+ {type:'event',event:{seq:SessionSeq(1),time:2,type:'user/message',surfaceOp:'append',data:{id:brandString<Extract<SessionEvent,{type:'user/message'}>['data']['id']>('human'),role:'user',source:{kind:'user'},content:[{type:'text',text:'准备报告'}]} as any}},
 ]
 const base={sessionId:brandString<SessionId>('assistant'),running:false,removed:false,openState:'open' as const,lastAgentError:null as string|null,promptError:null,awaitingFirstTurn:false,subagent:null}
 async function fixture(){
@@ -15,7 +15,7 @@ async function fixture(){
  let binding=bound,retained=0,released=0
  const sessions={list,binding:(id:SessionId)=>id==='assistant'?binding:undefined,retain:(_id:SessionId,_options:{source:'assistantCompanion'})=>{retained++;const current=binding;return {binding:current,ready:Promise.resolve(current),release:()=>{released++}}}}
  const activity=createAssistantCompanionActivity(),off=activity.attach({sessions,connection});activity.setSession('assistant');await new Promise(resolve=>setImmediate(resolve))
- const finish=(kind:'completed'|'aborted'|'error')=>{const reason:TurnEndReason=kind==='completed'?{kind}:kind==='aborted'?{kind,reason:{kind:'user'}}:{kind,error:{code:'UNKNOWN',message:'failed'}};eventSource.set({entries:[...events,{type:'event',event:{seq:SessionSeq(2),time:3,type:'turn/end',data:{turn:1,reason}}}]});state.set({...base,running:false})}
+ const finish=(kind:'completed'|'aborted'|'error')=>{const reason:TurnEndReason=kind==='completed'?{kind}:kind==='aborted'?{kind,reason:{kind:'user'}}:{kind,error:{code:'UNKNOWN',message:'failed'}};eventSource.set({entries:[...events,{type:'event',event:{seq:SessionSeq(2),time:3,type:'turn/end',data:{turn:1,reason} as any}}]});state.set({...base,running:false})}
  return {activity,off,state,eventSource,connection,list,finish,setBinding:(next:typeof bound)=>binding=next,counts:()=>({retained,released})}
 }
 test('只观察已核验原助手会话，真实处理中读书，completed终态证据才庆祝',async()=>{
@@ -34,7 +34,7 @@ test('断线与绑定代际替换清除完成；冷恢复旧终态不重新庆�
  const replacementState=source(base),replacementEvents=source({entries:f.eventSource.getSnapshot().entries}),replacement={sessionId:base.sessionId,session:replacementState,eventSource:replacementEvents}
  f.setBinding(replacement);f.list.set({phase:'ready',ids:['assistant','employee']});assert.equal(f.activity.getSnapshot().pose,'standing');await new Promise(resolve=>setImmediate(resolve));assert.equal(f.activity.getSnapshot().pose,'standing');assert.equal(f.state.size(),0)
  replacementEvents.set({entries:[...events.map(entry=>entry.type==='event'?{...entry,event:{...entry.event,seq:SessionSeq(entry.event.seq+3)}}:entry)]});replacementState.set({...base,running:true});assert.equal(f.activity.getSnapshot().pose,'reading')
- replacementEvents.set({entries:[...replacementEvents.getSnapshot().entries,{type:'event',event:{seq:SessionSeq(5),time:6,type:'turn/end',data:{turn:1,reason:{kind:'completed'}}}}]});replacementState.set(base);assert.equal(f.activity.getSnapshot().pose,'celebrating')
+ replacementEvents.set({entries:[...replacementEvents.getSnapshot().entries,{type:'event',event:{seq:SessionSeq(5),time:6,type:'turn/end',data:{turn:1,reason:{kind:'completed'}} as any}}]});replacementState.set(base);assert.equal(f.activity.getSnapshot().pose,'celebrating')
  f.off();assert.equal(replacementState.size(),0);assert.equal(f.state.size(),0)
 })
 

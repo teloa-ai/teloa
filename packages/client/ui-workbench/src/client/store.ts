@@ -1,6 +1,6 @@
-import { defineStore } from '@deepseek-ai/dsh-client-store'
-import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
-import type { BoundActions } from '@deepseek-ai/dsh-client-ui-slots'
+import { defineStore } from "./platform/index.ts"
+import type { MainPanelId } from "./platform/index.js"
+import type { BoundActions } from "./platform/index.js"
 import {openDetail,closeDetail,retainDetailForSession,artifactDetailTarget,type WorkbenchDetailSeeds,type WorkbenchDetailState,type WorkbenchDetailTarget} from './workbench-detail-target.js'
 import type {ArtifactRef,ArtifactSourceRef} from './artifact-preview.js'
 import type { BusinessTarget } from './business-preview.js'

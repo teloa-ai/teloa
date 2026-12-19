@@ -3,7 +3,7 @@
 //
 // 关键约定：存储与组件状态里放的是「用户偏好」，不是夹过的值。夹一律发生在渲染期。
 // 存夹过的值有两处损失：换窄屏再换回宽屏拿不回原偏好；开关会话目录来回一次宽度只收不放。
-import type {ISidebarRight} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type {ISidebarRight} from "./platform/index.js"
 
 export const RIGHTBAR_MIN=300
 export const RIGHTBAR_MAX_RATIO=0.7

@@ -156,7 +156,7 @@ import {notifyTeloaTabHost,publishTeloaTabHost,retractTeloaTabHost,type TeloaTab
 import {CONVERSATION_OVERVIEW_KIND} from './ConversationOverviewTab.js'
 import {createRailTabs,type RailTabs} from './sidebar-right-rail.js'
 import {EvidenceList} from './EvidenceList.js'
-import type {ISidebarRight} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type {ISidebarRight} from "./platform/index.js"
 import {leaseNativeFloatVisibility} from './native-float-visibility.js'
 import { ArtifactPanel, type OpenArtifacts } from './ArtifactPanel.js'
 import {artifactMethodReusePreparation,canPrepareArtifactMethodReuse} from './artifact-method-reuse-preparation.ts'
@@ -186,7 +186,7 @@ import {readRecoveryGroupDirectory,type RecoveryGroupDirectory} from './attentio
 import { CreateConversationDialog } from './CreateConversationDialog.js'
 import { ConversationScopeDialog } from './ConversationScopeDialog.js'
 import { ActionButton } from '@teloa/client-ui-kit'
-import type { PropsRuntime, PropsRenderSlots, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRuntime, PropsRenderSlots, PropsStore } from "./platform/index.js"
 import { shouldFollowCurrentSession, type createWorkbenchStore, type WorkbenchView } from './store.js'
 import {ContextDrawer} from './ContextDrawer.js'
 import css from './WorkbenchFrame.module.css'

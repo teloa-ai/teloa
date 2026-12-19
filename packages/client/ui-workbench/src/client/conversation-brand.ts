@@ -1,4 +1,4 @@
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from "./platform/index.js"
 import {applicationPresentation,applicationProductName} from './application-presentation.ts'
 export type BrandLocale={bind:(namespace:string)=>Translate;getSnapshot:()=>{active:string}}
 export {standardModeName} from './standard-mode-options.ts'
@@ -20,7 +20,7 @@ export function installConversationBrand(locale:BrandLocale):()=>void {
   const cached=new Map<string,Translate>()
   const bind:BrandLocale['bind']=namespace=>{
     const native=original.call(locale,namespace)
-    if(namespace!=='conversation'&&namespace!=='agent-team'&&namespace!=='dsh-context'&&namespace!=='chat')return native
+    if(namespace!=='conversation'&&namespace!=='agent-team'&&namespace!=='solaris-context'&&namespace!=='chat')return native
     const existing=cached.get(namespace)
     if(existing)return existing
     const translated:Translate=(key,params)=>{
@@ -37,7 +37,7 @@ export function installConversationBrand(locale:BrandLocale):()=>void {
         if(key==='failure')return (zh?'执行小组记录暂不可用：':'Task team record is unavailable: ')+String(params?.message??'')
         return native(key,params)
       }
-      if(namespace==='dsh-context'){
+      if(namespace==='solaris-context'){
         if(key==='stats.cost')return zh?'参考费用':'Estimated cost'
         if(key==='stats.costTip')return zh?'按模型报告的用量和 models.dev 参考价估算，包含本会话及各级助手。当前实际提供方和模型见上下文顶部，历史调用以请求轨迹为准。实际提供方没有价格目录时，会按模型匹配参考来源；无法明确匹配时不估算。实际结算以服务账单为准。':'Estimated from model-reported usage and models.dev reference prices, including this session and all assistants. The context header shows the current provider and model; request history records earlier routes. When the actual provider has no price catalog, a model match supplies reference rates; ambiguous matches remain unpriced. The service bill determines the actual charge.'
         if(key==='stats.costPriceBy')return zh?`估算价格来源：models.dev · ${String(params?.p??'')} · ${String(params?.m??'')}。实际调用提供方与模型见上下文顶部和请求轨迹。`:`Reference price source: models.dev · ${String(params?.p??'')} · ${String(params?.m??'')}. See the context header and request history for the actual provider and model.`

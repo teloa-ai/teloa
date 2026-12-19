@@ -4,10 +4,8 @@ import * as React from 'react'
  * 群协作页手搓渲染器（不走真实 reconciler，组件当普通函数调用）共用的三块桩；
  * 7 个测试文件一起用，不要各自复制。
  *
- * 背景：SavedMessage 正文改由 `@deepseek-ai/dsh-client-ui-primitives` 的 MarkdownText 渲染，
- * 并为其 labels 引用稳定性用了 useMemo。那个包是 DSH 平台模块（tsdown 预设 neverBundle，
- * 运行时由宿主 `__ModuleLoader__` 注入），它自带的 katex.min.css / anser / shiki / mdast-util-*
- * 一串依赖只在宿主里有，仓内 Node 下 import 会当场炸掉整个测试文件，所以只能给桩。
+ * 背景：SavedMessage 正文由平台 MarkdownText 渲染，
+ * 并为其 labels 引用稳定性用了 useMemo。手搓测试渲染器复用这些轻量桩。
  */
 
 /** 真 React.useMemo 没有 dispatcher 时直接抛错；这里按 deps 逐项 Object.is 比对的最小版本，槽位与 useState/useRef 共用。 */
@@ -22,7 +20,7 @@ export function testUseMemo(slots:unknown[],nextSlot:()=>number){
 }
 
 /**
- * `@deepseek-ai/dsh-client-ui-primitives` 的透传桩：MarkdownText 原样吐 text，只保证模块能加载、正文可读。
+ * 平台 `MarkdownText` 的透传桩：原样吐 text，只保证模块能加载、正文可读。
  * 真实 GFM 解析不归这些测试验；group-routing-view.test.ts 另有一个认 `**加粗**` 与 `- 列表` 的最小复刻专门验接线。
  */
 export const markdownPrimitivesStub={MarkdownText:({text}:{text:string})=>text}

@@ -2,7 +2,7 @@ import {useState} from 'react'
 import {FileText} from 'lucide-react'
 import {useI18n} from './i18n/provider.js'
 import {localizeWorkError} from './i18n/errors.js'
-import type {PropsRuntime} from '@deepseek-ai/dsh-client-ui-slots'
+import type {PropsRuntime} from "./platform/index.js"
 import {producedPaths} from './produced-files.js'
 import css from './ProducedFileCards.module.css'
 export function ProducedFileCards({turn,seq,preview,openFile}:PropsRuntime<'conversation.chat.turnTail'>&{preview:(path:string)=>void}){

@@ -13,8 +13,8 @@ export type ImAuditRow={
 }
 
 /**
- * 凭据形态检测，口径同 packages/harness-dsh/src/market-session-tools.ts 的 secretLikePrefix／secretLikeKey／secretLikeValue
- * （该模块依赖 dsh-tools 等宿主包，不宜被插件直接引入，故在此对齐一份并补 IM 平台的令牌形态）：
+ * 凭据形态检测，口径同 @teloa/harness-solaris 的 secretLikePrefix／secretLikeKey／secretLikeValue
+ * （插件不直接引入宿主内部模块，故在此对齐一份并补 IM 平台的令牌形态）：
  * 0. PEM 块（-----BEGIN … -----END …，含嵌套 JSON 转义 \n、缩进形态）先于其他规则整块遮蔽——否则 `"private_key":"-----BEGIN` 会先被规则 2 吃掉头部，
  *    PEM 匹配失败、末行与 END 行外发（审查 R1-M1）；
  * 1. 已知前缀且后随令牌体：sk-、ghp_、github_pat_、xox?-、xapp-、AKIA、Bearer／Basic、飞书 t-/u- 访问令牌、Telegram bot token、飞书 App ID；

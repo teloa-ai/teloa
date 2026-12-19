@@ -1,6 +1,6 @@
 import {createElement,useState,useSyncExternalStore,type ComponentType} from 'react'
-import type {PropsRuntime,StoredEntry} from '@deepseek-ai/dsh-client-ui-slots'
-import {StateDot} from '@deepseek-ai/dsh-client-ui-primitives'
+import type {PropsRuntime,StoredEntry} from "./platform/index.js"
+import {StateDot} from "./platform/index.js"
 import {readWorkBudgetExhaustedCode} from '@teloa/contract'
 import {localizeWorkError} from './i18n/errors.js'
 import {useI18n} from './i18n/provider.js'

@@ -1,5 +1,5 @@
 import {useSyncExternalStore} from 'react'
-import type {PropsRuntime} from '@deepseek-ai/dsh-client-ui-slots'
+import type {PropsRuntime} from "./platform/index.js"
 import {subscribeTeloaTabHost,teloaTabHostRevision} from './sidebar-right-tab-host.js'
 
 /**

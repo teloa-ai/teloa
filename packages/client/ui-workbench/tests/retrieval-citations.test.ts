@@ -11,7 +11,7 @@ test('项目memory/rule旧引用进入来源导航，普通同名目录文件不
  for(const path of ['memory/notes.md','rule/manual.md','role/22222222-2222-4222-8222-222222222222'])assert.equal(isRetrievalCitationLink(path),false)
 })
 test('官方事件源的历史英文scheme只为原轮次唯一来源补入口，不为全部来源、代码图片或伪造引用列入口',async()=>{
- const {MutableSessionEventSource}=await import(new URL('./types/client/contract/events.js',import.meta.resolve('@deepseek-ai/dsh-api-session-controller/client')).href)
+ const {MutableSessionEventSource}=await import('../src/client/platform/index.ts')
  const id='22222222-2222-4222-8222-222222222222',projectId=resourceId,source={kind:'memory',id,title:'单价',version:1,hash:'a'.repeat(64)},link='[原记忆](memory:'+id+')'
  const rows=(text:string,extra:object[]=[])=>{const sourceFeed=new MutableSessionEventSource();sourceFeed.replace([
   {event:{type:'turn/start',seq:0,data:{turn:1}}},

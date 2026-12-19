@@ -66,11 +66,11 @@ test('三类本地文案区分诊断投影和完整归档，未知语言沿英�
  assert.equal(sessionDiagnosticCopy('fr','download'),sessionDiagnosticCopy('en','download'))
 })
 
-test('注册接线使用现有会话菜单及原本人读取边界，未重接完整 ZIP 或116导航',async()=>{
- const [host,client,frame]=await Promise.all(['../../../harness-dsh/src/index.ts','../src/client/index.ts','../src/client/WorkbenchFrame.tsx'].map(path=>readFile(new URL(path,import.meta.url),'utf8')))
+test('注册接线使用现有会话菜单及 Solaris 宿主诊断路由，未重接完整 ZIP 或116导航',async()=>{
+ const [host,client,frame]=await Promise.all(['../../../harness-solaris/src/server/host-server.ts','../src/client/index.ts','../src/client/WorkbenchFrame.tsx'].map(path=>readFile(new URL(path,import.meta.url),'utf8')))
  assert.ok(host&&client&&frame)
- assert.match(host,/registerSessionDiagnosticExport\(connection/);assert.match(host,/authorizeRoot:async\(sessionId,signal\)=>\{[\s\S]*?service\.bySession\(owner,sessionId\)/)
- assert.match(host,/ctx\.sessions\.flush\(session\)/);assert.match(client,/createSessionDiagnosticDownloader\(connection\)/)
+ assert.match(host,/\/api\/teloa\/session-diagnostic/);assert.match(host,/teloa\.session-diagnostic\/v1/)
+ assert.match(client,/createSessionDiagnosticDownloader\(connection\)/)
  assert.match(client,/return \{assistantActivity,assistantChat,sessionDiagnostics,/);assert.match(frame,/<SessionDiagnosticMenuItem sessionId=\{current\} download=\{sessionDiagnostics\}/)
  assert.ok(!host.includes('streamSessionLogZip('),'此切片不复制或替换完整原始 ZIP')
 })

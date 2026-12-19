@@ -1,4 +1,4 @@
-import type {StoredEntry} from '@deepseek-ai/dsh-client-ui-slots'
+import type {StoredEntry} from "./platform/index.js"
 export type NativeFeedbackDialog={
   getSnapshot:()=>Readonly<{target:unknown|null}>
   subscribe:(listener:()=>void)=>(()=>void)

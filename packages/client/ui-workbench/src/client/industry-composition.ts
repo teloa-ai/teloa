@@ -87,8 +87,7 @@ export type ConnectorMode='read'|'write'
  * 每条接入源带一句副标：业内一致的两档——读（只拿数据）/ 写（会改外部世界，含执行动作，不再区分「写」与「执行」）——
  * 加一个只叠在写上的「需你审批」标记。
  * data-source 恒为读；execution-tool 恒为写且恒带审批标记（它走安全审批链）；
- * mcp 现阶段拿不到 MCP 官方 `readOnlyHint`/`destructiveHint` 标注——DSH 的 `dsh-mcp-client` 把工具注册进来时
- * 不保留 MCP `annotations`，Teloa 不改 `@deepseek-ai/*`——按 MCP 规范默认值保守判写，且不带审批标记
+ * mcp 未显式提供 `readOnlyHint`/`destructiveHint` 标注时，按 MCP 规范默认值保守判写，且不带审批标记
  * （拿不到 `destructiveHint` 就不替用户断言它需要审批）。日后拿到这两个标注再逐工具下调。
  */
 export function connectorMode(item:{kind:Kind}):{mode:ConnectorMode;approval:boolean}|undefined{

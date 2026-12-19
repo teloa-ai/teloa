@@ -1,7 +1,7 @@
-import type {UiSession} from '@deepseek-ai/dsh-client-ui-session/client'
-import type {SessionId} from '@deepseek-ai/dsh-session'
-import {brandString} from '@deepseek-ai/dsh-brand'
-import type {ISessions} from '@deepseek-ai/dsh-api-session-controller/client'
+import type {UiSession} from "./platform/index.js"
+import type {SessionId} from "./platform/index.js"
+import {brandString} from "./platform/index.ts"
+import type {ISessions} from "./platform/index.js"
 import type {BindingClient} from './binding-client.js'
 
 export type MainSessionSource={subscribe:(listener:()=>void)=>()=>void;getSnapshot:()=>SessionId|undefined}

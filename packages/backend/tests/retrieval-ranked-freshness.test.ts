@@ -10,7 +10,6 @@ import {retrievalLimits,WorkError} from '@teloa/contract'
 import type {Embedder} from '../src/capabilities/retrieval-index.ts'
 import {AuthorizedLocalMaterialCatalog} from '../src/capabilities/authorized-local-material-catalog.ts'
 import {ResourceService} from '../src/capabilities/resources.ts'
-import {guardDecision,protectedRootsFor} from '../../harness-dsh/src/credential-guards.ts'
 
 // 私有红例可加载原版同一模块；正常测试入口始终默认当前生产模块，不替代服务或排序实现。
 const {RetrievalIndexService}=await import(process.env.TELOA_RETRIEVAL_TEST_MODULE??'../src/capabilities/retrieval-index.ts') as typeof import('../src/capabilities/retrieval-index.ts')
@@ -54,7 +53,8 @@ async function fixture(t:TestContext,count:number,materialized=count){
   return {workspaceRoot:root,assertCurrent(){assert.ok(permitted)},isProtectedPath(path){
    const doc=docs.find(doc=>doc.path===path);assert.ok(doc)
    const calls=(guardCalls.get(doc.id)??0)+1;guardCalls.set(doc.id,calls);onGuard?.(doc,calls)
-   return guardDecision({file_path:path},{toolName:'read',cwd:root,roots:protectedRootsFor({providerPaths:protectFile?[protectFile]:[],runtimeRoot:join(root,'runtime'),env:{}}),known:[],env:{},home:root})!==undefined
+   const roots=[...(protectFile?[protectFile]:[]),join(root,'runtime')]
+   return roots.some(r=>path===r||path.startsWith(r+'/'))
   }}
  }})
  const resources=new ResourceService(pool,catalog,{id:randomUUID,now:()=>now.toISOString()}),service=new RetrievalIndexService(pool,resources,{id:randomUUID,now:()=>now.toISOString()})

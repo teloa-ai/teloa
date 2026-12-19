@@ -4,7 +4,7 @@ import type {TestContext} from 'node:test'
 import {mkdir,mkdtemp,realpath,rm,symlink,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {managedPackageAllowlist,managedPackageDir,managedPackageLock} from '@teloa/harness-dsh/managed-package-install'
+import {managedPackageAllowlist,managedPackageDir,managedPackageLock} from '@teloa/harness-solaris/managed-packages'
 import {createRuntimeStage,readRuntimeRecipe,runtimeInstallTimeoutMs} from '../src/runtime.ts'
 import {resolveRuntimeEntry} from '../src/inference.ts'
 import recipeFile from '../runtime/onnxruntime.json' with {type:'json'}

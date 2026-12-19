@@ -57,19 +57,13 @@ async function copyPackageTree(source:string,target:string,root=source,targetRoo
 }
 async function cloneDependencies(sourceRoot:string,destination:string):Promise<void>{
  const rootPackage=JSON.parse(await readFile(join(sourceRoot,'package.json'),'utf8'))
- const baseline=await readFile(join(sourceRoot,'config/dsh-package-versions.json'),'utf8').then(JSON.parse).catch(error=>{if(error.code==='ENOENT')return {versions:{}};throw error})
  const copied=new Map<string,string>(),referencedNames=new Set<string>(),versions:Array<{name:string;version:string;path:string}>=[]
  async function visit(name:string,anchor:string,spec=''):Promise<string>{
   referencedNames.add(name)
   const expectedName=spec.startsWith('npm:')?spec.slice(4,spec.lastIndexOf('@')):name
-  // npm 直接安装 tgz 时不采用包内 overrides，可能给提升的插件另选旧 peer。
-  // 仅还原发行包与基线共同明确钉住的 DSH 根身份；其余依赖仍按原安装图解析。
-  const pinned=baseline.versions[name]
-  const dependencyAnchor=name.startsWith('@deepseek-ai/')&&pinned&&rootPackage.dependencies?.[name]===pinned&&rootPackage.overrides?.[name]===pinned?sourceRoot:anchor
-  const source=await findInstalledPackage(name,dependencyAnchor,expectedName),known=copied.get(source)
+  const source=await findInstalledPackage(name,anchor,expectedName),known=copied.get(source)
   if(known)return known
   const pkg=JSON.parse(await readFile(join(source,'package.json'),'utf8'))
-  if(name.startsWith('@deepseek-ai/')&&baseline.versions[name]!==pkg.version)throw Error('DSH 依赖版本不符：'+name)
   const modules=join(destination,'node_modules/.teloa-store',digest(source).slice(0,24),'node_modules'),target=join(modules,name)
   copied.set(source,target)
   await copyPackageTree(source,target)
@@ -96,8 +90,8 @@ async function cloneDependencies(sourceRoot:string,destination:string):Promise<v
   const target=copied.get(source)
   if(target)await link(target,join(destination,'node_modules',name))
  }
- // 宿主与后续插件管理使用同一套随版本保存的 dsh/pnpm，不依赖系统全局工具。
- for(const [name,bin] of [['@deepseek-ai/dsh','dsh'],['pnpm','pnpm']]){
+ // 宿主与后续插件管理使用随版本保存的 pnpm，不依赖系统全局工具。
+ for(const [name,bin] of [['pnpm','pnpm']]){
   if(!(name! in (rootPackage.dependencies??{})))continue
   const directory=await realpath(join(destination,'node_modules',name!)),pkg=JSON.parse(await readFile(join(directory,'package.json'),'utf8'))
   const entry=typeof pkg.bin==='string'?pkg.bin:pkg.bin?.[bin!]

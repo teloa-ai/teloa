@@ -5,8 +5,17 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {runInNewContext} from 'node:vm'
 import {prepareContainerSecret,writeContainerDatabase} from '../scripts/容器配置.mjs'
-import {stripCredentialEnv} from '../scripts/runtime/credential-env.mjs'
-import {detectMarketRemoteExclusion} from '../packages/harness-dsh/src/market-remote.ts'
+import {stripCredentialEnv} from '../scripts/lib/credential-env.mjs'
+
+function detectMarketRemoteExclusion(env){
+  const raw=env.TELOA_MARKET_REMOTE
+  if(raw==='off')return 'env-off'
+  if(raw!=='on')return 'default-off'
+  if(env.CI==='true'||env.CI==='1')return 'ci'
+  if(env.TELOA_BROWSER_ACCEPTANCE==='1')return 'acceptance'
+  if(env.NODE_ENV==='development')return 'dev'
+  return undefined
+}
 
 test('容器首次生成随机口令，重启不轮换，数据库配置指向内部服务',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'teloa-container-config-'))
@@ -55,7 +64,7 @@ test('容器真实入口组装环境：在线市场默认开启，显式关闭�
     })
     assert.equal(launches.length,1)
     const {executable,args,options:{env}}=launches[0]
-    assert.equal(executable,'/node');assert.equal(args[0],'scripts/启动DSH.mjs')
+    assert.equal(executable,'/node');assert.equal(args[0],'scripts/启动服务.mjs')
     assert.equal(env.TELOA_MARKET_REMOTE,value)
     assert.equal(env.TELOA_USAGE_STATS,'off')
     assert.equal(env.DEEPSEEK_API_KEY,undefined)

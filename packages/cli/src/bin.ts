@@ -5,7 +5,7 @@ import {pathToFileURL} from 'node:url'
 import {randomUUID} from 'node:crypto'
 import {resolveLayout,programRoot,canonical,exactVersion} from './layout.ts'
 import {readInstall,writeInstall,withInstallLock} from './state.ts'
-import {stageRelease,verifyRelease} from './releases.ts'
+import {stageRelease,verifyRelease,findInstalledPackage} from './releases.ts'
 import {prepareDatabase,assertLocalDocker} from './database.ts'
 import {startService,stopService,serviceStatus,openService,portAvailable,sleep,controlRequest} from './service.ts'
 import {redactLog} from './diagnostics.ts'
@@ -62,8 +62,8 @@ export async function collectDiagnostics(state:InstallState|null){
  }
  try{
   await verifyRelease(state.layout.releaseRoot)
-  const check=await import(pathToFileURL(join(state.layout.releaseRoot,'scripts/核对DSH依赖.mjs')).href)
-  const packages=check.verifyDshPackages();add('运行依赖',true,String(packages.length)+' 个固定 DSH 依赖通过核对','')
+  await findInstalledPackage('solaris-agent',state.layout.releaseRoot)
+  add('运行依赖',true,'Solaris Agent 运行依赖通过核对','')
  }catch{add('运行依赖',false,'发行文件或依赖核对失败；请核对已安装版本。','使用完整且经过核对的发行包，不要手动替换运行依赖。')}
  if(state.database.kind==='docker')try{await assertLocalDocker();add('Docker',true,'本机 Docker 可连接','')}catch(error){add('Docker',false,(error as Error).message,'启动本机 Docker 引擎并检查当前 context；不要切换为远程 Docker。')}
  add('数据库',status.database==='ready',status.database,'检查本机专用数据库及受保护的连接配置，不要删除数据卷或重建原库。')
@@ -80,7 +80,7 @@ export async function main(args=process.argv.slice(2)):Promise<void>{
   console.log('Teloa — 本机 AI 员工团队\n\n用法：teloa <命令> [--home <目录>]\n\n  up       启动 Web；可指定 --workspace、--port、--database-config、--no-open\n  status   查看状态；--json 输出结构化结果\n  open     打开浏览器；--print-url 显式输出本机登录链接\n  stop     空闲时停止本安装，保留数据\n  restart  重启；有运行中工作时拒绝\n  logs     查看脱敏日志；--follow 持续读取\n  doctor   只读诊断；--json 输出结构化结果\n  backup   停止后备份；--output <新的备份目录>\n  restore  恢复到新安装；--from <备份目录> --home <新目录>；较新CLI可用 --source-release <与备份版本完全匹配的已验发行目录>\n  upgrade  停止后显式升级；--to <确切版本>；原失败升级用 --resume，较新CLI续办旧目标须加 --source-release <原冻结发行目录>，不重新下载；未完成的普通备份会继续原操作\n  resolve-submission 同安装处理提交；--run <原Run> (--acknowledge-unknown | --cancel-not-published) --to <本包版本>；完成后另加 --finish，保持应用停止。已有维护可用 --source-release <原目标发行目录> 继续冻结目标，不能创建新维护或更换目标。专用备份不能普通restore或自动回滚\n  maintain-prepared 保全具名未提交执行并升级；--run <原Run> --to <本包版本> --confirm；完成后另加 --finish，保持原Run与应用暂停\n  uninstall 停止并注销服务，保留全部数据\n  credentials 停止后凭据维护；--action export-plaintext（回滚到上一版前导出明文）或 reset（主密钥丢失时重置），须加 --confirm\n\n默认使用 ~/.teloa 与独立 Docker PostgreSQL。已有数据库通过 0600 权限的 JSON 配置文件提供 connectionString；模型密钥在 Web 中配置。\n\n  --help / --version')
   return
  }
- if(parsed.command!=='doctor'&&!((process.versions.node.startsWith('22.')&&Number(process.versions.node.split('.')[1])>=19)||process.versions.node.startsWith('24.')))throw argumentError('需要 Node 22.19+ 或 Node 24。')
+ if(parsed.command!=='doctor'&&Number(process.versions.node.split('.')[0])<24)throw argumentError('需要 Node 24 或更新版本。')
  if(parsed.command==='restore'){
   const restored=await restoreBackup(String(options.from),String(options.home),options['database-config']?{kind:'existing',configFile:await canonical(String(options['database-config']))}:{kind:'docker'},options['source-release']?await canonical(String(options['source-release'])):programRoot)
   console.log('已恢复至 '+restored.layout.home+'；应用已停止，自动化已暂停。\n工作文件未包含在备份中；会话保留原工作目录：'+restored.layout.workspaceRoot+'\n核对目录与数据后再运行 teloa up。\n'+(restored.credentials.imported.length?'旧备份中的明文凭据已导入加密存储，未放回原路径：'+restored.credentials.imported.join('、')+'。':'凭据未随备份迁移；启动后请在设置中重新录入模型密钥与连接授权。')+(restored.credentials.failed.length?'\n以下旧凭据未导入（格式无法识别，或是写入中断留下的残留，已丢弃），请在设置中重新录入：'+restored.credentials.failed.join('、')+'。':'')+'\n'+dshEnvRestoreNotice(restored.layout.dshHome));return
@@ -136,8 +136,8 @@ export async function main(args=process.argv.slice(2)):Promise<void>{
   }
   if(parsed.command==='credentials'){
    assertMaintenanceStopped(await serviceStatus(state),state.phase)
-   const tools=await import(pathToFileURL(join(state.layout.releaseRoot,'packages/harness-dsh/lib/credentials/maintenance.js')).href)
-   console.log(await tools.runCredentialMaintenance(String(options.action),{dshHome:state.layout.dshHome}));return
+   const tools=await import(pathToFileURL(join(state.layout.releaseRoot,'packages/harness-solaris/lib/credentials/maintenance.js')).href)
+   console.log(await tools.runCredentialMaintenance(String(options.action),{credentialsHome:state.layout.dshHome}));return
   }
   if(parsed.command==='backup'){
    await createBackup(state,String(options.output))

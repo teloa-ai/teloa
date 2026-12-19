@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react'
 import {createRoot} from 'react-dom/client'
-import type {SessionId} from '@deepseek-ai/dsh-session'
-import type {PropsRuntime} from '@deepseek-ai/dsh-client-ui-slots'
+import type {SessionId} from '../../src/client/platform/index.ts'
+import type {PropsRuntime} from '../../src/client/platform/index.ts'
 import {RoleConversationIdentity,roleConversationIdentities} from '../../src/client/RoleConversationIdentity.js'
 import {ResourceHistory} from '../../src/client/ResourceHistory.js'
 import {I18nProvider} from '../../src/client/i18n/provider.js'
@@ -17,7 +17,7 @@ const runtime={subscribe:()=>()=>{},getSnapshot:()=>snapshot,t:(key:any,params:a
 const sessionId='12345678-1234-4234-8234-123456789012' as SessionId
 // 头部组件只读取已注入的本人身份与引用；调用其它原生能力必须显式扩展夹具。
 const unavailable=():never=>{throw Error('此头部夹具未提供原生会话运行能力')}
-const slotProps={sessionId,useResource:unavailable,useSession:unavailable,useProjection:unavailable,useConversation:unavailable,useChat:unavailable,useInput:unavailable,
+const slotProps={sessionId,t:runtime.t,useResource:unavailable,useSession:unavailable,useProjection:unavailable,useConversation:unavailable,useChat:unavailable,useInput:unavailable,
  inputActions:{captureInsertion:unavailable,insertText:unavailable,setDraft:unavailable,persistDraft:unavailable,addAttachments:unavailable,removeAttachment:unavailable,pruneAttachments:unavailable,submit:unavailable},
  useSessions:unavailable,useSessionStatus:unavailable,useSessionRetainInfo:unavailable,useWorkspaces:unavailable,usePanelInfo:unavailable,useAccess:unavailable,useRemoteAccess:unavailable,useSessionAccess:unavailable,useWorkspaceAccess:unavailable,
 } satisfies PropsRuntime<'conversation.session.header.utilities'>

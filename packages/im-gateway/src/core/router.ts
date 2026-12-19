@@ -5,8 +5,7 @@
  * 所有写调用经 teloaWork.invoke 直达、不登记待恢复表，requestId 一律由 (channelId,chatId,messageId,step) 派生（评审 H3）。
  */
 import {WorkError} from '@teloa/contract'
-import type {SessionController,SessionPromptRequest,SessionRequestId} from '@deepseek-ai/dsh-api-session-controller'
-import type {SessionId} from '@deepseek-ai/dsh-session'
+import type {SessionController,SessionId,SessionPromptRequest,SessionRequestId} from './runtime-types.ts'
 import type {createBindingStore,ImBinding,ImGroupBinding} from './bindings.ts'
 import type {imRequestId} from './request-id.ts'
 

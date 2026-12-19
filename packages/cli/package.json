@@ -4,16 +4,14 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./runtime": "./src/runtime-status.ts",
-    "./webserver": "./src/runtime-webserver.ts",
-    "./gateway": "./src/runtime-gateway.ts"
+    "./runtime": "./src/runtime-status.ts"
   },
   "scripts": {
     "build": "tsc -b && node scripts/build-maintenance-helper.mjs",
     "test": "node --test tests/*.test.ts"
   },
   "engines": {
-    "node": "^22.19.0 || ^24.0.0",
+    "node": ">=24.0.0",
     "npm": "^11.12.1"
   }
 }

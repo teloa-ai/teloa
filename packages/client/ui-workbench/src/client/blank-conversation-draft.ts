@@ -1,5 +1,5 @@
 import type {Conversation} from '@teloa/contract'
-import type {InputState} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {InputState} from "./platform/index.js"
 
 type Storage=Pick<globalThis.Storage,'getItem'|'setItem'|'removeItem'>
 const key='teloa.blank-new-conversation/v1'

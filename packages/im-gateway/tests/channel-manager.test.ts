@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {join} from 'node:path'
-import {credentialKey} from '@deepseek-ai/dsh-credentials'
+import {credentialKey} from '@teloa/harness-solaris/credentials'
 import type {ImChannelKind} from '@teloa/contract'
 import {createChannelManager,type ChannelManagerDeps} from '../src/core/channel-manager.ts'
 import {createChannelConfigStore} from '../src/core/channels-config.ts'

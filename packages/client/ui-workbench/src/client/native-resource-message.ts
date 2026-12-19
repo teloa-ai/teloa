@@ -1,10 +1,10 @@
-import type {ISessions} from '@deepseek-ai/dsh-api-session-controller/client'
-import type {SessionSeq} from '@deepseek-ai/dsh-session'
+import type {ISessions} from "./platform/index.js"
+import type {SessionSeq} from "./platform/index.js"
 import {isResourceHistoryPage,parseResourceReferences,type ResourceHistoryItem} from '@teloa/contract'
 import type {ResourceApi} from './resource-api.js'
 import {readNativeSessionForOpening} from './native-session-opening.ts'
 
-declare module '@deepseek-ai/dsh-api-session-controller/client'{interface SessionReferenceSourceMap{teloaResourceCitation:unknown}}
+declare module "./platform/types.js"{interface SessionReferenceSourceMap{teloaResourceCitation:unknown}}
 export type ResourceMessageTarget={id:string;messageId:string}
 export type ResourceOriginalMessage={sessionId:string;messageId:string;seq:number;at:string;text:string;references:ResourceHistoryItem['references']}
 export type NativeResourceMessageApi={read:(target:ResourceMessageTarget,signal:AbortSignal)=>Promise<ResourceOriginalMessage>}

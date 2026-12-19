@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react'
-import type {PropsRuntime} from '@deepseek-ai/dsh-client-ui-slots'
-import type {SidebarRightTabDefinition} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type {PropsRuntime} from "./platform/index.js"
+import type {SidebarRightTabDefinition} from "./platform/index.js"
 import {openRetrievalCitation,readRetrievalSourceAddress,readProjectCitation,resolveRetrievalCitation,retainRetrievalCitationNavigation,retrievalCitationTabId,retrievalCitationTabKind,retrievalTurnCitations,projectTurnAliasCitations,taskTurnCitations,readTaskCitation,type RetrievalCitationPort} from './retrieval-citations.js'
 import type {ProjectContextCitation} from '@teloa/contract'
 import {watchCitationActivation,type CitationActivationState} from './citation-activation.js'

@@ -1,4 +1,4 @@
-import type {VoiceActivityDetector} from '@teloa/harness-dsh/voice-plugin'
+import type {VoiceActivityDetector} from '@teloa/harness-solaris/voice-plugin'
 
 const frameBytes=1024,maxTurnBytes=480000,preRollBytes=10240
 /** 持续采音：256ms 连续高置信人声才确认，608ms 尾静音封口；保留首音和192ms尾音。 */

@@ -1,6 +1,6 @@
 import {isGroupEmployeeResponse} from '@teloa/contract'
 import {useEffect,useRef,useState} from 'react'
-import {MarkdownText} from '@deepseek-ai/dsh-client-ui-primitives'
+import {MarkdownText} from "./platform/index.js"
 import type {GroupEmployeeResponse,GroupMessage,GroupMessageSourceItem,GroupMessageSources as Sources} from '@teloa/contract'
 import type {GroupApi} from './group-api.js'
 import {ContextDrawer} from './ContextDrawer.js'

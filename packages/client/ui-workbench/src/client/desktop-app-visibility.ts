@@ -1,8 +1,4 @@
-import type {Context} from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
-import type {} from '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client'
-import type {} from '@deepseek-ai/dsh-client-ui-deliverables/client'
-
+import type {Context} from "./platform/index.js"
 /** 宿主桌面动作只供本机连接；远程浏览器看不到宿主打开的窗口。 */
 export function installDesktopAppVisibility(ctx:Context):void{
  if(ctx.remote.$host.isLoopback)return

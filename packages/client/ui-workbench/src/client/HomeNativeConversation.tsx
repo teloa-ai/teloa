@@ -1,9 +1,9 @@
 import {useEffect,useLayoutEffect,useRef,useSyncExternalStore,type ReactNode} from 'react'
-import type {PropsRuntime} from '@deepseek-ai/dsh-client-ui-slots'
+import type {PropsRuntime} from "./platform/index.js"
 import css from './HomeNativeConversation.module.css'
 
 type Owner={home:boolean;ready:boolean;retainingInput?:boolean;overview:ReactNode;content:ReactNode;notice?:ReactNode;engaged?:(sessionId:string)=>void;openTaskForm?:(goal:string,scope:string)=>void}
-declare module '@deepseek-ai/dsh-client-ui-slots'{interface SlotMap{'teloa.conversation':{kind:'single';scope:'session-maybe';owner:Owner}}}
+declare module "./platform/slots.js"{interface SlotMap{'teloa.conversation':{kind:'single';scope:'session-maybe';owner:Owner}}}
 type Props=PropsRuntime<'teloa.conversation'>&{taskCreation?:(openForm:(goal:string,scope:string)=>void)=>ReactNode;isHomeDraft:()=>boolean;accept:()=>void;acceptance:{getSnapshot:()=>boolean;subscribe:(listener:()=>void)=>()=>void}}
 
 /** 整体复用官方 main（内部装配 content factory）；首页切到正文只改外壳布局，不迁移或重建富草稿。 */

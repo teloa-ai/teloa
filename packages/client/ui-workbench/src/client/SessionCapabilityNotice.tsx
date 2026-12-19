@@ -1,5 +1,5 @@
 import {useSyncExternalStore} from 'react'
-import type {PropsRuntime} from '@deepseek-ai/dsh-client-ui-slots'
+import type {PropsRuntime} from "./platform/index.js"
 import type {TeloaI18n} from './i18n/index.js'
 import {I18nProvider} from './i18n/provider.js'
 import {CapabilityNotice} from './CapabilityNotice.js'

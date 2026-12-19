@@ -17,7 +17,7 @@ const formalRuntimeRoot=resolve(projectRoot,'.runtime/teloa')
 //   node --input-type=module -e "import {initializeTeloaDatabase} from './scripts/初始化资料数据库.mjs';await initializeTeloaDatabase('<database.json 路径>')"
 // 已被宿主用过的库（如 3100 的 .runtime/teloa）已由宿主初始化，不需要也不应再执行。
 const formalDatabaseConfig=resolve(process.env.TELOA_ACCEPTANCE_DATABASE_CONFIG??resolve(formalRuntimeRoot,'database.json'))
-const formalCredentialsFile=resolve(projectRoot,'.runtime/dsh/.credentials.yaml')
+const formalCredentialsFile=resolve(projectRoot,'.runtime/solaris/credentials.enc.json')
 const verifyCleanup=process.argv.slice(2).includes('--verify-cleanup')
 const restartable=process.argv.slice(2).includes('--restartable')
 if(process.argv.slice(2).some(value=>!['--verify-cleanup','--restartable'].includes(value)))throw Error('验收启动器仅接受 --verify-cleanup 或 --restartable。')
@@ -63,11 +63,11 @@ async function assertFormalDirectoryIdsUnchanged(pool,before){
   if(!sameIds(before,after))throw Error('正式资料目录 ID 集合在验收期间发生变化，已停止并报告污染。')
 }
 const redact=error=>String(error?.message??error).replace(/postgres(?:ql)?:\/\/[^\s]+/g,'[数据库连接]')
-async function copyLocalModelCredentials(dshHome){
+async function copyLocalModelCredentials(solarisHome){
   const source=await lstat(formalCredentialsFile)
   if(!source.isFile()||source.isSymbolicLink())throw Error('本机模型凭据不是受保护的普通文件，拒绝复制到验收宿主。')
   if(source.mode&0o077)throw Error('本机模型凭据权限过宽，拒绝复制到验收宿主。')
-  const target=resolve(dshHome,'.credentials.yaml')
+  const target=resolve(solarisHome,'credentials.enc.json')
   await copyFile(formalCredentialsFile,target)
   await chmod(target,0o600)
   const copied=await lstat(target)
@@ -95,9 +95,9 @@ try{
   const temporaryRoot=process.env.TELOA_ACCEPTANCE_TEMP_ROOT??resolve(projectRoot,'.runtime')
   await mkdir(temporaryRoot,{recursive:true,mode:0o700})
   root=await mkdtemp(resolve(temporaryRoot,'teloa-e2e-'))
-  const runtimeRoot=resolve(root,'runtime'),dshHome=resolve(root,'dsh'),workspaceRoot=resolve(root,'workspace'),port=await freePort()
-  await Promise.all([mkdir(runtimeRoot,{recursive:true,mode:0o700}),mkdir(dshHome,{recursive:true,mode:0o700}),mkdir(workspaceRoot,{recursive:true,mode:0o700})])
-  if(reuseLocalModelCredentials==='1')await copyLocalModelCredentials(dshHome)
+  const runtimeRoot=resolve(root,'runtime'),solarisHome=resolve(root,'solaris'),workspaceRoot=resolve(root,'workspace'),port=await freePort()
+  await Promise.all([mkdir(runtimeRoot,{recursive:true,mode:0o700}),mkdir(solarisHome,{recursive:true,mode:0o700}),mkdir(workspaceRoot,{recursive:true,mode:0o700})])
+  if(reuseLocalModelCredentials==='1')await copyLocalModelCredentials(solarisHome)
   const acceptanceUrl=new URL(config.connectionString)
   acceptanceUrl.searchParams.set('options','-c search_path='+schema)
   const acceptanceDatabaseConfig=resolve(runtimeRoot,'database.json')
@@ -115,40 +115,32 @@ try{
   const {TELOA_ACCEPTANCE_REUSE_LOCAL_MODEL:_reuseLocalModelCredentials,TELOA_ACCEPTANCE_SEED:_seedAcceptanceData,...parentEnv}=process.env
   const env={
     ...parentEnv,
-    DSH_HOME:dshHome,
     TELOA_BROWSER_ACCEPTANCE:'1',
     // IM 验收桩端口原样透传；启动器只在验收环境接受它。
-    ...(process.env.TELOA_IM_STUB_PORT===undefined?{}:{TELOA_IM_STUB_PORT:process.env.TELOA_IM_STUB_PORT}),
+    ...(process.env.TELOA_IM_STUB_PORT===undefined?{}:{TELOA_IM_STUB_PORT:process.env.TELOA_IM_STUB_PORT,TELOA_IM_GATEWAY_ENABLED:'1'}),
     TELOA_RUNTIME_ROOT:runtimeRoot,
     TELOA_WORKSPACE_ROOT:workspaceRoot,
-    TELOA_DSH_HOME:dshHome,
-    TELOA_DSH_PROFILE:profileName,
-    TELOA_DSH_PORT:String(port),
+    TELOA_SOLARIS_HOME:solarisHome,
+    TELOA_DB_CONFIG:acceptanceDatabaseConfig,
+    TELOA_PORT:String(port),
     TELOA_USAGE_STATS:'off',
   }
   if(signalCode)throw Error('验收启动在准备期间被中止。')
   if(verifyCleanup)throw Error('验收清理自检：主动触发失败路径。')
-  const prepare=spawn(process.execPath,[resolve(projectRoot,'scripts/准备DSH插件.mjs')],{cwd:projectRoot,env,stdio:'inherit'})
-  await waitForExit(prepare)
-  // IM 验收：设了桩端口就直接启用随附的 IM 通道（等同本人在市场点过启用），宿主启动即加载。
-  if(process.env.TELOA_IM_STUB_PORT!==undefined){
-    const {setBundledExtension,IM_GATEWAY_PACKAGE}=await import('../packages/harness-dsh/src/bundled-extensions-profile.ts')
-    await setBundledExtension(resolve(dshHome,'profiles',profileName),projectRoot,IM_GATEWAY_PACKAGE,true)
-  }
   if(signalCode)throw Error('验收启动在准备期间被中止。')
   if(seedMode){
     const seed=spawn(process.execPath,[resolve(projectRoot,'scripts/验收数据准备.mjs')],{cwd:projectRoot,env:{...env,TELOA_ACCEPTANCE_SEED:seedMode},stdio:'inherit'})
     await waitForExit(seed)
     if(signalCode)throw Error('验收启动在准备期间被中止。')
   }
-  console.log('浏览器验收宿主：http://127.0.0.1:'+port+'；数据仅写入临时 profile 与 schema '+schema+'。')
-  // 重启专项保留同一临时 profile/schema；只有最终退出才执行原有清理。
+  console.log('浏览器验收宿主：http://127.0.0.1:'+port+'；数据仅写入临时目录与 schema '+schema+'。')
+  // 重启专项保留同一临时目录与 schema；只有最终退出才执行原有清理。
   let restarting=false,generation=0
   const restart=()=>{if(server&&!signalCode){restarting=true;server.kill('SIGTERM')}}
   if(restartable)process.on('SIGUSR2',restart)
   try{do{
     restarting=false
-    server=spawn(process.execPath,[resolve(projectRoot,'scripts/启动DSH.mjs')],{cwd:projectRoot,env,stdio:'inherit'})
+    server=spawn(process.execPath,[resolve(projectRoot,'scripts/启动服务.mjs')],{cwd:projectRoot,env,stdio:'inherit'})
     // 立即订阅并承接拒绝，写盘等待期间的快速退出也必须进入 finally 清理。
     const exit=waitForExit(server).then(()=>({}),error=>({error}))
     if(restartable)await writeRestartMarker(resolve(projectRoot,'.runtime'),{origin:'http://127.0.0.1:'+port,generation:++generation,pid:server.pid,launcher:process.pid,profile:profileName})

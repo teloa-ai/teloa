@@ -8,7 +8,7 @@
  * 该会话运行结束（turn/end）或首条完整回复（不含工具调用）排入投递后即摘除回发登记，此后不再外发（审查 L2）。
  * 投递前重查：私聊会话须仍是 (channelId,imUserId) 绑定的当前会话（解绑、/new、切换同事、移除渠道即丢弃）；群须仍绑同一协作群且触发者仍绑定。
  */
-import type {SessionEvent} from '@deepseek-ai/dsh-session/types'
+import type {ImSessionEvent as SessionEvent} from './runtime-types.ts'
 import {currentSessionId,type ImBinding,type ImGroupBinding} from './bindings.ts'
 import {toPlainText} from './format.ts'
 import {splitText} from './split.ts'

@@ -1,4 +1,4 @@
-import type { SessionBinding, SessionEventLikeEntry } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionBinding, SessionEventLikeEntry } from "./platform/index.js"
 import type { ArtifactMessage, ArtifactImage, NativeArtifactApi } from './artifact-native.ts'
 export function nativeArtifactMessages(sessionId:string,entries:readonly SessionEventLikeEntry[]):ArtifactMessage[]{
   const result:ArtifactMessage[]=[]

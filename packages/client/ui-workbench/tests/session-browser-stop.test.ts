@@ -8,8 +8,8 @@ import ts from 'typescript'
 import {createSessionBrowserStopReader,readSessionBrowserStopState,sessionBrowserStopBindingReady} from '../src/client/session-browser-stop.ts'
 import {BindingClient,type WorkPort} from '../src/client/binding-client.ts'
 import {isNativeChildSession} from '../src/client/main-session.ts'
-import {brandString} from '@deepseek-ai/dsh-brand'
-import type {SessionId} from '@deepseek-ai/dsh-session'
+import {brandString} from '../src/client/platform/index.ts'
+import type {SessionId} from '../src/client/platform/index.ts'
 import type {Conversation} from '@teloa/contract'
 
 const tick=()=>new Promise<void>(resolve=>setImmediate(resolve))

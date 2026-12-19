@@ -23,7 +23,6 @@ import type {IndustryUpdateChoices,MarketPluginInstallPreview,MarketPluginInstal
 import type {PluginInstallation} from '../src/market/plugin-installations.ts'
 import {WorkError} from '@teloa/contract'
 import {isEmployeeKnowledgeContent,isEmployeeKnowledgeRevision} from '@teloa/contract'
-import {createEmployeeKnowledgeHandler} from '../../harness-dsh/src/employee-knowledge.ts'
 import {createEmployeeKnowledgeApi} from '../../client/ui-workbench/src/client/employee-knowledge-api.ts'
 
 let container:StartedPostgreSqlContainer,pool:PoolType
@@ -798,7 +797,13 @@ test('原包首次COW复用v1资源的历史回读与恢复通过真实PG、宿�
  const f=await prepare(),actor={ownerId:f.owner,kind:'human' as const,scopeIds:[f.load.scope]},knowledge=new MarkdownKnowledgeService(pool,root,'default',identity),catalog=combineReferenceCatalogs(createPublicReferenceCatalog(),new IndustryReferenceCatalog(pool,f.market,f.loads),new MarkdownKnowledgeCatalog(knowledge)),resources=new ResourceService(pool,catalog,identity),industryKnowledge=new IndustryKnowledgeService(pool,identity,f.loads,catalog,resources),employees=new EmployeeKnowledgeService(pool,knowledge,resources,identity)
  const original=await industryKnowledge.instantiate(f.owner,{requestId:randomUUID(),loadId:f.load.id,itemInstanceId:instanceOf(f.load,'guide')});assert.ok(original.resource)
  const roles=new IndustryRoleService(pool,identity,f.loads,new IndustryRoleSource(f.market,f.loads),industryKnowledge,new RoleService(pool,identity)),created=await roles.instantiate(f.owner,{requestId:randomUUID(),loadId:f.load.id,itemInstanceId:instanceOf(f.load,'analyst')});assert.ok(created.role)
- const handle=createEmployeeKnowledgeHandler({service:async()=>employees,actor:async()=>actor}),api=createEmployeeKnowledgeApi(handle),target={roleId:created.role.id,resourceId:original.resource.id},before=await handle('employee-knowledge/read',target);assert.ok(isEmployeeKnowledgeContent(before))
+ const handle=async(endpoint:string,payload:unknown)=>{
+  if(endpoint==='employee-knowledge/read')return employees.read(actor,payload)
+  if(endpoint==='employee-knowledge/revise')return employees.revise(actor,payload)
+  if(endpoint==='employee-knowledge/restore')return employees.restore(actor,payload)
+  throw new Error('unexpected endpoint: '+endpoint)
+ }
+ const api=createEmployeeKnowledgeApi(handle),target={roleId:created.role.id,resourceId:original.resource.id},before=await handle('employee-knowledge/read',target);assert.ok(isEmployeeKnowledgeContent(before))
  const revised=await handle('employee-knowledge/revise',{...target,requestId:randomUUID(),expectedBodyVersion:1,expectedContentHash:before.contentHash,markdown:'# 本员工修改后的正文'});assert.ok(isEmployeeKnowledgeRevision(revised));assert.equal(revised.document.bodyVersion,2)
  const row=(await pool.query('select resource_id from teloa_employee_knowledge_versions where owner_id=$1 and role_id=$2 and body_version=1',[f.owner,created.role.id])).rows[0]
  assert.equal(row.resource_id,original.resource.id,'覆盖既有v1原resource存储形式，不以迁移数据绕过契约')

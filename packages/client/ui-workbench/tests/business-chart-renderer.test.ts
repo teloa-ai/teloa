@@ -136,7 +136,9 @@ test('折线 / 面积图声明了下钻：平台加点标记，只收点上的�
 test('图表库只在分块里：渲染器对图表库只有类型引用，运行时经宿主按需取回',async()=>{
  const source=await readFile(new URL('../src/client/business-chart-renderer.ts',import.meta.url),'utf8')
  assert.doesNotMatch(source,/^import\s+(?!type\b)[^;]*from\s+'vega/m)
- assert.match(source,/require\.async\('\.\/client\.chart\.js'\)/)
+ assert.match(source,/['"]\.\/chart\.js['"]/)
+ assert.match(source,/\bimport\s*\(/)
+ assert.doesNotMatch(source,/require\.async/)
  assert.doesNotMatch(source,/innerHTML|DOMParser|new Function|\beval\(/)
 })
 

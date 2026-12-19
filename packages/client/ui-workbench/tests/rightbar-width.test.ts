@@ -258,7 +258,7 @@ test('把手是带值的 separator，aria-controls 指向它调的轨道，Enter
 })
 
 test('原生折叠态仍由 DSH 面板负责，首页、群与目录隐藏整条上一会话轨道',()=>{
- // 依赖 @deepseek-ai/dsh-client-ui-sidebar-right 的 .panel：它是 visibility:hidden，
+ // 依赖原生右栏 .panel：它是 visibility:hidden，
  // 展开才加 [data-sidebar-right-open]{visibility:visible}，并写 aria-hidden={!expanded}。
  // 该包不在本包依赖里，无法直接断言其源码；这里改为钉住 Teloa 侧的前提——
  // 原生工具与成果各有座位；成果占用备用座位时隐藏原生工具，不泄露上一会话。

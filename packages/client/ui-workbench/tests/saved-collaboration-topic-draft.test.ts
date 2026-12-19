@@ -114,7 +114,7 @@ function mount(initial:Props,options?:{draftStore?:SavedCollaborationDraftStore;
   if(id.endsWith('GroupReactionBar.js'))return {GroupReactionBar:()=>null,GroupEmojiPicker:()=>null}
   if(id.endsWith('group-routing-view.js'))return {groupRoutingPending:()=>[]}
   // DSH 平台模块，Node 下装不起来，给透传桩（见 saved-message-markdown-stubs.ts）。
-  if(id==='@deepseek-ai/dsh-client-ui-primitives')return markdownPrimitivesStub
+  if(id==='./platform/index.js')return markdownPrimitivesStub
   // 本夹具未接工作关联端口；新组件边界另有源渲染与浏览器用例，不应进入此旧消息测试。
   if(id==='./GroupLinkedWork.js')return {GroupLinkedWork:()=>{throw Error('未接工作关联端口的消息夹具不应渲染关联组件')}}
   if(id==='./GroupTextWorkRecovery.js')return {GroupTextWorkRecovery:()=>{throw Error('未接文本恢复端口的消息夹具不应渲染恢复组件')}}

@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {brandString} from '@deepseek-ai/dsh-brand'
-import {SessionSeq,type SessionId} from '@deepseek-ai/dsh-session/types'
-import type {SessionEventLikeEntry,SessionSnapshot} from '@deepseek-ai/dsh-api-session-controller/client'
+import {brandString} from '../src/client/platform/index.ts'
+import {SessionSeq,type SessionId} from '../src/client/platform/index.ts'
+import type {SessionEventLikeEntry,SessionSnapshot} from '../src/client/platform/index.ts'
 import {createAssistantMiniChat,projectAssistantMiniChatMessages,type AssistantMiniChatServices} from '../src/client/assistant-mini-chat.ts'
 
 function source<T>(value:T){const listeners=new Set<()=>void>();return {getSnapshot:()=>value,subscribe:(listener:()=>void)=>{listeners.add(listener);return()=>{listeners.delete(listener)}},set:(next:T)=>{value=next;for(const listener of [...listeners])listener()},size:()=>listeners.size}}

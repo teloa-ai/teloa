@@ -3,7 +3,8 @@
  * 凭据只经 ctx.credentials：modifyRecord 是唯一写路径，readRecord 只在适配器连接时按次读取（不缓存），
  * 面板「已保存」只看 describeRecord；任何摘要、日志、审计不含凭据值。
  */
-import {credentialKey,type CredentialProvider} from '@deepseek-ai/dsh-credentials'
+import {credentialKey} from '@teloa/harness-solaris/credentials'
+import type {ImCredentialProvider as CredentialProvider} from './runtime-types.ts'
 import {WorkError,imChannelErrorCodes,type ImChannelErrorCode,type ImChannelKind,type ImChannelSummary,type imChannelSaveInput} from '@teloa/contract'
 import type {createAdapter} from '../channels/index.ts'
 import {feishuSdkRecipe,loadFeishuSdk} from '../channels/feishu-sdk.ts'

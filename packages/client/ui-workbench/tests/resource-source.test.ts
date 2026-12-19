@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { brandString } from '@deepseek-ai/dsh-brand'
-import type { SessionId } from '@deepseek-ai/dsh-session'
+import { brandString } from '../src/client/platform/index.ts'
+import type { SessionId } from '../src/client/platform/index.ts'
 import { resourceSource } from '../src/client/resource-source.ts'
 const resource={id:'3c68e13d-95e8-4a85-9002-3edb5c111f55',ownerId:'owner',title:'设计依据',sourceId:'source',sourceVersion:'a'.repeat(64),scopeIds:['general'],version:1,status:'active' as const,createdAt:'2026-09-10T00:00:00Z',updatedAt:'2026-09-10T00:00:00Z'}
 test('原生引用节点保留选择时的版本，后续目录更新和另一会话不会改写序列化结果',async()=>{

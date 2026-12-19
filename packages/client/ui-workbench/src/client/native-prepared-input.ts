@@ -1,5 +1,5 @@
 import {encodeResourceReference} from '@teloa/contract'
-import type {InputState,InsertTextRequest,InsertReferenceRequest} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {InputState,InsertTextRequest,InsertReferenceRequest} from "./platform/index.js"
 import type {PreparedInputPort,PreparedInputSnapshot} from './prompt-preparation.ts'
 
 type Target={state:{getSnapshot:()=>InputState;subscribe:(listener:()=>void)=>()=>void};running:boolean;text:(request:InsertTextRequest)=>true|undefined;reference:(request:InsertReferenceRequest)=>true|undefined}

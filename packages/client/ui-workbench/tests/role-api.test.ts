@@ -1,8 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createRoleApi,readSavedRole} from '../src/client/role-api.ts'
-import {WorkError} from '@teloa/contract'
-import {createRoleHandler} from '../../../harness-dsh/src/roles.ts'
+import {WorkError,roleInput} from '@teloa/contract'
 test('a durable template request can be reconciled after a successful reply without changing identity',async()=>{
  const requestId='7afba0bf-51f6-4f46-b681-a380423b8701',calls:any[]=[]
  const api=createRoleApi(async(_endpoint,payload)=>{calls.push(payload);return role})
@@ -129,8 +128,14 @@ test('首次可信事务拒绝释放本次请求，可以立即添加其他同�
 
 test('成功失回包后预检明确拒绝仍保留原身份，核对成功之前不能另建',async()=>{
  let saved:string|null=null,stored:typeof role|undefined,drop=true,precheckDenied=false;const calls:unknown[]=[],journal={read:()=>saved,write:(v:string)=>{saved=v},clear:()=>{saved=null}},definition={...fields,knowledge:['56057272-ed9d-44a3-abe4-2ab04e056105']}
- // 真实宿主handler执行知识预检；领域存储用受控夹具保存，派发成功后再丢回包。
- const handler=createRoleHandler('local:owner',async()=>({list:async()=>[],edit:async()=>{throw Error('not used')},create:async(_owner,input)=>{stored??={...role,...(input as {fields:typeof fields}).fields};return stored}}),async()=>{if(precheckDenied)throw new WorkError('teloa/invalid-input','当前资料预检拒绝')})
+ // 真实宿主预检语义：资料预检失败抛出 WorkError，派发成功后再丢回包。
+ const handler=async(endpoint:string,input:unknown)=>{
+  assert.equal(endpoint,'roles/create')
+  const row=roleInput(input,['requestId','fields'])
+  if(precheckDenied)throw new WorkError('teloa/invalid-input','当前资料预检拒绝')
+  stored??={...role,...(row as {fields:typeof fields}).fields}
+  return stored
+ }
  const call=async(endpoint:string,input:unknown)=>{calls.push(input);try{const result=await handler(endpoint,input);if(drop){drop=false;throw Error('成功回包丢失')}return result}catch(error){if(error instanceof WorkError)throw Object.assign(Error(error.message),{rejected:true,code:error.code});throw error}}
  const first=createRoleApi(call,journal)
  await assert.rejects(first.create(definition),error=>(error as {code?:unknown}).code==='teloa/role-create-pending');assert.deepEqual(stored?.knowledge,definition.knowledge);precheckDenied=true

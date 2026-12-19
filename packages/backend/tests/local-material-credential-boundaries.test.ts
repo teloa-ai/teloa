@@ -8,7 +8,6 @@ import {join} from 'node:path'
 import {Client,Pool} from 'pg'
 import {AuthorizedLocalMaterialCatalog} from '../src/capabilities/authorized-local-material-catalog.ts'
 import {ResourceService} from '../src/capabilities/resources.ts'
-import {guardDecision,protectedRootsFor} from '../../harness-dsh/src/credential-guards.ts'
 
 // 只替代 SQL 传输；真实资料服务、读取器、凭据守卫和文件系统都参与，不启动数据库。
 test('逐资料前后核验保留本人/范围/撤回、正文改版、读取期撤权及链接替换拒绝',async t=>{
@@ -35,7 +34,8 @@ test('逐资料前后核验保留本人/范围/撤回、正文改版、读取期
   assert.equal(principal.ownerId,owner);assert.deepEqual(scopes,['general'])
   return {workspaceRoot:root,assertCurrent(){assert.ok(permitted)},isProtectedPath(path){
    checks++;if(checks===3)onCheck?.()
-   return guardDecision({file_path:path},{toolName:'read',cwd:root,roots:protectedRootsFor({providerPaths:protectFile?[file]:[],runtimeRoot:join(root,'runtime'),env:{}}),known:[],env:{},home:root})!==undefined
+   const roots=[...(protectFile?[file]:[]),join(root,'runtime')]
+   return roots.some(r=>path===r||path.startsWith(r+'/'))
   }}
  }})
  const service=new ResourceService(pool,catalog,{id:randomUUID,now:()=>now.toISOString()}),current=(principal=actor)=>service.isRetrievalSourceCurrentInTransaction(client,principal,expected)

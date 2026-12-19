@@ -1,5 +1,5 @@
 import {WorkError,isBusinessScopeKey,readBusinessReassignmentSelection,type BusinessReassignmentSelection} from '@teloa/contract'
-import type {InputState,InsertTextRequest} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {InputState,InsertTextRequest} from "./platform/index.js"
 import type {HomeWorkContext} from './home-native-controller.ts'
 import {checkBusinessBuilderSwitch,switchDecision,type BusinessBuilderSwitchPort} from './business-builder-flow.ts'
 

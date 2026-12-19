@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-const {stripCredentialEnv}=await import('../../../scripts/runtime/credential-env.mjs') as any
+// @ts-expect-error .mjs script module without .d.ts
+const {stripCredentialEnv}=await import('../../../scripts/lib/credential-env.mjs') as any
 
 test('剔除凭据形变量与带口令 URL，保留 _FILE、钥匙串与 SSH 代理变量',()=>{
  const {env,removed}=stripCredentialEnv({PATH:'/bin',DEEPSEEK_API_KEY:'x',GITHUB_TOKEN:'y',DATABASE_URL:'postgres://u:p@h/db',PLAIN_URL:'https://example.com',DEEPSEEK_API_KEY_FILE:'/run/k',TELOA_CREDENTIALS_KEY_FILE:'/run/m',SSH_AUTH_SOCK:'/tmp/s',XAUTHORITY:'/x',NPM_CONFIG__AUTH:'z'})
@@ -23,7 +24,8 @@ test('验收开关只随浏览器验收宿主透传：正式启动（含容器�
 })
 
 test('剔除警告只列变量名；IM 通道凭据另给一条设置页提示',async t=>{
- const {warnRemoved}=await import('../../../scripts/runtime/credential-env.mjs')
+ // @ts-expect-error .mjs script module without .d.ts
+ const {warnRemoved}=await import('../../../scripts/lib/credential-env.mjs') as any
  const lines:string[]=[],warn=t.mock.method(console,'warn',(line:string)=>{lines.push(line)})
  warnRemoved([],['SLACK_BOT_TOKEN']);assert.equal(warn.mock.callCount(),0)
  warnRemoved(['DEEPSEEK_API_KEY'],['SLACK_BOT_TOKEN']);assert.equal(lines.length,1)
@@ -32,7 +34,8 @@ test('剔除警告只列变量名；IM 通道凭据另给一条设置页提示',
 })
 
 test('带口令 URL 用户名段可空（redis://:口令@host）；带口令的代理另给一行提示',async t=>{
- const {warnRemoved}=await import('../../../scripts/runtime/credential-env.mjs')
+ // @ts-expect-error .mjs script module without .d.ts
+ const {warnRemoved}=await import('../../../scripts/lib/credential-env.mjs') as any
  const {removed,env}=stripCredentialEnv({CACHE_URL:'redis://:p4ss@cache:6379/0',HTTPS_PROXY:'http://u:p@proxy:8080',HTTP_PROXY:'http://proxy:8080',PLAIN:'redis://cache:6379'})
  assert.deepEqual(removed,['CACHE_URL','HTTPS_PROXY']);assert.equal(env.HTTP_PROXY,'http://proxy:8080');assert.equal(env.PLAIN,'redis://cache:6379')
  const lines:string[]=[];t.mock.method(console,'warn',(line:string)=>{lines.push(line)})
@@ -46,5 +49,5 @@ test('容器入口：剔除后保留名单并打印一次性提示（含 IM 键�
  assert.match(source,/const stripped=stripCredentialEnv\(process\.env,\{acceptance:false\}\)/)
  assert.match(source,/warnRemoved\(stripped\.removed,Object\.values\(imCredentialFields\)\.flat\(\)\.map\(field=>field\.key\)\)/)
  assert.match(source,/env:\{TELOA_USAGE_STATS:'on',TELOA_MARKET_REMOTE:'on',\.\.\.stripped\.env\}/)
- assert.ok(source.indexOf('warnRemoved(stripped.removed')<source.indexOf("spawn(process.execPath,['scripts/启动DSH.mjs']"))
+ assert.ok(source.indexOf('warnRemoved(stripped.removed')<source.indexOf("spawn(process.execPath,['scripts/启动服务.mjs']"))
 })

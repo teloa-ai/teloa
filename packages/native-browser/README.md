@@ -25,7 +25,7 @@
 
 受控兼容补丁 `teloa.browser-chromium-sandbox/v1` 为官方 launch 配置增加可选 `chromiumSandbox: true`。仅明确为 `true` 时，固定 Playwright MCP `0.0.80` 收到 `--sandbox`；省略或 `false` 保持上游默认参数，attach 模式不改变外部浏览器。此选项不授予工具或网络权限，也不证明当前平台已具备内核隔离。需要浏览器沙箱的部署应核对 provider 的公开 `chromiumSandboxVersion === 1`、实际配置结果与运行平台的隔离能力，缺少补丁时拒绝启动该部署。
 
-两个补丁及原文件、结果文件、补丁自身的 SHA-256 位于 [`harness-dsh/compat`](../harness-dsh/compat/) 中的 `dsh-experimental-browser-use-runtime-0.2.1-rc.2-chromium-sandbox` 与 `dsh-experimental-browser-use-playwright-mcp-0.2.1-rc.2-chromium-sandbox` 清单。普通依赖安装保持官方原文件；发行准备须按清单核验并只对新的发行副本应用补丁。可在仓库根执行 `pnpm check:browser-compat`，对隔离副本复验官方配置、类型和实际 provider→MCP stdio 调用；已安装 Chromium 时也会读取隔离的无头本机页面。可用 `TELOA_BROWSER_COMPAT_EXECUTABLE` 指定可信的已安装 Chromium，不会下载浏览器。
+与 `@teloa/harness-solaris` 的 Playwright MCP 集成沿用上述 launch 沙箱约定：仅当显式声明 `chromiumSandbox: true` 时向 Playwright MCP 透传 `--sandbox`，可用 `TELOA_BROWSER_COMPAT_EXECUTABLE` 指定本机已安装的可信 Chromium 路径，不会自动下载浏览器。
 
 完整验收条件见 [原生能力说明](https://docs.teloa.ai/guides/native-capabilities)。
 

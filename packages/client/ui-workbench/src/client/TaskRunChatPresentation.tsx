@@ -1,12 +1,12 @@
 import {createContext,createElement,useContext,useEffect,useState,useSyncExternalStore,type ComponentType} from 'react'
-import type {PropsRuntime,StoredEntry} from '@deepseek-ai/dsh-client-ui-slots'
+import type {PropsRuntime,StoredEntry} from "./platform/index.js"
 import type {TaskRunChatPresentation} from './task-run-api.js'
 import {projectTaskRunChatNode,taskRunSessionTitle,TaskRunChatPresentationDirectory} from './task-run-chat-presentation.js'
 import css from './TaskRunChatPresentation.module.css'
 import {useI18n} from './i18n/provider.js'
 import {assistantConversationTitle} from './assistant-conversation.js'
 
-declare module '@deepseek-ai/dsh-client-ui-slots'{interface SlotMap{'conversation.session.header.title':{kind:'single';scope:'session';owner:{lineageSessionId:string;displayTitle:string}}}}
+declare module "./platform/slots.js"{interface SlotMap{'conversation.session.header.title':{kind:'single';scope:'session';owner:{lineageSessionId:string;displayTitle:string}}}}
 type Source=ReturnType<TaskRunChatPresentationDirectory['forSession']>
 type UserProps=PropsRuntime<'conversation.chat.node','user'>
 function usePresentation(source:Source){const snapshot=useSyncExternalStore(source.subscribe,source.getSnapshot,source.getSnapshot);useEffect(()=>{if(snapshot.status==='idle')void source.load()},[source,snapshot.status]);return snapshot.value}

@@ -1,10 +1,10 @@
 import {useEffect,useRef,useState,useSyncExternalStore} from 'react'
 import {CalendarClock,Clock,ChevronRight} from 'lucide-react'
-import type {ToolCallViewProps} from '@deepseek-ai/dsh-client-ui-tool/client'
+import type {ToolCallViewProps} from "./platform/index.js"
 import {readSavedPlan,type PlanApi} from './plan-api.js'
 import {plansForConversation,conversationTurnPlanIds,type ConversationPlanEvents,type ConversationPlanDirectory} from './conversation-plans.js'
 import {triggerLabel} from './continuous-preview.js'
-import type {PropsRuntime} from '@deepseek-ai/dsh-client-ui-slots'
+import type {PropsRuntime} from "./platform/index.js"
 import type {PlanScheduleSummary} from './plan-schedule-summary.js'
 import {useI18n} from './i18n/provider.js'
 import {localizeWorkError} from './i18n/errors.js'

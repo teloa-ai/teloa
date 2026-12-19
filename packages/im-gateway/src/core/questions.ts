@@ -6,7 +6,7 @@
  *   或工作台已连接但未接收）不算回答：记下后继续等 IM，30 分钟超时撤下并原样抛出记下的错误；
  * - 每个 (渠道, 聊天) 同时只挂一个提问，其余直接交工作台；只认绑定者本人在该私聊里的回复。
  */
-import type {AskUserQuestionAnswer,AskUserQuestionAnswerItem,AskUserQuestionItem,AskUserQuestionRequestEvent} from '@deepseek-ai/dsh-user-questions/types'
+import type {AskUserQuestionAnswer,AskUserQuestionAnswerItem,AskUserQuestionItem,AskUserQuestionRequestEvent} from './runtime-types.ts'
 import {pickTarget,withWorkbenchLink,withinSendLimit,type ApprovalDeps} from './approval.ts'
 import {redact} from './audit.ts'
 import type {ImBinding} from './bindings.ts'

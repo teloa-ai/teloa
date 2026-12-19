@@ -1,4 +1,4 @@
-import type {ConnectionHandle} from '@deepseek-ai/dsh-client-connection/client'
+import type {ConnectionHandle} from "./platform/index.js"
 
 export type SessionDiagnosticDownload={blob:Blob;filename:string;incomplete:boolean}
 export type SessionDiagnosticDownloader=(sessionId:string,signal:AbortSignal)=>Promise<SessionDiagnosticDownload>

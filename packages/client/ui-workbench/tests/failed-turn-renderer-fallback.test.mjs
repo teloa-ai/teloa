@@ -25,7 +25,7 @@ function component(locale='en'){
  const source=process.env.TELOA_RETRY_TEST_SOURCE?new URL(pathToFileURL(process.env.TELOA_RETRY_TEST_SOURCE)):new URL('../src/client/BudgetTurnErrorView.tsx',import.meta.url)
  const load=(file,modules)=>{const code=ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText,exports={};new Function('require','exports','React',code)(name=>{assert(name in modules,'unexpected runtime dependency '+name);return modules[name]},exports,React);return exports}
  const copy=load(new URL('./draft-continuity-copy.ts',source),{})
- const modules={react:React,'@teloa/contract':contract,'./i18n/errors.js':errors,'./i18n/provider.js':{useI18n:()=>({locale,t:(key,params)=>messages.translateMessage(locale,key,params)})},'@deepseek-ai/dsh-client-ui-primitives':{StateDot:()=>React.createElement('span',{'aria-hidden':true})},'./BudgetTurnErrorView.module.css':{__esModule:true,default:new Proxy({},{get:(_,key)=>String(key)})},'./draft-continuity-copy.js':copy}
+ const modules={react:React,'@teloa/contract':contract,'./i18n/errors.js':errors,'./i18n/provider.js':{useI18n:()=>({locale,t:(key,params)=>messages.translateMessage(locale,key,params)})},'./platform/index.js':{StateDot:()=>React.createElement('span',{'aria-hidden':true})},'./BudgetTurnErrorView.module.css':{__esModule:true,default:new Proxy({},{get:(_,key)=>String(key)})},'./draft-continuity-copy.js':copy}
  return load(source,modules).BudgetTurnErrorView
 }
 const renderer=(entries=[],live=true)=>({subscribe:()=>()=>{},getSnapshot:()=>entries,isLive:entry=>live&&entries.includes(entry)})

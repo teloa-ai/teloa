@@ -1,7 +1,7 @@
 import type {BindingClient} from './binding-client.js'
 import type { ResourceApi } from './resource-api.js'
 import { useCallback,useEffect,useRef,useState,useSyncExternalStore } from 'react'
-import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRuntime } from "./platform/index.js"
 import type { PreparedInputPort,PreparedPrompt,PromptPreparation } from './prompt-preparation.js'
 import css from './ResourceRecovery.module.css'
 import {X} from 'lucide-react'

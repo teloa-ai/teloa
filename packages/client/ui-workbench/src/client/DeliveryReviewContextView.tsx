@@ -1,6 +1,6 @@
 import {createElement,useEffect,useState,useSyncExternalStore,type ComponentType} from 'react'
 import {Check,Copy} from 'lucide-react'
-import type {PropsRuntime,StoredEntry} from '@deepseek-ai/dsh-client-ui-slots'
+import type {PropsRuntime,StoredEntry} from "./platform/index.js"
 import {MarkdownPreview} from './knowledge-markdown.js'
 import {readHostReviewDelivery,verifyHostReviewDelivery,type HostReviewDelivery} from './delivery-review-presentation.js'
 import {useI18n} from './i18n/provider.js'

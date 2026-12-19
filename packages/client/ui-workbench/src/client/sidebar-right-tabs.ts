@@ -1,4 +1,4 @@
-import type {SidebarRightTabDefinition} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type {SidebarRightTabDefinition} from "./platform/index.js"
 import {isBusinessMatchField,isBusinessMatchValue} from '@teloa/contract'
 import type {WorkbenchDetailTarget} from './workbench-detail-target.js'
 
@@ -32,7 +32,7 @@ export type TeloaTabParams={
 }
 
 // 参数表按 kind 声明合并进 DSH：openTab 的 params 由这里定型，调用方写错字段是编译期错误。
-declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client'{
+declare module "./platform/types.js"{
  interface SidebarRightTabParamsMap{
   'teloa.task':TeloaTabParams['teloa.task']
   'teloa.role':TeloaTabParams['teloa.role']

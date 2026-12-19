@@ -39,7 +39,7 @@ services:
     volumes:
       - app-data:/data
       - database-secret:/run/teloa-secrets:ro
-      # 凭据主密钥卷只挂给 app（只读），db 不挂；与 DSH_HOME 所在的 app-data 分卷存放。
+      # 凭据主密钥卷只挂给 app（只读），db 不挂；与 TELOA_SOLARIS_HOME 所在的 app-data 分卷存放。
       - credentials-secret:/run/teloa-credentials:ro
     environment:
       TELOA_CREDENTIALS_KEY_FILE: /run/teloa-credentials/key

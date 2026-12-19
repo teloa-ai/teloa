@@ -1,17 +1,17 @@
 import test from 'node:test'
-import type {BundleInfo} from '@deepseek-ai/dsh-api-remotes/client'
+import type {BundleInfo} from '../src/client/platform/index.ts'
 import assert from 'node:assert/strict'
 import {runtimeExtensions,createRuntimeExtensionReader} from '../src/client/runtime-extensions.ts'
 
 const bundle=(name:string,extra:Partial<BundleInfo>={}):BundleInfo=>({name,official:false,availability:'installation',installed:true,enabled:true,optional:false,removable:true,rows:[],overrides:[],...extra})
 test('运行扩展只排除明确系统包，保留未知、可选和被锁定的受管扩展',()=>{
  const rows=runtimeExtensions([
-  bundle('@teloa/bundle'),bundle('@deepseek-ai/dsh-base'),bundle('@acme/tools'),
-  bundle('@acme/pending',{readOnlyReason:'management-required'}),bundle('@deepseek-ai/browser',{installed:false,enabled:false,optional:true}),
+  bundle('@teloa/harness-solaris'),bundle('solaris-agent'),bundle('@acme/tools'),
+  bundle('@acme/pending',{readOnlyReason:'management-required'}),bundle('@acme/optional-browser',{installed:false,enabled:false,optional:true}),
  ],[])
- assert.deepEqual(rows.map(row=>row.name),['@acme/pending','@acme/tools','@deepseek-ai/browser'])
- assert.equal(rows[2]!.installed,false)
- assert.equal(rows[2]!.enabled,false)
+ assert.deepEqual(rows.map(row=>row.name),['@acme/optional-browser','@acme/pending','@acme/tools'])
+ assert.equal(rows[0]!.installed,false)
+ assert.equal(rows[0]!.enabled,false)
 })
 test('启用选择不冒充运行成功，混合失败保留组件事实',()=>{
  const rows=runtimeExtensions([bundle('mixed',{rows:[{rowId:'ok',moduleName:'one',entryId:'one' as never},{rowId:'bad',moduleName:'two',entryId:'two' as never}]}),bundle('unobserved')],[

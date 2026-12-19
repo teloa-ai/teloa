@@ -1,4 +1,4 @@
-import type {InputTriggerSource} from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+import type {InputTriggerSource} from "./platform/index.js"
 import {encodeEmployeeMention,singleEmployeeMention,roleSupportsScope,type EmployeeMentionReference,type DigitalRole} from '@teloa/contract'
 import {employeeMentionCopy} from './employee-mention-copy.ts'
 

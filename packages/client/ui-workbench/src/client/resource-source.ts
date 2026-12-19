@@ -1,4 +1,4 @@
-import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+import type { InputTriggerSource } from "./platform/index.js"
 import { encodeResourceReference,parseResourceReferences } from '@teloa/contract'
 import type { ResourceApi } from './resource-api.js'
 const source='teloa-resources'

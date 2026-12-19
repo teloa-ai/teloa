@@ -101,7 +101,7 @@ test('后台停止仅传递明确对象，请求期间保留运行事实且禁�
 test('资源详情使用当前轮次真实执行者、查询与来源，拒绝主动链接并在返回后恢复触发处焦点及输入',async t=>{
  const value={...empty(),artifacts:Array.from({length:12},(_,index)=>({id:'file:'+index,sessionId:'parent',path:'output/'+index+'.md',label:'记录'+index+'.md',kind:'markdown',status:'draft'})),usageGroups:[{id:'search',kind:'search',name:'网页搜索',evidence:[{id:'search:1',sessionId:'researcher',executorId:'researcher',executorName:'资料研究员',seq:3,callId:'call-1',timestamp:1791360000000,status:'completed',queries:['产品交付清单规范'],sources:[{url:'https://example.test/guide',title:'交付清单规范'},{url:'javascript:alert(1)',title:'不可信主动地址'}]}]}]},page=await pageFor(t,value)
  const builtin=[['bash','命令执行'],['fs','文件操作'],['present','成果交付']] as const
- const groups=builtin.map(([module])=>({id:module,kind:'plugin',provider:'@deepseek-ai/dsh-tool-'+module,name:'tool-'+module,evidence:[{id:module+':1',sessionId:'parent',executorId:'parent',seq:30,timestamp:1791360000000,status:'completed',toolName:module}]}))
+ const groups=builtin.map(([module])=>({id:module,kind:'plugin',provider:'solaris:'+module,name:'tool-'+module,evidence:[{id:module+':1',sessionId:'parent',executorId:'parent',seq:30,timestamp:1791360000000,status:'completed',toolName:module}]}))
  const custom={...groups[0],id:'custom',provider:'@vendor/custom',name:'tool-bash'}
  const mcp={...groups[1],id:'mcp',kind:'mcp',name:'本人文件连接'}
  await page.evaluate((value:any)=>(window as any).overviewFixture.mount(value),{...value,usageGroups:[...value.usageGroups,...groups,custom,mcp]})

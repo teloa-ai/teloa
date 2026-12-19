@@ -4,12 +4,12 @@ import type {RuntimeSettingsSurface} from './runtime-settings-surface.js'
 import type {SettingsNavigation} from './settings-navigation.js'
 import {ChevronRight,FileCode2} from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
-import type { UseSessions } from '@deepseek-ai/dsh-client-ui-session/client'
-import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
+import type { PropsRenderSlots } from "./platform/index.js"
+import type { UseSessions } from "./platform/index.js"
+import type { ConnectionHandle } from "./platform/index.js"
 import type {MainSessionSource} from './main-session.js'
-import type { ConfigForms,SettingsDescribeFace } from '@deepseek-ai/dsh-client-ui-settings/client'
-import { Switch } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { ConfigForms,SettingsDescribeFace } from "./platform/index.js"
+import { Switch } from "./platform/index.js"
 import css from './SettingsShell.module.css'
 import {SettingsLayout} from './SettingsLayout.js'
 import { SettingsConfigurationGuide } from './SettingsConfigurationGuide.js'

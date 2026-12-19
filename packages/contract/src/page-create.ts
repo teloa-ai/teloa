@@ -88,7 +88,7 @@ export const pageCreateLimits={bodyBytes:131072,draftsPerEntity:16,fieldRows:200
 
 /**
  * 官方扩展白名单（D6）：产品底座只用官方插件，当前没有任何第三方扩展通过评审，因此表为空。
- * 曾经钉过的 `dsh-visualize`（第三方、非 `@deepseek-ai/*`）已整体下线：它做的会话内可视化在
+ * 历史第三方可视化扩展已整体下线：它做的会话内可视化在
  * Teloa 里非必要（业务看板图表已原生实现），且与「只用官方插件」的约束冲突。
  * 白名单为空时：`matchOfficialExtensions` 一律回空数组；`readPageCreateBody('extension',...)`
  * 对任何包一律拒绝（见下方判据）；`teloa_create_directory entity=extension` 回空清单。
@@ -183,7 +183,7 @@ const skillBase64=(value:unknown):string=>{
 const skillNamePattern=/^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
 /**
- * DSH 原生解析器（`@deepseek-ai/dsh-skill` 的 `isSkillName`）只认 `/^[a-z0-9]+(?:-[a-z0-9]+)*$/`；
+ * 技能名称解析器只认 `/^[a-z0-9]+(?:-[a-z0-9]+)*$/`；
  * frontmatter `name` 不合规的 SKILL.md 会被原生解析器整个忽略，安装时才炸（`teloa/invalid-input`
  * 「Skill 入口缺失…」）。这条判据本该在落库前就拦下，因此把入口 SKILL.md 的 frontmatter 解出来核对，
  * 不等到安装那一步。只看入口 SKILL.md 一份，不解析其余文件。

@@ -1,5 +1,5 @@
 import type {ReactNode} from 'react'
-import type {TabId} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type {TabId} from "./platform/index.js"
 import type {TeloaTabKind,TeloaTabSecondaryView} from './sidebar-right-tabs.js'
 import type {ArtifactTarget} from './ArtifactPanel.js'
 import type {ArtifactFile} from './artifact-files.js'

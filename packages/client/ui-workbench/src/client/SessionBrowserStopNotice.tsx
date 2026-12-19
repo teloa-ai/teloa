@@ -1,5 +1,5 @@
 import {useEffect,useSyncExternalStore} from 'react'
-import type {PropsRuntime} from '@deepseek-ai/dsh-client-ui-slots'
+import type {PropsRuntime} from "./platform/index.js"
 import type {TeloaI18n} from './i18n/index.js'
 import type {SessionBrowserStopReader} from './session-browser-stop.js'
 import css from './SessionBrowserStopNotice.module.css'

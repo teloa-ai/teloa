@@ -3,8 +3,8 @@ import type {WorkProject,WorkTask} from '@teloa/contract'
 import {useEffect,useState,useSyncExternalStore} from 'react'
 import {Users,Sparkles,ChevronRight} from 'lucide-react'
 import {readCustomMcpDefinition,verifyKnowledgeVersionContent,type DigitalRole,type Group,type PageCreateDraftPreview,type PageCreateDraft,type WorkResource,type ResourceDraft,type KnowledgeNode,type KnowledgeVersion} from '@teloa/contract'
-import type {PropsRuntime} from '@deepseek-ai/dsh-client-ui-slots'
-import type {ToolCallViewProps} from '@deepseek-ai/dsh-client-ui-tool/client'
+import type {PropsRuntime} from "./platform/index.js"
+import type {ToolCallViewProps} from "./platform/index.js"
 import type {PageCreateApi} from './page-create-api.js'
 import type {ManagedMcpConnectionApi,ManagedMcpConnectionRecord} from './mcp-connections-api.js'
 import type {ConversationPlanEvents} from './conversation-plans.js'
