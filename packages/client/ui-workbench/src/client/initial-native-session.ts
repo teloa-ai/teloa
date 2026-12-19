@@ -1,11 +1,11 @@
-import type {ISessions,SessionBinding} from '@deepseek-ai/dsh-api-session-controller/client'
-import type {SessionId} from '@deepseek-ai/dsh-session'
+import type {ISessions,SessionBinding} from "./platform/index.js"
+import type {SessionId} from "./platform/index.js"
 import type {MainSessionSource} from './main-session.js'
 
 export type InitialNativeSessionProof={sessionId:SessionId;binding:SessionBinding;assertCurrent:()=>void}
 export type InitialNativeSessionRequest={signal:AbortSignal;current:()=>SessionId|undefined;waitForCurrent:()=>Promise<InitialNativeSessionProof>;isCurrent:(id:SessionId,binding:SessionBinding)=>boolean;confirmBlank:(id:SessionId,binding:SessionBinding)=>Promise<boolean>}
 export type InitialNativeSessionProvider=(request:InitialNativeSessionRequest)=>Promise<string|undefined>
-declare module '@deepseek-ai/cordis'{interface Events{'teloa/initial-native-session/register'(provider:InitialNativeSessionProvider):void}}
+declare module "./platform/types.js"{interface Events{'teloa/initial-native-session/register'(provider:InitialNativeSessionProvider):void}}
 type Ports={current:MainSessionSource;sessions:()=>ISessions;isBlank:(id:SessionId)=>Promise<boolean|undefined>}
 const changed=()=>Error('原生初始会话或本人作用域已变化。')
 

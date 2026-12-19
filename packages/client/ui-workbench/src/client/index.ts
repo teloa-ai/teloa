@@ -129,34 +129,25 @@ import { PersonalProfileSettings } from './PersonalProfileSettings.js'
 import {CredentialStoreSettings} from './CredentialStoreSettings.js'
 import {createCredentialStoreApi} from './credential-store-api.js'
 import {createSkillSecretsApi} from './skill-secrets-api.js'
-import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
-import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
-import type {} from '@deepseek-ai/dsh-client-locale/client'
 import { installConversationBrand } from './conversation-brand.js'
 import {installStandardPresetPresentation} from './StandardPresetPresentation.js'
 import { ConversationBrand } from './ConversationBrand.js'
-import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
-import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
+import type { Context } from "./platform/index.js"
 import {mainSessionSource,isNativeChildSession,observeMainSessionBinding} from './main-session.js'
 import {readNativeSessionForOpening} from './native-session-opening.js'
 import {createNativeResourceMessageApi} from './native-resource-message.js'
-import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
-import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
-import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
-import type { UiConversation,ConversationController,DraftAttachmentId } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type {} from '@deepseek-ai/dsh-api-session-controller/client'
-import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import { brandString } from '@deepseek-ai/dsh-brand'
-import type { SessionId } from '@deepseek-ai/dsh-session'
+import type { MainPanelId } from "./platform/index.js"
+import type { ConnectionHandle } from "./platform/index.js"
+import type { UiConversation,ConversationController,DraftAttachmentId } from "./platform/index.js"
+import { brandString } from "./platform/index.ts"
+import type { SessionId } from "./platform/index.js"
 import { isConversation, isCapabilitySnapshot, isSkillCatalog } from '@teloa/contract'
 import { BindingClient } from './binding-client.js'
 import {readConversationDirectoryPage} from './conversation-directory-page.js'
 import { ConversationManagement, ForkRejectedError, managementAvailability } from './conversation-management.js'
 import {followConversationDirectory} from './conversation-directory-follow.js'
 import { ConversationSearch } from './conversation-search.js'
-import type { IWorkspaces, WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { IWorkspaces, WorkspaceId } from "./platform/index.js"
 import { BindingStatus, CapabilitiesToolCard } from './Capabilities.js'
 import { WorkbenchFrame, WorkbenchSidebar } from './WorkbenchFrame.js'
 import {AutoDreamSettingsPage,createAutoDreamSettingApi} from './AutoDreamSettingsPage.js'
@@ -205,20 +196,19 @@ import { isSharePackageV2 } from './share-package-plan.js'
 import { findIndustryTeam } from './industry-team.js'
 import { createNativeArtifactApi } from './native-artifact-api.js'
 import {createArtifactApi} from './artifact-api.js'
-import {createSnapshotStore} from '@deepseek-ai/dsh-client-store'
+import {createSnapshotStore} from "./platform/index.ts"
 import {ConversationOverviewTab,ConversationOverviewTitle,ConversationOverviewEntry,CONVERSATION_OVERVIEW_KIND,CONVERSATION_OVERVIEW_TAB_ID} from './ConversationOverviewTab.js'
 import {isToolResourceUseSnapshot,readExternalHarnessWorkView} from '@teloa/contract'
 import { createArtifactFileApi } from './artifact-files.js'
 import { unwrapWorkRpcResult,createRejectedWorkRpcCall } from './work-rpc-result.js'
 import {ProducedFileCards} from './ProducedFileCards.js'
 import {previewProducedFileNatively} from './produced-file-preview.js'
-import type { InputTriggerServiceContract } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+import type { InputTriggerServiceContract } from "./platform/index.js"
 import {WORK_CONTEXT_INJECT,requireSidebarRight} from './sidebar-right-service.js'
 import {TELOA_RAIL_KINDS,TELOA_TAB_IDS,teloaTabDefinition,type TeloaRailKind,type TeloaTabSecondaryView} from './sidebar-right-tabs.js'
 import {teloaTabHost} from './sidebar-right-tab-host.js'
 import {SidebarRightTabBody} from './SidebarRightTabBody.js'
 import {SidebarRightTabTitle} from './SidebarRightTabTitle.js'
-import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import {createElement, type ComponentProps} from 'react'
 import {installTeloaI18n, type TeloaI18n} from './i18n/index.js'
 import {I18nProvider} from './i18n/provider.js'
@@ -230,7 +220,7 @@ import {createWorkbenchNavigationStorage} from './workbench-navigation-storage.j
 const RAIL_TAB_TITLE_KEYS:Readonly<Record<TeloaRailKind,'sidebarRight.tab.task'|'sidebarRight.tab.role'|'sidebarRight.tab.business'>>=
   {'teloa.task':'sidebarRight.tab.task','teloa.role':'sidebarRight.tab.role','teloa.business':'sidebarRight.tab.business'}
 
-declare module '@deepseek-ai/dsh-client-ui-slots'{interface SlotMap{'teloa.workbench.toolbar':{kind:'list';scope:'root'}}}
+declare module "./platform/slots.js"{interface SlotMap{'teloa.workbench.toolbar':{kind:'list';scope:'root'}}}
 
 export const name = 'teloa-ui-workbench'
 export const inject = ['slots','theme','connection','locale','remote','remote.pluginManager','remote.agentPresets','uiSession']
@@ -290,7 +280,7 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.slots.inject('settings.section',()=>ctx.slots.register({name:'settings.section',id:'teloa-auto-dream',order:7,label:()=>requireI18n().t('autoDream.name'),inject:()=>({api:autoDreamSettingApi,recent:autoDreamRecentApi,openRole:(id:string)=>requireActions().openRole(id)})},AutoDreamSettingsPage))
   ctx.slots.inject('settings.section',()=>ctx.slots.register({name:'settings.section',id:'teloa-credential-store',order:8,label:()=>requireI18n().t('credentialStore.title'),inject:()=>({api:credentialStoreApi})},CredentialStoreSettings))
   ctx.inject(['pluginNavigation'],child=>{
-    child.slots.inject('settings.section',()=>child.slots.register({name:'settings.section',id:'teloa-voice-service',order:9,label:()=>voiceServiceCopy(requireI18n().getSnapshot().locale,'title'),inject:()=>({api:voiceServiceApi,openLocalRecognition:()=>child.pluginNavigation.openBundle('@deepseek-ai/dsh-experimental-voice-input-bundle')})},MiniMaxVoiceSettings))
+    child.slots.inject('settings.section',()=>child.slots.register({name:'settings.section',id:'teloa-voice-service',order:9,label:()=>voiceServiceCopy(requireI18n().getSnapshot().locale,'title'),inject:()=>({api:voiceServiceApi,openLocalRecognition:()=>child.pluginNavigation.openBundle("@teloa/realtime-voice")})},MiniMaxVoiceSettings))
   })
   ctx.slots.inject('sidebar',()=>ctx.slots.register({
     name:'sidebar',
@@ -871,7 +861,7 @@ export async function apply(ctx: Context): Promise<void> {
     const LocalizedRetrievalSources=(props:ComponentProps<typeof RetrievalSourceLinks>)=>createElement(I18nProvider,{runtime:requireI18n()},createElement(RetrievalSourceLinks,props))
     child.slots.inject('conversation.chat.turnTail',()=>child.slots.register({name:'conversation.chat.turnTail',id:'teloa-retrieval-sources',order:59,inject:sessionId=>({port:citationPort(sessionId)})},LocalizedRetrievalSources))
     child.slots.inject('conversation.session.header.title',()=>child.slots.register({name:'conversation.session.header.title',inject:()=>({directory:taskRunChat})},TaskRunConversationTitle))
-    child.slots.inject('conversation.chat.node',()=>child.slots.register({name:'conversation.chat.node',key:'user',priority:-100,locale:'chat',inject:sessionId=>({source:taskRunChat.forSession(sessionId),renderer:{subscribe:(listener:()=>void)=>child.slots.subscribe('conversation.chat.node',listener),getSnapshot:()=>child.slots.entries('conversation.chat.node'),isLive:(entry:import('@deepseek-ai/dsh-client-ui-slots').StoredEntry)=>child.slots.entries('conversation.chat.node').includes(entry)}})},TaskRunUserMessageView))
+    child.slots.inject('conversation.chat.node',()=>child.slots.register({name:'conversation.chat.node',key:'user',priority:-100,locale:'chat',inject:sessionId=>({source:taskRunChat.forSession(sessionId),renderer:{subscribe:(listener:()=>void)=>child.slots.subscribe('conversation.chat.node',listener),getSnapshot:()=>child.slots.entries('conversation.chat.node'),isLive:(entry:import("./platform/index.js").StoredEntry)=>child.slots.entries('conversation.chat.node').includes(entry)}})},TaskRunUserMessageView))
     const LocalizedBuilderPreview=(props:ComponentProps<typeof BusinessBuilderPreviewMessage>)=>createElement(I18nProvider,{runtime:requireI18n()},createElement(BusinessBuilderPreviewMessage,props))
     const LocalizedEmployeeReference=(props:ComponentProps<typeof EmployeeMentionReference>)=>createElement(I18nProvider,{runtime:requireI18n()},createElement(EmployeeMentionReference,props))
     child.slots.inject('conversation.user.text.node',()=>child.slots.register({name:'conversation.user.text.node',key:'teloa-employee',inject:(sessionId:string)=>({source:{events:child.sessions.binding(brandString<SessionId>(sessionId))?.eventSource,roles:()=>roleApi.list()}})},LocalizedEmployeeReference))
@@ -879,7 +869,7 @@ export async function apply(ctx: Context): Promise<void> {
     // 原生答案拥有推理和图片子插槽；宿主补充使用公开尾部入口，避免重复声明或借用另一条目的渲染授权。
     child.slots.inject('conversation.chat.turnTail',()=>child.slots.register({name:'conversation.chat.turnTail',id:'teloa-assistant-context',order:-110,inject:(sessionId:string)=>({source:{sessionId,events:child.sessions.binding(brandString<SessionId>(sessionId))?.eventSource}})},LocalizedBuilderPreview))
     // 宿主交付复核的「复核后交付」以可读、可复制的交付卡呈现并标明宿主来源；其余上下文行仍交给原生 context renderer。
-    child.slots.inject('conversation.chat.node',()=>child.slots.register({name:'conversation.chat.node',key:'context',priority:-100,locale:'chat',inject:()=>({renderer:{subscribe:(listener:()=>void)=>child.slots.subscribe('conversation.chat.node',listener),getSnapshot:()=>child.slots.entries('conversation.chat.node'),isLive:(entry:import('@deepseek-ai/dsh-client-ui-slots').StoredEntry)=>child.slots.entries('conversation.chat.node').includes(entry)}})},DeliveryReviewContextView))
+    child.slots.inject('conversation.chat.node',()=>child.slots.register({name:'conversation.chat.node',key:'context',priority:-100,locale:'chat',inject:()=>({renderer:{subscribe:(listener:()=>void)=>child.slots.subscribe('conversation.chat.node',listener),getSnapshot:()=>child.slots.entries('conversation.chat.node'),isLive:(entry:import("./platform/index.js").StoredEntry)=>child.slots.entries('conversation.chat.node').includes(entry)}})},DeliveryReviewContextView))
     // 本轮因工作额度停止时按原因与范围本地化说明下一步，不显示服务端原文与内部 code；其他本轮失败仍交给原生 renderer。
     const LocalizedBudgetTurnError=(props:ComponentProps<typeof BudgetTurnErrorView>)=>createElement(I18nProvider,{runtime:requireI18n()},createElement(BudgetTurnErrorView,props))
     const LocalizedPromptRejection=(props:ComponentProps<typeof PromptRejectionToast>)=>createElement(I18nProvider,{runtime:requireI18n()},createElement(PromptRejectionToast,props))
@@ -897,7 +887,7 @@ export async function apply(ctx: Context): Promise<void> {
     }},LocalizedSessionContinuation))
     child.slots.inject('conversation.input.rejection',()=>child.slots.register({name:'conversation.input.rejection'},LocalizedPromptRejection))
     child.slots.inject('conversation.chat.node',()=>child.slots.register({name:'conversation.chat.node',key:'turn-error',priority:-100,locale:'chat',inject:sessionId=>{
-      return {renderer:{subscribe:(listener:()=>void)=>child.slots.subscribe('conversation.chat.node',listener),getSnapshot:()=>child.slots.entries('conversation.chat.node'),isLive:(entry:import('@deepseek-ai/dsh-client-ui-slots').StoredEntry)=>child.slots.entries('conversation.chat.node').includes(entry)}}
+      return {renderer:{subscribe:(listener:()=>void)=>child.slots.subscribe('conversation.chat.node',listener),getSnapshot:()=>child.slots.entries('conversation.chat.node'),isLive:(entry:import("./platform/index.js").StoredEntry)=>child.slots.entries('conversation.chat.node').includes(entry)}}
     }},LocalizedBudgetTurnError))
     child.slots.inject('conversation.chat.turnTail',()=>child.slots.register({
       name:'conversation.chat.turnTail',id:'teloa-produced-files',order:-100,

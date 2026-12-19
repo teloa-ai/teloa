@@ -2,7 +2,7 @@ import {useEffect,useId,useState,useSyncExternalStore} from 'react'
 import {ContactRound} from 'lucide-react'
 import {ContextDrawer} from './ContextDrawer.js'
 import css from './RoleConversationIdentity.module.css'
-import type {PropsRuntime} from '@deepseek-ai/dsh-client-ui-slots'
+import type {PropsRuntime} from "./platform/index.js"
 import {useI18n} from './i18n/provider.js'
 
 /**

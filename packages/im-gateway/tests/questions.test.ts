@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type {AskUserQuestionAnswer,AskUserQuestionRequestEvent} from '@deepseek-ai/dsh-user-questions/types'
+import type {AskUserQuestionAnswer,AskUserQuestionRequestEvent} from '../src/core/runtime-types.ts'
 import {createImQuestions} from '../src/core/questions.ts'
 import type {ImInbound} from '../src/core/types.ts'
 import {approvalHarness,deferred,probe,tick} from './approval-fakes.ts'

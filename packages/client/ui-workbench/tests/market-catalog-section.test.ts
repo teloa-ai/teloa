@@ -383,7 +383,7 @@ test('排序行显示条件：当前类别至少一个条目有安装量才显�
  assert.equal(catalogSortVisible([a,b],new Map()),false)
 })
 
-// 宿主目录快照 + 上游索引 + 榜单过滤 + 目录端点 + 应用接口的真实链路在 harness-dsh/tests/market-ranking.test.ts（客户端包不引入 backend/宿主源码）
+// 宿主目录快照 + 上游索引 + 榜单过滤 + 目录端点 + 应用接口的真实链路在 harness-solaris 集成测试验证（客户端包不引入 backend/宿主源码）
 test('ClawHub 来源：上游条目有安装量时出现排序行，卡片按语言格式化显示 Teloa 安装量',()=>{
  const upstream=upstreamItem()
  const id=(upstream as unknown as {entry:{id:string}}).entry.id

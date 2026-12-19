@@ -1,5 +1,5 @@
 import {encodeResourceReference} from '@teloa/contract'
-import type {InputState,InsertTextRequest,InsertReferenceRequest} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {InputState,InsertTextRequest,InsertReferenceRequest} from "./platform/index.js"
 import type {HomeResourceSelection} from './home-resource-selection.ts'
 import type {HomeSkillSelection} from './prompt-preparation.ts'
 type Selection={resources:HomeResourceSelection[];skills:HomeSkillSelection[]}

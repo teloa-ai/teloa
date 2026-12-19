@@ -1,5 +1,5 @@
-import type {ISessions,SessionBinding} from '@deepseek-ai/dsh-api-session-controller/client'
-import type {SessionId} from '@deepseek-ai/dsh-session'
+import type {ISessions,SessionBinding} from "./platform/index.js"
+import type {SessionId} from "./platform/index.js"
 
 /** 目录 blank 只是提示；恢复草稿须打开官方历史并核对真实受理，读取失败不推断为空。 */
 export async function readHomeNativeBlank(sessions:ISessions,sessionId:SessionId,queued:(binding:SessionBinding)=>boolean):Promise<boolean|undefined>{

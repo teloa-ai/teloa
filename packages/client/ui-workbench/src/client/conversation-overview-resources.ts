@@ -1,4 +1,4 @@
-import type {SessionEventLikeEntry} from '@deepseek-ai/dsh-api-session-controller/client'
+import type {SessionEventLikeEntry} from "./platform/index.js"
 import type {RecordedToolResourceUse,ToolResourceUseSnapshot} from '@teloa/contract'
 import {conversationOverviewRoundEntries,type ConversationOverviewEventEntry,type ConversationOverviewRound} from './conversation-overview-model.ts'
 

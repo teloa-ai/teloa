@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {build} from 'tsdown'
-import {clientBundle} from '../../tsdown.preset.ts'
+import {standaloneAppBundle} from '../../tsdown.preset.ts'
 
 // 捕获关于页重新依赖私人 resource 目录、图片漏纳入源码或迁移改变扫码原图字节。
 test('没有 resource 的源码副本仍能通过正式图片解析器内嵌四张关于页原图',async()=>{
@@ -16,7 +16,7 @@ test('没有 resource 的源码副本仍能通过正式图片解析器内嵌四�
     await mkdir(packageRoot,{recursive:true})
     await cp(fileURLToPath(new URL('../src',import.meta.url)),join(packageRoot,'src'),{recursive:true})
     const entry=join(packageRoot,'src/client/CommunityAboutContacts.tsx')
-    const config=clientBundle('@teloa/client-ui-workbench',entry)[1]!
+    const config=standaloneAppBundle('@teloa/client-ui-workbench',entry,'app')
     const isAsset=(id:string)=>/\.(?:module\.css|jpe?g|svg)$/i.test(id)
     // 只核对本组件的静态输入；其余业务模块保留外部引用，不加载宿主或浏览器。
     await build({
@@ -28,7 +28,7 @@ test('没有 resource 的源码副本仍能通过正式图片解析器内嵌四�
       logLevel:'error',
       deps:{neverBundle:(id:string)=>!isAsset(id),alwaysBundle:isAsset},
     })
-    const bundle=await readFile(join(packageRoot,'lib/client.js'),'utf8')
+    const bundle=await readFile(join(packageRoot,'lib/app.js'),'utf8')
     const images=[...bundle.matchAll(/data:image\/jpeg;base64,([A-Za-z0-9+/=]+)/g)]
       .map(match=>Buffer.from(match[1]!,'base64'))
     assert.equal(images.length,4)

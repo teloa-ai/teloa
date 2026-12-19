@@ -4,12 +4,9 @@ import {createServer,type IncomingMessage} from 'node:http'
 import {createHash,randomUUID} from 'node:crypto'
 import {once,getEventListeners} from 'node:events'
 import WebSocket from 'ws'
-import {Context} from '@deepseek-ai/cordis'
-import type {HostConnectionHandle} from '@deepseek-ai/dsh-client-connection'
 import type {VoiceCall,VoiceTranscriptSeal} from '@teloa/contract'
-import type {TeloaVoicePluginPort,VoiceMediaAdapter,VoiceConnection,VoiceTransportConnectInput,VoicePcmSession} from '@teloa/harness-dsh/voice-plugin'
-import {apply,inject,name} from '../src/index.ts'
-import {realtimeVoicePath,realtimeVoiceProtocol} from '../src/server.ts'
+import type {TeloaVoicePluginPort,VoiceMediaAdapter,VoiceConnection,VoiceTransportConnectInput,VoicePcmSession} from '@teloa/harness-solaris/voice-plugin'
+import {attachRealtimeVoice,realtimeVoicePath,realtimeVoiceProtocol} from '../src/index.ts'
 
 const tick=()=>new Promise<void>(resolve=>setImmediate(resolve))
 async function until(condition:()=>boolean):Promise<void>{
@@ -27,13 +24,10 @@ function pcm(ms:number,amplitude=0):Uint8Array{
 type Client={socket:WebSocket;json:Record<string,unknown>[];audio:Buffer[];close:Promise<[number,Buffer]>}
 
 async function fixture(t:TestContext,overrides:Partial<TeloaVoicePluginPort>={}){
- const browserPeer={id:'browser',principal:{kind:'owner'}},apiPeer={id:'api',principal:{kind:'owner'}}
- const connection={browserPeer,admit(request:IncomingMessage){
-  if(request.headers.origin!=='http://voice.test')return {rejection:403 as const}
-  if(request.headers.cookie==='owner=browser')return {peer:browserPeer}
-  if(request.headers.cookie==='owner=api')return {peer:apiPeer}
-  return {rejection:401 as const}
- }} as unknown as HostConnectionHandle
+ const authorizeSocket=(request:IncomingMessage)=>{
+  if(request.headers.origin!=='http://voice.test')return false
+  return request.headers.cookie==='owner=browser'
+ }
  const routes=new Map<string,(request:IncomingMessage,socket:import('node:stream').Duplex,head:Buffer)=>void|Promise<void>>()
  const server=createServer((_request,response)=>response.writeHead(404).end())
  server.on('upgrade',(request,socket,head)=>{
@@ -72,14 +66,14 @@ async function fixture(t:TestContext,overrides:Partial<TeloaVoicePluginPort>={})
   failure(reason){return Object.assign(new Error('语音连接暂不可用。'),{reason})},
   ...overrides,
  }
- const context=new Context()
- context.provide('connection',connection)
- context.provide('teloaVoice',ports)
- context.provide('webServer',{registerUpgrade(route:{path:string;handler:(request:IncomingMessage,socket:import('node:stream').Duplex,head:Buffer)=>void|Promise<void>}){
+ const attached=attachRealtimeVoice({
+  voicePort:ports,
+  authorizeSocket,
+  registerUpgrade(route){
    routes.set(route.path,route.handler);return ()=>{routes.delete(route.path)}
-  }} as never)
- const plugin=await context.plugin({name,inject,apply})
- disposePlugin=()=>context.fiber.dispose()
+  },
+ })
+ disposePlugin=()=>attached.dispose()
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve))
  const address=server.address();assert.ok(address&&typeof address==='object')
  const url=`ws://127.0.0.1:${address.port}`
@@ -117,7 +111,7 @@ async function fixture(t:TestContext,overrides:Partial<TeloaVoicePluginPort>={})
  }
  return {open,reserve,connect,events,accepted,receipts,transcribed,admissions,timings,get media(){return media},get interrupts(){return interrupts},get detached(){return detached},
   recognize(fn:typeof recognize){recognize=fn},synthesize(fn:typeof synthesize){synthesize=fn},
-  unload:()=>plugin.dispose(),
+  unload:()=>attached.dispose(),
  }
 }
 

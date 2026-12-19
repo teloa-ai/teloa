@@ -1,7 +1,7 @@
 import {mkdtemp,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import type {CredentialRecord} from '@deepseek-ai/dsh-credentials/types'
+import type {CredentialRecord} from '@teloa/harness-solaris/credentials'
 import type {ImChannelKind} from '@teloa/contract'
 import type {ChannelManagerDeps} from '../src/core/channel-manager.ts'
 import type {ImChannelAdapter,ImInbound} from '../src/core/types.ts'

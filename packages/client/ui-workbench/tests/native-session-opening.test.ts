@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type {ISessions} from '@deepseek-ai/dsh-api-session-controller/client'
+import type {ISessions} from '../src/client/platform/index.ts'
 import {readNativeSessionForOpening} from '../src/client/native-session-opening.ts'
 
 test('已有工作会话按原身份打开，不调用只复用空白会话的 create',async()=>{

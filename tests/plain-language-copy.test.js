@@ -13,14 +13,12 @@ const literals=source=>[...source.matchAll(/(['`])((?:\\.|(?!\1)[^\\\n])*)\1/g)]
 
 const userFacingSources=[
   // 会话确认卡、拒绝理由与工具说明（模型会原样复述给用户）
-  'packages/harness-dsh/src/market-session-tools.ts',
-  'packages/harness-dsh/src/skill-install-tools.ts',
-  'packages/harness-dsh/src/skill-http-tool.ts',
-  'packages/harness-dsh/src/skill-secrets.ts',
-  'packages/harness-dsh/src/business-definition-tools.ts',
-  'packages/harness-dsh/src/credential-guards.ts',
-  'packages/harness-dsh/src/skill-secret-hint.ts',
-  'packages/harness-dsh/src/task-tool-guard.ts',
+  'packages/harness-solaris/src/tools/workspace-guard.ts',
+  'packages/harness-solaris/src/tools/workspace-tools.ts',
+  'packages/harness-solaris/src/tools/domain/core-domain-tools.ts',
+  'packages/harness-solaris/src/tools/domain/deferred-groups.ts',
+  'packages/harness-solaris/src/endpoints/rpc-router.ts',
+  'packages/harness-solaris/src/orchestration/hitl-coordinator.ts',
   // IM 渠道状态与报错（设置页直接显示）
   'packages/im-gateway/src/channels/feishu-sdk.ts',
   'packages/im-gateway/src/channels/index.ts',

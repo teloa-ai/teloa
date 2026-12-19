@@ -64,7 +64,7 @@ f.openOriginalGroup=()=>store.actions.openGroupTopic(groupId,'');f.completeOrigi
  const temp=await mkdtemp(join(root,'.runtime-group-derived-frame-'));t.after(()=>rm(temp,{recursive:true,force:true}));await writeFile(join(temp,'entry.tsx'),entry)
  const isolated=['WorkDirectory','TaskPage','TeamPage','BusinessPage','MarketPage','TeamCapabilitiesPage','ResourceManager','ArtifactPanel','ProjectOverviewPage','CapabilityTargetPanel','SavedIndustryDirectory','AutoDreamSettingsPage'],stubbed=new Set(isolated.map(name=>join(client,name+'.tsx')))
  const markdown='\0group-derived-markdown',nodeCrypto='\0group-derived-node-crypto'
- const built=await build({configFile:false,root,logLevel:'error',define:{'process.env.NODE_ENV':'"development"'},resolve:{alias:[{find:'@deepseek-ai/dsh-client-ui-primitives',replacement:markdown},{find:'node:crypto',replacement:nodeCrypto}]},plugins:[{name:'group-derived-frame',enforce:'pre',resolveId:id=>[markdown,nodeCrypto].includes(id)?id:null,load:async id=>{
+ const built=await build({configFile:false,root,logLevel:'error',define:{'process.env.NODE_ENV':'"development"'},resolve:{alias:[{find:'node:crypto',replacement:nodeCrypto}]},plugins:[{name:'group-derived-frame',enforce:'pre',resolveId:id=>[markdown,nodeCrypto].includes(id)?id:null,load:async id=>{
   if(id===markdown)return 'export const MarkdownText=({text})=>text'
   if(id===nodeCrypto)return 'export function createHash(){throw Error("不能执行服务端摘要")};export function randomUUID(){return crypto.randomUUID()};export function createPublicKey(){throw Error("不能执行签名")};export function verify(){throw Error("不能执行签名")}'
   // 只控制调度时机；refresh 自身仍为原群正式读取，不替换 Frame、群页面或右栏逻辑。

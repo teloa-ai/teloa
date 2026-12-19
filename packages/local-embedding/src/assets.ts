@@ -5,7 +5,7 @@ import {dirname,join} from 'node:path'
 import {once} from 'node:events'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
-import {withFileLock,writeFileAtomic} from '@deepseek-ai/dsh-atomic-write'
+import {withFileLock,writeFileAtomic} from '@teloa/harness-solaris/credentials'
 import type {EmbeddingDownloadFailure,EmbeddingDownloadSource} from '@teloa/contract'
 import type {OrtSessionOptions} from './inference.ts'
 

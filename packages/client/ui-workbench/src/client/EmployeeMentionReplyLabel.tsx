@@ -1,5 +1,5 @@
 import {useSyncExternalStore} from 'react'
-import type {SessionEventSource,SessionEventLikeEntry} from '@deepseek-ai/dsh-api-session-controller/client'
+import type {SessionEventSource,SessionEventLikeEntry} from "./platform/index.js"
 import {bindEmployeeMentionEventSource,employeeMentionIdentity} from './employee-mention-presentation.js'
 import css from './EmployeeMentionReplyLabel.module.css'
 

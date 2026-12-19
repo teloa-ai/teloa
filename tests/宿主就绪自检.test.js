@@ -11,42 +11,30 @@ import { findStartupUrl, authorizeSession, assertTeloaReady, guardTeloaReadiness
 import {retryStartupPort} from './fixtures/startup-port-retry.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const starter = fileURLToPath(new URL('../scripts/启动DSH.mjs', import.meta.url))
-const defaultTeloaBundles = [
-  '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app',
-  '@deepseek-ai/dsh-experimental-agent-team-profile', '@teloa/bundle', '@teloa/im-gateway',
-  '@deepseek-ai/dsh-experimental-voice-input-bundle',
-]
+const starter = fileURLToPath(new URL('../scripts/启动服务.mjs', import.meta.url))
 const freePort = () => new Promise(done => {
   const probe = createSocketServer()
   probe.listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => done(port)) })
 })
 
 /**
- * 进程级用例的隔离宿主环境：DSH_HOME 与运行目录都落在临时目录，正式 `.runtime/` 一个字节都不写。
- * profile 按启动器自己的校验口径直接生成，省掉真实 DSH 的 `--from-default-profile` 一轮——
- * 那一步要拉起真实宿主并铺开 bundle，分钟级，且会把产物写进被测的 DSH_HOME。
- * 取舍：这份最小 profile 复刻了启动器要求的 web bundle 顺序，启动器改口径时这里要同步。
+ * 进程级用例的隔离宿主环境：Solaris Home 与运行目录都落在临时目录，正式 `.runtime/` 一个字节都不写。
  * 临时根先取 realpath：macOS 的 /var 是软链，子进程的 process.cwd() 返回的是真实路径。
  */
 async function isolatedHome(t) {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'teloa-starter-')))
   t.after(() => rm(base, { recursive: true, force: true }))
-  const dshHome = join(base, 'dsh'), runtimeRoot = join(base, 'teloa')
-  await mkdir(join(dshHome, 'profiles', 'teloa'), { recursive: true })
-  await writeFile(join(dshHome, 'profiles', 'teloa', 'package.json'), JSON.stringify({
-    name: 'teloa-profile', private: true,
-    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'], patchReload: 'startup' } },
-  }, null, 2) + '\n')
-  return { base, dshHome, runtimeRoot, workspace: join(runtimeRoot, 'workspace') }
+  const solarisHome = join(base, 'solaris'), runtimeRoot = join(base, 'teloa')
+  await mkdir(solarisHome, { recursive: true })
+  return { base, solarisHome, runtimeRoot, workspace: join(runtimeRoot, 'workspace') }
 }
 
 /** 启动器环境：桩宿主、临时端口与隔离运行目录；工作区不显式配置，按运行目录派生。 */
 function starterEnv(home, mode, port, overrides = {}) {
   const env = {
     ...process.env,
-    TELOA_DSH_STUB_HOST: 'tests/fixtures/桩宿主.mjs', TELOA_STUB_MODE: mode, TELOA_DSH_PORT: String(port),
-    TELOA_DSH_HOME: home.dshHome, TELOA_RUNTIME_ROOT: home.runtimeRoot, TELOA_DSH_PROFILE: 'teloa',
+    TELOA_SOLARIS_STUB_HOST: 'tests/fixtures/桩宿主.mjs', TELOA_STUB_MODE: mode, TELOA_PORT: String(port), TELOA_DSH_PORT: String(port),
+    TELOA_SOLARIS_HOME: home.solarisHome, TELOA_RUNTIME_ROOT: home.runtimeRoot,
     ...overrides,
   }
   if (!('TELOA_WORKSPACE_ROOT' in overrides)) delete env.TELOA_WORKSPACE_ROOT
@@ -59,7 +47,7 @@ async function runStarter(t, mode, overrides = {}) {
   const result = await startStarterProcess({ cwd: root, env: starterEnv(home, mode, port, overrides), encoding: 'utf8', timeout: 30_000 })
   return { ...result, home }
 }
-const startStarterProcess = options => retryStartupPort(port => spawnSync(process.execPath,[starter],{...options,env:{...options.env,TELOA_DSH_PORT:String(port)}}),Number(options.env.TELOA_DSH_PORT),freePort)
+const startStarterProcess = options => retryStartupPort(port => spawnSync(process.execPath,[starter],{...options,env:{...options.env,TELOA_PORT:String(port),TELOA_DSH_PORT:String(port)}}),Number(options.env.TELOA_PORT||options.env.TELOA_DSH_PORT),freePort)
 
 test('启动前端口被抢占只换测试端口，最多三次', async () => {
   const ports = []
@@ -423,159 +411,12 @@ test('启动器真跑：仓库内运行目录之下与仓库之外的工作区�
   assert.ok(outside.stdout.includes('桩宿主工作目录: ' + join(outsideHome.base, '用户自己的目录') + '\n'))
 })
 
-test('启动器真跑：待启用插件被补回 bundles 时先自愈压制，随后正常起宿主', async t => {
+test('启动器真跑：--version 检查分支不建工作区目录也不产生告警', async t => {
   const home = await isolatedHome(t), port = await freePort()
-  const profileDir = join(home.dshHome, 'profiles', 'teloa')
-  const manifest = bundles => writeFile(join(profileDir, 'package.json'), JSON.stringify({
-    name: 'teloa-profile', private: true, dependencies: { '@vendor/plugin': '1.0.0' },
-    dsh: { profile: { bundles, patchReload: 'startup' } },
-  }, null, 2) + '\n')
-  await writeFile(join(profileDir, 'teloa-待启用插件.json'), JSON.stringify({ '@vendor/plugin@1.0.0': 'a'.repeat(64) }))
-
-  // 上游 reconcilePlugins 在任何一次 dsh plugin add 之后都会把待启用的包补回 bundles；
-  // 起宿主前启动器现在会先朝安全方向自愈一次（把它从 bundles 摘掉），压制成功就照常启动。
-  await manifest(['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@vendor/plugin'])
-  const healed = await startStarterProcess({ cwd: root, env: starterEnv(home, '半行令牌', port), encoding: 'utf8', timeout: 30_000 })
-  assert.equal(healed.status, 0, (healed.stderr || '').trim())
-  const healedManifest = JSON.parse(await readFile(join(profileDir, 'package.json'), 'utf8'))
-  assert.deepEqual(healedManifest.dsh.profile.bundles, ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'], '自愈后包应已从 bundles 摘掉')
-
-  // 包被正常压制着（有待启用记录、但不在 bundles 里）时照常启动：自愈是幂等的空操作。
-  await manifest(['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'])
-  const allowed = await startStarterProcess({ cwd: root, env: starterEnv(home, '半行令牌', await freePort()), encoding: 'utf8', timeout: 30_000 })
-  assert.equal(allowed.status, 0, (allowed.stderr || '').trim())
-})
-
-test('启动器真跑：待启用插件清单读不出时，自愈压制失败仍拒绝起宿主', async t => {
-  const home = await isolatedHome(t), port = await freePort()
-  const profileDir = join(home.dshHome, 'profiles', 'teloa')
-  // 正文不是合法 JSON：readPendingPlugins 按"读不出来"处理，不当成"没有待启用插件"。
-  await writeFile(join(profileDir, 'teloa-待启用插件.json'), '{ 不是合法 JSON')
-  const refused = await startStarterProcess({ cwd: root, env: starterEnv(home, '半行令牌', port), encoding: 'utf8', timeout: 30_000 })
-  assert.notEqual(refused.status, 0, '待启用清单读不出来就不能起宿主')
-  assert.doesNotMatch(refused.stdout, /桩宿主/, '拒绝发生在起宿主之前')
-  assert.ok(!refused.stderr.includes(profileDir), '诊断不得回显路径')
-})
-
-test('启动器真跑：profile 里 @teloa/im-gateway 的模块链接指向别处时原子改回本程序目录，随后照常起宿主', async t => {
-  const home = await isolatedHome(t), port = await freePort()
-  const modules = join(home.dshHome, 'profiles', 'teloa', 'node_modules', '@teloa')
-  await mkdir(modules, { recursive: true })
-  await mkdir(join(home.base, '别处的包'))
-  await symlink(join(home.base, '别处的包'), join(modules, 'im-gateway'))
-  const started = await startStarterProcess({ cwd: root, env: starterEnv(home, '半行令牌', port), encoding: 'utf8', timeout: 30_000 })
-  assert.equal(started.status, 0, (started.stderr || '').trim())
-  assert.equal(await realpath(join(modules, 'im-gateway')), await realpath(join(root, 'packages', 'im-gateway')))
-  // 启动器按全部随附扩展补链：本地中文检索的链接同样指向本程序目录，且不留临时链接
-  assert.equal(await realpath(join(modules, 'local-embedding')), await realpath(join(root, 'packages', 'local-embedding')))
-  assert.deepEqual(await readdir(modules), ['im-gateway', 'local-embedding'], '不留临时链接')
-})
-
-test('启动器真跑：profile 里 @teloa/im-gateway 的模块位置是无法修正的实体目录时拒绝起宿主', async t => {
-  const home = await isolatedHome(t), port = await freePort()
-  const modules = join(home.dshHome, 'profiles', 'teloa', 'node_modules', '@teloa')
-  await mkdir(join(modules, 'im-gateway'), { recursive: true })
-  const refused = await startStarterProcess({ cwd: root, env: starterEnv(home, '半行令牌', port), encoding: 'utf8', timeout: 30_000 })
-  assert.notEqual(refused.status, 0, '实体目录不能替换就不能起宿主')
-  assert.doesNotMatch(refused.stdout, /桩宿主/, '拒绝发生在起宿主之前')
-  assert.match(refused.stderr, /官方扩展来源/)
-  assert.ok(!refused.stderr.includes(home.base), '诊断不得回显路径')
-})
-
-test('启动器真跑：源码 profile 登记的 IM 来源不是本程序目录时补登记并加载内置组合，本地检索只登记', async t => {
-  const home = await isolatedHome(t), port = await freePort()
-  const profileDir = join(home.dshHome, 'profiles', 'teloa')
-  await mkdir(join(home.base, '旧程序目录'))
-  await writeFile(join(profileDir, 'package.json'), JSON.stringify({
-    name: 'teloa-profile', private: true,
-    dependencies: { '@teloa/bundle': 'link:' + join(root, 'packages', 'bundle'), '@teloa/im-gateway': 'link:' + join(home.base, '旧程序目录') },
-    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'], patchReload: 'startup' } },
-  }, null, 2) + '\n')
-  const started = await startStarterProcess({ cwd: root, env: starterEnv(home, '半行令牌', port), encoding: 'utf8', timeout: 120_000 })
-  assert.equal(started.status, 0, (started.stderr || '').trim())
-  assert.doesNotMatch(started.stderr, /补登记未完成/)
-  const manifest = JSON.parse(await readFile(join(profileDir, 'package.json'), 'utf8'))
-  assert.equal(manifest.dependencies['@teloa/im-gateway'], 'link:' + join(root, 'packages', 'im-gateway'))
-  assert.deepEqual(manifest.dsh.profile.bundles, [...defaultTeloaBundles, '@deepseek-ai/dsh-experimental-auto-review'], 'Team、内置 IM、语音与 Auto 审核器默认加载，不自动更改权限')
-  assert.equal(manifest.dependencies['@teloa/local-embedding'], 'link:' + join(root, 'packages', 'local-embedding'))
-  assert.equal(manifest.teloa.voiceInputDefaultV1, true)
-  assert.equal(await realpath(join(profileDir, 'node_modules', '@teloa', 'im-gateway')), await realpath(join(root, 'packages', 'im-gateway')))
-})
-
-test('启动器真跑：源码/容器补登记不经包管理器——第三方依赖装不上时照常加载内置组合，保留第三方登记与原渠道', async t => {
-  const home = await isolatedHome(t), port = await freePort()
-  const profileDir = join(home.dshHome, 'profiles', 'teloa')
-  // 第三方依赖指向不存在的本地目录：任何一次包管理器安装都会整体失败；补登记若仍经包管理器就会失败并推迟迁移。
-  await writeFile(join(profileDir, 'package.json'), JSON.stringify({
-    name: 'teloa-profile', private: true,
-    dependencies: { '@teloa/bundle': 'link:' + join(root, 'packages', 'bundle'), '@vendor/missing': 'file:' + join(home.base, '不存在') },
-    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@teloa/bundle', '@vendor/missing'], patchReload: 'startup' } },
-  }, null, 2) + '\n')
-  await mkdir(join(home.runtimeRoot, 'im-gateway'), { recursive: true })
-  const channels = JSON.stringify({ channels: [{ kind: 'telegram', id: 'stub' }] })
-  await writeFile(join(home.runtimeRoot, 'im-gateway', 'channels.json'), channels)
-  const started = await startStarterProcess({ cwd: root, env: starterEnv(home, '半行令牌', port), encoding: 'utf8', timeout: 30_000 })
-  assert.equal(started.status, 0, (started.stderr || '').trim())
-  assert.doesNotMatch(started.stderr, /补登记未完成|迁移未完成/)
-  const manifest = JSON.parse(await readFile(join(profileDir, 'package.json'), 'utf8'))
-  assert.equal(manifest.dependencies['@teloa/im-gateway'], 'link:' + join(root, 'packages', 'im-gateway'))
-  assert.equal(manifest.dependencies['@vendor/missing'], 'file:' + join(home.base, '不存在'), '第三方登记原样保留')
-  assert.deepEqual(manifest.dsh.profile.bundles, [...defaultTeloaBundles, '@vendor/missing', '@deepseek-ai/dsh-experimental-auto-review'], '保留第三方组合顺序并补入 Auto 审核器')
-  assert.equal(manifest.teloa.voiceInputDefaultV1, true)
-  await assert.rejects(stat(join(profileDir, 'teloa-官方扩展.json')), { code: 'ENOENT' }, '内置 IM 不再写旧可选迁移票据')
-  assert.equal(await readFile(join(home.runtimeRoot, 'im-gateway', 'channels.json'), 'utf8'), channels, '默认加载不重配或启用渠道')
-  assert.equal(await realpath(join(profileDir, 'node_modules', '@teloa', 'im-gateway')), await realpath(join(root, 'packages', 'im-gateway')))
-})
-
-test('启动器真跑：--version 等检查分支不做补登记与迁移，也不告警', async t => {
-  const home = await isolatedHome(t), port = await freePort()
-  const profileDir = join(home.dshHome, 'profiles', 'teloa')
-  const text = JSON.stringify({
-    name: 'teloa-profile', private: true,
-    dependencies: { '@teloa/bundle': 'link:' + join(root, 'packages', 'bundle') },
-    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@teloa/bundle'], patchReload: 'startup' } },
-  }, null, 2) + '\n'
-  await writeFile(join(profileDir, 'package.json'), text)
-  await mkdir(join(home.runtimeRoot, 'im-gateway'), { recursive: true })
-  await writeFile(join(home.runtimeRoot, 'im-gateway', 'channels.json'), JSON.stringify({ channels: [{ kind: 'telegram', id: 'stub' }] }))
   const checked = spawnSync(process.execPath, [starter, '--version'], { cwd: root, env: starterEnv(home, '无地址', port), encoding: 'utf8', timeout: 30_000 })
   assert.equal(checked.status, 0, (checked.stderr || '').trim())
-  assert.equal(checked.stderr, '', '检查分支的 stderr 被安装准备逐字核对，不能有告警')
-  assert.equal(await readFile(join(profileDir, 'package.json'), 'utf8'), text, '不补登记、不启用')
-  await assert.rejects(stat(join(profileDir, 'teloa-官方扩展.json')), { code: 'ENOENT' }, '不写迁移记录')
-})
-
-test('启动器真跑：旧可选迁移记录损坏不再读取；模块链接正确时仍只加载已登记官方来源的 IM', async t => {
-  for (const registered of [false, true]) {
-    const home = await isolatedHome(t), port = await freePort()
-    const profileDir = join(home.dshHome, 'profiles', 'teloa')
-    await mkdir(join(profileDir, 'node_modules', '@teloa'), { recursive: true })
-    await symlink(join(root, 'packages', 'im-gateway'), join(profileDir, 'node_modules', '@teloa', 'im-gateway'))
-    if (registered) {
-      const manifest = JSON.parse(await readFile(join(profileDir, 'package.json'), 'utf8'))
-      manifest.dependencies = { '@teloa/im-gateway': 'link:' + join(root, 'packages', 'im-gateway') }
-      await writeFile(join(profileDir, 'package.json'), JSON.stringify(manifest))
-    }
-    const legacyRecord = '{ 不是合法 JSON'
-    await writeFile(join(profileDir, 'teloa-官方扩展.json'), legacyRecord)
-    const started = await startStarterProcess({ cwd: root, env: starterEnv(home, '半行令牌', port), encoding: 'utf8', timeout: 30_000 })
-    assert.equal(started.status, 0, (started.stderr || '').trim())
-    assert.doesNotMatch(started.stderr, /官方扩展迁移未完成/)
-    assert.equal(await readFile(join(profileDir, 'teloa-官方扩展.json'), 'utf8'), legacyRecord, '保留旧票据，不读取或改写')
-    const manifest = JSON.parse(await readFile(join(profileDir, 'package.json'), 'utf8'))
-    assert.equal(manifest.dsh.profile.bundles.includes('@teloa/im-gateway'), registered, '模块链接不能替代官方来源登记')
-  }
-})
-
-test('启动器真跑：--dump-config 等检查分支不建工作区目录', async t => {
-  const home = await isolatedHome(t), port = await freePort()
-  // 检查分支借真实 DSH 做配置转储，用正式 DSH_HOME 里已经准备好的 profile，不换桩宿主；
-  // 只把运行目录挪到临时位置，用来观察这条分支到底建不建工作区。
-  const env = starterEnv(home, '半行令牌', port)
-  delete env.TELOA_DSH_HOME
-  delete env.TELOA_DSH_STUB_HOST
-  const result = spawnSync(process.execPath, [starter, '--dump-config'], { cwd: root, env, encoding: 'utf8', timeout: 120_000 })
-  assert.equal(result.status, 0, (result.stderr || '').trim())
+  assert.equal(checked.stderr, '', '检查分支不能有告警')
+  assert.match(checked.stdout.trim(), /^\d+\.\d+\.\d+/)
   await assert.rejects(stat(home.workspace), { code: 'ENOENT' }, '检查分支不该把工作区目录建出来')
 })
 
@@ -589,12 +430,12 @@ test('启动器真跑：桩宿主白名单拒绝指向仓库外的软链与不�
   await symlink(target, link)
   t.after(() => rm(link, { force: true }))
 
-  const linked = await runStarter(t, '半行令牌', { TELOA_DSH_STUB_HOST: 'tests/fixtures/临时软链宿主.mjs' })
+  const linked = await runStarter(t, '半行令牌', { TELOA_SOLARIS_STUB_HOST: 'tests/fixtures/临时软链宿主.mjs' })
   assert.notEqual(linked.status, 0, '指向仓库外的软链必须被拒绝')
   assert.match(linked.stderr, /^桩宿主只能是本仓库 tests 目录下的 \.mjs 脚本。$/m)
   assert.doesNotMatch(linked.stdout, /桩宿主/, '拒绝发生在起宿主之前')
 
-  const missing = await runStarter(t, '半行令牌', { TELOA_DSH_STUB_HOST: 'tests/fixtures/不存在的宿主.mjs' })
+  const missing = await runStarter(t, '半行令牌', { TELOA_SOLARIS_STUB_HOST: 'tests/fixtures/不存在的宿主.mjs' })
   assert.notEqual(missing.status, 0, '不存在的桩宿主路径必须被拒绝')
   assert.match(missing.stderr, /^桩宿主只能是本仓库 tests 目录下的 \.mjs 脚本。$/m)
 })

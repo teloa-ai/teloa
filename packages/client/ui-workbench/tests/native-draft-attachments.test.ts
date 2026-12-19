@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {brandString} from '@deepseek-ai/dsh-brand'
-import type {InputState,ComposerAttachment,DraftAttachmentId} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import {brandString} from '../src/client/platform/index.ts'
+import type {InputState,ComposerAttachment,DraftAttachmentId} from '../src/client/platform/index.ts'
 import {persistNativeDraftAttachments} from '../src/client/native-draft-attachments.ts'
 import {validDraftFile,type DraftAttachmentStore,type SavedDraftAttachments} from '../src/client/draft-attachment-store.ts'
 function source<T>(value:T){const listeners=new Set<()=>void>();return {getSnapshot:()=>value,subscribe:(fn:()=>void)=>{listeners.add(fn);return()=>{listeners.delete(fn)}},set(next:T){value=next;for(const fn of [...listeners])fn()}}}

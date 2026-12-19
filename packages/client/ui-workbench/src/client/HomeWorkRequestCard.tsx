@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react'
 import {RefreshCw} from 'lucide-react'
-import type {ToolCallViewProps} from '@deepseek-ai/dsh-client-ui-tool/client'
+import type {ToolCallViewProps} from "./platform/index.js"
 import {useI18n} from './i18n/provider.js'
 import {localizeWorkError} from './i18n/errors.js'
 import {useBusinessScopes} from './business-scope-context.js'

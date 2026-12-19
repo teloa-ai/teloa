@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type {SessionEventLikeEntry} from '@deepseek-ai/dsh-api-session-controller/client'
+import type {SessionEventLikeEntry} from '../src/client/platform/index.ts'
 import {collectConversationOverviewResources} from '../src/client/conversation-overview-resources.ts'
 
 const event=(seq:number,type:string,data:unknown,time=1000+seq,sourceEventSeqs?:number[])=>({type:'event',event:{seq,type,data,time,...(sourceEventSeqs?{sourceEventSeqs}:{})}}) as unknown as SessionEventLikeEntry

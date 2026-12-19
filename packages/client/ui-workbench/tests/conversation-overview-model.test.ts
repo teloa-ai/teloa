@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type {SessionBinding,SessionEventLikeEntry} from '@deepseek-ai/dsh-api-session-controller/client'
+import type {SessionBinding,SessionEventLikeEntry} from '../src/client/platform/index.ts'
 import {conversationOverviewRound,conversationOverviewRounds,conversationOverviewRoundScopes,conversationOverviewRoundEntries,projectConversationOverviewSnapshot,createConversationOverviewModel,type ConversationOverviewInput,type ConversationOverviewJob} from '../src/client/conversation-overview-model.ts'
 
 const event=(seq:number,type:string,data:unknown,time=seq*100)=>({type:'event',event:{seq,type,data,time,...(type==='user/message'?{surfaceOp:'append'}:{})}}) as SessionEventLikeEntry

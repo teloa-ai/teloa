@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type {ISessions,SessionBinding,SessionEventLikeEntry} from '@deepseek-ai/dsh-api-session-controller/client'
-import type {IJobs} from '@deepseek-ai/dsh-api-job-controller/client'
+import type {ISessions,SessionBinding,SessionEventLikeEntry} from '../src/client/platform/index.ts'
+import type {IJobs} from '../src/client/platform/index.ts'
 import type {ToolResourceUseSnapshot,ExternalHarnessWorkView} from '@teloa/contract'
 import {createConversationOverviewSession,type ConversationOverviewSessionOptions} from '../src/client/conversation-overview-session.ts'
 

@@ -79,14 +79,10 @@ export async function assertCompletedPreparedDatabase(db:PauseReader,input:Compl
  const marker=(await db.query('select id from public.teloa_installation')).rows
  if(marker.length!==1||marker[0]!.id!==input.installId)throw denied()
 }
-async function fixedProfile(state:InstallState,sourceRoot:string){
- const yaml=createRequire(join(sourceRoot,'package.json'))('yaml') as {parse:(text:string)=>unknown},directory=join(state.layout.dshHome,'profiles/teloa'),names=['package.json','cordis.yml','cordis.patch.yml'],bytes=await Promise.all(names.map(name=>readFile(join(directory,name))))
- const pkg=JSON.parse(bytes[0]!.toString()),base=yaml.parse(bytes[1]!.toString()),patch=yaml.parse(bytes[2]!.toString())
- const bundles=['@deepseek-ai/dsh-base','@deepseek-ai/dsh-web-app','@deepseek-ai/dsh-experimental-agent-team-profile','@teloa/bundle','@teloa/im-gateway','@deepseek-ai/dsh-experimental-voice-input-bundle','@deepseek-ai/dsh-experimental-auto-review']
- if(!isDeepStrictEqual(pkg.dsh?.profile?.bundles,bundles)||!isDeepStrictEqual(base,[])||!Array.isArray(patch)||patch.some(row=>!row||typeof row!=='object'||!['@deepseek-ai/dsh-llm-pi-ai','@deepseek-ai/dsh-agent-default-model'].includes(row.name)||row.disabled===true)||new Set(patch.map(row=>row.name)).size!==patch.length)throw Error('此具名维护仅支持固定默认原生模块；自定义配置需先按其正式收口流程处理。')
+async function fixedProfile(state:InstallState,_sourceRoot:string){
  const channelsPath=join(state.layout.runtimeRoot,'im-gateway/channels.json'),channels=await optional(channelsPath) as {channels?:Array<{enabled?:unknown}>}|undefined
  if(channels!==undefined&&(!isDeepStrictEqual(Object.keys(channels),['channels'])||!Array.isArray(channels.channels)||channels.channels.some(row=>row?.enabled!==false)))throw Error('此具名维护不支持启用或状态不明的外部渠道，请先按原渠道正式收口。')
- return {...Object.fromEntries(names.map((name,index)=>[name,maintenanceDigest(bytes[index]!)])),channels:channels===undefined?'absent':maintenanceDigest(await readFile(channelsPath))}
+ return {channels:channels===undefined?'absent':maintenanceDigest(await readFile(channelsPath))}
 }
 type ReservationRun={id:string;owner_id:string;request_id:string;task_id:string;role_id:string;task_version:number;role_version:number;session_id:string;link_version:number;agent_preset_id:string;request_spec:Record<string,unknown>}
 type HandoffParty={kind:'self'}|{kind:'role';roleId:string;roleVersion:number}
@@ -202,7 +198,7 @@ export async function verifyPreparedMaintenanceMigration(state:InstallState,back
  assertPreparedExitWindow(await readPrivateJson(p['exit-issued']),receipt,bindingSha)
  await assertMaintenanceExited(sourceState,await maintenanceHelper(state.layout.releaseRoot),intent.processes,receipt,bindingSha)
  if(!isDeepStrictEqual(await fixedProfile(sourceState,state.layout.releaseRoot),intent.profileHashes))throw denied()
- const actualNative=await withReleaseModule(sourceState.layout.releaseRoot,'packages/harness-dsh/lib/prepared-maintenance-inspection.js',async value=>{const api=value as NativeInspectionModule;if(typeof api.inspectPreparedMaintenanceNative!=='function')throw denied();return api.inspectPreparedMaintenanceNative({dshHome:state.layout.dshHome,expectedCwd:state.layout.workspaceRoot,sessionId:intent.run.sessionId,agentPresetId:intent.run.agentPresetId})})
+ const actualNative=await withReleaseModule(sourceState.layout.releaseRoot,'packages/harness-solaris/lib/maintenance/inspection.js',async value=>{const api=value as NativeInspectionModule;if(typeof api.inspectPreparedMaintenanceNative!=='function')throw denied();return api.inspectPreparedMaintenanceNative({dshHome:state.layout.dshHome,expectedCwd:state.layout.workspaceRoot,sessionId:intent.run.sessionId,agentPresetId:intent.run.agentPresetId})})
  if(!isDeepStrictEqual(native,actualNative))throw denied()
  const pool=await databasePool(sourceState)
  try{
@@ -246,7 +242,7 @@ export async function maintainPreparedRun(state:InstallState,input:{runId:string
  if(!uuid(input.runId)||!exactVersion(input.targetVersion)||input.confirm!==true)throw denied()
  const lease=installationLease(state),candidate=await verifyRelease(sourceRoot),helper=await maintenanceHelper(sourceRoot)
  let p=await paths(state)
- if(candidate.version!==input.targetVersion||!canUseData(candidate,candidate.dataVersion)||candidate.dshVersion!=='0.2.1-rc.2')throw denied()
+ if(candidate.version!==input.targetVersion||!canUseData(candidate,candidate.dataVersion))throw denied()
  let intent=await optional(p.intent) as Intent|undefined
  if(input.existingTargetOnly&&(!intent||state.phase!=='maintenance'&&!(input.finish&&state.phase==='stopped')))throw denied()
  let previous:Intent|undefined,previousProof:object|undefined,created=false
@@ -256,7 +252,7 @@ export async function maintainPreparedRun(state:InstallState,input:{runId:string
  }
  if(!intent){
   if(input.finish||state.phase!=='ready'||state.version===input.targetVersion)throw denied()
-  const source=await verifyRelease(state.layout.releaseRoot);assertPreparedMaintenanceData(source,candidate);if(source.version!==state.version||source.dshVersion!==candidate.dshVersion)throw denied()
+  const source=await verifyRelease(state.layout.releaseRoot);assertPreparedMaintenanceData(source,candidate);if(source.version!==state.version)throw denied()
   const profileHashes=await fixedProfile(state,sourceRoot),pool=await databasePool(state);let run:Run,database:Intent['database'],selection:PauseSelection
   try{run=await readRun(state,pool,input.runId,source);database=await databaseIdentity(state,pool);selection=await readPreparedMaintenancePause(pool,run)}finally{await pool.end()}
   const processes=await captureMaintenanceProcesses(state,helper),home=await lstat(state.layout.home),requestId=randomUUID()
@@ -277,7 +273,7 @@ export async function maintainPreparedRun(state:InstallState,input:{runId:string
   lease();p.assertCurrent();await writeInstall({...state,phase:'maintenance'})
  }
  const sourceState={...state,version:intent.sourceVersion,layout:await resolveLayout({home:state.layout.home,workspace:state.layout.workspaceRoot,version:intent.sourceVersion}),phase:'maintenance' as const},bindingSha=maintenanceDigest(JSON.stringify(intent))
- const source=await verifyRelease(sourceState.layout.releaseRoot);assertPreparedMaintenanceData(source,candidate);if(source.version!==intent.sourceVersion||source.dshVersion!==candidate.dshVersion)throw denied()
+ const source=await verifyRelease(sourceState.layout.releaseRoot);assertPreparedMaintenanceData(source,candidate);if(source.version!==intent.sourceVersion)throw denied()
  const guard=()=>{lease();p.assertCurrent();const current=JSON.parse(readFileSync(join(state.layout.instanceRoot,'state.json'),'utf8')),home=lstatSync(state.layout.home),control=JSON.parse(readFileSync(join(state.layout.instanceRoot,'control.json'),'utf8'));if(current.id!==state.id||current.phase!=='maintenance'&&!(input.finish&&state.phase==='stopped'&&current.phase==='stopped')||current.layout?.home!==intent!.home||current.layout?.workspaceRoot!==state.layout.workspaceRoot||![intent!.sourceVersion,intent!.targetVersion].includes(current.version)||current.layout.releaseRoot!==join(intent!.home,'releases',current.version)||home.isSymbolicLink()||home.dev!==intent!.homeDevice||home.ino!==intent!.homeInode||!isDeepStrictEqual(JSON.parse(readFileSync(p.intent,'utf8')),intent)||['pid','startedAt','nonce','installId','port'].some(key=>Reflect.get(control,key)!==Reflect.get(intent!.processes.control,key)))throw denied()}
  async function databaseCurrent(){guard();const pool=await databasePool(sourceState);try{
   const marker=(await pool.query('select id,data_version from teloa_installation')).rows,current=JSON.parse(readFileSync(join(state.layout.instanceRoot,'state.json'),'utf8'))
@@ -317,7 +313,7 @@ export async function maintainPreparedRun(state:InstallState,input:{runId:string
  assertPreparedExitWindow(await optional(p['exit-issued']),receipt,bindingSha)
  if(!pause)throw denied();guard();await assertMaintenanceExited(sourceState,helper,intent.processes,receipt,bindingSha);await databaseCurrent()
  if(!isDeepStrictEqual(await fixedProfile(sourceState,sourceRoot),intent.profileHashes))throw denied()
- const native=await withReleaseModule(sourceRoot,'packages/harness-dsh/lib/prepared-maintenance-inspection.js',async value=>{const api=value as NativeInspectionModule;if(typeof api.inspectPreparedMaintenanceNative!=='function')throw denied();return api.inspectPreparedMaintenanceNative({dshHome:state.layout.dshHome,expectedCwd:state.layout.workspaceRoot,sessionId:intent.run.sessionId,agentPresetId:intent.run.agentPresetId})})
+ const native=await withReleaseModule(sourceRoot,'packages/harness-solaris/lib/maintenance/inspection.js',async value=>{const api=value as NativeInspectionModule;if(typeof api.inspectPreparedMaintenanceNative!=='function')throw denied();return api.inspectPreparedMaintenanceNative({dshHome:state.layout.dshHome,expectedCwd:state.layout.workspaceRoot,sessionId:intent.run.sessionId,agentPresetId:intent.run.agentPresetId})})
  const savedNative=await optional(p.native);if(savedNative&&!isDeepStrictEqual(savedNative,native))throw denied();if(!savedNative)await durable(p.native,native)
  const stopped=async()=>{guard();await assertMaintenanceExited(sourceState,helper,intent!.processes,receipt!,bindingSha);await databaseCurrent()}
  if(!await optional(join(intent.backup,'backup-manifest.json')))await createPreparedMaintenanceBackup(sourceState,intent.backup,{bindingSha256:bindingSha,receipt:{intent,processReceipt:receipt,native},assertCurrent:stopped})
@@ -445,7 +441,6 @@ export async function withPreparedUpgradeLineage<T>(state:InstallState,previous:
  if(!canUpgradeData(first,oldBackup.dataVersion))throw denied()
  // 明确恢复允许本人已正常修改/还原的配置；冻结本次当前profile直到发布，不冒充历史profile。
  if(ordinaryBackup){const backup=await (await import('./maintenance.ts')).verifyBackup(ordinaryBackup);if(backup.installId!==state.id||backup.version!==state.version||backup.dataVersion!==source.dataVersion)throw denied()}
- for(const name of ['package.json','cordis.yml','cordis.patch.yml']){const path=join(state.layout.dshHome,'profiles/teloa',name),info=await lstat(path);if(!info.isFile()||info.isSymbolicLink())throw denied();files.set(path,await readFile(path))}
  await guard()
  // initialize:false且必须有真实旧备份：只启动本安装DB并检查既有marker，绝不认领空库/迁移/初始化。
  let pool:Awaited<ReturnType<typeof databasePool>>|undefined,db:Awaited<ReturnType<typeof databasePool>>|undefined
@@ -463,7 +458,6 @@ export async function withPreparedUpgradeLineage<T>(state:InstallState,previous:
    const manifest=await verifySubmissionMaintenanceBackup(i.backup,{installId:state.id,home:state.layout.home,bindingSha256:maintenanceDigest(JSON.stringify(i))}),saved=await bound(join(i.backup,'maintenance-receipt.json'))
    if(manifest.version!==i.sourceVersion||!isDeepStrictEqual(saved,{intent:i,processReceipt:receipt,native,bindingSha256:maintenanceDigest(JSON.stringify(i))}))throw denied()
    await bound(join(i.backup,'backup-manifest.json'))
-   for(const name of ['package.json','cordis.yml','cordis.patch.yml'])if(maintenanceDigest(await readFile(join(i.backup,'dsh/profiles/teloa',name)))!==i.profileHashes[name])throw denied()
    // 完整配置绑定包括用户名/密码/host/DB/协议/所有额外字段；Docker只容许已经证明的动态port。
    const historical=await readPrivateJson(join(i.backup,'runtime/database.json'))
    await assertPreparedUpgradeDatabase(db,{state,current:currentConfig,historical,database:i.database,source})

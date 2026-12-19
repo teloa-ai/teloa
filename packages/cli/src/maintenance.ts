@@ -150,8 +150,8 @@ async function assertNoRuns(state:InstallState,dataVersion:number):Promise<void>
  }finally{await pool.end()}
 }
 /** `$DSH_HOME/.env` 可能含明文密钥，与凭据一样不随备份；备份与恢复输出提示本人自行保存。 */
-export const dshEnvBackupNotice='DSH 目录下的 .env 可能含明文密钥，未包含在备份中；如需保留请自行另存到受保护的位置。'
-export const dshEnvRestoreNotice=(dshHome:string)=>'DSH 目录下的 .env 不随备份恢复；如原安装有需要的设置，请自行放回 '+join(dshHome,'.env')+'（仅本人可读，0600）。'
+export const dshEnvBackupNotice='运行目录下的 .env 可能含明文密钥，未包含在备份中；如需保留请自行另存到受保护的位置。'
+export const dshEnvRestoreNotice=(dshHome:string)=>'运行目录下的 .env 不随备份恢复；如原安装有需要的设置，请自行放回 '+join(dshHome,'.env')+'（仅本人可读，0600）。'
 /** 调用方须核验旧安装归属及生成来源；默认仍拒绝所有缺失链接。 */
 export interface BackupCopyOptions{
  allowMissingGeneratedLink?:(input:Readonly<{source:string,path:string,target:string}>)=>boolean|Promise<boolean>
@@ -161,7 +161,7 @@ export interface BackupCopyOptions{
 /** 复用来源发行的固定锁和只读全树校验，不执行安装，不按目录名字直接省略。 */
 export async function managedRuntimePackageChecks(root:string,releaseRoot:string):Promise<ReadonlyMap<string,()=>Promise<boolean>>>{
  const checks=new Map<string,()=>Promise<boolean>>()
- const path=join(releaseRoot,'packages/harness-dsh/lib/managed-package-install.js')
+ const path=join(releaseRoot,'packages/harness-solaris/lib/managed-packages/managed-package-install.js')
  const info=await lstat(path).catch(error=>{if((error as NodeJS.ErrnoException).code==='ENOENT')return undefined;throw error})
  // 早期发行没有受管安装器时沿默认严格备份，不凭名字省略任何数据。
  if(!info)return checks
@@ -440,7 +440,7 @@ export async function restoreBackup(archive:string,targetHome:string,database:Da
   // 其余数据已恢复并停在 stopped；旧明文凭据最后导入，存储不可用时不回滚已恢复的数据，只报告未导入项。
   const stopped:InstallState={...state,phase:'stopped'},legacy=await readLegacyBackupCredentials(backupRoot,manifest)
   if(legacy.yaml===undefined&&!Object.keys(legacy.mcp).length)return {...stopped,credentials:{imported:[],failed:legacy.dropped}}
-  const tools=await import(pathToFileURL(join(layout.releaseRoot,'packages/harness-dsh/lib/credentials/maintenance.js')).href)
+  const tools=await import(pathToFileURL(join(layout.releaseRoot,'packages/harness-solaris/lib/credentials/maintenance.js')).href)
   try{
    const result=await tools.importLegacyCredentials(layout.dshHome,{...(legacy.yaml===undefined?{}:{yaml:legacy.yaml}),mcp:legacy.mcp}) as {imported:string[];failed:string[]}
    return {...stopped,credentials:{imported:result.imported,failed:[...result.failed,...legacy.dropped]}}

@@ -1,5 +1,5 @@
-import type {Context} from '@deepseek-ai/cordis'
-import type {ISidebarRight} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type {Context} from "./platform/index.js"
+import type {ISidebarRight} from "./platform/index.js"
 
 export const WORK_CONTEXT_INJECT=['sessions','conversation','connection','uiConversation','sidebarRight','uiWorkspace'] as const
 

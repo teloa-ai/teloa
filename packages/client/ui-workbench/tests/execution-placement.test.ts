@@ -125,8 +125,7 @@ async function settingsSections(){
   if(id==='./application-presentation.js')return presentationModule
   if(id==='./workspace-management.js')return {WorkspaceManagement:class{dispose(){}}}
   if(id==='./main-session.js')return {mainSessionSource:()=>({})}
-  if(id==='@deepseek-ai/dsh-brand')return {brandString:(value:unknown)=>value}
-  if(id==='@deepseek-ai/dsh-client-ui-slots')return {resolveSlotLabel:(value:unknown)=>value}
+  if(id==='./platform/index.js')return {brandString:(value:unknown)=>value,resolveSlotLabel:(value:unknown)=>value}
   if(id==='./i18n/locale.js')return {resolveProductLocale:()=> 'zh-CN'}
   if(['./LocalModelsSettings.js','./EmployeeIntegrationSettings.js','./SettingsShell.js','./WorkspaceSettings.js','./ImChannelsSettingsPage.js'].includes(id))return new Proxy({},{get:(_,key)=>key==='__esModule'?false:function Component(){return null}})
   throw Error('unexpected import '+id+' from settings-integration.ts')

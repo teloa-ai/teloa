@@ -12,7 +12,7 @@ test('真实发行入口接受稳定版及正整数 RC，路径与空白版本�
  const entry=fileURLToPath(new URL('../scripts/生成发行包.mjs',import.meta.url)),output=join(root,'output')
  for(const version of ['0.2.11','0.2.11-rc.1','0.2.11-rc.12']){
   const result=spawnSync(process.execPath,[entry,version,output],{cwd:root,encoding:'utf8',timeout:10000})
-  assert.equal(result.status,1);assert.match(result.stderr,/dsh-baseline\.json/,'合法版本已进入正常来源读取，而非被版本门拒绝')
+  assert.equal(result.status,1);assert.match(result.stderr,/harness-solaris\/package\.json/,'合法版本已进入正常来源读取，而非被版本门拒绝')
  }
  for(const version of ['', '../0.2.11','0.2.11/other','0.2.11;echo unsafe',' 0.2.11','0.2.11\n','0.2.11-rc.1\n','0.2.11-rc.0','0.2.11-rc.01','0.2.11-rc.-1','0.2.11-beta.1','next']){
   const result=spawnSync(process.execPath,[entry,version,output],{cwd:root,encoding:'utf8',timeout:10000})
@@ -105,7 +105,7 @@ test('SDK 的实现、类型和契约入口同时保留',async t=>{
 })
 test('本地嵌入发行包含运行配方、固定工件清单及来源许可，不包含模型权重',async t=>{
  assert.equal(typeof api.prepareReleasePackage,'function','缺少检索运行资产装配')
- const options=await fixture(t,'local-embedding',{name:'@teloa/local-embedding',exports:'./src/index.ts'},{'src/index.ts':'export{}','lib/index.js':'export{}','cordis.patch.yml':'[]','runtime/assets.json':'{"model":"fixed"}','runtime/onnxruntime.json':'{"recipe":"fixed"}','runtime/model.onnx':'private binary','PROVENANCE.md':'origin','LICENSE-MODEL':'license'})
+ const options=await fixture(t,'local-embedding',{name:'@teloa/local-embedding',exports:'./src/index.ts'},{'src/index.ts':'export{}','lib/index.js':'export{}','runtime/assets.json':'{"model":"fixed"}','runtime/onnxruntime.json':'{"recipe":"fixed"}','runtime/model.onnx':'private binary','PROVENANCE.md':'origin','LICENSE-MODEL':'license'})
  await api.prepareReleasePackage(options)
  const dir=join(options.stage,'packages/local-embedding')
  for(const file of ['runtime/assets.json','runtime/onnxruntime.json','PROVENANCE.md','LICENSE-MODEL'])assert.ok((await stat(join(dir,file))).isFile())
@@ -139,33 +139,33 @@ test('当前tsconfig的TS/TSX/MTS/CTS输出及原样复制资产都能保留',as
 })
 
 const clientFiles={
- 'src/index.ts':'export{}','src/client/index.ts':'export{}','src/client/chart.ts':'export{}','src/client/guest.tsx':'export{}','src/client/guest-styles.ts':'export{}',
- '../tsdown.preset.ts':'export function clientBundle(){};export function clientChunk(){};export function standaloneClientBundle(){}',
- 'tsdown.config.ts':"import {clientBundle,clientChunk,standaloneClientBundle} from '../tsdown.preset.ts';const configs=clientBundle('@teloa/client-ui-workbench','src/client/index.ts');const chart=clientChunk('@teloa/client-ui-workbench','chart','src/client/chart.ts');export default [...configs,chart,standaloneClientBundle('@teloa/client-ui-workbench','src/client/guest.tsx','src/client/guest-styles.ts')];",
- 'lib/types/index.js':'export{}','lib/types/index.d.ts':'export{}','lib/types/client/index.js':'export{}','lib/types/client/index.d.ts':'export{}',
- 'lib/index.js':'export{}','lib/client.js':'window.__ModuleLoader__.load({})','lib/client.chart.js':'window.__ModuleLoader__.load({})','lib/guest.js':'export{}',
+ 'src/index.ts':'export{}','src/client/app.tsx':'export{}','src/client/chart.ts':'export{}','src/client/guest.tsx':'export{}','src/client/guest-styles.ts':'export{}',
+ '../tsdown.preset.ts':'export function nodeLibraryBundle(){};export function standaloneAppBundle(){};export function standaloneBrowserChunk(){};export function standaloneClientBundle(){}',
+ 'tsdown.config.ts':"import {nodeLibraryBundle,standaloneAppBundle,standaloneBrowserChunk,standaloneClientBundle} from '../tsdown.preset.ts';const app=standaloneAppBundle('@teloa/client-ui-workbench','src/client/app.tsx','app');const chart=standaloneBrowserChunk('@teloa/client-ui-workbench','chart','src/client/chart.ts');export default [nodeLibraryBundle('lib/types/index.js'),app,chart,standaloneClientBundle('@teloa/client-ui-workbench','src/client/guest.tsx','src/client/guest-styles.ts')];",
+ 'lib/types/index.js':'export{}','lib/types/index.d.ts':'export{}','lib/types/client/app.js':'export{}','lib/types/client/app.d.ts':'export{}',
+ 'lib/index.js':'export{}','lib/app.js':'export{}','lib/index.html':'<!doctype html><title>Teloa</title>','lib/chart.js':'export{}','lib/guest.js':'export{}',
 }
-test('工作台tsc类型目录和明确配置的host/client/chunk/guest打包输出保留',async t=>{
- const options=await fixture(t,'client/ui-workbench',{name:'@teloa/client-ui-workbench',exports:{'.':{types:'./lib/types/index.d.ts',default:'./lib/index.js'},'./client':'./lib/client.js','./guest':'./lib/guest.js'}},clientFiles);await api.prepareReleasePackage(options)
- for(const path of ['lib/index.js','lib/client.js','lib/client.chart.js','lib/guest.js','lib/types/client/index.d.ts'])assert.ok((await stat(join(options.stage,'packages/client/ui-workbench',path))).isFile())
+test('工作台tsc类型目录和明确配置的host/app/chunk/guest打包输出保留',async t=>{
+ const options=await fixture(t,'client/ui-workbench',{name:'@teloa/client-ui-workbench',exports:{'.':{types:'./lib/types/index.d.ts',default:'./lib/index.js'},'./app':'./lib/app.js','./guest':'./lib/guest.js'}},clientFiles);await api.prepareReleasePackage(options)
+ for(const path of ['lib/index.js','lib/app.js','lib/index.html','lib/chart.js','lib/guest.js','lib/types/client/app.d.ts'])assert.ok((await stat(join(options.stage,'packages/client/ui-workbench',path))).isFile())
 })
-test('工作台类型目录的孤立输出和没有当前构建声明的client分块均拒绝',async t=>{
- for(const orphan of ['lib/types/client/deleted-reader.js','lib/types/client/deleted-reader.d.ts','lib/client.retired.js']){
+test('工作台类型目录的孤立输出和没有当前构建声明的浏览器分块均拒绝',async t=>{
+ for(const orphan of ['lib/types/client/deleted-reader.js','lib/types/client/deleted-reader.d.ts','lib/retired.js']){
   const options=await fixture(t,'client/ui-workbench',{name:'@teloa/client-ui-workbench',exports:'./lib/index.js'},{...clientFiles,'src/client/retired.ts':'export{}',[orphan]:'export{}'})
   await assert.rejects(api.prepareReleasePackage(options),error=>error.message.includes('无当前来源')&&error.message.includes(orphan))
  }
 })
 test('仍有声明和源码但已从默认导出移除的chunk不能给陈旧输出背书',async t=>{
- const files={...clientFiles,'tsdown.config.ts':clientFiles['tsdown.config.ts'].replace('...configs,chart,','...configs,')}
+ const files={...clientFiles,'tsdown.config.ts':clientFiles['tsdown.config.ts'].replace('app,chart,','app,')}
  const options=await fixture(t,'client/ui-workbench',{name:'@teloa/client-ui-workbench',exports:'./lib/index.js'},files)
- await assert.rejects(api.prepareReleasePackage(options),/无当前来源.*lib\/client\.chart\.js/s)
+ await assert.rejects(api.prepareReleasePackage(options),/无当前来源.*lib\/chart\.js/s)
  await assert.rejects(stat(join(options.stage,'packages/client/ui-workbench')),{code:'ENOENT'})
 })
 test('默认导出的静态数组与const别名可达，未知或循环声明不推定为构建来源',async t=>{
  const original=clientFiles['tsdown.config.ts'],declarations=original.slice(0,original.indexOf('export default'))
- const valid=await fixture(t,'client/ui-workbench',{name:'@teloa/client-ui-workbench',exports:'./lib/index.js'},{...clientFiles,'tsdown.config.ts':declarations+"const selected=[...configs,chart,standaloneClientBundle('@teloa/client-ui-workbench','src/client/guest.tsx','src/client/guest-styles.ts')];const current=selected;export default current;"})
+ const valid=await fixture(t,'client/ui-workbench',{name:'@teloa/client-ui-workbench',exports:'./lib/index.js'},{...clientFiles,'tsdown.config.ts':declarations+"const selected=[nodeLibraryBundle('lib/types/index.js'),app,chart,standaloneClientBundle('@teloa/client-ui-workbench','src/client/guest.tsx','src/client/guest-styles.ts')];const current=selected;export default current;"})
  await api.prepareReleasePackage(valid)
- for(const suffix of ['export default [...configs,unknown];','const first=second;const second=first;export default first;','export default getConfigs();','export default [...chart];']){
+ for(const suffix of ['export default [app,unknown];','const first=second;const second=first;export default first;','export default getConfigs();','export default [...chart];']){
   const options=await fixture(t,'client/ui-workbench',{name:'@teloa/client-ui-workbench',exports:'./lib/index.js'},{...clientFiles,'tsdown.config.ts':declarations+suffix})
   await assert.rejects(api.prepareReleasePackage(options),/默认导出.*(?:无法确定|循环|数组)/)
  }

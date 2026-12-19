@@ -374,7 +374,7 @@ test('业务记录未提交草稿沿已核验本人 namespace 恢复；切换本
 })
 
 test('官方MutableSessionEventSource成功revise结果只刷新一次；继承历史、其它工具、失败结果不刷新',async()=>{
- const {MutableSessionEventSource}=await import(new URL('./types/client/contract/events.js',import.meta.resolve('@deepseek-ai/dsh-api-session-controller/client')).href)
+ const {MutableSessionEventSource}=await import('../src/client/platform/index.ts')
  const module=await import('../src/client/business-builder-controller.ts')
  const source=new MutableSessionEventSource();let refreshes=0
  const call=(seq:number,id:string,name='teloa_business_builder_revise')=>({type:'event',event:{type:'tool/call',seq,time:0,data:{callId:id,name,arguments:{}},surfaceOp:'none'}} as any)
@@ -551,7 +551,7 @@ test('R2 当前builder重开仍核unknown/pending/真实binding，核对和adopt
 })
 
 test('host无工具预览在原生turn/end完成或失败后回读，历史基线/补页/重复seq不重放',async()=>{
- const {MutableSessionEventSource}=await import(new URL('./types/client/contract/events.js',import.meta.resolve('@deepseek-ai/dsh-api-session-controller/client')).href)
+ const {MutableSessionEventSource}=await import('../src/client/platform/index.ts')
  const {watchBusinessBuilderRevisions}=await import('../src/client/business-builder-controller.ts')
  const end=(seq:number,kind:string)=>({type:'event',event:{type:'turn/end',seq,time:0,data:{turn:1,reason:{kind}},surfaceOp:'none'}} as any)
  const source=new MutableSessionEventSource();source.replace([end(2,'completed')],false);let reads=0;const off=watchBusinessBuilderRevisions(source,()=>reads++)

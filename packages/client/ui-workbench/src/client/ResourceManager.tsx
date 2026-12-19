@@ -16,7 +16,7 @@ import type {LocalRetrievalApi} from './local-retrieval-api.js'
 import { useEffect,useMemo,useRef,useState,useSyncExternalStore,type ReactNode } from 'react'
 import { ChevronDown,FileCheck,FileText,Folder,FolderInput,FolderPlus,MessageSquare,MoreHorizontal,PanelLeft,Pencil,RefreshCw,Search,Plus,Users } from 'lucide-react'
 import { encodeResourceReference,type ResourceUsageTarget,type KnowledgeTree,type ResourceDirectory,type ResourceDraft,type RoleArtifactSummary,type SourceReference,type WorkResource } from '@teloa/contract'
-import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
+import type { ToolCallViewProps } from "./platform/index.js"
 import { isResourceDraft } from '@teloa/contract'
 import type { ResourceApi } from './resource-api.js'
 import type {ResourceAdoptionCommand} from './resource-adoption-recovery.js'

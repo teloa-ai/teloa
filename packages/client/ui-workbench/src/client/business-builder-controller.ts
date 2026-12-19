@@ -1,4 +1,4 @@
-import type {SessionEventSource} from '@deepseek-ai/dsh-api-session-controller/client'
+import type {SessionEventSource} from "./platform/index.js"
 import {BusinessRecordFlow} from './business-record-flow.ts'
 import {createBusinessRecordDrafts} from './business-record-drafts.ts'
 import type {BusinessRecordApi} from './business-record-api.ts'

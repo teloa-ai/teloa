@@ -1,5 +1,5 @@
 import {encodeBusinessRecordReference,parseBusinessRecordReferences,type BusinessObjectReference} from '@teloa/contract'
-import type {InputTriggerSource,ReferenceInsert} from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+import type {InputTriggerSource,ReferenceInsert} from "./platform/index.js"
 const source='teloa-business-records'
 function canonical(value:string):string{
  const references=parseBusinessRecordReferences(value)

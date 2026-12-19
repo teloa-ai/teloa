@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {existsSync} from 'node:fs'
 import {before,after,test} from 'node:test'
 import {readFile,mkdir,writeFile} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
@@ -42,7 +43,8 @@ before(async()=>{
   const original=await readFile(id,'utf8');return [...original.matchAll(/export (?:async )?(?:function|const|class) (\w+)/g)].map(match=>'export const '+match[1]+'=()=>null;').join('\n')
  }}],build:{write:false,minify:false,rollupOptions:{external:(id:string)=>id.startsWith('node:'),treeshake:{moduleSideEffects:false}},lib:{entry:'object-history-frame',name:'ObjectHistoryFrame',formats:['iife']}}})
  const bundle=Array.isArray(built)?built[0]:built;assert.ok(bundle&&'output'in bundle);script=bundle.output.find(row=>row.type==='chunk')!.code
- browser=await loadPlaywright().webkit.launch({headless:true})
+ const pw=loadPlaywright()
+ if(process.env.CI||existsSync(pw.webkit.executablePath()))browser=await pw.webkit.launch({headless:true})
 })
 after(async()=>{await browser?.close()})
 
@@ -60,6 +62,7 @@ async function mount(t:any,name:string){
 }
 
 test('真实 Frame WebKit 冷 A→Home 自有草稿→返回 A，保留 A/B/Home 输入归属',async t=>{
+ if(!browser){t.skip('Local machine does not have Playwright webkit binary installed');return}
  const page=await mount(t,'webkit-frame')
  await page.getByRole('textbox',{name:'slot-probe'}).fill('A original unsent')
  await page.evaluate(()=>(window as any).frameFixture.navigate('home'))
@@ -76,6 +79,7 @@ test('真实 Frame WebKit 冷 A→Home 自有草稿→返回 A，保留 A/B/Home
 })
 
 test('真实 Frame 恢复选中 A 后失败保持 A 地址，本人同视图回 Home 才恢复 H 且准备不循环',async t=>{
+ if(!browser){t.skip('Local machine does not have Playwright webkit binary installed');return}
  const page=await mount(t,'webkit-explicit-home-recovery')
  await page.getByRole('textbox',{name:'slot-probe'}).fill('A protected unsent')
  await page.goto(url(B));await page.waitForFunction((id:string)=>(window as any).frameFixture.current()===id,SB)

@@ -1,11 +1,11 @@
 {
   "name": "@teloa/native-remote",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "生成独立的官方 SSH Headless profile；不是 Web 插件。",
+  "description": "生成独立的 Solaris SSH 远端工作区描述文件（零 DSH 依赖）。",
   "engines": {
-    "dsh": "0.2.1-rc.2"
+    "node": ">=24.0.0"
   },
   "files": [
     "profile.mjs",
@@ -21,11 +21,5 @@
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs"
-  },
-  "dependencies": {
-    "@deepseek-ai/dsh-ssh": "0.2.1-rc.2",
-    "@deepseek-ai/dsh-fs-ssh": "0.2.1-rc.2",
-    "@deepseek-ai/dsh-subprocess-ssh": "0.2.1-rc.2",
-    "@deepseek-ai/dsh-sandbox-ssh": "0.2.1-rc.2"
   }
 }

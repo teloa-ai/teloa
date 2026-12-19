@@ -1,4 +1,4 @@
-import type {AssistantMessageNode} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {AssistantMessageNode} from "./platform/index.js"
 export type BusinessPreviewEvent={type:string;seq:number;ignorable?:boolean;data:any}
 type Event=BusinessPreviewEvent
 const recordType='plugin:teloa/business-builder-preview'

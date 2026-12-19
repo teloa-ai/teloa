@@ -34,7 +34,7 @@ test('实际群消息和概况共用C右栏，固定版本与迟到切群保留�
  // DSH 消息正文解析由宿主注入；只透传原消息文字，群页面/抽屉/成果 MarkdownPreview 均用真实组件。
  await writeFile(join(temp,'unused-node-crypto.ts'),'export function createHash(){throw Error("不应执行服务器摘要")};export function randomUUID(){return crypto.randomUUID()};export function createPublicKey(){throw Error("不应执行服务签名")};export function verify(){throw Error("不应执行服务签名")}')
  await writeFile(join(temp,'host-markdown.ts'),'export const MarkdownText=({text})=>text')
- const result=await build({configFile:false,root,resolve:{alias:{'@deepseek-ai/dsh-client-ui-primitives':join(temp,'host-markdown.ts'),'node:crypto':join(temp,'unused-node-crypto.ts')}}, logLevel:'error',define:{'process.env.NODE_ENV':'"development"'},build:{write:false,minify:false,lib:{entry:join(temp,'fixture.tsx'),name:'GroupFixedPreviewTest',formats:['iife']}}})
+ const result=await build({configFile:false,root,resolve:{alias:{'node:crypto':join(temp,'unused-node-crypto.ts')}}, logLevel:'error',define:{'process.env.NODE_ENV':'"development"'},build:{write:false,minify:false,lib:{entry:join(temp,'fixture.tsx'),name:'GroupFixedPreviewTest',formats:['iife']}}})
  const bundle=Array.isArray(result)?result[0]:result;assert.ok(bundle&&'output'in bundle)
  const script=bundle.output.find(item=>item.type==='chunk')!.code,styles=bundle.output.flatMap(item=>item.type==='asset'&&item.fileName.endsWith('.css')?[String(item.source)]:[]).join('\n')
  const browser=await loadPlaywright().chromium.launch(launchOptions());t.after(()=>browser.close())

@@ -44,7 +44,7 @@ test('耗时超额按 24 小时窗口说明等待与自动释放，不指向日�
 
 const nativeEntry=(component:unknown)=>({options:{key:'turn-error',priority:0},component})
 const renderer=(entries:unknown[])=>({subscribe:()=>()=>{},getSnapshot:()=>entries,isLive:(entry:unknown)=>entries.includes(entry)})
-const turnView=()=>mount('BudgetTurnErrorView.tsx',{'@teloa/contract':contract,'./i18n/errors.js':errors,'./draft-continuity-copy.js':{draftContinuityCopy},'@deepseek-ai/dsh-client-ui-primitives':{StateDot:function StateDot(){return null}}})
+const turnView=()=>mount('BudgetTurnErrorView.tsx',{'@teloa/contract':contract,'./i18n/errors.js':errors,'./draft-continuity-copy.js':{draftContinuityCopy},'./platform/index.js':{StateDot:function StateDot(){return null}}})
 
 test('本轮额度失败行显示原因与下一步，不显示服务端原文或内部 code；其他本轮失败交回原生 renderer',()=>{
  const view=turnView(),Native=function NativeTurnError(){return null},entries=[nativeEntry(Native)]

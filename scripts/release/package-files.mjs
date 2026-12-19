@@ -5,7 +5,7 @@ import {pathToFileURL} from 'node:url'
 import ts from 'typescript'
 
 // 发行范围固定；新增包必须明确选择运行资产，不能遍历整个仓库随意带出文件。
-export const releasePackageDirectories=['contract','backend','mcp-reference','device-gateway','harness-dsh','realtime-voice','im-gateway','local-embedding','bundle','client/ui-kit','client/ui-workbench','cli','native-browser','native-computer','native-remote','sdk','xiaozhi-mcp']
+export const releasePackageDirectories=['contract','backend','mcp-reference','device-gateway','harness-solaris','realtime-voice','im-gateway','local-embedding','client/ui-kit','client/ui-workbench','cli','native-browser','native-computer','native-remote','sdk','xiaozhi-mcp']
 const staticPackages=new Set(['native-browser','native-computer','native-remote','sdk'])
 export const writeJson=(path,value)=>writeFile(path,JSON.stringify(value,null,2)+'\n')
 export const json=async path=>JSON.parse(await readFile(path,'utf8'))
@@ -110,12 +110,16 @@ async function clientGeneratedOutputs(root,source,manifest,expected){
   }
   if(ts.isCallExpression(node)&&ts.isIdentifier(node.expression)){
    const helper=helpers.get(node.expression.text)
-   if(['clientBundle','clientChunk','standaloneClientBundle'].includes(helper)){
+   if(['nodeLibraryBundle','standaloneAppBundle','standaloneBrowserChunk','standaloneClientBundle'].includes(helper)){
     if(node.arguments.some(argument=>!ts.isStringLiteral(argument)))throw Error('客户端发行构建入口必须使用可核对的静态字符串。')
     const args=node.arguments.map(argument=>argument.text),item=(outputs,sources)=>({kind:'config',outputs,sources})
+    if(helper==='nodeLibraryBundle'&&args.length<=1)return item(['lib/index.js'],['src/index.ts'])
     if(args[0]!==manifest.name)throw Error('客户端发行构建包身份不一致。')
-    if(helper==='clientBundle'&&args.length===2)return {kind:'array',items:[item(['lib/index.js'],['src/index.ts']),item(['lib/client.js'],[args[1]])]}
-    if(helper==='clientChunk'&&args.length===3&&/^client\.[A-Za-z0-9][A-Za-z0-9._-]*\.js$/.test('client.'+args[1]+'.js'))return item(['lib/client.'+args[1]+'.js'],[args[2]])
+    if(helper==='standaloneAppBundle'&&(args.length===2||args.length===3)){
+     const outName=args[2]??'app'
+     return item([`lib/${outName}.js`,'lib/index.html'],[args[1]])
+    }
+    if(helper==='standaloneBrowserChunk'&&args.length===3&&/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(args[1]))return item([`lib/${args[1]}.js`],[args[2]])
     if(helper==='standaloneClientBundle'&&args.length===3)return item(['lib/guest.js'],args.slice(1))
     throw Error('客户端发行构建声明不受支持。')
    }
@@ -156,23 +160,17 @@ export async function validateCompiledReleaseInputs({root,directory,manifest}){
 export async function prepareReleasePackage({root,stage,directory,version,dependencies={}}){
  if(!releasePackageDirectories.includes(directory))throw Error('未声明的发行包：'+directory)
  const source=join(root,'packages',directory),target=join(stage,'packages',directory),original=await json(join(source,'package.json'))
- if(!staticPackages.has(directory)&&directory!=='bundle')await validateCompiledReleaseInputs({root,directory,manifest:original})
+ if(!staticPackages.has(directory))await validateCompiledReleaseInputs({root,directory,manifest:original})
  const runtimeDependencies=Object.fromEntries(Object.entries(original.dependencies??{}).filter(([name])=>name.startsWith('@teloa/')||name in dependencies).map(([name,value])=>[name,name.startsWith('@teloa/')?version:value]))
  const exports=compiledExports(original.exports??{})
- const manifest={name:original.name,version,type:'module',description:original.description,engines:original.engines,bin:original.bin,exports:{...(typeof exports==='string'?{'.':exports}:exports),'./package.json':'./package.json'},dsh:original.dsh,...(Object.keys(runtimeDependencies).length?{dependencies:runtimeDependencies}:{})}
+ const manifest={name:original.name,version,type:'module',description:original.description,engines:original.engines,bin:original.bin,exports:{...(typeof exports==='string'?{'.':exports}:exports),'./package.json':'./package.json'},...(Object.keys(runtimeDependencies).length?{dependencies:runtimeDependencies}:{})}
  await mkdir(target,{recursive:true})
  await writeJson(join(target,'package.json'),manifest)
  const copy=file=>copyReleaseFiles(join(source,file),join(target,file))
  if(staticPackages.has(directory)){
   for(const file of original.files??[]){if(!safePath(file))throw Error('发行 files 路径无效：'+file);await copy(file)}
- }else if(directory==='bundle'){
-  await copy('cordis.patch.yml');await copy('agent-presets')
  }else{
   await copy('lib')
-  if(directory==='harness-dsh'){
-   const {nativeRuntimeCompatibilityFiles}=await import(pathToFileURL(join(root,'scripts/runtime/native-runtime.mjs')).href)
-   for(const file of nativeRuntimeCompatibilityFiles)await copy('compat/'+file)
-  }
   if(directory==='cli'){
    await copy('libexec/support.json')
    const support=await json(join(target,'libexec/support.json'))
@@ -186,10 +184,9 @@ export async function prepareReleasePackage({root,stage,directory,version,depend
   }
   const assets={
    'mcp-reference':['materials'],
-   'im-gateway':['cordis.patch.yml','THIRD_PARTY_NOTICES.md','licenses'],
-   'realtime-voice':['cordis.patch.yml','LICENSE-MIT.upstream'],
-   'local-embedding':['cordis.patch.yml','runtime/assets.json','runtime/onnxruntime.json','PROVENANCE.md','LICENSE-MODEL'],
-   'xiaozhi-mcp':['cordis.patch.yml'],
+   'im-gateway':['THIRD_PARTY_NOTICES.md','licenses'],
+   'realtime-voice':['LICENSE-MIT.upstream'],
+   'local-embedding':['runtime/assets.json','runtime/onnxruntime.json','PROVENANCE.md','LICENSE-MODEL'],
   }
   for(const file of assets[directory]??[])await copy(file)
  }

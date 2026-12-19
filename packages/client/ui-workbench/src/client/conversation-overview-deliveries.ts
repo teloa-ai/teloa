@@ -1,4 +1,4 @@
-import type {SessionEventLikeEntry} from '@deepseek-ai/dsh-api-session-controller/client'
+import type {SessionEventLikeEntry} from "./platform/index.js"
 import type {ConversationOverviewArtifact} from './conversation-overview-model.js'
 import {producedFilePath} from './produced-files.ts'
 

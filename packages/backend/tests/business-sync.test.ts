@@ -18,7 +18,6 @@ import {initializeBusinessSpaces,BusinessSpaceService} from '../src/work/busines
 import {BusinessSyncService,initializeBusinessSync,mapSourceItem,type BusinessSyncActor} from '../src/work/business-sync.ts'
 import {businessDataPortSyncSource,type BusinessSyncFetchInput,type BusinessSyncFetchPage,type BusinessSyncSourcePort} from '../src/work/business-sync-sources.ts'
 import {BusinessViewV2Computer} from '../src/work/business-view-compute-v2.ts'
-import {fixedBusinessTaskResultMapping,objectResultTool} from '../../harness-dsh/src/business-task-result-context.ts'
 
 /** 同步器真库验收：映射、游标、tombstone、退避、并发锁、配额、原样路径版本规则、到期判定、权限。 */
 
@@ -152,11 +151,8 @@ test('固定业务对象成果：同对象重研判不重复、回放幂等、�
  const changed={...original,version:2,summary:'来源事实已变化'},hash=businessObjectSnapshotHash(changed)
  await pool.query('insert into teloa_business_object_snapshots values($1,$2,$3,$4,$5,$6,$7,$8,$9)',[h.owner,'SOC','raw-alert','ALT-1',2,hash,JSON.stringify(changed),'raw-source',CAPTURED])
  await assert.rejects(h.service.ingestTaskResult(h.actor,input,async()=>({...newer,runId:randomUUID(),createdAt:'2026-09-25T11:10:00.000Z'})),{code:'teloa/version-conflict'})
- const frozen={taskId:run.taskId,sourceId:'raw-source',object:{...original,snapshotHash:reference.snapshotHash},updates:[{...changed,snapshotHash:hash}],resultMappings:[{mapping:mapped,objectType:alertType,definitionHash:'a'.repeat(64),objectTypeDefinitionHash:'a'.repeat(64)}]}
- const fixed=fixedBusinessTaskResultMapping({inputText:JSON.stringify({businessContext:frozen}),allowedTools:[objectResultTool]},mapped.id,input.result)
- assert.equal(fixed.context.object.version,1,'任务原固定来源仍是v1')
- assert.equal(fixed.reference.version,2,'实际成果引用本轮冻结的v2续报')
- const continuation={...newer,runId:randomUUID(),createdAt:'2026-09-25T11:11:00.000Z',reference:fixed.reference,resultMappings:fixed.context.resultMappings}
+ const nextReference={scope:'SOC',type:changed.type,id:changed.id,version:2,snapshotHash:hash}
+ const continuation={...newer,runId:randomUUID(),createdAt:'2026-09-25T11:11:00.000Z',reference:nextReference,resultMappings:[{mapping:mapped,objectType:alertType,definitionHash:'a'.repeat(64),objectTypeDefinitionHash:'a'.repeat(64)}]}
  const updated=await h.service.ingestTaskResult(h.actor,input,async()=>continuation)
  assert.equal(updated.upserted,1)
  assert.deepEqual(await h.service.ingestTaskResult(h.actor,input,async()=>continuation),updated,'同轮回包重放不新增成果')

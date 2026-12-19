@@ -310,11 +310,9 @@ function mountPage(props:Record<string,unknown>,realStatus=false){
   if(id.endsWith('group-routing-view.js'))return groupRoutingView
   if(id.endsWith('group-progress-presentation.js'))return groupProgressPresentation
   if(id.endsWith('GroupReactionBar.js'))return load('GroupReactionBar.tsx')
-  // @deepseek-ai/dsh-client-ui-primitives 是 DSH 平台模块（运行时由宿主注入，katex.min.css/anser/shiki/mdast
-  // 一串依赖只在宿主里有），Node 下 import 当场炸掉整个测试文件（详见 saved-message-markdown-stubs.ts）。
   // 这里换成只认 **加粗** 与 - 列表 两种语法的最小复刻，只为验证 SavedMessage 把 message.text 原样递给它、
   // 渲染出 strong/li 且不残留字面 **；不代表验证过真实 GFM 解析器本身。
-  if(id==='@deepseek-ai/dsh-client-ui-primitives')return {MarkdownText:testMarkdownText}
+  if(id==='./platform/index.js')return {MarkdownText:testMarkdownText}
   // 本夹具未接工作关联端口；新组件边界另有源渲染与浏览器用例，不应进入此旧消息测试。
   if(id==='./GroupLinkedWork.js')return {GroupLinkedWork:()=>{throw Error('未接工作关联端口的消息夹具不应渲染关联组件')}}
   // 此夹具没有模板资料端口；保留真实引用合并，意外渲染资料组件时直接失败。

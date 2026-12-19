@@ -1,6 +1,6 @@
-import type {ISessions} from '@deepseek-ai/dsh-api-session-controller/client'
-import {brandString} from '@deepseek-ai/dsh-brand'
-import type {SessionId} from '@deepseek-ai/dsh-session'
+import type {ISessions} from "./platform/index.js"
+import {brandString} from "./platform/index.ts"
+import type {SessionId} from "./platform/index.js"
 import {isNativeChildSession} from './main-session.ts'
 
 /** 业务归属已由服务端核验；这里仅确认原身份可见，不把已有工作再次交给 create。 */

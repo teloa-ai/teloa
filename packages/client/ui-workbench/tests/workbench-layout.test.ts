@@ -4,7 +4,7 @@ import {registerHooks} from 'node:module'
 import * as settingsNavigation from '../src/client/settings-navigation.ts'
 const {createSettingsNavigation}=settingsNavigation
 import {createWorkbenchLayout} from '../src/client/workbench-layout.ts'
-import type {MainPanelId} from '@deepseek-ai/dsh-client-ui-layout/client'
+import type {MainPanelId} from '../src/client/platform/index.ts'
 import {mount,nodes} from './market-component-harness.ts'
 
 registerHooks({resolve(specifier,context,next){

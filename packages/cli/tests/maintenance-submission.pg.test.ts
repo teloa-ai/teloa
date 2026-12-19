@@ -23,7 +23,7 @@ import {ObjectConversationService} from '../../backend/src/work/object-conversat
 import {WorkBudgetService} from '../../backend/src/work/work-budget.ts'
 import {roleFixture,identity} from '../../backend/tests/role-work-test-fixture.ts'
 
-const packages=fileURLToPath(new URL('../../',import.meta.url)),backendRequire=createRequire(join(packages,'backend/package.json')),harnessRequire=createRequire(join(packages,'harness-dsh/package.json'))
+const packages=fileURLToPath(new URL('../../',import.meta.url)),backendRequire=createRequire(join(packages,'backend/package.json'))
 const hash=(v:string|Buffer)=>createHash('sha256').update(v).digest('hex')
 async function freePort(){const server=createServer();await new Promise<void>(done=>server.listen(0,'127.0.0.1',done));const port=(server.address() as {port:number}).port;await new Promise<void>(done=>server.close(()=>done()));return port}
 
@@ -38,7 +38,7 @@ async function releaseFixture(root:string,version:string,dataVersion:2|3|5|6){
   'packages/backend/lib/work/initialize-database.js':`import {initializeTeloaDatabase as initialize} from ${url('backend/src/work/initialize-database.ts')};export async function initializeTeloaDatabase(pool){await initialize(pool,{businessSqlSecretPath:${JSON.stringify(join(root,'sql-secret.json'))}})}`,
   'packages/backend/lib/work/task-runs.js':`export {TaskRunService} from ${url('backend/src/work/task-runs.ts')}`,
   'packages/backend/lib/work/task-run-submission.js':`export {TaskRunSubmissionService} from ${url('backend/src/work/task-run-submission.ts')}`,
-  'packages/harness-dsh/lib/stopped-task-run-inspection.js':`import '@teloa/contract';export {readStoppedSubmissionSnapshot} from ${url('harness-dsh/src/stopped-task-run-inspection.ts')}`,
+  'packages/harness-solaris/lib/maintenance/inspection.js':`import '@teloa/contract';export {readStoppedSubmissionSnapshot} from ${url('harness-solaris/src/maintenance/inspection.ts')}`,
   'packages/mcp-reference/lib/main.js':`process.stdin.resume();process.stdin.on('end',()=>process.exit(0));`,
   'scripts/runtime/native-runtime-entry.mjs':`import {createServer} from 'node:http';import {spawn} from 'node:child_process';const reference=spawn(process.execPath,[${JSON.stringify(root+'//packages/mcp-reference/lib/main.js')}],{cwd:${JSON.stringify(root)},stdio:['pipe','ignore','ignore']});const server=createServer((_,res)=>res.end('fixture'));server.listen(Number(process.argv.at(-1)),'127.0.0.1',()=>process.send('ready'));process.on('SIGTERM',()=>{reference.once('exit',()=>server.close(()=>process.exit(0)));reference.stdin.end()});`,
   'packages/cli/lib/service-entry.js':`import {readFile,writeFile} from 'node:fs/promises';import {join} from 'node:path';import {spawn} from 'node:child_process';import {createServer} from 'node:http';import {randomUUID,randomBytes} from 'node:crypto';const home=process.argv[2],state=JSON.parse(await readFile(join(home,'instances/default/state.json')));const child=spawn(process.execPath,[join(state.layout.releaseRoot,'scripts/runtime/native-runtime-entry.mjs'),'--profile','teloa','--no-open','--host','127.0.0.1','--port',String(state.port)],{cwd:state.layout.workspaceRoot,stdio:['ignore','ignore','ignore','ipc']});await new Promise(done=>child.once('message',done));const record={pid:process.pid,startedAt:new Date().toISOString(),nonce:randomUUID(),installId:state.id,secret:randomBytes(32).toString('hex')};const server=createServer(async(req,res)=>{let text='';for await(const part of req)text+=part;const body=JSON.parse(text);const ok=req.headers.authorization==='Bearer '+record.secret&&body.nonce===record.nonce&&body.installId===state.id;res.setHeader('content-type','application/json');res.statusCode=ok&&req.url==='/status'?200:409;res.end(JSON.stringify({...record,secret:undefined,ok:ok&&req.url==='/status',value:{app:'ready',activeWork:1},error:'原提交尚未收口'}))});await new Promise(done=>server.listen(0,'127.0.0.1',done));await writeFile(join(home,'instances/default/control.json'),JSON.stringify({...record,port:server.address().port}),{mode:0o600});process.stdout.write('ready\\n');process.on('SIGTERM',()=>{child.once('exit',()=>server.close(()=>process.exit(0)));child.kill('SIGTERM')});`,
@@ -74,10 +74,8 @@ test('同安装维护桥：真实三世代退出、2→3专用备份、原子失
  const budget=new WorkBudgetService(pool,identity),reservation=await budget.reserveOwnerRouting(owner,{modelRequestId:'maintenance-'+run.nativeRequestId,tokens:512});await budget.markDispatched(owner,{reservationId:reservation.id})
  const beforeBudget=(await pool.query('select * from teloa_work_budget_reservations')).rows,beforeLinks=(await pool.query('select * from teloa_task_run_runtime_links')).rows
  const beforeRun=(await pool.query('select * from teloa_task_runs where id=$1',[run.id])).rows[0]
- const {Context}=await import(pathToFileURL(harnessRequire.resolve('@deepseek-ai/cordis')).href),Jsonl=await import(pathToFileURL(harnessRequire.resolve('@deepseek-ai/dsh-session-persistence-jsonl')).href),{SessionId,SessionSeq}=await import(pathToFileURL(harnessRequire.resolve('@deepseek-ai/dsh-session')).href),{createUserMessage}=await import(pathToFileURL(harnessRequire.resolve('@deepseek-ai/dsh-llm')).href)
- const ctx=new Context();await ctx.plugin(Jsonl,{root:join(layout.dshHome,'sessions'),compression:'zstd'})
- const handle=await ctx.sessionPersistence.create({id:SessionId(sessionId),version:4,createdAt:Date.now(),cwd:layout.workspaceRoot,isSeeded:false,agentPreset:run.agentPresetId})
- await handle.append([{type:'user/message',seq:SessionSeq(0),time:Date.now(),surfaceOp:'append',data:createUserMessage({source:{kind:'user',rpcId:randomUUID()},content:[{type:'text',text:'原首报历史，不代表未知续报未发送'}]})}]);await handle.flush();await handle.close();await ctx.fiber.dispose()
+ await mkdir(join(layout.dshHome,'solaris','sessions',sessionId),{recursive:true})
+ await writeFile(join(layout.dshHome,'solaris','sessions',sessionId,'journal.jsonl'),JSON.stringify({type:'turn_started',turnId:'t-0'})+'\n'+JSON.stringify({type:'turn_completed',turnId:'t-0',text:'原首报历史，不代表未知续报未发送'})+'\n')
  // 夹具回退到旧结构：后续新初始化器必须真实补回处置列/表，而不是只改版本号。
  await pool.query("drop table teloa_task_run_maintenance_dispositions; drop table teloa_task_run_submissions; alter table teloa_task_runs drop column submission_disposition cascade; create function reject_maintenance_commit() returns trigger language plpgsql as $$ begin if new.state='submission_unknown' then raise exception 'fixture audit commit failure'; end if; return new; end $$; create trigger reject_maintenance_commit before update on teloa_task_runs for each row execute function reject_maintenance_commit()")
  supervisor=spawn(process.execPath,[join(layout.releaseRoot,'packages/cli/lib/service-entry.js'),layout.home],{cwd:layout.workspaceRoot,stdio:['ignore','pipe','pipe']})
@@ -178,9 +176,8 @@ test('旧data5及已完成unknown日志：未发布取消经备份迁入data6，
  const {TaskRunSubmissionService}=await import('../../backend/src/work/task-run-submission.ts'),submissions=new TaskRunSubmissionService(pool)
  for(let i=0;i<2;i++)await submissions.finish(owner,await submissions.begin(owner,run,runtimeId),'not-published')
  await runs.requestStop(owner,{runId:run.id})
- const {Context}=await import(pathToFileURL(harnessRequire.resolve('@deepseek-ai/cordis')).href),Jsonl=await import(pathToFileURL(harnessRequire.resolve('@deepseek-ai/dsh-session-persistence-jsonl')).href),{SessionId}=await import(pathToFileURL(harnessRequire.resolve('@deepseek-ai/dsh-session')).href)
- const ctx=new Context();await ctx.plugin(Jsonl,{root:join(layout.dshHome,'sessions'),compression:'zstd'})
- const handle=await ctx.sessionPersistence.create({id:SessionId(sessionId),version:4,createdAt:Date.now(),cwd:layout.workspaceRoot,isSeeded:false,agentPreset:run.agentPresetId});await handle.flush();await handle.close();await ctx.fiber.dispose()
+ await mkdir(join(layout.dshHome,'solaris','sessions',sessionId),{recursive:true})
+ await writeFile(join(layout.dshHome,'solaris','sessions',sessionId,'journal.jsonl'),'')
  // 模拟旧data5：新审计表确实不存在；不得提前手工创建。
  await pool.query('drop table teloa_task_run_unpublished_cancellations')
  assert.equal((await pool.query("select to_regclass('teloa_task_run_unpublished_cancellations') as name")).rows[0].name,null)

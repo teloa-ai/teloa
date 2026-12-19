@@ -1,9 +1,9 @@
-import {brandString} from '@deepseek-ai/dsh-brand'
-import type {SessionId} from '@deepseek-ai/dsh-session/types'
-import type {SessionEventLikeEntry,SessionSnapshot} from '@deepseek-ai/dsh-api-session-controller/client'
+import {brandString} from "./platform/index.ts"
+import type {SessionId} from "./platform/index.js"
+import type {SessionEventLikeEntry,SessionSnapshot} from "./platform/index.js"
 import {nativeArtifactMessages} from './native-artifact-api.ts'
 
-declare module '@deepseek-ai/dsh-api-session-controller/client' {interface SessionReferenceSourceMap {assistantMiniChat:unknown}}
+declare module "./platform/types.js" {interface SessionReferenceSourceMap {assistantMiniChat:unknown}}
 type Source<T>={getSnapshot():T;subscribe(listener:()=>void):()=>void}
 type Block={readonly type:string;readonly text?:string}
 type QueuedMessage={readonly id:string;readonly source:{readonly kind:string};readonly content:readonly Block[]}

@@ -1,4 +1,4 @@
-import {SlotCore} from '@deepseek-ai/dsh-client-ui-slots'
+import {SlotCore} from '../src/client/platform/index.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {readFileSync} from 'node:fs'

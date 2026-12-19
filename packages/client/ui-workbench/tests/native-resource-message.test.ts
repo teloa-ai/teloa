@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type {ISessions,SessionEventLikeEntry} from '@deepseek-ai/dsh-api-session-controller/client'
+import type {ISessions,SessionEventLikeEntry} from '../src/client/platform/index.ts'
 import {encodeResourceReference,type ResourceHistoryPage} from '@teloa/contract'
 import {createNativeResourceMessageApi} from '../src/client/native-resource-message.ts'
 

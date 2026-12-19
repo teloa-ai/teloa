@@ -1,5 +1,5 @@
 import {WorkError,embeddingMemoryRisk,type EmbeddingDownloadSource,type EmbeddingPreparationState,type EmbeddingVariant,type RetrievalPreparationDetails} from '@teloa/contract'
-import {managedInstallErrorCode} from '@teloa/harness-dsh/managed-package-install'
+import {managedInstallErrorCode} from '@teloa/harness-solaris/managed-packages'
 import {AssetDownloadError} from './assets.ts'
 import {embeddingDimensions} from './pooling.ts'
 

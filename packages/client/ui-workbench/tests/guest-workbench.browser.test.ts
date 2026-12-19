@@ -28,7 +28,7 @@ test('访客复用工作导航、保留输入，浏览不读取本人存储或�
  await page.setContent('<!doctype html><html lang="zh-CN"><body style="margin:0"><main id="root"></main></body></html>')
  await page.evaluate(()=>{
   for(const property of ['localStorage','sessionStorage'])Object.defineProperty(window,property,{get(){throw Error('访客不能读取本人存储')}})
-  for(const property of ['teloaApplication','teloaProWorkspace','__ModuleLoader__','dshDesktopBoot'])Object.defineProperty(window,property,{get(){throw Error('访客不能装配在线服务')}})
+  for(const property of ['teloaApplication','teloaProWorkspace','teloaSolarisBoot'])Object.defineProperty(window,property,{get(){throw Error('访客不能装配在线服务')}})
  })
  await page.addStyleTag({content:styles});await page.addScriptTag({content:script})
  const navigation=page.getByRole('navigation',{name:'主导航',exact:true})

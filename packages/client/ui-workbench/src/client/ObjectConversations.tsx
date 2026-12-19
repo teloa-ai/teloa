@@ -2,7 +2,7 @@ import {ToolbarIconButton} from './ToolbarIconButton.js'
 import {ClipboardCheck,Info,Link2,MessageCirclePlus,RefreshCw,Unlink} from 'lucide-react'
 import {useEffect,useId,useRef,useState,useSyncExternalStore} from 'react'
 import type {Conversation,WorkError} from '@teloa/contract'
-import type {UseSessions} from '@deepseek-ai/dsh-client-ui-session/client'
+import type {UseSessions} from "./platform/index.js"
 import {presentConversations} from './work-presentation.js'
 import type {BindingClient} from './binding-client.js'
 import type {ConversationManagement} from './conversation-management.js'

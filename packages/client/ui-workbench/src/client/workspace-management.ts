@@ -1,4 +1,4 @@
-import type { WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { WorkspaceView } from "./platform/index.js"
 
 type NativeState={rows:readonly WorkspaceView[];ready:boolean;error:string|undefined}
 export interface WorkspaceManagementPort{

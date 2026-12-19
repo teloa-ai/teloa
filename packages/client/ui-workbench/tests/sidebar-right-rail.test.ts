@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type {TabId,TabRecord} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type {TabId,TabRecord} from '../src/client/platform/index.ts'
 import {createRailTabs,railTargetKey,type RailFace,type RailTabs} from '../src/client/sidebar-right-rail.ts'
 import {
  publishTeloaTabHost,retractTeloaTabHost,notifyTeloaTabHost,subscribeTeloaTabHost,teloaTabHost,teloaTabHostRevision,

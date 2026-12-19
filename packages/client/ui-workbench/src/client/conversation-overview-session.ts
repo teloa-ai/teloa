@@ -1,12 +1,12 @@
-import type {ISessions,SessionBinding,SessionReference} from '@deepseek-ai/dsh-api-session-controller/client'
-import type {IJobs} from '@deepseek-ai/dsh-api-job-controller/client'
-import type {ObservableSnapshot} from '@deepseek-ai/dsh-client-store'
-import type {SubagentAddress,SubagentCatalogEntry} from '@deepseek-ai/dsh-subagent/client'
+import type {ISessions,SessionBinding,SessionReference} from "./platform/index.js"
+import type {IJobs} from "./platform/index.js"
+import type {ObservableSnapshot} from "./platform/index.js"
+import type {SubagentAddress,SubagentCatalogEntry} from "./platform/index.js"
 import type {ToolResourceUseSnapshot,ExternalHarnessWorkView} from '@teloa/contract'
 import {conversationOverviewRoundScopes,createConversationOverviewModel,type ConversationOverviewArtifact,type ConversationOverviewChild,type ConversationOverviewRoundScope,type ConversationOverviewSnapshot,type ConversationOverviewWork} from './conversation-overview-model.ts'
 import {collectConversationOverviewResources,type ConversationOverviewRelatedResourceSession} from './conversation-overview-resources.ts'
 
-declare module '@deepseek-ai/dsh-api-session-controller/client' {
+declare module "./platform/types.js" {
  interface SessionReferenceSourceMap {workOverview:unknown}
 }
 

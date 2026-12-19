@@ -1,7 +1,7 @@
 import {isGroupReplyConversation} from './task-list-presentation.js'
 import {useState,useSyncExternalStore} from 'react'
 import {ArrowRight,CalendarClock,CheckSquare,ChevronRight,FileText,MessageSquare} from 'lucide-react'
-import type {UseSessions} from '@deepseek-ai/dsh-client-ui-session/client'
+import type {UseSessions} from "./platform/index.js"
 import type {Conversation} from '@teloa/contract'
 import type {BindingClient} from './binding-client.js'
 import type {ConversationManagement} from './conversation-management.js'

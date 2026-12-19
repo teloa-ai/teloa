@@ -12,4 +12,4 @@ Files derived from upstream carry a two-line provenance header (`// 源自 dsh-i
 
 ## Runtime dependencies
 
-`@deepseek-ai/*` packages are inventoried in the repository-root `THIRD_PARTY_NOTICES.md` (DeepSeek Harness section). `@larksuiteoapi/node-sdk` (MIT) is **not** a declared dependency; it is installed on demand into the Teloa runtime directory with `npm ci --ignore-scripts` from a bundled lockfile and per-entry integrity verification of all transitive dependencies when a Feishu channel is added, and is recorded manually in the root notices file.
+Core agent runtime dependency `solaris-agent@2.0.1` (Apache-2.0) is inventoried in the repository-root `THIRD_PARTY_NOTICES.md`. `@larksuiteoapi/node-sdk` (MIT) is **not** a declared dependency; it is installed on demand into the Teloa runtime directory with `npm ci --ignore-scripts` from a bundled lockfile and per-entry integrity verification of all transitive dependencies when a Feishu channel is added, and is recorded manually in the root notices file.

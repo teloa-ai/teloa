@@ -25,9 +25,9 @@ const resourceLabelKey=(resource:ConversationOverviewResourceGroup):OverviewMess
  if(resource.kind==='search')return 'overview.resource.search'
  if(resource.kind!=='plugin')return undefined
  switch(resource.provider){
-  case '@deepseek-ai/dsh-tool-bash':return 'overview.resource.commands'
-  case '@deepseek-ai/dsh-tool-fs':return 'overview.resource.files'
-  case '@deepseek-ai/dsh-tool-present':return 'overview.resource.deliveries'
+  case 'solaris:bash':case 'run_command':return 'overview.resource.commands'
+  case 'solaris:fs':case 'read_file':case 'write_file':case 'edit_file':return 'overview.resource.files'
+  case 'solaris:present':case 'present_deliverable':return 'overview.resource.deliveries'
   default:return undefined
  }
 }

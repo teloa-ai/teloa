@@ -1,9 +1,7 @@
-import type {Context} from '@deepseek-ai/cordis'
-import {createSnapshotStore} from '@deepseek-ai/dsh-client-store'
-import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+import type {Context} from "./platform/index.js"
+import {createSnapshotStore} from "./platform/index.ts"
 import {createElement,type ComponentType} from 'react'
-import type {HostObservable,InjectFace,OwnerOf,SessionIdOf,StoredEntry,Translate} from '@deepseek-ai/dsh-client-ui-slots'
-import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {HostObservable,InjectFace,OwnerOf,SessionIdOf,StoredEntry,Translate} from "./platform/index.js"
 import {isOwnedStandardMode,singleStandardModeOptions,standardModeName,standardModeDescription} from './standard-mode-options.js'
 
 type Locale=HostObservable<{active:string}>&{bind:(namespace:string)=>Translate}

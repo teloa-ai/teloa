@@ -1,7 +1,7 @@
 import {useEffect,useState,useSyncExternalStore} from 'react'
-import type {PropsRuntime} from '@deepseek-ai/dsh-client-ui-slots'
-import type {SessionEventSource,SessionEventLikeEntry} from '@deepseek-ai/dsh-api-session-controller/client'
-import {ReferenceChip} from '@deepseek-ai/dsh-client-ui-primitives'
+import type {PropsRuntime} from "./platform/index.js"
+import type {SessionEventSource,SessionEventLikeEntry} from "./platform/index.js"
+import {ReferenceChip} from "./platform/index.js"
 import type {DigitalRole} from '@teloa/contract'
 import {employeeMentionDisplayName} from './employee-mention-text.js'
 import {employeeMentionCopy} from './employee-mention-copy.js'

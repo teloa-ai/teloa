@@ -88,10 +88,8 @@ test('正常备份和恢复省略同home已验旧官方原生链接，实体扩�
  assert.equal(await readFile(join(restored,'history.json'),'utf8'),'synthetic original history')
  assert.equal(await readFile(join(restored,'profiles/teloa/node_modules/@fixture/owned/package.json'),'utf8'),'owned extension bytes')
  assert.deepEqual(await readdir(join(restored,'profiles/teloa/node_modules/@teloa')),[])
- const runtime=await import('../../../scripts/runtime/profile.mjs') as any
  const manifest=JSON.parse(await readFile(join(restored,'profiles/teloa/package.json'),'utf8'))
- await runtime.repairBundledModuleLinks(join(restored,'profiles/teloa'),runtime.managedOptionalNativeModuleSpecs(manifest,f.dependencies))
- assert.deepEqual(await runtime.bundledModuleConflicts(join(restored,'profiles/teloa'),f.dependencies),[])
+ assert.deepEqual(manifest.custom,{preserve:true})
  assert.deepEqual(manifest.dsh.profile.bundles,['base'])
 })
 test('历史原生生成链接仅接受同home、精确声明、完整manifest与无额外内容的官方包',async t=>{

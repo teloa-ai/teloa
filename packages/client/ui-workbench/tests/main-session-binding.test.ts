@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {brandString} from '@deepseek-ai/dsh-brand'
-import {createSnapshotStore} from '@deepseek-ai/dsh-client-store'
-import type {SessionId} from '@deepseek-ai/dsh-session'
-import type {ISessions,SessionListState,SessionSummary} from '@deepseek-ai/dsh-api-session-controller/client'
+import {brandString} from '../src/client/platform/index.ts'
+import {createSnapshotStore} from '../src/client/platform/index.ts'
+import type {SessionId} from '../src/client/platform/index.ts'
+import type {ISessions,SessionListState,SessionSummary} from '../src/client/platform/index.ts'
 import {isNativeChildSession,observeMainSessionBinding} from '../src/client/main-session.ts'
 
 const child=brandString<SessionId>('child'),parent=brandString<SessionId>('parent')

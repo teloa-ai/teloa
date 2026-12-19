@@ -1,10 +1,10 @@
-import type {Translate} from '@deepseek-ai/dsh-client-ui-slots'
+import type {Translate} from "../platform/index.js"
 import {catalogs, regionCatalogs, validateCatalogs, type MessageKey} from './messages.js'
 import {resolveProductLocale, type ProductLocale} from './locale.js'
 import {installDshSettingsLanguagePack} from './dsh-settings.js'
 import {installDshSidebarLanguagePack} from './dsh-sidebar.js'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module "../platform/slots.js" {
   interface LocaleNamespaceMap {
     'teloa.workbench': MessageKey
   }

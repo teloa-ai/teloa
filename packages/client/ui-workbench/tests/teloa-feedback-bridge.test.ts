@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {SlotCore,type PropsRenderSlots} from '@deepseek-ai/dsh-client-ui-slots'
-import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import {SlotCore,type PropsRenderSlots} from '../src/client/platform/index.ts'
 import {nativeFeedbackDialog} from '../src/client/TeloaFeedbackBridge.ts'
 
 test('通过公开槽位读取原生对话框状态，只借用开关，不调用原生提交',()=>{

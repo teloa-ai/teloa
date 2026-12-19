@@ -1,4 +1,4 @@
-import type {ISidebarRight,TabId} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type {ISidebarRight,TabId} from "./platform/index.js"
 import type {TeloaTabKind,TeloaTabParams} from './sidebar-right-tabs.js'
 import type {WorkbenchDetailTarget} from './workbench-detail-target.js'
 

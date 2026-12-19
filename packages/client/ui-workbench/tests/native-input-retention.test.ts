@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type {DraftAttachmentId,InputState} from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type {SessionBinding,SessionReference} from '@deepseek-ai/dsh-api-session-controller/client'
-import {brandString} from '@deepseek-ai/dsh-brand'
-import type {SessionId} from '@deepseek-ai/dsh-session'
+import type {DraftAttachmentId,InputState} from '../src/client/platform/index.ts'
+import type {SessionBinding,SessionReference} from '../src/client/platform/index.ts'
+import {brandString} from '../src/client/platform/index.ts'
+import type {SessionId} from '../src/client/platform/index.ts'
 import {retainNativeInputs} from '../src/client/native-input-retention.ts'
 
 function source<T>(value:T){const listeners=new Set<()=>void>();return {getSnapshot:()=>value,subscribe:(fn:()=>void)=>{listeners.add(fn);return()=>{listeners.delete(fn)}},set(next:T){value=next;for(const fn of [...listeners])fn()},notify(){for(const fn of [...listeners])fn()},listeners}}

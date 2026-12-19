@@ -24,7 +24,7 @@ import {useToast} from './Toast.js'
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowUp, ArrowDown, ArchiveRestore, Bot, ChevronRight, RefreshCw, Search, Users, Pin, Plus, X, MoreHorizontal } from 'lucide-react'
 import clsx from 'clsx'
-import type { UseSessions } from '@deepseek-ai/dsh-client-ui-session/client'
+import type { UseSessions } from "./platform/index.js"
 import {isReservedExecutionSessionId,type Conversation} from '@teloa/contract'
 import type { BindingClient } from './binding-client.js'
 import type { ConversationManagement } from './conversation-management.js'

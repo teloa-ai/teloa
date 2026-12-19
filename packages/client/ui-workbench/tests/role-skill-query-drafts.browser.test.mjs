@@ -115,7 +115,7 @@ f.openOriginalGroup=()=>store.actions.openGroupTopic(groupId,'');f.labels={missi
  entry=entry.replace("const frameRoot=",setup+"const frameRoot=")
  const temp=await mkdtemp(join(root,'.runtime-role-title-frame-'));t.after(()=>rm(temp,{recursive:true,force:true}));await writeFile(join(temp,'entry.tsx'),entry)
  const stubbed=new Set(['WorkDirectory','WorkHome','TaskPage','BusinessPage','MarketPage','TeamCapabilitiesPage','ResourceManager','ArtifactPanel','ProjectOverviewPage','CapabilityTargetPanel','SavedIndustryDirectory','AutoDreamSettingsPage','RoleToolGrants'].map(name=>join(client,name+'.tsx'))),markdown='\0title-markdown',nodeCrypto='\0title-node-crypto'
- const built=await build({configFile:false,root,logLevel:'error',define:{'process.env.NODE_ENV':'"development"'},resolve:{alias:[{find:'@deepseek-ai/dsh-client-ui-primitives',replacement:markdown},{find:'node:crypto',replacement:nodeCrypto}]},plugins:[{name:'role-title-frame',enforce:'pre',resolveId:id=>[markdown,nodeCrypto].includes(id)?id:null,load:async id=>{
+ const built=await build({configFile:false,root,logLevel:'error',define:{'process.env.NODE_ENV':'"development"'},resolve:{alias:[{find:'node:crypto',replacement:nodeCrypto}]},plugins:[{name:'role-title-frame',enforce:'pre',resolveId:id=>[markdown,nodeCrypto].includes(id)?id:null,load:async id=>{
   if(id===markdown)return 'export const MarkdownText=({text})=>text'
   if(id===nodeCrypto)return 'export function createHash(){throw Error("禁止服务端摘要")};export function randomUUID(){return crypto.randomUUID()};export function createPublicKey(){throw Error("禁止签名")};export function verify(){throw Error("禁止签名")}'
   if(!stubbed.has(id))return

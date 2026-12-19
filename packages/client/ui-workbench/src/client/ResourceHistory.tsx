@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { BookOpen, RefreshCw } from 'lucide-react';
 import { ToolbarIconButton } from './ToolbarIconButton.js';
 import {ContextDrawer} from './ContextDrawer.js';
-import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
+import type { PropsRuntime } from "./platform/index.js";
 import type { ResourceHistoryPage } from '@teloa/contract';
 import type { BindingClient } from './binding-client.js';
 import type { ResourceApi } from './resource-api.js';

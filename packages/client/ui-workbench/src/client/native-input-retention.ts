@@ -1,9 +1,9 @@
-import type {InputState} from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type {SessionBinding,SessionReference} from '@deepseek-ai/dsh-api-session-controller/client'
-import type {SessionId} from '@deepseek-ai/dsh-session'
+import type {InputState} from "./platform/index.js"
+import type {SessionBinding,SessionReference} from "./platform/index.js"
+import type {SessionId} from "./platform/index.js"
 type Source<T>={getSnapshot:()=>T;subscribe:(listener:()=>void)=>()=>void}
 type Ports={current:Source<SessionId|undefined>;owner:Source<string|null>;sessions:{binding:(id:SessionId)=>SessionBinding|undefined;list:Pick<Source<unknown>,'subscribe'>;retain:(id:SessionId,options:{source:'teloaDraftInput'})=>SessionReference};input:(binding:SessionBinding)=>Source<InputState>;monitor:(binding:SessionBinding)=>Source<boolean>;attachments?:(binding:SessionBinding,owner:string)=>()=>void}
-declare module '@deepseek-ai/dsh-api-session-controller/client'{interface SessionReferenceSourceMap{teloaDraftInput:unknown}}
+declare module "./platform/types.js"{interface SessionReferenceSourceMap{teloaDraftInput:unknown}}
 type Entry={binding:SessionBinding;reference?:SessionReference;off:Array<()=>void>}
 /** 只延长官方作用域生命周期；不保存输入快照或附件。纯文本仍沿官方持久镜像。 */
 export function retainNativeInputs(ports:Ports):()=>void{

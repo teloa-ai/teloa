@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import test from 'node:test'
-import type {TabId,TabRecord} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type {TabId,TabRecord} from '../src/client/platform/index.ts'
 import {createRailTabs,type RailFace} from '../src/client/sidebar-right-rail.ts'
 import {objectRefTarget} from '../src/client/business-preview.ts'
 import {businessTaskSourceMissing,shouldLoadBusinessTaskSource,withBusinessTaskSource} from '../src/client/business-task-presentation.ts'

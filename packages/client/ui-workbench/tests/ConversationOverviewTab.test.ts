@@ -13,7 +13,7 @@ const root=fileURLToPath(new URL('../../../../',import.meta.url)),client=fileURL
 let browser:any,script:string,styles:string,temp:string
 const entry=`
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';import {createRoot} from 'react-dom/client';import {flushSync} from 'react-dom';
-import {createSnapshotStore} from '${client}../../node_modules/@deepseek-ai/dsh-client-store/lib/index.js';
+import {createSnapshotStore} from '${client}platform/snapshot-store.ts';
 import {ConversationOverviewTab} from '${client}ConversationOverviewTab.tsx';
 import {createArtifactApi} from '${client}artifact-api.ts';
 import {ArtifactPanel} from '${client}ArtifactPanel.tsx';import {emptyTaskPreview} from '${client}task-preview.ts';import {publishTeloaTabHost,retractTeloaTabHost,notifyTeloaTabHost} from '${client}sidebar-right-tab-host.ts';

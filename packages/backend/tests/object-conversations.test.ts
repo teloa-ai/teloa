@@ -14,7 +14,6 @@ import {initializeArtifactSnapshots} from '../src/work/artifact-snapshots.ts'
 import {ArtifactMessageStore} from '../src/work/artifact-messages.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
 import {initializeTeloaDatabase} from '../src/work/initialize-database.ts'
-import {createNativeSessionCapabilities} from '../../harness-dsh/src/native-session-capabilities.ts'
 import {workAccess} from '../src/work/work-access.ts'
 let container:StartedPostgreSqlContainer,pool:Pool
 before(async()=>{process.env.DOCKER_HOST='unix://'+join(homedir(),'.orbstack/run/docker.sock');process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE='/var/run/docker.sock';container=await new PostgreSqlContainer('postgres:17-alpine').start();pool=new Pool({connectionString:container.getConnectionUri()});await initializeRoles(pool);await initializeTasks(pool);await initializeObjectConversations(pool)})
@@ -40,9 +39,6 @@ test('创建来源保留原聊天入口，不成为会话身份或任务执行�
  const f=await sourceFixture(),source=await f.service.change(f.owner,f.command)
  assert.equal(source.sourceOnly,true);assert.equal(source.active,true)
  assert.deepEqual(await f.service.bySession(f.owner,{sessionId:f.sessionId}),[])
- const capabilities=createNativeSessionCapabilities({agents:{get:()=>undefined}} as never,{owner:f.owner,conversations:{repository:{read:async()=>[{sessionId:f.sessionId,ownerId:f.owner,status:'ready'}]}},links:f.service,pool,isRoutingSession:()=>false} as never)
- assert.deepEqual(await capabilities(f.sessionId,'prompt'),{ownerId:f.owner,capabilities:['general-agent']})
- assert.deepEqual(await capabilities(f.sessionId,'restore'),{ownerId:f.owner,capabilities:['general-agent']})
  assert.deepEqual(await f.service.list(f.owner,{kind:'task',objectId:f.task.id}),[source])
  await assert.rejects(f.service.taskContext(f.owner,{taskId:f.task.id,sessionId:f.sessionId,expectedTaskVersion:1}),{code:'teloa/forbidden'})
  assert.deepEqual(await f.service.change(f.owner,f.command),source)

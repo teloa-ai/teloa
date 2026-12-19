@@ -1,10 +1,10 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react'
 import {ArrowLeft,ListTree,RefreshCw} from 'lucide-react'
-import {createSnapshotStore,type ObservableSnapshot} from '@deepseek-ai/dsh-client-store'
-import type {ISessions,SessionBinding} from '@deepseek-ai/dsh-api-session-controller/client'
-import type {IJobs} from '@deepseek-ai/dsh-api-job-controller/client'
-import type {SessionId} from '@deepseek-ai/dsh-session/types'
-import type {PropsRuntime} from '@deepseek-ai/dsh-client-ui-slots'
+import {createSnapshotStore,type ObservableSnapshot} from "./platform/index.js"
+import type {ISessions,SessionBinding} from "./platform/index.js"
+import type {IJobs} from "./platform/index.js"
+import type {SessionId} from "./platform/index.js"
+import type {PropsRuntime} from "./platform/index.js"
 import type {ToolResourceUseSnapshot,ExternalHarnessWorkView} from '@teloa/contract'
 import type {ArtifactApi} from './artifact-api.js'
 import type {ArtifactFileApi} from './artifact-files.js'

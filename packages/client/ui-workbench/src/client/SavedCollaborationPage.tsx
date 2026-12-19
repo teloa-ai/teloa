@@ -34,7 +34,7 @@ import {personalAvatarInitials} from './personal-profile.js'
 import {Fragment,useEffect,useId,useMemo,useRef,useState,type Dispatch,type SetStateAction,type ReactNode} from 'react'
 import {Bold,Italic,Link,List,ListOrdered,Quote,Code,CaseSensitive,SendHorizontal,LoaderCircle,Check,Bot,Info,Archive,ArrowLeft,ArrowUp,AtSign,CheckCheck,Download,FileText,MessageSquare,Paperclip,Pin,Plus,ListPlus,ListTree,Megaphone,MoreHorizontal,RefreshCw,Reply,Search,Smile,Square,UserRound,Users,X} from 'lucide-react'
 import clsx from 'clsx'
-import {MarkdownText,type MarkdownLabels} from '@deepseek-ai/dsh-client-ui-primitives'
+import {MarkdownText,type MarkdownLabels} from "./platform/index.js"
 import {roleSupportsScope,groupAttachmentExtensions,groupAttachmentFileMediaTypes,groupAttachmentImageMediaTypes,groupAttachmentMaxBytesFor,groupReactionMessageIdsMax,groupReferenceMaxFiles,groupRoutingMessageIdsMax} from '@teloa/contract'
 import type {Group,GroupAgentGrant,GroupAgentGrantRead,GroupAttachment,GroupChangeFields,GroupDefinition,GroupMention,GroupMessage,GroupReactionEmoji,GroupReactionSummary,GroupResource,GroupRoutingDecisionView,GroupRoutingStatusView,GroupRules,MessageReference,WorkTask} from '@teloa/contract'
 import type {GroupAttachmentApi,OpenedAttachment,PendingAttachment} from './group-attachment-api.js'

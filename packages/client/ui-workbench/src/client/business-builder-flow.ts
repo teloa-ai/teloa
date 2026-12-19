@@ -1,7 +1,7 @@
 import {businessSetupSelectionState,businessSetupNoEffectsRejection,readBusinessSetupAdoption,businessSetupUuid,readBusinessConversationSession,type BusinessSetupPlan,type BusinessSetupPreview,type BusinessSetupAdoption,type BusinessSetupManual} from '@teloa/contract'
 import {businessConfigurationPreviewReceiptRejected} from '@teloa/contract'
 import {WorkError,isRecord,isBusinessScopeKey,readBusinessConversationReserve,readBusinessBuilderRequest,type BusinessConversationReserve,type BusinessConversationBinding,type BusinessConversationDirectory,type BusinessConfigurationDraftResponseVersioned as BusinessConfigurationDraftResponse,type BusinessConfigurationPreviewResponse,type BusinessConfigurationApplyResult,type BusinessConfigurationPageProjectionVersioned as BusinessConfigurationPageProjection,type BusinessTimeRange} from '@teloa/contract'
-import type {InputState} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {InputState} from "./platform/index.js"
 import type {BindingClient} from './binding-client.ts'
 import type {BusinessBuilderApi,BusinessBuilderApplyInput} from './business-builder-api.ts'
 import type {HomeSubmissionMonitor} from './home-native-submission.ts'

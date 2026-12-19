@@ -17,7 +17,7 @@ test('运行设置等待拥有者就绪，卸载后不调用失效正文',()=>{
 
 test('开发者工具开关以官方已接受值为准，保存期间不乐观改值并阻止重复写入',async()=>{
   function Switch(){}
-  const page=mount('SettingsShell.tsx',{'@deepseek-ai/dsh-client-ui-primitives':{Switch}})
+  const page=mount('SettingsShell.tsx',{'./platform/index.js':{Switch}})
   let accepted=false,finish:()=>void=()=>{}
   const writes:boolean[]=[]
   const preference={enabled:{subscribe:()=>()=>{},getSnapshot:()=>accepted},setEnabled:(next:boolean)=>{writes.push(next);return new Promise<void>(resolve=>{finish=()=>{accepted=next;resolve()}})}}
@@ -38,7 +38,7 @@ test('开发者工具开关以官方已接受值为准，保存期间不乐观�
 
 test('开发者工具保存被宿主拒绝后保持官方值，提示错误并可重试',async()=>{
   function Switch(){}
-  const page=mount('SettingsShell.tsx',{'@deepseek-ai/dsh-client-ui-primitives':{Switch},'./i18n/errors.js':{localizeWorkError:(_locale:string,cause:Error)=>cause.message}})
+  const page=mount('SettingsShell.tsx',{'./platform/index.js':{Switch},'./i18n/errors.js':{localizeWorkError:(_locale:string,cause:Error)=>cause.message}})
   const props={preference:{enabled:{subscribe:()=>()=>{},getSnapshot:()=>false},setEnabled:async()=>{throw Error('保存被拒绝')}}}
   const find=()=>nodes(page.render('DeveloperToolsSettings',props)).find(node=>node.type===Switch)!
   await find().props.onChange(true)

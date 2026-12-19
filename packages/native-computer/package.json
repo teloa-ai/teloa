@@ -1,30 +1,21 @@
 {
   "name": "@teloa/native-computer",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "可选的官方 Cua Computer Use 组合；安装后仍须显式启用提供方并核对宿主权限。",
+  "description": "可选的 Solaris Computer Use MCP 扩展描述器；默认强制人工审批确认。",
   "engines": {
-    "dsh": "0.2.1-rc.2"
+    "node": ">=24.0.0"
   },
   "files": [
-    "cordis.patch.yml",
+    "index.mjs",
     "README.md"
   ],
   "exports": {
-    "./package.json": "./package.json",
-    "./cordis.patch.yml": "./cordis.patch.yml"
-  },
-  "dsh": {
-    "bundle": {
-      "patch": "./cordis.patch.yml"
-    }
+    ".": "./index.mjs",
+    "./package.json": "./package.json"
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs"
-  },
-  "dependencies": {
-    "@deepseek-ai/dsh-computer-use": "0.2.1-rc.2",
-    "@deepseek-ai/dsh-experimental-computer-use-cua-driver-native": "0.2.1-rc.2"
   }
 }

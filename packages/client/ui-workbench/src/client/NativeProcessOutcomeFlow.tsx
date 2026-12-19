@@ -1,6 +1,6 @@
 import {createElement,useMemo,type ComponentType} from 'react'
-import type {SlotRegistry} from '@deepseek-ai/dsh-client-ui-renderer/client'
-import type {StoredEntry} from '@deepseek-ai/dsh-client-ui-slots'
+import type {SlotRegistry} from "./platform/index.js"
+import type {StoredEntry} from "./platform/index.js"
 import {verifiedProcessGroup} from './native-process-outcome.ts'
 
 type Group=Parameters<typeof verifiedProcessGroup>[0]

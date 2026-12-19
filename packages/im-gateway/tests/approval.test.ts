@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type {ApprovalOutcome,ApprovalRequestEvent} from '@deepseek-ai/dsh-user-approval/types'
+import type {ApprovalOutcome,ApprovalRequestEvent} from '../src/core/runtime-types.ts'
 import {approvalCardNotice,createImApproval,draftToolNames,redactArguments,telegramCallbackDataFor} from '../src/core/approval.ts'
 import {deceptiveText,redactionRules} from '../src/core/audit.ts'
 import {agentWith,approvalHarness,click,deferred,probe,recordingCardAdapter,tick} from './approval-fakes.ts'

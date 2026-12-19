@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type { SessionBinding, SessionEventLikeEntry } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionBinding, SessionEventLikeEntry } from '../src/client/platform/index.ts'
 import { nativeArtifactMessages,createNativeArtifactApi } from '../src/client/native-artifact-api.ts'
 const message=(id:string,content:unknown[],source={kind:'user'})=>({id,role:'user',source,content})
 const event=(seq:number,type:string,data:unknown,surfaceOp:unknown='append')=>({type:'event',event:{seq,type,data,time:1000,surfaceOp}})

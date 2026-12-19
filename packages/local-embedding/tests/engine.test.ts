@@ -5,8 +5,7 @@ import {spawn} from 'node:child_process'
 import {mkdtemp,rm,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import type {SubprocessHandle,SubprocessSpawnSpec} from '@deepseek-ai/dsh-subprocess'
-import {startWorkerEngine,workerEnvironment} from '../src/engine.ts'
+import {startWorkerEngine,workerEnvironment,type SubprocessHandle,type SubprocessSpawnSpec} from '../src/engine.ts'
 import type {WorkerConfig} from '../src/inference.ts'
 
 /** 用真实子进程模拟 ctx.subprocess.spawn 的最小子集：记录 spec，stdin/stdout 管道，终止后 waitForExit。 */
@@ -18,7 +17,7 @@ function subprocess(specs:SubprocessSpawnSpec[]){
   for(const [name,value] of Object.entries({...process.env,...spec.env}))if(value!==undefined)merged[name]=value
   const child=spawn(spec.argv[0]!,spec.argv.slice(1),{cwd:spec.cwd,stdio:['pipe','pipe','ignore'],env:merged})
   const done=new Promise<{exitCode:number|null;signal:NodeJS.Signals|null}>(resolve=>child.once('close',(exitCode,signal)=>resolve({exitCode,signal})))
-  return {stdin:child.stdin,stdout:child.stdout,stderr:undefined,control:undefined,collected:{},done,terminate:()=>{child.kill('SIGTERM')},waitForExit:async()=>{await done;return true}}
+  return {stdin:child.stdin,stdout:child.stdout,stderr:null,done,terminate:()=>{child.kill('SIGTERM')},waitForExit:async()=>{await done;return true}}
  }
 }
 const config:WorkerConfig={runtimeDir:'/r',modelPath:'/m',tokenizerPath:'/t',tokenizerConfigPath:'/tc',maxTokens:512,appendedTokenId:151643,queryInstruction:'',documentPrefix:'',padTokenId:151643,kvLayers:28,kvHeads:8,headDim:128,batchSize:4,dimensions:1024}

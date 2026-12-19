@@ -30,8 +30,7 @@ export function standardModeDescription(option:StandardModeOption&{description?:
 }
 
 /**
- * DSH 内置预设的产品名：id 集合与语义同官方 `@deepseek-ai/dsh-agent-preset-registry/display`（alpha3 的 presetStandardName、
- * presetPtcName、presetMinimalName、presetCordisName）。简繁英定稿，其余语言回退英文。
+ * 内置预设的产品名：简繁英定稿，其余语言回退英文。
  */
 const builtInPresetNames=new Map<string,readonly [string,string,string]>([
  ['standard',['标准模式','標準模式','Standard mode']],

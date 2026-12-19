@@ -1,6 +1,6 @@
 import {useEffect,useId,useRef,useState,useSyncExternalStore} from 'react'
 import {LockKeyhole} from 'lucide-react'
-import type {PropsRuntime} from '@deepseek-ai/dsh-client-ui-slots'
+import type {PropsRuntime} from "./platform/index.js"
 import type {BindingClient} from './binding-client.js'
 import type {HomeContextApi,HomeWorkContext} from './home-native-controller.js'
 import {canReceiveHomeWorkAssignee,type HomeWorkAssigneeOption} from './home-work-assignee.js'

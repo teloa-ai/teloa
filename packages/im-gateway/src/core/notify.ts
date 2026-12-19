@@ -8,7 +8,7 @@
 import type {ImBinding} from './bindings.ts'
 import type {ImChannelAdapter} from './types.ts'
 
-/** 与 harness-dsh `notification-deliveries.ts` 的 NotificationChannelInput／NotificationChannelAdapter 同构（插件不引入宿主源码）。 */
+/** 与 @teloa/harness-solaris 的 NotificationChannelInput／NotificationChannelAdapter 同构（插件不引入宿主源码）。 */
 export type NotificationInput={
  idempotencyKey:string;ownerId:string;claimId:string;planId:string;taskId:string;runId:string
  policy:'always'|'attention'|'failure';conclusion:'policy-always'|'attention-required'|'execution-failed'

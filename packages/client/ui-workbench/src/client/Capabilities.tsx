@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowLeft, ChevronRight, FileText, Layers, Library, LockKeyhole, Plug, RefreshCw, ScrollText, Search, X } from 'lucide-react'
-import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRuntime } from "./platform/index.js"
 import type { BindingClient } from './binding-client.js'
-import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
+import type { ToolCallViewProps } from "./platform/index.js"
 import { isCapabilitySnapshot, type CapabilitySnapshot } from '@teloa/contract'
 import css from './Capabilities.module.css'
 import {ComposerPopover,ComposerSubmenu} from './ComposerPopover.js'

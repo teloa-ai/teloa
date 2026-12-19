@@ -1,0 +1,63 @@
+export { withFileLock, writeFileAtomic, type FileLockOptions, type WriteAtomicOptions } from './atomic-file.ts'
+export { EnvelopeError, envelopeFormat, keyIdOf, open, readHeader, seal, type Envelope, type EnvelopeFailure } from './envelope.ts'
+export {
+  createKeyFile,
+  decodeKey,
+  defaultKeyDir,
+  encodeKey,
+  explicitKeyFile,
+  keyringAccount,
+  keyringProbeTimeoutMs,
+  keyringReadTimeoutMs,
+  keyringService,
+  loadNativeKeyring,
+  readKeyFile,
+  withKeyringTimeout,
+  type Env,
+  type KeyringPort,
+} from './key-sources.ts'
+export {
+  CredentialStoreLocked,
+  StoreFault,
+  inside,
+  isCredentialStoreLocked,
+  loadKey,
+  lockWait,
+  readMeta,
+  readOptional,
+  resolveStore,
+  storePaths,
+  trackKeyringAccount,
+  writeMeta,
+  type EncryptedMeta,
+  type ResolvedStore,
+  type StoreDeps,
+  type StoreMeta,
+  type StorePaths,
+} from './store-state.ts'
+export { TeloaCredentialStore, type CredentialStoreOptions } from './store.ts'
+export {
+  assertHostStopped,
+  CredentialImportBlocked,
+  importLegacyCredentials,
+  runCredentialMaintenance,
+  type LegacyCredentials,
+  type LegacyImportResult,
+  type MaintenanceAction,
+  type MaintenanceOptions,
+} from './maintenance.ts'
+export {
+  credentialKey,
+  isSecretField,
+  parseCredentialsDocument,
+  renderCredentialsDocument,
+  secretValuesOf,
+  type ApiKeyCredentialRecord,
+  type CredentialRecord,
+  type CredentialStoreStatus,
+  type CredentialsDoc,
+  type GrantCredentialRecord,
+  type LockReason,
+  type StorePreference,
+  type StoreTier,
+} from './types.ts'

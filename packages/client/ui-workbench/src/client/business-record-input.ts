@@ -1,5 +1,5 @@
 import {WorkError,businessObjectReference,type BusinessObjectReference} from '@teloa/contract'
-import type {InputState,InsertReferenceRequest} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {InputState,InsertReferenceRequest} from "./platform/index.js"
 import {checkBusinessBuilderSwitch,switchDecision,type BusinessBuilderSwitchPort} from './business-builder-flow.ts'
 import {businessRecordReferenceInsert} from './business-record-reference-source.ts'
 type Port={switching:BusinessBuilderSwitchPort;isCurrent:()=>boolean;verify:()=>Promise<BusinessObjectReference&{title:string}>;state:{getSnapshot:()=>InputState;subscribe:(fn:()=>void)=>()=>void};insert:(request:InsertReferenceRequest)=>true|undefined}

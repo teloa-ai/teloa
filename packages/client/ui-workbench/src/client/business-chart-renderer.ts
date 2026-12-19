@@ -5,7 +5,7 @@ import {businessChartLocale,declaredTimeUnit,isPeriodicTimeUnit,periodicAxisForm
  * 看板图表渲染（规格 §4.3，Spike B 结论）：Vega-Lite → Vega，`renderer:'svg'`、`expr:expressionInterpreter`（AST 解释，不做动态代码生成）。
  * 声明在进渲染前**再过一次**契约白名单（`readBusinessChartSpec`，纵深）：危险键在这里就被拒，图表库根本不加载。
  * 数据只由平台注入 `data.values`，颜色只由平台从 `--teloa-*` 令牌注入 `config`；外部加载器一律拒绝，零网络请求。
- * 图表库不进首屏：只经宿主模块系统的 `require.async` 取回同包分块 `client.chart.js`（见 `business-chart-vega.ts`）。
+ * 图表库不进首屏：按需动态 ESM 加载同包分块 `chart.js`（见 `business-chart-vega.ts`）。
  * 悬停提示沿用 Vega 默认处理器（写容器的 `title` 属性，纯文本），不装把提示写成标记串的 vega-tooltip。
  * 时间轴由平台按界面语言本地化（规格 §6，见 `business-chart-locale.ts`）：声明里时间轴的 `axis.format` 被覆盖，数值轴的照旧。
  * 点击下钻（二期规格 §4.4）：调用方给了 `onDatum` 才挂 Vega 视图的 click 监听、标记改成手形指针；交出去的数据行由调用方按不可信输入核对。
@@ -22,9 +22,11 @@ export type BusinessChartRuntime={
  expressionInterpreter:unknown
 }
 
-/** 宿主模块系统注入客户端工厂的 `require`（`__ModuleLoader__.load({factory:(require)=>…})`）；这里只用它按需取同包分块。 */
-declare const require:{async(specifier:'./client.chart.js'):Promise<unknown>}
-export const loadBusinessChartRuntime=async():Promise<BusinessChartRuntime>=>await require.async('./client.chart.js') as BusinessChartRuntime
+/** 按需动态加载同目录下的独立 ESM 图表分块 `chart.js`。 */
+export const loadBusinessChartRuntime=async():Promise<BusinessChartRuntime>=>{
+ const specifier='./chart.js'
+ return await import(/* @vite-ignore */ specifier) as BusinessChartRuntime
+}
 
 const tokens:Record<keyof BusinessChartTheme,string>={accent:'--teloa-accent',good:'--teloa-good',info:'--teloa-info',warn:'--teloa-warn',muted:'--teloa-muted',text:'--teloa-text',border:'--teloa-border'}
 /** 从图表容器读令牌：深浅色由 `body[data-ds-dark-theme]` 切换，容器按继承拿到当前取值。 */

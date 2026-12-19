@@ -17,7 +17,7 @@ body:
       options:
         - contract
         - backend
-        - harness-dsh
+        - harness-solaris
         - client
         - bundle
         - mcp-reference

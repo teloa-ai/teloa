@@ -1,7 +1,6 @@
 import {createElement} from 'react'
-import type {Context} from '@deepseek-ai/cordis'
-import type {StoredEntry} from '@deepseek-ai/dsh-client-ui-slots'
-import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {Context} from "./platform/index.js"
+import type {StoredEntry} from "./platform/index.js"
 import type {TeloaI18n} from './i18n/index.js'
 import {I18nProvider} from './i18n/provider.js'
 import {TeloaFeedback,type TeloaFeedbackProps} from './TeloaFeedback.js'

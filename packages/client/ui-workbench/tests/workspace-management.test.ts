@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type { WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { WorkspaceView } from '../src/client/platform/index.ts'
 import { WorkspaceManagement,type WorkspaceManagementPort } from '../src/client/workspace-management.ts'
 const row=(id:string,title=id)=>({workspaceId:id,path:'/project/'+id,title,sessionIds:[],createdAt:'2026-09-11T00:00:00Z',updatedAt:'2026-09-11T00:00:00Z'} as unknown as WorkspaceView)
 function fixture(){

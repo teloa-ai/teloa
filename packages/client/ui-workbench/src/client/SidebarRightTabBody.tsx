@@ -1,5 +1,5 @@
 import {useEffect,useState,useSyncExternalStore,type ReactNode} from 'react'
-import type {PropsRuntime} from '@deepseek-ai/dsh-client-ui-slots'
+import type {PropsRuntime} from "./platform/index.js"
 import {visibleSecondaryViews,type TeloaTabKind,type TeloaTabSecondaryView} from './sidebar-right-tabs.js'
 import {subscribeTeloaTabHost,teloaTabHost,teloaTabHostRevision} from './sidebar-right-tab-host.js'
 import {useI18n} from './i18n/provider.js'

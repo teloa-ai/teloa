@@ -1,4 +1,4 @@
-import type {SessionEventLikeEntry} from '@deepseek-ai/dsh-api-session-controller/client'
+import type {SessionEventLikeEntry} from "./platform/index.js"
 
 export type FailedRequest={failureSeq:number;turn:number;messageSeq:number;messageId:string;requestId:string;text:string}
 export type ContinuationFacts={owner:string|null;binding:object;current:boolean;ready:boolean;blocked:boolean;running:boolean;pending:boolean;unknown:boolean;editable:boolean;empty:boolean;entries:readonly SessionEventLikeEntry[]}

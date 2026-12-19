@@ -1,6 +1,6 @@
 import {useSyncExternalStore} from 'react'
-import type {PropsRuntime} from '@deepseek-ai/dsh-client-ui-slots'
-import type {SessionEventSource,SessionEventLikeEntry} from '@deepseek-ai/dsh-api-session-controller/client'
+import type {PropsRuntime} from "./platform/index.js"
+import type {SessionEventSource,SessionEventLikeEntry} from "./platform/index.js"
 import {useI18n} from './i18n/provider.js'
 import css from './BusinessBuilderPanel.module.css'
 import {EmployeeMentionReplyLabel} from './EmployeeMentionReplyLabel.js'

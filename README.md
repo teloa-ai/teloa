@@ -21,7 +21,7 @@
 
 Teloa is an **AI-Native Team Studio** for building, managing, and running teams of AI employees. Give each employee responsibilities, knowledge, skills, tools, memory, and permissions, then bring roles together to deliver results in one workspace. Start with a concrete task and build your team and working methods as you go.
 
-This repository maintains **Teloa Community**: an [Apache-2.0](LICENSE) open-source edition for individuals and developers. Deploy it on your own computer and manage multiple AI employees in your personal Web workspace. **DeepSeek Harness (DSH)** supplies the current agent runtime.
+This repository maintains **Teloa Community**: an [Apache-2.0](LICENSE) open-source edition for individuals and developers. Deploy it on your own computer and manage multiple AI employees in your personal Web workspace. **solaris-agent** supplies the native agent runtime.
 
 ![Teloa workspace: describe a goal and continue work assigned to AI employees](https://teloa.dev/docs/assets/screenshots/en/workbench-024.18aefe7ecd43.png)
 
@@ -293,7 +293,7 @@ This source and its CLI use version **0.2.31**. The examples below apply to the 
 **0.2.3 improves everyday collaboration:** conversations, groups, tasks and projects use one results sidebar, with a list-to-reading flow, preserved versions and drafts, and direct access to saved conversation results. Employee collaboration invitations and marketplace/detail layouts are more compact. Verified completed group replies no longer prevent the task directory from loading.
 
 - **Projects and project memory:** dedicated project conversations, briefs, rules, relevant materials and sourced memories in model context, with review and withdrawal controls.
-- **Knowledge and local models:** edit knowledge in the library or through the platform DSH agent's knowledge tools, with version history, conflict recovery and current index status. Editing bundled material creates a copy for the selected employee; active tasks keep their fixed version. Reimporting or updating a package uses the imported content, warns before overwriting local edits and resets that package's knowledge history. Separately prepare embedding models or manage local chat models with Ollama. Retrieved excerpts may reach your chosen remote chat model.
+- **Knowledge and local models:** edit knowledge in the library or through the platform Solaris agent's knowledge tools, with version history, conflict recovery and current index status. Editing bundled material creates a copy for the selected employee; active tasks keep their fixed version. Reimporting or updating a package uses the imported content, warns before overwriting local edits and resets that package's knowledge history. Separately prepare embedding models or manage local chat models with Ollama. Retrieved excerpts may reach your chosen remote chat model.
 - **Employees, teams and collaboration:** complete team resources, separate employee conversations, group-stream replies and topics, explicit mentions, and sourced employee experience through Auto Dream.
 - **Tasks and deliverables:** Markdown task descriptions, contextual drafts, approvals, versioned results and feedback-driven revisions; reusable methods can become skills or paused plan drafts.
 - **Voice and the companion:** local transcription, voice messages and calls, three speech providers, continuous playback and MiniMax bilingual voice lists with preview.
@@ -317,7 +317,7 @@ npm install --ignore-scripts https://github.com/teloa-ai/teloa/releases/download
 ./node_modules/.bin/teloa status
 ```
 
-Teloa and DSH run natively on your computer. Startup opens the Web interface; configure your model in Settings. The default Web port is 3100. For a new installation, use `./node_modules/.bin/teloa up --port 3101` if it is occupied. The release also lists the package's SHA-256 checksum. To upgrade an existing installation, such as 0.2.0-alpha.7, keep its data and identity by installing the 0.2.31 package into a new command directory, then running `teloa stop` and `teloa upgrade --to 0.2.31` from that directory (pass the original `--home` for a custom installation). The upgrade creates a backup before switching. See the [installation and stop instructions](https://teloa.dev/docs/en/start/quickstart) and [backup and upgrades](https://teloa.dev/docs/en/deploy/backup). For npm, use `npm install --ignore-scripts @teloa/cli@0.2.31`.
+Teloa and its native Solaris runtime run directly on your computer. Startup opens the Web interface; configure your model in Settings. The default Web port is 3100. For a new installation, use `./node_modules/.bin/teloa up --port 3101` if it is occupied. The release also lists the package's SHA-256 checksum. To upgrade an existing installation, such as 0.2.0-alpha.7, keep its data and identity by installing the 0.2.31 package into a new command directory, then running `teloa stop` and `teloa upgrade --to 0.2.31` from that directory (pass the original `--home` for a custom installation). The upgrade creates a backup before switching. See the [installation and stop instructions](https://teloa.dev/docs/en/start/quickstart) and [backup and upgrades](https://teloa.dev/docs/en/deploy/backup). For npm, use `npm install --ignore-scripts @teloa/cli@0.2.31`.
 
 If a first installation never initialized successfully and a backup is refused because required database tables are missing, preserve its original home and database. Do not add tables, reset the database, or change installation markers to force an upgrade. Check the original initialization error and the complete release package first. Only after confirming that the installation never held work data, use a verified complete release in a separate command directory with a new `--home` and a new empty dedicated database. This creates an independent installation; it does not migrate the failed installation or restore a backup. An installation with work data requires a valid backup restored by its matching release into another new home; without such a backup, keep the original data for diagnosis rather than overwrite it. See the installation and backup instructions linked above.
 
@@ -326,7 +326,7 @@ If a first installation never initialized successfully and a backup is refused b
 
 ### Docker Hub with Compose
 
-Install Docker with Compose and start the engine. The published image and the configuration below have been verified on **Linux ARM64**; **amd64 has not been verified**. Teloa, DSH and PostgreSQL run in containers, so host Node.js and pnpm are not required.
+Install Docker with Compose and start the engine. The published image and the configuration below have been verified on **Linux ARM64**; **amd64 has not been verified**. Teloa, Solaris runtime and PostgreSQL run in containers, so host Node.js and pnpm are not required.
 
 Download the versioned configuration into a new directory. It uses `teloa/teloa:0.2.10` for both initialization and the application, with persistent data volumes and a generated database password.
 
@@ -379,22 +379,21 @@ Container tools run inside the container. Mounting a folder does not give access
 
 ### Native source installation
 
-Use **Node.js 24.x from 24.22.1 onward** or **22.x from 22.23.4 onward**, **pnpm 11.7.0**, and a running local Docker engine for PostgreSQL. Teloa and DSH run on your computer, while the database runs in Docker.
+Use **Node.js 24.x (24.0.0 onward)**, **pnpm 11.7.0**, and a running local Docker engine for PostgreSQL. Teloa runs natively on `solaris-agent@2.0.1`, while PostgreSQL runs in Docker.
 
-The current main branch pins DSH **0.2.1-rc.2** and includes voice input by default. Published npm and Docker releases are updated separately; source features are not necessarily available in an older release.
+The current branch runs natively on **solaris-agent 2.0.1** with zero legacy DSH dependencies. Published npm and Docker releases are updated separately; source features are not necessarily available in an older release.
 
 ```sh
 git clone https://github.com/teloa-ai/teloa.git
 cd teloa
 pnpm install --frozen-lockfile
 pnpm build
-pnpm check:dsh
+pnpm check:client
 pnpm setup:database
-pnpm setup:dsh
-pnpm dev:dsh
+pnpm dev
 ```
 
-Open the complete authentication URL printed at startup. On macOS or Linux, use `TELOA_DSH_PORT=3101 pnpm dev:dsh` to choose another Web port. Source-installation state stays under `.runtime/`; the default working directory is `.runtime/teloa/workspace`.
+Open the complete authentication URL printed at startup. On macOS or Linux, use `TELOA_PORT=3101 pnpm dev` to choose another Web port. Source-installation state stays under `.runtime/`; the default working directory is `.runtime/teloa/workspace`.
 
 On first use, follow the voice prompt to prepare the local SenseVoice model and allow microphone access. Showing the button does not download models or start recording; cancelling setup preserves your draft. Transcription runs locally, and text you send is handled by your selected model service. If you disable voice input, later starts preserve that choice.
 
@@ -422,7 +421,7 @@ Manual conversations on the home page and in employee chats are not subject to w
 | --- | --- |
 | **Conversations** | Work with text, files and images, use `@` references and `/` commands, and continue in the same context. |
 | **Voice input and playback** | The conversation composer includes voice input by default. Prepare the local recognition model on first use, review the transcript in your draft, and send it when ready. Speech playback reads replies aloud with a provider and voice you choose and preview in Settings, using your own credentials. You can disable voice input in Settings. |
-| **Context inspection** | Bundled dsh-context shows context composition, tokens, estimated cost and compaction records through conversation tabs, the right sidebar or `/context`. Provider billing remains authoritative. |
+| **Context & KV Cache inspection** | Built-in Solaris telemetry shows context composition, 7-field Prefix KV Cache hit rates, token budgets, compaction triggers, SafePoints, and rewind/fork controls directly in the workbench right rail. Provider billing remains authoritative. |
 | **Messaging channels** | Built-in IM Gateway connects Feishu, Lark, Telegram and Slack after you configure and enable each channel in Settings. No separate plugin installation is required. |
 | **AI employees and groups** | Define lasting roles with their own knowledge, skills and access. Bring employees together in a group for discussion and collaboration. |
 | **Tasks and projects** | Assign a concrete goal, see the responsible employee and execution progress, and organize related work and deliverables around a project. |
@@ -499,7 +498,7 @@ ESP32 firmware is maintained in [teloa-ai/teloa-firmware](https://github.com/tel
 | --- | --- |
 | **AI Team** | Employees, collaboration, businesses, projects, tasks and automation. |
 | **Agent Studio** | Each employee's responsibilities, knowledge, skills, tools and permissions. |
-| **Agent Harness** | Models, execution environments, tools, sandboxing, approvals and runtime events. DSH supplies the current runtime. |
+| **Agent Harness** | Models, execution environments, tools, sandboxing, approvals and runtime events — powered natively by `solaris-agent@2.0.1`. |
 
 <details>
 <summary>Source layout and validation commands</summary>
@@ -510,11 +509,11 @@ Business services, runtime adaptation and the UI are organized separately:
 | --- | --- |
 | `packages/contract` | Shared types and protocols. |
 | `packages/backend` | PostgreSQL-backed business services. |
-| `packages/harness-dsh` | DSH integration, task execution and authorization checks. |
-| `packages/client/`, `packages/bundle` | Web workspace, shared UI and runtime composition. |
+| `packages/harness-solaris` | Native `solaris-agent@2.0.1` runtime, tools, orchestration, HTTP/SSE/RPC host, and authorization checks. |
+| `packages/client/` | Web workspace and shared UI components. |
 | `packages/cli`, `packages/native-*` | Installation lifecycle and native tool integrations. |
 | `packages/mcp-reference`, `packages/im-gateway`, `packages/local-embedding` | Reference access, messaging integration and local retrieval. |
-| `config/`, `scripts/` | Pinned dependency baseline, preparation and startup. |
+| `scripts/` | Preparation, startup, container and release scripts. |
 | `tests/`, `examples/industry/` | Regression tests and synthetic business-format examples. |
 
 Before submitting a change:
@@ -522,7 +521,6 @@ Before submitting a change:
 ```sh
 pnpm build
 pnpm check:client
-pnpm check:dsh
 NODE_OPTIONS=--max-old-space-size=4096 pnpm typecheck
 pnpm test:repo
 pnpm test:contract

@@ -1,5 +1,5 @@
-import type {ComposerAttachment,InputState} from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type {SessionEventLikeEntry} from '@deepseek-ai/dsh-api-session-controller/client'
+import type {ComposerAttachment,InputState} from "./platform/index.js"
+import type {SessionEventLikeEntry} from "./platform/index.js"
 import type {DraftAttachmentStore,SavedDraftFile} from './draft-attachment-store.ts'
 import {validDraftFile} from './draft-attachment-store.ts'
 type Source<T>={getSnapshot:()=>T;subscribe:(listener:()=>void)=>()=>void}

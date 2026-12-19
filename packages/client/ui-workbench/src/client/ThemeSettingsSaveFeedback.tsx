@@ -1,9 +1,8 @@
 import {Fragment,createElement,useSyncExternalStore,type ComponentType} from 'react'
-import {createSnapshotStore} from '@deepseek-ai/dsh-client-store'
-import type {Context} from '@deepseek-ai/cordis'
-import type {StoredEntry} from '@deepseek-ai/dsh-client-ui-slots'
-import type {ThemeSettings,FontRole,ThemePreference} from '@deepseek-ai/dsh-client-ui-theme/client'
-import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+import {createSnapshotStore} from "./platform/index.js"
+import type {Context} from "./platform/index.js"
+import type {StoredEntry} from "./platform/index.js"
+import type {ThemeSettings,FontRole,ThemePreference} from "./platform/index.js"
 import {themeSettingsSaveCopy} from './theme-settings-save-copy.js'
 
 type Failure='unknown'|null

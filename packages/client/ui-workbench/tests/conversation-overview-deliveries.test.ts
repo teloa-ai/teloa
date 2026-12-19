@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import type {SessionEventLikeEntry} from '@deepseek-ai/dsh-api-session-controller/client'
+import type {SessionEventLikeEntry} from '../src/client/platform/index.ts'
 import {conversationOverviewDeliveries} from '../src/client/conversation-overview-deliveries.ts'
 const entry=(seq:number,type:string,data:unknown)=>({type:'event',event:{type,seq,time:seq,data}}) as SessionEventLikeEntry
 test('only explicit deliveries within the workspace become results; repeated paths are current files, not invented versions',()=>{

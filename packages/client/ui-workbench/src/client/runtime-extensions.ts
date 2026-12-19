@@ -1,7 +1,7 @@
-import type {BundleInfo,PluginInfo} from '@deepseek-ai/dsh-api-remotes/client'
+import type {BundleInfo,PluginInfo} from "./platform/index.js"
 
-/** 与当前官方管理页相同的系统组合包，另加 Teloa 的两项必需组合。其他锁定包仍可查阅。 */
-const SYSTEM_BUNDLES=new Set(['@deepseek-ai/dsh-base','@deepseek-ai/dsh-web-app','@deepseek-ai/dsh-headless','@deepseek-ai/dsh-sdk-app','@deepseek-ai/dsh-acp-app','@deepseek-ai/dsh-sdk-minimal','@teloa/bundle','@deepseek-ai/dsh-experimental-agent-team-profile'])
+/** 系统内置组合包；其他已安装扩展仍可查阅。 */
+const SYSTEM_BUNDLES=new Set(['@teloa/harness-solaris','@teloa/client-ui-workbench','@teloa/mcp-reference','solaris-agent'])
 export type RuntimeExtension=Omit<BundleInfo,'rows'>&{
  rows:(BundleInfo['rows'][number]&{enabled?:boolean;fiberPhase?:PluginInfo['fiberPhase']})[]
  runtime:'active'|'failed'|'loading'|'inactive'|'unverified'

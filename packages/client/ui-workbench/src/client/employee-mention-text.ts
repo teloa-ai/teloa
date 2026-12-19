@@ -1,9 +1,9 @@
-import type {SessionEvent} from '@deepseek-ai/dsh-session'
-import type {UserTextRule} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {SessionEvent} from "./platform/index.js"
+import type {UserTextRule} from "./platform/index.js"
 import {encodeEmployeeMention,type DigitalRole,type EmployeeMentionReference} from '@teloa/contract'
 import {readEmployeeMentionIdentity} from './employee-mention-presentation.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-conversation/client'{interface UserTextDataMap{'teloa-employee':EmployeeMentionReference}}
+declare module "./platform/types.js"{interface UserTextDataMap{'teloa-employee':EmployeeMentionReference}}
 /** 只产生显示节点；原消息和员工身份编码不改写，不把名字当授权。 */
 export const employeeMentionTextRule:UserTextRule<'teloa-employee'>={id:'teloa-employee',order:5,match(text,from){
  const pattern=/\[teloa-employee:([a-f0-9-]{36}):([1-9][0-9]*)\]/g;pattern.lastIndex=from

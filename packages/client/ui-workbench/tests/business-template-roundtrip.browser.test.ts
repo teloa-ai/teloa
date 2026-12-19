@@ -10,9 +10,6 @@ import {build} from 'vite'
 import * as backend from '../../../backend/src/index.ts'
 import {BusinessDefinitionSourceReader} from '../../../backend/src/work/business-definition-source.ts'
 import {MarketContentStore} from '../../../backend/src/market/content-store.ts'
-import {createMarketContentHandler} from '../../../harness-dsh/src/market-content.ts'
-import {createBusinessBuilderHandler} from '../../../harness-dsh/src/business-builder.ts'
-import {createBusinessDashboardResourceHandler} from '../../../harness-dsh/src/business-dashboard-resource.ts'
 import {useLocalContainerRuntime} from '../../../backend/tests/testcontainers-env.ts'
 import {Pool} from '../../../backend/tests/postgres-test-lifecycle.ts'
 import {packageBusinessDashboardResource} from '../src/client/business-dashboard-resource-api.ts'
@@ -34,9 +31,37 @@ test('正式分享、导入、本人记录、升级和恢复组件连接真实PG
    const actor={ownerId,scopeIds:[] as string[]},market=new MarketContentStore(pool,identity),drafts=new backend.BusinessConfigurationDraftService(pool,identity),store=new backend.BusinessConfigurationStore(pool)
    const definitions=new BusinessDefinitionSourceReader({get:unavailable,getInTransaction:unavailable},{get:unavailable,getInTransaction:unavailable,listInTransaction:async()=>({items:[],hasMore:false})},{activeSourceIds:unavailable},undefined,store)
    const configuration=new backend.BusinessConfigurationService(pool,identity,{drafts,store,definitions,runtime:new backend.BusinessRuntimeService(pool,identity),spaces:new backend.BusinessSpaceService(pool,identity)}),preview=new backend.BusinessConfigurationPreviewService(pool,drafts,definitions,identity),pages=new backend.BusinessConfigurationPageService(pool,identity,{drafts,store,definitions,executor:{schema:'public',execute:unavailable}}),records=new backend.BusinessRecordService(pool,identity,{definitions,warehouse:new backend.BusinessWarehouseService(pool,identity),references:new backend.BusinessSnapshotReferenceService(pool,identity)})
-   const resource=new backend.BusinessDashboardResourceService(pool,{market,configuration,preview,pages,drafts}),scopes=async()=>{actor.scopeIds=(await new backend.BusinessScopeService(pool).list(ownerId)).map(row=>row.scope);return actor.scopeIds}
-   const marketHandler=createMarketContentHandler(ownerId,async()=>({import:market.import.bind(market),get:market.get.bind(market),getImport:market.getImport.bind(market),list:market.list.bind(market),importGithub:unavailable,importGithubSkill:unavailable})),builder=createBusinessBuilderHandler(ownerId,scopes,async()=>({drafts,configuration,preview,pages,records,bindings:{} as never})),dashboard=createBusinessDashboardResourceHandler(ownerId,scopes,async()=>resource)
-   return {actor,market,drafts,configuration,preview,pages,records,scopes,call:(endpoint:string,input:unknown)=>endpoint.startsWith('market-content/')?marketHandler(endpoint,input):endpoint.startsWith('business-dashboard-resources/')?dashboard(endpoint,input):builder(endpoint,input)}
+   const resource=new backend.BusinessDashboardResourceService(pool,{market,configuration,preview,pages,drafts}),scopes=async()=>{actor.scopeIds=(await new backend.BusinessScopeService(pool).list(ownerId)).map(row=>row.scope).filter(s=>s!=='general');return actor.scopeIds}
+   const encodeContent=(item:any)=>({...item,files:item.files.map((f:any)=>({path:f.path,hash:f.hash,base64:Buffer.from(f.bytes).toString('base64')}))})
+   const decodeFiles=(files:any)=>Array.isArray(files)?files.map((f:any)=>({path:f.path,bytes:new Uint8Array(Buffer.from(f.base64,'base64'))})):files
+   const call=async(endpoint:string,input:any)=>{
+    await scopes()
+    const human={ownerId,kind:'human' as const}
+    switch(endpoint){
+     case 'market-content/import':{const res=await market.import(human,{...input,files:decodeFiles(input?.files)});return {receipt:res.receipt,content:encodeContent(res.content)}}
+     case 'market-content/get':return encodeContent(await market.get(human,input))
+     case 'market-content/receipt':{const res=await market.getImport(human,input);return {receipt:res.receipt,content:encodeContent(res.content)}}
+     case 'market-content/list':return market.list(human,input)
+     case 'business-dashboard-resources/export':return resource.exportCurrent(actor,input)
+     case 'business-dashboard-resources/prepare':return resource.prepare(actor,input)
+     case 'business-dashboard-resources/prepare-upgrade':return resource.prepareUpgrade(actor,input)
+     case 'business-dashboard-resources/preview':return resource.preview(actor,input)
+     case 'business-dashboard-resources/page':return resource.page(actor,input)
+     case 'business-dashboard-resources/apply':return resource.apply(actor,input)
+     case 'business-dashboard-resources/adoption':return (await resource.adoption(actor,input))??null
+     case 'business-configuration/current':{const cur=await configuration.current(actor,input);return cur?{scope:cur.scope,version:cur.version,manifest:cur.manifest,hash:cur.hash,createdAt:cur.createdAt}:null}
+     case 'business-configuration/receipt':return (await configuration.receipt(actor,input))??null
+     case 'business-configuration/page':return pages.read(actor,input)
+     case 'business-records/list':return records.list(actor,input)
+     case 'business-records/create':return records.create(actor,input)
+     case 'business-records/edit':return records.edit(actor,input)
+     case 'business-records/archive':return records.archive(actor,input)
+     case 'business-records/get':return (await records.get(actor,input))??null
+     case 'business-records/receipt':return (await records.receipt(actor,input))??null
+     default:throw new Error('Unhandled test RPC endpoint: '+endpoint)
+    }
+   }
+   return {actor,market,drafts,configuration,preview,pages,records,scopes,call}
   }
   let publisher=make('publisher:'+randomUUID()),receiver=make('receiver:'+randomUUID())
   let draft=await publisher.drafts.begin(publisher.actor,{requestId:randomUUID(),title:'销售验收',format:'teloa.business-configuration/v2'})

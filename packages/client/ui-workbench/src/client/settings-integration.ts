@@ -3,15 +3,14 @@ import {EmployeeIntegrationSettings,employeeIntegrationSettingsTitle} from './Em
 import type {EmployeeIntegrationApi} from './employee-integration-api.js'
 import {resolveProductLocale} from './i18n/locale.js'
 import type {RuntimeSettingsSurface} from './runtime-settings-surface.js'
-import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {SettingsNavigation} from './settings-navigation.js'
 import {mainSessionSource} from './main-session.js'
-import type { Context } from '@deepseek-ai/cordis'
-import type { ClientRemote } from '@deepseek-ai/dsh-api-remotes/client'
-import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
-import type { IWorkspaces,WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
-import { brandString } from '@deepseek-ai/dsh-brand'
-import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Context } from "./platform/index.js"
+import type { ClientRemote } from "./platform/index.js"
+import type { ConnectionHandle } from "./platform/index.js"
+import type { IWorkspaces,WorkspaceId } from "./platform/index.js"
+import { brandString } from "./platform/index.js"
+import { resolveSlotLabel } from "./platform/index.js"
 import { SettingsShell,GeneralSettings,DeveloperToolsSettings,NativePanelsSettings,NativePluginDetailMarker,ComponentStatusSettings,SettingsDocumentAction,type SettingsEntry } from './SettingsShell.js'
 import { WorkspaceManagement } from './workspace-management.js'
 import { WorkspaceSettings } from './WorkspaceSettings.js'

@@ -879,7 +879,7 @@ test('真实Frame小松鼠复用原助手会话，隐藏及导航保留通话，
  await page.getByText('已添加到原会话草稿，请核对后发送。',{exact:true}).waitFor()
  assert.deepEqual(await page.evaluate(()=>{const f=(window as any).frameFixture;return [f.creates,f.sent.length,f.voiceInput().draft,f.voiceInput().attachmentIds,f.voiceInput().occurrences[0].ref,f.nativeInsert]}),[0,0,'原正文\n核对报告',['original-image'],'original-resource',{text:'\n核对报告',span:{start:3,end:3,draftRev:2}}])
  await page.screenshot({path:'/tmp/teloa-builder-frame/assistant-voice.png',fullPage:true})
- await page.getByRole('button',{name:'开始录音',exact:true}).click();await page.getByText('正在录音，最多 15 秒',{exact:true}).waitFor();await page.waitForTimeout(300)
+ await page.getByRole('button',{name:'开始录音',exact:true}).click();await page.getByText('正在录音，最多 15 秒',{exact:true}).waitFor();await page.waitForTimeout(600)
  await page.getByRole('button',{name:'完成录音',exact:true}).click();await page.getByText('正在转写…',{exact:true}).waitFor()
  await page.getByRole('region',{name:'语音留言',exact:true}).getByRole('button',{name:'关闭',exact:true}).click()
  assert.equal(await page.evaluate(()=>(window as any).frameFixture.asr.signal.aborted),true)

@@ -58,7 +58,7 @@ export function readIndustryPluginDefinition(value:unknown):IndustryPluginDefini
 }
 
 /**
- * 与 DSH `@deepseek-ai/dsh-mcp-client` 的公开工具名规则逐字一致（实现在 lib/index.js `publicToolName`，类型在 lib/types/tools.d.ts）：
+ * MCP 客户端公开工具名规范化规则：
  * `mcp__<server>__<raw>` 只含 `[A-Za-z0-9_-]` 且 ≤64 字时原样使用；否则把越界字符换成 `_`、
  * 截到 51 字并追加 `sha256(server + "\0" + raw)` 前 12 位，保证不同身份不会折叠成同一公开名。
  * 就绪核验、冻结绑定与执行面授权都拿这个名字去对宿主注册表，因此这里不能只做简单拼接。

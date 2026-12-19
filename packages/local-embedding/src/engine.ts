@@ -1,16 +1,57 @@
-import {scrubbedParentEnv,type SubprocessHandle,type SubprocessSpawnSpec} from '@deepseek-ai/dsh-subprocess'
+import {spawn} from 'node:child_process'
+import type {Readable,Writable} from 'node:stream'
 import type {EmbeddingEngine,EmbeddingKind} from './service.ts'
 import type {WorkerConfig} from './inference.ts'
 
+export type SubprocessSpawnSpec=Readonly<{
+ argv:readonly string[]
+ cwd:string
+ graceMs?:number
+ env?:NodeJS.ProcessEnv
+ stdio:{stdin:'pipe';stdout:'pipe';stderr:{maxBytes:number}}
+}>
+
+export type SubprocessHandle=Readonly<{
+ stdin:Writable|null
+ stdout:Readable|null
+ stderr?:Readable|null
+ done:Promise<{exitCode:number|null;signal:NodeJS.Signals|null}>
+ terminate:()=>void
+ waitForExit:()=>Promise<boolean>
+}>
+
+export function spawnLocalSubprocess(spec:SubprocessSpawnSpec):SubprocessHandle{
+ const env:Record<string,string>={}
+ for(const [key,value] of Object.entries(spec.env??{})){
+  if(typeof value==='string')env[key]=value
+ }
+ const child=spawn(spec.argv[0]!,spec.argv.slice(1),{
+  cwd:spec.cwd,
+  stdio:['pipe','pipe','ignore'],
+  env,
+ })
+ const done=new Promise<{exitCode:number|null;signal:NodeJS.Signals|null}>(resolve=>{
+  child.once('close',(exitCode,signal)=>resolve({exitCode,signal}))
+  child.once('error',()=>resolve({exitCode:1,signal:null}))
+ })
+ return {
+  stdin:child.stdin,
+  stdout:child.stdout,
+  stderr:null,
+  done,
+  terminate:()=>{
+   try{child.kill('SIGTERM')}catch{}
+   setTimeout(()=>{try{child.kill('SIGKILL')}catch{}},spec.graceMs??2000).unref()
+  },
+  waitForExit:async()=>{await done;return true},
+ }
+}
+
 /** 推理子进程只需要这些环境变量：可执行路径、临时目录、区域与时区（Windows 另需系统目录）。 */
 const workerEnvNames=['PATH','HOME','USERPROFILE','TMPDIR','TMP','TEMP','LANG','LC_ALL','LC_CTYPE','TZ','SYSTEMROOT','WINDIR']
-/**
- * 白名单构造子进程环境：`ctx.subprocess` 以官方清洗后的父环境为底再合入 spec.env，这里把底里白名单外的每个名字
- * 都写成 undefined 墓碑移除（含宿主从工作区 .env 合入的 OMP_*、ORT_*、NODE_OPTIONS、代理等），只留必需变量与 ELECTRON_RUN_AS_NODE。
- */
 export function workerEnvironment(parent:Readonly<Record<string,string|undefined>>=process.env):NodeJS.ProcessEnv{
  const env:NodeJS.ProcessEnv={}
- for(const name of new Set([...Object.keys(parent),...Object.keys(scrubbedParentEnv())]))env[name]=undefined
+ for(const name of Object.keys(parent))env[name]=undefined
  for(const name of workerEnvNames){const value=parent[name];if(value!==undefined)env[name]=value}
  env.ELECTRON_RUN_AS_NODE='1'
  return env

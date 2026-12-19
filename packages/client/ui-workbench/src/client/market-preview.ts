@@ -353,7 +353,6 @@ function marketExamples():MarketItem[]{
     make('resource-mcp','resource','MCP 工具连接','general','复用已有 MCP 服务，查询与执行能力按目标范围绑定。',{title:'MCP tool connection',summary:'Reuse an existing MCP service and bind query and execution capabilities to the target scope.'},{protocol:'MCP',owner:'DSH',compatibility:'当前固定 DSH 只桥接 tools，支持 stdio / Streamable HTTP；不桥接 resources、prompts 或 task-based 工具。该具体服务尚未连接。'}),
     make('resource-knowledge','resource','团队知识','general','将团队文档作为有来源和读取边界的知识。',{title:'Team knowledge',summary:'Use team documents as knowledge with clear sources and access boundaries.'},{visibility:'team',owner:'Teloa',resourceKind:'knowledge'}),
     make('resource-edr','resource','告警与处置连接','SOC','列出告警来源读取与目标系统处置能力，分别绑定和授权。',{title:'Alert and response connection',summary:'Lists alert-source access and target-system response capabilities with separate bindings and authorization.'},{owner:'Teloa',resourceKind:'data-source'}),
-    // dsh-visualize（第三方 GitHub 插件，非 @deepseek-ai/*）已整体下线：与「产品底座只用官方插件」冲突，
-    // 且其会话内可视化在 Teloa 里非必要（业务看板图表已原生实现）。
+    // 第三方可视化扩展已下线，业务看板图表已由 Teloa 原生实现。
   ]
 }

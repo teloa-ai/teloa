@@ -1,0 +1,45 @@
+{
+  "name": "@teloa/harness-solaris",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./credentials": "./src/credentials/index.ts",
+    "./credentials/maintenance": "./src/credentials/maintenance.ts",
+    "./models": "./src/models/index.ts",
+    "./runtime": "./src/runtime/index.ts",
+    "./server": "./src/server/index.ts",
+    "./tools": "./src/tools/index.ts",
+    "./orchestration": "./src/orchestration/index.ts",
+    "./voice-plugin": "./src/voice/plugin-port.ts",
+    "./managed-packages": "./src/managed-packages/managed-package-install.ts",
+    "./maintenance-inspection": "./src/maintenance/inspection.ts",
+    "./cli-host": "./src/cli-host.ts"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "test": "tsc -p tsconfig.test.json --noEmit && node --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@napi-rs/keyring": "2.1.0",
+    "@teloa/backend": "workspace:*",
+    "@teloa/contract": "workspace:*",
+    "@teloa/device-gateway": "workspace:*",
+    "@teloa/mcp-reference": "workspace:*",
+    "@zip.js/zip.js": "2.14.0",
+    "solaris-agent": "2.0.1",
+    "undici": "8.11.2",
+    "ws": "8.21.3",
+    "yaml": "2.9.0",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "@testcontainers/postgresql": "10.28.0",
+    "@types/ws": "8.18.1"
+  }
+}

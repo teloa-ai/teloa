@@ -1,4 +1,4 @@
-import type {SessionBinding,SessionEventLikeEntry,SessionSnapshot} from '@deepseek-ai/dsh-api-session-controller/client'
+import type {SessionBinding,SessionEventLikeEntry,SessionSnapshot} from "./platform/index.js"
 import type {ConversationOverviewResourceGroup} from './conversation-overview-resources.js'
 import type {ExternalHarnessWorkView} from '@teloa/contract'
 

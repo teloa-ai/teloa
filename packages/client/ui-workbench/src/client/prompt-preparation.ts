@@ -1,7 +1,7 @@
 import { restoreRecoveredText } from './resource-recovery.ts'
 import type { HomeResourceSelection } from './home-resource-selection.ts'
 import { encodeResourceReference } from '@teloa/contract'
-import type { InputState } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { InputState } from "./platform/index.js"
 export type PreparationStorage={read:()=>string|null;write:(value:string)=>void;clear:()=>void}
 /** 打开的会话重开（刷新/关闭后回来）仍要看到「已准备未发送」的可恢复入口，因此待发送记录落本地存储。 */
 export const preparationStorageKey='teloa.prompt-preparation/v1'

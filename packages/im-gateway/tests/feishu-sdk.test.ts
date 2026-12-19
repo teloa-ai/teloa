@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {feishuSdkRecipe,loadFeishuSdk} from '../src/channels/feishu-sdk.ts'
 import {createAdapter} from '../src/channels/index.ts'
-import {managedPackageAllowlist} from '../../harness-dsh/src/managed-package-install.ts'
+import {managedPackageAllowlist} from '@teloa/harness-solaris/managed-packages'
 
 async function tempDir(t:TestContext):Promise<string>{
  const dir=await mkdtemp(join(tmpdir(),'teloa-feishu-sdk-'))
@@ -24,7 +24,7 @@ async function fakeInstall(dir:string,body:string){
  await writeFile(join(pkg,'lib','index.js'),body)
 }
 
-test('feishuSdkRecipe 三字段逐字钉住版本与 integrity，且与 harness-dsh 受管安装白名单一致',()=>{
+test('feishuSdkRecipe 三字段逐字钉住版本与 integrity，且与 harness-solaris 受管安装白名单一致',()=>{
  assert.deepEqual({...feishuSdkRecipe},{package:'@larksuiteoapi/node-sdk',version:'1.74.0',integrity:'sha512-K2WoGy6x97u2kPPSFsu0v9X8CY+0q4OwO3rhXiOSRXYjGS7ovydFpEH07AS5VYcBnbQCoc5sGezo0IEGVViuoA=='})
  assert.ok(managedPackageAllowlist.some(entry=>entry.package===feishuSdkRecipe.package&&entry.version===feishuSdkRecipe.version&&entry.integrity===feishuSdkRecipe.integrity))
 })

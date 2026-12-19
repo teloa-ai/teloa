@@ -79,7 +79,7 @@ test('upgrade 命令把当前命令包版本与包根交给候选选择',async()
  assert.match(source,/state\.version!==pkg\.version\)console\.error\(/,'版本提示走 stderr，不影响 stdout 解析')
 })
 test('只有显式升级把一次性计划重启回执交给新宿主；普通启动清除调用者 shell 中的同名值',async()=>{
- const {serviceEnvironment}=await import('../src/service.ts'),runtime=await import('../../../scripts/runtime/profile.mjs') as any,id='8f0c2a52-5b8e-4f0e-9c1d-2a3b4c5d6e7f'
+ const {serviceEnvironment}=await import('../src/service.ts'),runtime=await import('../src/runtime-env.ts'),id='8f0c2a52-5b8e-4f0e-9c1d-2a3b4c5d6e7f'
  const inherited=runtime.runtimeEnvironment({programRoot:'/app',dshHome:'/d',runtimeRoot:'/r',workspaceRoot:'/w',profileName:'teloa'},{PATH:'/tools',TELOA_PLANNED_RESTART:'0e4f8a1c-1111-4222-8333-944455556666'})
  assert.equal(serviceEnvironment(inherited).TELOA_PLANNED_RESTART,undefined,'普通启动不沿用 shell 中的回执')
  assert.equal(serviceEnvironment(inherited,id).TELOA_PLANNED_RESTART,id)

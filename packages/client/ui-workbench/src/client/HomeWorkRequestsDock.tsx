@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,useSyncExternalStore} from 'react'
-import type {PropsRuntime} from '@deepseek-ai/dsh-client-ui-slots'
+import type {PropsRuntime} from "./platform/index.js"
 import type {BindingClient} from './binding-client.js'
 import {HomeWorkStatusCard} from './HomeWorkRequestCard.js'
 import {readHomeWorkStatus,type HomeWorkStatus,type HomeWorkStatusCall} from './home-work-status.js'

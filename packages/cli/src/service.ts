@@ -2,11 +2,11 @@ import {createServer} from 'node:net'
 import {spawn} from 'node:child_process'
 import {realpath} from 'node:fs/promises'
 import {join} from 'node:path'
-import {pathToFileURL} from 'node:url'
 import type {InstallState,ProcessIdentity,Status} from './contracts.ts'
 import {readPrivateJson,writeInstall} from './state.ts'
 import {inspectDatabase,stopDatabase} from './database.ts'
 import {command} from './process.ts'
+import {runtimeEnvironment} from './runtime-env.ts'
 
 export type ControlRecord=ProcessIdentity&{port:number;secret:string}
 export const controlPath=(state:InstallState)=>join(state.layout.instanceRoot,'control.json')
@@ -65,7 +65,6 @@ export async function startService(state:InstallState,{timeoutMs=75_000,plannedR
  if(status.app==='starting')return waitForReady(state,()=>false,timeoutMs)
  if(status.app==='unknown')throw Error('现有服务失联，无法证明进程身份；拒绝启动第二个实例。')
  await portAvailable(state.port)
- const {runtimeEnvironment}=await import(pathToFileURL(join(state.layout.releaseRoot,'scripts/runtime/profile.mjs')).href)
  // Node 会解析主模块的符号链接；argv 也使用物理入口，保持 supervisor 的直接执行判定一致。
  const entry=await realpath(join(state.layout.releaseRoot,'packages/cli/lib/service-entry.js'))
  await writeInstall({...state,phase:'prepared'})

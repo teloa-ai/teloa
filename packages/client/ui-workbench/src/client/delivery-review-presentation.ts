@@ -1,5 +1,5 @@
 import {sha256Digest} from '@teloa/contract'
-/** 宿主交付复核的来源种类；与 harness-dsh 的 deliveryReviewSource 同一常量值。 */
+/** 宿主交付复核的来源种类；与 @teloa/harness-solaris 的 deliveryReviewSource 同一常量值。 */
 export const deliveryReviewSourceKind='plugin:teloa.delivery-review'
 /** 宿主按复核编辑计划应用后追加的交付 notice 摘要。 */
 export const hostReviewDeliverySummary='复核后交付'

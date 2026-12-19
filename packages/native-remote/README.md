@@ -13,14 +13,14 @@
     "kind": "node-script",
     "node": "/opt/teloa-dsh/bin/node"
   },
-  "helper": "/opt/teloa-dsh/node_modules/@deepseek-ai/dsh-ssh/lib/helper.js",
+  "helper": "/opt/teloa/remote-helper.js",
   "helperHash": "替换为已部署官方helper文件的64位小写SHA256",
   "workspace": "/srv/teloa-acceptance",
   "mode": "workspace-write"
 }
 ```
 
-`node-script` 使用已部署的 Node 和匹配版本的官方 `@deepseek-ai/dsh-ssh/helper` 脚本及其依赖。若部署官方独立 helper 可执行文件，将 `launch` 改为 `{"kind":"executable"}`，`helper` 指向该可执行文件，`helperHash` 使用该文件摘要；不要再传 `node`。旧顶层 `node` 坐标仍接受，并只转换为 `launch:{kind:"node-script",node}`；同时提供旧 `node` 和新 `launch` 会拒绝，避免选择不明。
+`node-script` 使用已部署的 Node 和匹配版本的远端 helper 脚本及其依赖。若部署独立 helper 可执行文件，将 `launch` 改为 `{"kind":"executable"}`，`helper` 指向该可执行文件，`helperHash` 使用该文件摘要；不要再传 `node`。旧顶层 `node` 坐标仍接受，并只转换为 `launch:{kind:"node-script",node}`；同时提供旧 `node` 和新 `launch` 会拒绝，避免选择不明。
 
 需要先由操作者在隔离 POSIX 主机部署匹配版本的运行文件，核对 helper 的 SHA-256。`host` 必须是已配置凭据和 known_hosts 的 OpenSSH alias；两端支持 Linux/macOS、连接复用与 Unix socket forwarding。远端 node/helper 必须在工作区、可写临时目录及沙箱替换目录之外；部署目录及其符号链接由操作者信任并保护。生成器拒绝常见 Linux/macOS 临时路径，但无法得知远端自定义 `TMPDIR`，操作者须另外核对实际临时目录。生成器只做坐标校验，不验证远端文件、部署 host key 或复制凭据。连接后的官方握手核对协议、启动类型和 helper 摘要，不匹配则拒绝就绪。
 
